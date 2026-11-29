@@ -3895,6 +3895,65 @@ const RULES = [
     note: '[lint-guard:208a-T6-flow-open-settle] 開燈箱流程動畫沒接手或看門狗逾時時不還原 → 使用者按了卡片燈箱永遠看不見',
   },
 
+  // ---- 208b-T2：片庫牆燈箱換片同一拍起跑＋B3 清殘值 ----
+  ...[
+    ['web/static/js/pages/showcase/state-lightbox.js', 'openLightbox', 1],
+    ['web/static/js/pages/showcase/state-lightbox.js', 'prevLightboxVideo', 2],
+    ['web/static/js/pages/showcase/state-lightbox.js', 'nextLightboxVideo', 2],
+    ['web/static/js/pages/showcase/state-actress.js', 'openActressLightbox', 1],
+    ['web/static/js/pages/showcase/state-actress.js', 'prevActressLightbox', 1],
+    ['web/static/js/pages/showcase/state-actress.js', 'nextActressLightbox', 1],
+  ].map(([file, fn, count]) => ({
+    file,
+    kind: 'structure-count',
+    pattern: /(?<![\w$.])afterAlpinePatch\s*\(/g,
+    count,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T2-a1-via-helper] ${file}#${fn} 換片動畫沒經 afterAlpinePatch 起跑 → 使用者按 ←／→ 換片 → 動畫沒在同一拍起跑 → 先看到完整新內容閃一下`,
+  })),
+  ...[
+    ['web/static/js/pages/showcase/state-lightbox.js', 'openLightbox'],
+    ['web/static/js/pages/showcase/state-lightbox.js', 'prevLightboxVideo'],
+    ['web/static/js/pages/showcase/state-lightbox.js', 'nextLightboxVideo'],
+    ['web/static/js/pages/showcase/state-actress.js', 'openActressLightbox'],
+    ['web/static/js/pages/showcase/state-actress.js', 'prevActressLightbox'],
+    ['web/static/js/pages/showcase/state-actress.js', 'nextActressLightbox'],
+  ].map(([file, fn]) => ({
+    file,
+    kind: 'forbidden-string',
+    pattern: /(?<![\w$])\$nextTick\s*\(/,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T2-a1-no-nexttick] ${file}#${fn} 換片動畫仍用 $nextTick 起跑 → 使用者按 ←／→ 換片 → 動畫沒在同一拍起跑 → 先看到完整新內容閃一下`,
+  })),
+  ...[
+    'web/static/js/pages/showcase/state-lightbox.js',
+    'web/static/js/pages/showcase/state-actress.js',
+  ].map((file) => ({
+    file,
+    kind: 'required-string',
+    pattern: "import { afterAlpinePatch } from '@/shared/same-beat.js'",
+    stripLineComments: true,
+    note: `[lint-guard:208b-T2-a1-import] ${file}#import 漏了 afterAlpinePatch 的匯入 → 使用者按 ←／→ 換片時 ReferenceError，換片沒有動畫`,
+  })),
+  {
+    file: 'web/static/js/pages/showcase/animations.js',
+    kind: 'required-string',
+    pattern: "gsap.set(contentEl, { clearProps: 'opacity,transform' });",
+    scope: /id: 'showcaseLightboxSwitch',\s*onComplete: function \(\) \{[\s\S]*?(?=\n\s*\},\s*\n\s*onInterrupt:)/,
+    stripLineComments: true,
+    note: '[lint-guard:208b-T2-b3-clear-complete] web/static/js/pages/showcase/animations.js#playLightboxSwitch onComplete 沒清內容框殘值 → 使用者換過片再進相似模式 → 內容框殘留 opacity:1 蓋掉 CSS 淡出 → 內容框不淡出',
+  },
+  {
+    file: 'web/static/js/pages/showcase/animations.js',
+    kind: 'required-string',
+    pattern: "gsap.set(contentEl, { clearProps: 'opacity,transform' });",
+    scope: /(?<=id: 'showcaseLightboxSwitch',[\s\S]*?\},\s*)onInterrupt: function \(\) \{[\s\S]*?(?=\n\s*\}\s*\n\s*\}\);)/,
+    stripLineComments: true,
+    note: '[lint-guard:208b-T2-b3-clear-interrupt] web/static/js/pages/showcase/animations.js#playLightboxSwitch onInterrupt 沒清內容框殘值 → 使用者換過片再進相似模式 → 內容框殘留 opacity:1 蓋掉 CSS 淡出 → 內容框不淡出',
+  },
+
   {
     file: 'web/static/js/pages/search/animations.js', kind: 'required-string', pattern: 'GhostFly.playLightboxOpen',
     scope: { anchor: /playLightboxOpen: function/, window: 800 },

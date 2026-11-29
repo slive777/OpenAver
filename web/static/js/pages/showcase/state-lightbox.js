@@ -14,6 +14,7 @@ import { _videos, _allVideos, _filteredVideos, _filteredActresses, _killLightbox
 import { POSTER_CROP_MAX_W } from '@/shared/breakpoints.js';
 import { detectSwipe } from '@/shared/swipe.js';
 import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackToGrid, armCloseTeardown } from '@/shared/lightbox-flow.js';
+import { afterAlpinePatch } from '@/shared/same-beat.js';
 import { isHorizontalWheel, isVerticalWheel, createWheelNav } from '@/shared/wheel-nav.js';
 import { shouldYieldVerticalWheel } from '@/shared/lbx-wheel.js';
 import { shouldShowEnrichButton } from '@/shared/enrich-gate.js';
@@ -234,7 +235,7 @@ export function stateLightbox() {
 
                 // B19: 動畫（state 已更新，$nextTick 後 Alpine 已 patch DOM）
                 var lbGen = ++this._lightboxGeneration;
-                this.$nextTick(function () {
+                afterAlpinePatch(function () { // 208b-T2 mut-site
                     if (self._lightboxGeneration !== lbGen) return;
                     var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                     if (contentEl && window.ShowcaseAnimations?.playLightboxSwitch) {
@@ -538,7 +539,7 @@ export function stateLightbox() {
                 this._refreshActressPhotoLoaded();   // §B-2b：hero card 橋接同樣是 actress 變為可見的入口
 
                 var lbGen = ++this._lightboxGeneration;
-                this.$nextTick(function () {
+                afterAlpinePatch(function () {
                     if (self._lightboxGeneration !== lbGen) return;
                     var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                     if (contentEl && window.ShowcaseAnimations && window.ShowcaseAnimations.playLightboxSwitch) {
@@ -561,7 +562,7 @@ export function stateLightbox() {
 
                 // B19: 動畫
                 var lbGen = ++this._lightboxGeneration;
-                this.$nextTick(function () {
+                afterAlpinePatch(function () {
                     if (self._lightboxGeneration !== lbGen) return;
                     var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                     if (contentEl && window.ShowcaseAnimations?.playLightboxSwitch) {
@@ -607,7 +608,7 @@ export function stateLightbox() {
                 this._setLightboxIndex(0);
 
                 var lbGen = ++this._lightboxGeneration;
-                this.$nextTick(function () {
+                afterAlpinePatch(function () {
                     if (self._lightboxGeneration !== lbGen) return;
                     var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                     if (contentEl && window.ShowcaseAnimations && window.ShowcaseAnimations.playLightboxSwitch) {
@@ -630,7 +631,7 @@ export function stateLightbox() {
 
                 // B19: 動畫
                 var lbGen = ++this._lightboxGeneration;
-                this.$nextTick(function () {
+                afterAlpinePatch(function () {
                     if (self._lightboxGeneration !== lbGen) return;
                     var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                     if (contentEl && window.ShowcaseAnimations?.playLightboxSwitch) {
