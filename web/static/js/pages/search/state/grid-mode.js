@@ -86,7 +86,7 @@ export function searchStateGridMode() {
             var coverElSwitch = document.querySelector('.lightbox-cover');
             if (coverElSwitch) coverElSwitch.style.removeProperty('--lb-cover-ar');
 
-            // B19: 動畫（state 已更新，$nextTick 後 Alpine 已 patch DOM）
+            // B19: 動畫（state 已更新，afterAlpinePatch 兩跳後 Alpine 已 patch DOM）
             var lbGen = ++this._lightboxGeneration;
             afterAlpinePatch(() => { // 208b-T3 mut-s1
                 if (this._lightboxGeneration !== lbGen) return;  // stale — lightbox was closed/interrupted
@@ -278,7 +278,7 @@ export function searchStateGridMode() {
         this.lightboxIndex = newIdx;
         if (newIdx >= 0) this.currentIndex = newIdx;
 
-        // B19: 動畫（state 已更新，$nextTick 後 Alpine 已 patch DOM）
+        // B19: 動畫（state 已更新，afterAlpinePatch 兩跳後 Alpine 已 patch DOM）
         var lbGen = ++this._lightboxGeneration;
         afterAlpinePatch(() => { // 208b-T3 mut-s2
             if (this._lightboxGeneration !== lbGen) return;  // stale — lightbox was closed/interrupted
@@ -381,7 +381,7 @@ export function searchStateGridMode() {
         var coverElNext = document.querySelector('.lightbox-cover');
         if (coverElNext) coverElNext.style.removeProperty('--lb-cover-ar');
 
-        // B19: 動畫（state 已更新，$nextTick 後 Alpine 已 patch DOM）
+        // B19: 動畫（state 已更新，afterAlpinePatch 兩跳後 Alpine 已 patch DOM）
         var lbGen = ++this._lightboxGeneration;
         afterAlpinePatch(() => { // 208b-T3 mut-s5
             if (this._lightboxGeneration !== lbGen) return;  // stale — lightbox was closed/interrupted
