@@ -826,8 +826,10 @@ export function stateVideos() {
             }
             tableRestorePending = m === 'table' && Number.isFinite(tableScrollLeft);
             this.saveState();  // M2c: 持久化狀態
-            this.$nextTick(() => {
+            afterAlpinePatch(() => { // 208b-T5 mut-s1
                 window.ShowcaseAnimations?.playModeCrossfade?.(oldMode, m);
+            });
+            this.$nextTick(() => {
                 if (m === 'table' && Number.isFinite(tableScrollLeft)) {
                     requestAnimationFrame(() => {
                         const container = this.mode === 'table' && window.document?.querySelector('.table-scroll-container');

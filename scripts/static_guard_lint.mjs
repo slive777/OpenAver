@@ -4027,6 +4027,45 @@ const RULES = [
     note: `[lint-guard:208b-T4-a1-import] ${file}#import 漏了 afterAlpinePatch 的匯入 → 使用者在牆翻頁或切升降序 → 動畫沒在同一拍起跑 → 新卡先全亮一下／卡片先在新位置畫一幀`,
   })),
 
+  // ---- 208b-T5：片庫牆切模式、女優牆切回影片同一拍起跑 ----
+  ...[
+    ['web/static/js/pages/showcase/state-videos.js', 'switchMode'],
+    ['web/static/js/pages/showcase/state-actress.js', 'toggleActressMode'],
+  ].map(([file, fn]) => ({
+    file,
+    kind: 'structure-count',
+    pattern: /(?<![\w$.])afterAlpinePatch\s*\(/g,
+    count: 1,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T5-a3-via-helper] ${file}#${fn} 切換動畫沒經 afterAlpinePatch 起跑 → 使用者切表格／列表／封面（或女優切回影片）→ 切換動畫沒在同一拍起跑 → 新畫面先全亮一下`,
+  })),
+  {
+    file: 'web/static/js/pages/showcase/state-videos.js',
+    kind: 'required-string',
+    pattern: /afterAlpinePatch\s*\(\s*\(\s*\)\s*=>\s*\{[^}]*playModeCrossfade\?\.\(\s*oldMode\s*,\s*m\s*\)/,
+    scope: { anchor: /(?<![\w.$])switchMode\s*\([^)]*\)\s*\{/, braceBalanced: true },
+    stripLineComments: true,
+    note: '[lint-guard:208b-T5-a3-crossfade-in-helper] web/static/js/pages/showcase/state-videos.js#switchMode playModeCrossfade 不在 afterAlpinePatch 回呼內 → 使用者切表格／列表／封面 → 切換動畫沒在同一拍起跑 → 新畫面先全亮一下',
+  },
+  {
+    file: 'web/static/js/pages/showcase/state-actress.js',
+    kind: 'forbidden-string',
+    pattern: /(?<![\w$])\$nextTick\s*\(/,
+    scope: { anchor: /(?<![\w.$])toggleActressMode\s*\([^)]*\)\s*\{/, braceBalanced: true },
+    stripLineComments: true,
+    note: '[lint-guard:208b-T5-a3-no-nexttick] web/static/js/pages/showcase/state-actress.js#toggleActressMode 第二階段仍用 $nextTick 起跑 → 使用者在女優牆切回影片 → 切換動畫沒在同一拍起跑 → 新畫面先全亮一下',
+  },
+  {
+    file: 'web/static/js/pages/showcase/state-videos.js',
+    kind: 'structure-count',
+    pattern: /(?<![\w$])(?:\$nextTick|requestAnimationFrame)\s*\(/g,
+    count: 3,
+    scope: { anchor: /(?<![\w.$])switchMode\s*\([^)]*\)\s*\{/, braceBalanced: true },
+    stripLineComments: true,
+    note: '[lint-guard:208b-T5-a3-scroll-restore-kept] web/static/js/pages/showcase/state-videos.js#switchMode 捲動還原的 $nextTick 與 requestAnimationFrame 次數不是 3 → 使用者從表格切回封面 → 捲動位置沒還原（或表格橫向位置跑掉）→ 回到頁首／最左要自己捲回去',
+  },
+
   {
     file: 'web/static/js/pages/search/animations.js', kind: 'required-string', pattern: 'GhostFly.playLightboxOpen',
     scope: { anchor: /playLightboxOpen: function/, window: 800 },

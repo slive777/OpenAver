@@ -312,7 +312,7 @@ export function stateActress() {
                 }
                 // Phase 2: $nextTick 後 fade-in 新容器
                 var gen2 = ++self._animGeneration;
-                self.$nextTick(function () {
+                afterAlpinePatch(function () { // 208b-T5 mut-s2
                     if (self._animGeneration !== gen2) return;
                     var newSelector = newMode === 'actress' ? '.actress-grid'
                         : newMode === 'table' ? '.showcase-table-wrapper'
