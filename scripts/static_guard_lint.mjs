@@ -3993,6 +3993,40 @@ const RULES = [
     note: `[lint-guard:208b-T3-a1-import] ${file}#import 漏了 afterAlpinePatch 的匯入 → 使用者按 ←／→ 換片時 ReferenceError，換片沒有動畫`,
   })),
 
+  // ---- 208b-T4：片庫牆換頁、排序同一拍起跑 ----
+  ...[
+    ['web/static/js/pages/showcase/state-videos.js', '_sortWithFlip', 2],
+    ['web/static/js/pages/showcase/state-videos.js', '_animatePageChange', 1],
+  ].map(([file, fn, count]) => ({
+    file,
+    kind: 'structure-count',
+    pattern: /(?<![\w$.])afterAlpinePatch\s*\(/g,
+    count,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T4-a1-via-helper] ${file}#${fn} 翻頁／排序動畫沒經 afterAlpinePatch 起跑 → 使用者在牆翻頁或切升降序 → 動畫沒在同一拍起跑 → 新卡先全亮一下／卡片先在新位置畫一幀`,
+  })),
+  ...[
+    ['web/static/js/pages/showcase/state-videos.js', '_sortWithFlip'],
+    ['web/static/js/pages/showcase/state-videos.js', '_animatePageChange'],
+  ].map(([file, fn]) => ({
+    file,
+    kind: 'forbidden-string',
+    pattern: /(?<![\w$])(?:\$nextTick|requestAnimationFrame)\s*\(/,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T4-a1-no-nexttick] ${file}#${fn} 翻頁／排序動畫仍用 $nextTick 或 requestAnimationFrame 起跑 → 使用者在牆翻頁或切升降序 → 動畫沒在同一拍起跑 → 新卡先全亮一下／卡片先在新位置畫一幀`,
+  })),
+  ...[
+    'web/static/js/pages/showcase/state-videos.js',
+  ].map((file) => ({
+    file,
+    kind: 'required-string',
+    pattern: "import { afterAlpinePatch } from '@/shared/same-beat.js'",
+    stripLineComments: true,
+    note: `[lint-guard:208b-T4-a1-import] ${file}#import 漏了 afterAlpinePatch 的匯入 → 使用者在牆翻頁或切升降序 → 動畫沒在同一拍起跑 → 新卡先全亮一下／卡片先在新位置畫一幀`,
+  })),
+
   {
     file: 'web/static/js/pages/search/animations.js', kind: 'required-string', pattern: 'GhostFly.playLightboxOpen',
     scope: { anchor: /playLightboxOpen: function/, window: 800 },
