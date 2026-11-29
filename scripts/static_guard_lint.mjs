@@ -3954,6 +3954,45 @@ const RULES = [
     note: '[lint-guard:208b-T2-b3-clear-interrupt] web/static/js/pages/showcase/animations.js#playLightboxSwitch onInterrupt 沒清內容框殘值 → 使用者換過片再進相似模式 → 內容框殘留 opacity:1 蓋掉 CSS 淡出 → 內容框不淡出',
   },
 
+  // ---- 208b-T3：搜尋／書籤燈箱換片同一拍起跑 ----
+  ...[
+    ['web/static/js/pages/search/state/grid-mode.js', 'openLightbox', 1],
+    ['web/static/js/pages/search/state/grid-mode.js', 'prevLightboxVideo', 1],
+    ['web/static/js/pages/search/state/grid-mode.js', 'nextLightboxVideo', 3],
+    ['web/static/js/pages/search/state/wishlist.js', '_animateWishlistLightboxSwitch', 1],
+  ].map(([file, fn, count]) => ({
+    file,
+    kind: 'structure-count',
+    pattern: /(?<![\w$.])afterAlpinePatch\s*\(/g,
+    count,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T3-a1-via-helper] ${file}#${fn} 換片動畫沒經 afterAlpinePatch 起跑 → 使用者在搜尋／書籤燈箱按 ←／→ 換片 → 動畫沒在同一拍起跑 → 先看到完整新內容閃一下`,
+  })),
+  ...[
+    ['web/static/js/pages/search/state/grid-mode.js', 'openLightbox'],
+    ['web/static/js/pages/search/state/grid-mode.js', 'prevLightboxVideo'],
+    ['web/static/js/pages/search/state/grid-mode.js', 'nextLightboxVideo'],
+    ['web/static/js/pages/search/state/wishlist.js', '_animateWishlistLightboxSwitch'],
+  ].map(([file, fn]) => ({
+    file,
+    kind: 'forbidden-string',
+    pattern: /(?<![\w$])(?:\$nextTick|safeNextTick)\s*\((?!\s*\(\)\s*=>\s*this\.lbxMetaToTop)/,
+    scope: { anchor: new RegExp(`(?<![\\w.$])${fn}\\s*\\([^)]*\\)\\s*\\{`), braceBalanced: true },
+    stripLineComments: true,
+    note: `[lint-guard:208b-T3-a1-no-nexttick] ${file}#${fn} 換片動畫仍用 $nextTick／safeNextTick 起跑 → 使用者在搜尋／書籤燈箱按 ←／→ 換片 → 動畫沒在同一拍起跑 → 先看到完整新內容閃一下`,
+  })),
+  ...[
+    'web/static/js/pages/search/state/grid-mode.js',
+    'web/static/js/pages/search/state/wishlist.js',
+  ].map((file) => ({
+    file,
+    kind: 'required-string',
+    pattern: "import { afterAlpinePatch } from '@/shared/same-beat.js'",
+    stripLineComments: true,
+    note: `[lint-guard:208b-T3-a1-import] ${file}#import 漏了 afterAlpinePatch 的匯入 → 使用者按 ←／→ 換片時 ReferenceError，換片沒有動畫`,
+  })),
+
   {
     file: 'web/static/js/pages/search/animations.js', kind: 'required-string', pattern: 'GhostFly.playLightboxOpen',
     scope: { anchor: /playLightboxOpen: function/, window: 800 },
