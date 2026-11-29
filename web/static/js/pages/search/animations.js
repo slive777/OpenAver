@@ -178,7 +178,7 @@
 
             // Reduced Motion 降級：瞬間到位
             if (shouldSkip()) {
-                gsap.set(cards, { opacity: 1, x: 0, y: 0, scale: 1, zIndex: 'auto' });
+                gsap.set(cards, { opacity: 1, x: 0, y: 0, scale: 1, zIndex: 'auto', clearProps: 'transform,opacity' });
                 if (typeof options.onComplete === 'function') options.onComplete();
                 return null;
             }
@@ -208,7 +208,7 @@
 
             // fold 以下卡片直接顯示（gsap.set 瞬間到位）
             if (offscreen.length) {
-                gsap.set(offscreen, { opacity: 1, x: 0, y: 0, scale: 1, zIndex: 'auto' });
+                gsap.set(offscreen, { opacity: 1, x: 0, y: 0, scale: 1, zIndex: 'auto', clearProps: 'transform,opacity' });
             }
 
             if (!visible.length) {
@@ -245,6 +245,7 @@
                         duration: dur,
                         ease: ease,
                         delay: i * staggerVal,
+                        clearProps: 'transform,opacity', // 208b-T6 mut-s3
                         onComplete: (function (c, last) {
                             return function () {
                                 gsap.set(c, { zIndex: 'auto' });
