@@ -5,6 +5,7 @@
 
 import { detectSwipe } from '@/shared/swipe.js';  // TASK-141b-T5：對照 grid-mode.js:6 既有寫法
 import { WISHLIST_LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackToGrid } from '@/shared/lightbox-flow.js';
+import { afterAlpinePatch } from '@/shared/same-beat.js';
 import { classifyWishlistAging, ageDaysOf } from '../wishlist-aging.js';  // TASK-141b-T9
 
 // TASK-140-T6：三態互斥的共用 computed。grid／燈箱／detail 三處模板都只問這支，
@@ -723,7 +724,7 @@ export function searchStateWishlist() {
             this.wishlistLightboxIndex = newIndex;
             var gen = ++this._wishlistLbGeneration;
             var self = this;
-            safeNextTick(this, function () {
+            afterAlpinePatch(function () { // 208b-T3 mut-s6
                 if (self._wishlistLbGeneration !== gen) return;
                 var content = safeQuery('.wishlist-lightbox .lightbox-content');
                 window.SearchAnimations?.playLightboxSwitch?.(content, direction, {});

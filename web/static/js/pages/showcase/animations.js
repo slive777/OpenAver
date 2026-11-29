@@ -668,10 +668,12 @@
             var tl = gsap.timeline({
                 id: 'showcaseLightboxSwitch',
                 onComplete: function () {
+                    gsap.set(contentEl, { clearProps: 'opacity,transform' }); // 208b B3 onComplete
                     if (lightboxEl) lightboxEl.classList.remove('gsap-animating');
                     if (typeof options.onComplete === 'function') options.onComplete();
                 },
                 onInterrupt: function () {
+                    gsap.set(contentEl, { clearProps: 'opacity,transform' }); // 208b B3 onInterrupt
                     if (lightboxEl) lightboxEl.classList.remove('gsap-animating');
                 }
             });

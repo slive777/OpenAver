@@ -7,6 +7,7 @@
 
 import { _actresses, _filteredActresses, _actressesLoaded, _nameToGroup, _loadAliasMap, _killLightboxTimelines, _setActressesLoaded, _setActresses, _setFilteredActresses, _videos, _videosReady, _aliasMapLoaded, _actressIndex, _actressWorkCounts, _setActressIndex, _setActressWorkCounts } from '@/showcase/state-base.js';
 import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow } from '@/shared/lightbox-flow.js';
+import { afterAlpinePatch } from '@/shared/same-beat.js';
 import { normalizePillValue } from '@/shared/pill-filter.js';
 import { actressAgeValue, actressHeightValue, actressCupValue, actressMetricRange } from '@/shared/actress-metric.js';
 import { buildActressPillPredicate } from '@/shared/actress-pill-filter.js';
@@ -311,7 +312,7 @@ export function stateActress() {
                 }
                 // Phase 2: $nextTick 後 fade-in 新容器
                 var gen2 = ++self._animGeneration;
-                self.$nextTick(function () {
+                afterAlpinePatch(function () { // 208b-T5 mut-s2
                     if (self._animGeneration !== gen2) return;
                     var newSelector = newMode === 'actress' ? '.actress-grid'
                         : newMode === 'table' ? '.showcase-table-wrapper'
@@ -675,7 +676,7 @@ export function stateActress() {
                 this._fetchLiveAliases(this.currentLightboxActress?.name, index);
                 var lbGen = ++this._lightboxGeneration;
                 var self = this;
-                this.$nextTick(function () {
+                afterAlpinePatch(function () {
                     if (self._lightboxGeneration !== lbGen) return;
                     var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                     if (contentEl && window.ShowcaseAnimations?.playLightboxSwitch) {
@@ -762,7 +763,7 @@ export function stateActress() {
 
             var lbGen = ++this._lightboxGeneration;
             var self = this;
-            this.$nextTick(function () {
+            afterAlpinePatch(function () {
                 if (self._lightboxGeneration !== lbGen) return;
                 var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                 if (contentEl && window.ShowcaseAnimations?.playLightboxSwitch) {
@@ -799,7 +800,7 @@ export function stateActress() {
 
             var lbGen = ++this._lightboxGeneration;
             var self = this;
-            this.$nextTick(function () {
+            afterAlpinePatch(function () {
                 if (self._lightboxGeneration !== lbGen) return;
                 var contentEl = document.querySelector('.showcase-lightbox .lightbox-content');
                 if (contentEl && window.ShowcaseAnimations?.playLightboxSwitch) {

@@ -4,6 +4,7 @@
  */
 
 import { buildSearchUrl } from '../search-url.js';
+import { afterAlpinePatch } from '../../../shared/same-beat.js';
 
 // TASK-113c-T3b（本任務唯一決定「staging 卡片預覽能不能生效」的賦值運算式，見
 // TASK-113c-T3b.md 顯示點對帳表 #9）：preview_cover_url 優先，空字串 fallback
@@ -251,11 +252,13 @@ export function searchStateSearchFlow() {
                     this.displayMode = 'grid';      // C11: grid 可見條件 2
                     this.pageState = 'result';  // C11: pageState='result'，正確 API
                     // T5: Progress → skeleton grid 轉場（輕量整體淡入）
+                    afterAlpinePatch(() => { // 208b-T6 mut-s1
+                        window.SearchAnimations?.playGridFadeIn?.(document.querySelector('.search-grid'));
+                    });
                     this.$nextTick(() => {
                         requestAnimationFrame(() => {
                             const grid = document.querySelector('.search-grid');
                             if (grid) {
-                                window.SearchAnimations?.playGridFadeIn?.(grid);
                                 // U3: 預量 grid card 寬度，供 staging card 首次顯示時同步
                                 const gridCard = grid.querySelector('.av-card-preview:not(.hero-card)');
                                 if (gridCard) {
@@ -829,7 +832,7 @@ export function searchStateSearchFlow() {
 
         // U3: playMiniBurst — 等 Alpine 渲染完成後找新卡片 DOM
         const capturedRequestId = this.requestId;
-        this.$nextTick(() => {
+        afterAlpinePatch(() => { // 208b-T6 mut-s2
             // requestId guard：防止新搜尋後舊 flush 動畫污染
             if (capturedRequestId !== this.requestId) return;
 

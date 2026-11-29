@@ -14,6 +14,7 @@ import { playVideo } from '@/shared/play-video.js';
 import { normalizePillValue, buildPillPredicate } from '@/shared/pill-filter.js';
 import { isDigitsOnlySearch } from '@/shared/digits-only-search.js';
 import { RESOLUTION_TIERS, tierRank } from '@/shared/resolution-tier.js';
+import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-198b-T6：一部作品多版本的純函式（CD-198b-8／9）。牆上每格是「作品」，不是檔案。
 import { normalizeWorkItem, versionsOf, sameWork, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
 // TASK-124a-T2：發售日 pill 浮層狀態機直接呼叫的 T1 六支純函式中的五支
@@ -694,7 +695,7 @@ export function stateVideos() {
             // Step 2: animate
             if (grid && positionMap) {
                 var gen = ++this._animGeneration;
-                this.$nextTick(() => { requestAnimationFrame(() => {
+                afterAlpinePatch(() => { // 208b-T4 mut-s1
                     if (this._animGeneration !== gen) {
                         grid.classList.remove('flip-guard');
                         return;
@@ -706,15 +707,15 @@ export function stateVideos() {
                         window.ShowcaseAnimations?.playEntry?.(grid);
                     }
                     // flip-guard 由 playFlipReorder 的 onComplete 移除
-                }); });
+                });
             } else if (grid) {
                 // capture 失敗 fallback
                 grid.classList.remove('flip-guard');
                 var gen = ++this._animGeneration;
-                this.$nextTick(() => { requestAnimationFrame(() => {
+                afterAlpinePatch(() => { // 208b-T4 mut-s2
                     if (this._animGeneration !== gen) return;
                     window.ShowcaseAnimations?.playEntry?.(grid);
-                }); });
+                });
             }
         },
 
@@ -802,11 +803,11 @@ export function stateVideos() {
             // Grid mode：播放進場動畫
             if (this.mode === 'grid') {
                 var gen = ++this._animGeneration;
-                this.$nextTick(() => { requestAnimationFrame(() => {
+                afterAlpinePatch(() => { // 208b-T4 mut-s3
                     if (this._animGeneration !== gen) return;  // stale
                     var grid = document.querySelector('.showcase-grid');
                     window.ShowcaseAnimations?.playEntry?.(grid);
-                }); });
+                });
             }
         },
 
@@ -825,8 +826,10 @@ export function stateVideos() {
             }
             tableRestorePending = m === 'table' && Number.isFinite(tableScrollLeft);
             this.saveState();  // M2c: 持久化狀態
-            this.$nextTick(() => {
+            afterAlpinePatch(() => { // 208b-T5 mut-s1
                 window.ShowcaseAnimations?.playModeCrossfade?.(oldMode, m);
+            });
+            this.$nextTick(() => {
                 if (m === 'table' && Number.isFinite(tableScrollLeft)) {
                     requestAnimationFrame(() => {
                         const container = this.mode === 'table' && window.document?.querySelector('.table-scroll-container');
