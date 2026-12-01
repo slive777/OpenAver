@@ -231,6 +231,27 @@ def get_local_photo_path(name: str) -> Optional[Path]:
     return max(matches, key=_freshness)
 
 
+def scan_local_photos() -> dict[str, tuple[Path, int, int]]:
+    """單次掃描照片目錄，以時間及檔名選出各姓名最新照片。"""
+    photos = {}
+    try:
+        with os.scandir(GFRIENDS_DIR) as entries:
+            for entry in entries:
+                try:
+                    path = Path(entry.path)
+                    if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".gif"} or not entry.is_file():
+                        continue
+                    st = entry.stat()
+                    previous = photos.get(path.stem)
+                    if previous is None or (st.st_mtime_ns, entry.name) > (previous[1], previous[0].name):
+                        photos[path.stem] = (path, st.st_mtime_ns, st.st_size)
+                except OSError:
+                    logger.warning("actress photo scan entry failed: %s", entry.name, exc_info=True)
+    except FileNotFoundError:
+        return {}
+    return photos
+
+
 def delete_local_photo(name: str) -> bool:
     """
     刪除女優的本地照片（idempotent）。

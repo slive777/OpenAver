@@ -108,7 +108,7 @@ def _alias_name_sets(alias_repo) -> dict:
     return lookup
 
 
-def get_favorite_actress_stats(now=None, *, actress_repo=None, alias_repo=None) -> dict:
+def get_favorite_actress_stats(now=None, *, actress_repo=None, alias_repo=None, favorite_names=None) -> dict:
     """一次掃描算出每位收藏女優的 FavStat(name, video_count, score)（CD-184-3 ②）。
 
     - video_count 與 count_videos_for_actress_names(resolve(name)) 同口徑（rowid 去重）。
@@ -121,7 +121,7 @@ def get_favorite_actress_stats(now=None, *, actress_repo=None, alias_repo=None) 
     alias_repo = alias_repo or AliasRepository()
     pairs = actress_repo.get_video_actress_mtime_pairs()
     lookup = _alias_name_sets(alias_repo)
-    favorites = [a.name for a in actress_repo.get_all()]
+    favorites = favorite_names if favorite_names is not None else [a.name for a in actress_repo.get_all()]
 
     rowid_mtime: dict = {}
     rowids_by_name: dict = {}

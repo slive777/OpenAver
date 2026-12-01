@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from core.atomic_write import atomic_write
 from core.database import get_db_path
@@ -119,3 +119,70 @@ def invalidate(video_path_uri: str) -> None:
 def clear_all() -> None:
     """清空整個縮圖快取目錄（缺目錄 no-op，CD-11）。"""
     shutil.rmtree(_thumb_dir(), ignore_errors=True)
+
+
+_actress_locks: dict = {}
+_actress_locks_guard = threading.Lock()
+
+
+def _actress_digest(name: str) -> str:
+    return hashlib.sha1(name.encode("utf-8")).hexdigest()
+
+
+def _actress_lock(digest: str) -> threading.Lock:
+    with _actress_locks_guard:
+        return _actress_locks.setdefault(digest, threading.Lock())
+
+
+def actress_thumb_file_for(name: str, stamp: str) -> Path:
+    """依姓名及原圖指紋推導女優縮圖路徑。"""
+    digest = _actress_digest(name)
+    return _thumb_dir() / "actress" / digest[:2] / f"{digest}-{stamp}.webp"
+
+
+def generate_actress_thumb(photo_path, dst: Path) -> bool:
+    """轉正並縮小照片，原子寫入 WebP。"""
+    try:
+        with Image.open(photo_path) as src:
+            img = ImageOps.exif_transpose(src).convert("RGB")
+            if img.width > THUMB_WIDTH:
+                img = img.resize((THUMB_WIDTH, max(1, round(img.height * THUMB_WIDTH / img.width))), Image.LANCZOS)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            with atomic_write(dst) as f:
+                img.save(f, "WEBP", quality=THUMB_QUALITY, method=THUMB_METHOD)
+        return True
+    except Exception as exc:
+        logger.warning("actress thumbnail generate failed: photo=%s err=%s", photo_path, exc)
+        return False
+
+
+def _remove_actress_stamps(digest: str, keep: Optional[Path]) -> None:
+    for old in (_thumb_dir() / "actress" / digest[:2]).glob(f"{digest}-*.webp"):
+        if old != keep:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("actress thumbnail cleanup failed: path=%s err=%s", old, exc)
+
+
+def get_or_create_actress_thumb(name: str, photo_path, stamp: str, *, enabled_check=None) -> Optional[Path]:
+    """取得或產生縮圖，並在寫入後確認快取仍啟用。"""
+    digest = _actress_digest(name)
+    with _actress_lock(digest):
+        dst = actress_thumb_file_for(name, stamp)
+        if dst.exists():
+            return dst
+        if not generate_actress_thumb(photo_path, dst):
+            return None
+        _remove_actress_stamps(digest, dst)
+        if enabled_check is not None and not enabled_check():
+            dst.unlink(missing_ok=True)
+            return None
+        return dst
+
+
+def invalidate_actress(name: str) -> None:
+    """刪除指定女優所有縮圖，不建立目錄。"""
+    digest = _actress_digest(name)
+    with _actress_lock(digest):
+        _remove_actress_stamps(digest, None)
