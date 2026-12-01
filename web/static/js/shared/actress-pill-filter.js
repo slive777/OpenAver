@@ -2,11 +2,12 @@
  * actress-pill-filter.js — 女優數值 pill 比對層（116a-T2 / 116b-T1）。
  *
  * 純函式，無 Alpine 依賴。取值走 actress-metric.js（CD-116a-1），
- * 不 import pill-filter.js（CD-116a-3 結構性防誤用）。
+ * 不 import pill-filter.js（CD-116a-3 結構性防誤用）；允許 import pick-tier.js。
  * 116b：四 op if/else 鏈（CD-116b-2），value 不含單位。
  */
 
 import { actressAgeValue, actressHeightValue, actressCupValue } from './actress-metric.js';
+import { matchesPickPill } from './pick-tier.js';
 
 var EXTRACTORS = { age: actressAgeValue, height: actressHeightValue, cup: actressCupValue };
 var FIELD_NAME = { age: 'age', height: 'height', cup: 'cup' };
@@ -30,6 +31,7 @@ export function buildActressPillPredicate(actressPills) {
 }
 
 function _buildOne(pill) {
+    if (pill.dim === 'pick') return function (a) { return matchesPickPill(a, pill); };
     // hasOwnProperty 查表（比照 115 pill-filter.js 的 alias 查表）：裸 EXTRACTORS[dim] 會讓
     // Object.prototype 的 key 漏進來——dim='toString' 取到函式、通過 !extractor 檢查、
     // 最後 predicate 對每一位女優回 true（fail-open，正好與本模組的契約相反）。

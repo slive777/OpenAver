@@ -14,22 +14,85 @@
  * ⇒ 逐欄 `'key' in data` 判斷、不整包 `Object.assign(target, data)`——避免「沒傳的欄位」被
  * 覆蓋成 `undefined`（同 gotchas-frontend G5「`??`/`||` 吞合法值」的精神變體：這裡不是 falsy
  * 陷阱，而是「沒傳」≠「傳了空值」，不可用無條件整包覆蓋）。
+ *
+ * 209a-T3（CD-209a-8）：單寫入點——opts 可選 `{ allActresses, matchedActress,
+ * currentLightboxActress }`；opts 省略時等同舊行為。候選依序為 paginated 命中（Proxy）→
+ * currentLightboxActress（name 相符）→ matchedActress（name 相符）→ allActresses 命中
+ * （raw）；經 `rawOf` 取底層去重，已寫過底層跳過。共享底層只經最高優先 Proxy 寫一次；
+ * 脫鉤淺拷貝（底層不同）各寫一次；paginated 未命中但 allActresses 命中時寫總表。
+ * 新增 `user_rating`（0 合法，用 `in`）、`photo_thumb_url` 衍生（僅在 `'photo_url' in data`
+ * 且 target 原有該 key 為 truthy 時設定）。
  */
 
 /**
  * @param {Array<{name: string}>} paginatedActresses 承重陣列（reactive，state-actress.js:17/272）
  * @param {string} name by-name 定位（await 前捕獲值，不可用當下 currentLightboxActress，防中途切走寫錯人）
- * @param {{photo_url?: string, photo_source?: string, auto_focal?: string, crop_mode?: string}|null|undefined} data
+ * @param {{photo_url?: string, photo_source?: string, auto_focal?: string, crop_mode?: string, user_rating?: number, photo_thumb_url?: string|null}|null|undefined} data
+ * @param {{allActresses?: Array<{name: string}>, matchedActress?: {name: string}|null, currentLightboxActress?: {name: string}|null}} [opts]
  */
-export function syncActressFields(paginatedActresses, name, data) {
+export function syncActressFields(paginatedActresses, name, data, opts) {
     if (!data) return;
-    const idx = paginatedActresses.findIndex((a) => a.name === name);
-    if (idx < 0) return;   // 女優已從陣列移除（篩選/刪除）→ 靜默 return，無牆格可更新
-    const target = paginatedActresses[idx];
-    if ('photo_url' in data) target.photo_url = data.photo_url;
-    // 換照片時舊特寫小圖就是舊照片的臉，一併清掉
-    if ('photo_url' in data) target.avatar_url = '';
-    if ('photo_source' in data) target.photo_source = data.photo_source;
-    if ('auto_focal' in data) target.auto_focal = data.auto_focal;
-    if ('crop_mode' in data) target.crop_mode = data.crop_mode;
+    function rawOf(o) {
+        if (typeof window === 'undefined') return o;
+        if (window.Alpine && typeof window.Alpine.raw === 'function') return window.Alpine.raw(o);
+        return o;
+        }
+    function findByName(list) {
+        if (!Array.isArray(list)) return undefined;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].name === name) return list[i];
+            }
+        return undefined;
+        }
+    function writeOne(target) {
+        if ('photo_url' in data) target.photo_url = data.photo_url;
+        // 換照片時舊特寫小圖就是舊照片的臉，一併清掉
+        if ('photo_url' in data) target.avatar_url = '';
+        if ('photo_source' in data) target.photo_source = data.photo_source;
+        if ('auto_focal' in data) target.auto_focal = data.auto_focal;
+        if ('crop_mode' in data) target.crop_mode = data.crop_mode;
+        if ('user_rating' in data) target.user_rating = data.user_rating;
+        if ('photo_url' in data && target.photo_thumb_url) {
+            if (data.photo_url && data.photo_url.indexOf('/api/actresses/photo/') === 0 && data.photo_url.indexOf('?v=') >= 0) {
+                target.photo_thumb_url = _thumbUrlFromPhotoUrl(data.photo_url);
+                } else {
+                target.photo_thumb_url = null;
+                }
+            }
+        if ('photo_url' in data) {
+            if ('_photoError' in target) target._photoError = false;
+            if ('_photoLoaded' in target) target._photoLoaded = false;
+            }
+        }
+    if (opts === undefined || opts === null) {
+        const idx = paginatedActresses.findIndex((a) => a.name === name);
+        if (idx < 0) return;   // 女優已從陣列移除（篩選/刪除）→ 靜默 return，無牆格可更新
+        writeOne(paginatedActresses[idx]);
+        return;
+        }
+    var paginatedHit = findByName(paginatedActresses);
+    var lightboxHit = (opts.currentLightboxActress && opts.currentLightboxActress.name === name) ? opts.currentLightboxActress : undefined;
+    var matchedHit = (opts.matchedActress && opts.matchedActress.name === name) ? opts.matchedActress : undefined;
+    var allHit = findByName(opts.allActresses);
+    const candidates = [paginatedHit, lightboxHit, matchedHit, allHit];
+    var writtenRaws = [];
+    var wroteAny = false;
+    for (var ci = 0; ci < candidates.length; ci++) {
+        var cand = candidates[ci];
+        if (cand === undefined || cand === null) continue;
+        var raw = rawOf(cand);
+        var seen = false;
+        for (var wi = 0; wi < writtenRaws.length; wi++) {
+            if (writtenRaws[wi] === raw) { seen = true; break; }
+            }
+        if (seen) continue;
+        writtenRaws.push(raw);
+        writeOne(cand);
+        wroteAny = true;
+        }
+    if (!wroteAny) return;
+}
+
+export function _thumbUrlFromPhotoUrl(photoUrl) {
+    return String(photoUrl).replace('/api/actresses/photo/', '/api/actresses/thumb/');
 }

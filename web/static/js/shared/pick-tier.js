@@ -35,3 +35,24 @@ export function matchesPickPill(video, pill) {
     if (op === '=') return have === need;
     return op === '<=' ? have <= need : have >= need;
 }
+
+export function buildPickTierList(t) {
+    return [
+        { value: '3', tier: 'gold', label: t('showcase.pick.tier.gold') },
+        { value: '2', tier: 'silver', label: t('showcase.pick.tier.silver') },
+        { value: '1', tier: 'bronze', label: t('showcase.pick.tier.bronze') },
+    ];
+}
+
+export function formatPickPillText(pill, t) {
+    var op = pill.op === undefined ? '>=' : pill.op;
+    var list = buildPickTierList(t);
+    var tier = null;
+    for (var i = 0; i < list.length; i++) {
+        if (list[i].value === pill.value) tier = list[i];
+    }
+    if (tier === null) return t('showcase.pick.chip_label');
+    if (op === '>=' && pill.value === '1') return t('showcase.pick.chip_label');
+    var symbol = op === '<=' ? '≤' : op === '>=' ? '≥' : '=';
+    return t('showcase.pick.chip_tier', { op: symbol, tier: tier.label });
+}
