@@ -386,6 +386,7 @@
     .lightbox-content:has(> .lbx-actress-branch) { max-height: 94vh; max-height: 94dvh; padding: 1rem 1.25rem .75rem; gap: .5rem; }
     .lightbox-content:has(> .lbx-actress-branch) .lightbox-cover { min-height: 0; }
     .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame { min-width: min(15rem, 80vw); max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { display: block; margin-inline: auto; }
     .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { height: auto; max-height: 44vh; max-height: 44dvh; width: auto; max-width: 100%; }
     .lightbox-content:has(> .lbx-actress-branch) .actress-lb-cover-placeholder { min-height: 0; height: 36dvh; }
     .lightbox-content:has(> .lbx-actress-branch) .lbx-ap-meta { min-height: 0; overflow-y: auto; }
