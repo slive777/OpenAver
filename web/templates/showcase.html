@@ -130,7 +130,7 @@
                         <span class="filter-pill-list" role="list" x-show="actressPills.length">
                             <template x-for="pill in actressPills" :key="pill.dim">
                                 <span class="filter-pill" role="listitem"
-                                      :class="{ 'is-editing': _pillEditor && _pillEditor.dim === pill.dim }"
+                                      :class="{ 'is-editing': (_pillEditor && _pillEditor.dim === pill.dim) || (!!_actressPickEditor && pill.dim === 'pick') }"
                                       :title="t('showcase.pill.dim_label.' + pill.dim)">
                                     <!-- 116b-T3: 桌機（≥481px）可點開浮層編輯；手機（≤480px）純文字不可點
                                          （spec §5.7，CD-116b-8）。兩個 <template x-if> 換元素型別
@@ -139,9 +139,14 @@
                                          .is-editing 掛在外層 .filter-pill（CD-116b-12b 逐字）——浮層錨在整條
                                          搜尋列下方、不黏著被編輯的那一枚，整枚 pill 的 accent 邊框才是
                                          CD-116b-4 要求的那個「是哪一枚」訊號，文字 tint 太弱。 -->
-                                    <template x-if="_pillPopoverEnabled">
+                                    <template x-if="pill.dim !== 'pick' && _pillPopoverEnabled">
                                         <button type="button" class="filter-pill-value"
                                                 @click.stop="_togglePillEditor(pill)"
+                                                x-text="_actressPillDisplayText(pill)"></button>
+                                    </template>
+                                    <template x-if="pill.dim === 'pick' && _pillPopoverEnabled">
+                                        <button type="button" class="filter-pill-value"
+                                                @click.stop="_toggleActressPickEditor(pill)"
                                                 x-text="_actressPillDisplayText(pill)"></button>
                                     </template>
                                     <template x-if="!_pillPopoverEnabled">
@@ -347,6 +352,34 @@
                         </div>
                     </div>
 
+                    <div class="pill-editor-popover"
+                         x-show="_actressPickEditor && showFavoriteActresses && _pillPopoverEnabled"
+                         x-cloak
+                         x-transition.opacity.duration.150ms
+                         x-trap="!!_actressPickEditor"
+                         @click.outside="_actressPickEditor && _cancelActressPickEditor()"
+                         @click.stop
+                         role="dialog"
+                         aria-modal="false"
+                         aria-labelledby="actress-pick-editor-title">
+                        <div class="pill-editor-title" id="actress-pick-editor-title" x-text="t('showcase.pill.dim_label.pick')"></div>
+
+                        <div class="pill-editor-modes">
+                            <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.op === '=' }"
+                                    @click="_applyActressPickOp('=')" :aria-label="t('showcase.pill.op.eq')">=</button>
+                            <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.op === '<=' }"
+                                    @click="_applyActressPickOp('<=')" :aria-label="t('showcase.pill.op.lte')">≤</button>
+                            <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.op === '>=' }"
+                                    @click="_applyActressPickOp('>=')" :aria-label="t('showcase.pill.op.gte')">≥</button>
+                        </div>
+                        <div class="pill-editor-modes pill-editor-modes--tiers">
+                            <template x-for="tier in actressPickTierList()" :key="tier.value">
+                                <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.value === tier.value }"
+                                        @click="_applyActressPickTier(tier.value)" x-text="tier.label"></button>
+                            </template>
+                        </div>
+                    </div>
+
                     <div class="search-actions-right">
                         <!-- 44b: heart icon (precise match) -->
                         <button class="btn-icon"
@@ -484,10 +517,15 @@
                         <button class="btn-icon"
                                 @click="actressSortOpen = !actressSortOpen"
                                 :title="t('showcase.toolbar.sort_prefix') + ': ' + actressSort"
-                                :class="{ 'active': actressSortOpen }">
+                                :class="{ 'active': actressSortOpen || _hasActressPickPill() }">
                             <i class="bi bi-funnel"></i>
                         </button>
                         <div class="toolbar-dropdown" x-show="actressSortOpen" x-transition.opacity.duration.150ms @click.stop>
+                            <a href="#" class="dropdown-item dropdown-item-pick" :class="{ 'is-checked': _hasActressPickPill() }" @click.prevent="toggleActressPickPill(); actressSortOpen = false">
+                                <i class="bi bi-star-fill"></i> {{ t('showcase.filter.pick_only') }}
+                                <i class="bi bi-check2 dropdown-item-pick-check" x-show="_hasActressPickPill()"></i>
+                            </a>
+                            <div class="dropdown-divider"></div>
                             <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'recent' }"
                                @click.prevent="actressSort = 'recent'; onActressSortChange(); actressSortOpen = false">
                                 <i class="bi bi-clock-history"></i> {{ t('showcase.sort.actress.recent') }}</a>
@@ -508,7 +546,7 @@
                                 <i class="bi bi-arrow-up"></i> {{ t('showcase.sort.actress.height') }}</a>
                             <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'cup' }"
                                @click.prevent="actressSort = 'cup'; onActressSortChange(); actressSortOpen = false">
-                                <i class="bi bi-star"></i> {{ t('showcase.sort.actress.cup') }}</a>
+                                <i class="bi bi-rulers"></i> {{ t('showcase.sort.actress.cup') }}</a>
                         </div>
                     </div>
                     <!-- 升降序 toggle -->

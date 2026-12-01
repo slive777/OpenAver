@@ -5686,6 +5686,19 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: [/<template x-if="pill\.dim === 'pick' && _pillPopoverEnabled">\s*<button type="button" class="filter-pill-value"\s*@click\.stop="_togglePickEditor\(pill\)"/, /<template x-if="!\(\(pill\.dim === 'release' \|\| pill\.dim === 'resolution' \|\| pill\.dim === 'pick'\) && _pillPopoverEnabled\)">/],
     note: '[lint-guard:201-T6b-chip] 精選 chip 分流缺失時，使用者在桌機點擊無反應或看到重複 chip。' },
+  { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag',
+    tagPattern: /<div\b(?=[^>]*(?<![\w:-])aria-labelledby="actress-pick-editor-title")[^>]*>/,
+    required: [/(?<![\w:-])x-show="_actressPickEditor && showFavoriteActresses && _pillPopoverEnabled"/, /(?<![\w:-])x-trap="!!_actressPickEditor"/, /(?<![\w:-])@click\.outside="_actressPickEditor && _cancelActressPickEditor\(\)"/],
+    forbidden: ['x-trap.inert'],
+    note: '[lint-guard:209a-T8-popover] 女優精選浮層缺少顯示條件、焦點限制或取消時會殘留或無法關閉。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string',
+    scope: { anchor: /@click\.outside="actressSortOpen = false"/, window: 3855 },
+    pattern: ['@click.prevent="toggleActressPickPill(); actressSortOpen = false"', "'is-checked': _hasActressPickPill()", "'active': actressSortOpen || _hasActressPickPill()", '<i class="bi bi-rulers"></i>'],
+    note: '[lint-guard:209a-T8-funnel] 女優精選漏斗缺失會讓使用者無法篩選或辨認狀態。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string',
+    scope: { anchor: /class="filter-pill-group actress-filter-pill-group"/, window: 2128 },
+    pattern: [/<template x-if="pill\.dim === 'pick' && _pillPopoverEnabled">\s*<button type="button" class="filter-pill-value"\s*@click\.stop="_toggleActressPickEditor\(pill\)"/, /<template x-if="pill\.dim !== 'pick' && _pillPopoverEnabled">/],
+    note: '[lint-guard:209a-T8-chip] 使用者在寬螢幕點女優精選 chip 沒反應。' },
   // ==== [123-T5] CD-123-13：三個唯讀表面 + 燈箱既有插入點的粗顆粒守衛（AC-4/5/6） ====
   // [Codex review BLOCKER 修正] 前一版把 anchor 錨在「自己要驗的那段字面」上
   // （/<span class="pick-star-mark...[\s\S]{0,300}class="av-num"/ 這類）。anchor.exec()

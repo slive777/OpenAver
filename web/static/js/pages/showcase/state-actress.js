@@ -1,3 +1,4 @@
+import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
  * state-actress.js — Showcase ESM（54b-T1b）
  *
@@ -576,7 +577,52 @@ export function stateActress() {
             this.actressPills = next;
             // CD-116b-8b：移除的正是編輯中 dim → teardown 草稿
             if (this._pillEditor && this._pillEditor.dim === dim) this._pillEditor = null;
+            if (dim === 'pick') this._actressPickEditor = null;
             this.applyActressFilterAndSort();
+        },
+
+        _hasActressPickPill() {
+            return this.actressPills.some(p => p.dim === 'pick');
+        },
+
+        toggleActressPickPill() {
+            var picks = this.actressPills.filter(p => p.dim === 'pick');
+            if (picks.length) {
+                picks.forEach(p => this.removeActressPill('pick', p.value));
+            } else {
+                this._setActressPickPill({ value: '1' });   // [T8-default]
+            }
+        },
+
+        _setActressPickPill(pill) {
+            this._setActressPill({ dim: 'pick', op: pill.op, value: pill.value, value2: null });
+        },
+
+        _toggleActressPickEditor(pill) {
+            if (!this._pillPopoverEnabled) return;   // [T8-gate]
+            this._pillEditor = null;
+            if (this._actressPickEditor) { this._actressPickEditor = null; return; }
+            this._actressPickEditor = { op: pill.op ?? '>=', value: pill.value };
+        },
+
+        _applyActressPickOp(op) {
+            if (!this._actressPickEditor) return;
+            this._setActressPickPill({ op: op, value: this._actressPickEditor.value });
+            this._actressPickEditor = null;
+        },
+
+        _applyActressPickTier(value) {
+            if (!this._actressPickEditor) return;
+            this._setActressPickPill({ op: this._actressPickEditor.op, value: value });
+            this._actressPickEditor = null;
+        },
+
+        _cancelActressPickEditor() {
+            this._actressPickEditor = null;
+        },
+
+        actressPickTierList() {
+            return buildPickTierList(function (k, p) { return window.t(k, p); });
         },
 
         // ── TASK-116b-T2：浮層狀態機（無 markup；CD-116b-5 / CD-116b-3 / CD-116b-8）──
@@ -609,6 +655,7 @@ export function stateActress() {
         // 第二層防禦（比照 _onActressMetadataClick）：markup 會擋手機按鈕，狀態層也要提早 return
         _togglePillEditor(pill) {
             if (!this._pillPopoverEnabled) return;
+            this._actressPickEditor = null;
             if (this._pillEditor && this._pillEditor.dim === pill.dim) {
                 this._pillEditor = null;
                 return;
@@ -935,6 +982,7 @@ export function stateActress() {
 
         // TASK-116b-T1: 女優 pill 顯示文字（CD-116b-11）——op 切換符號、單位由顯示層補回
         _actressPillDisplayText(pill) {
+            if (pill.dim === 'pick') return formatPickPillText(pill, function (k, p) { return window.t(k, p); });
             var unit = pill.dim === 'age'
                 ? window.t('search.unit.age')
                 : pill.dim === 'cup'

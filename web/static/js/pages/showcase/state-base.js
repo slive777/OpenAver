@@ -347,6 +347,8 @@ export function stateBase() {
         _resolutionEditor: null,
         // TASK-201-T6a：精選 pill 浮層獨立 slot（null 或 { op, value }；三個 slot 至多一個非 null）。
         _pickEditor: null,
+        // 女優精選等級浮層草稿
+        _actressPickEditor: null,
         _pillPopoverEnabled: (typeof window.matchMedia === 'function')
             ? !window.matchMedia('(max-width: 480px)').matches
             : (window.innerWidth > 480),

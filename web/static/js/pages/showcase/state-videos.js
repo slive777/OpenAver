@@ -1,3 +1,4 @@
+import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
  * state-videos.js — Showcase ESM（54b-T1b）
  *
@@ -541,26 +542,18 @@ export function stateVideos() {
 
         // 顯示文字：無 op（＝>=）且 value '1' 沿用「★精選」；其餘顯示 ★精選 {op}{tier}。
         pickPillText(pill) {
-            var op = pill.op === undefined ? '>=' : pill.op;
-            var tier = this.pickTierList().find(function (t) { return t.value === pill.value; });
-            if (tier === undefined) return window.t('showcase.pick.chip_label');
-            if (op === '>=' && pill.value === '1') return window.t('showcase.pick.chip_label');
-            var symbol = op === '<=' ? '≤' : op === '>=' ? '≥' : '=';
-            return window.t('showcase.pick.chip_tier', { op: symbol, tier: tier.label });
+            return formatPickPillText(pill, function (k, p) { return window.t(k, p); });
         },
 
         // T6b 模板消費：順序固定金→銀→銅。
         pickTierList() {
-            return [
-                { value: '3', tier: 'gold', label: window.t('showcase.pick.tier.gold') },
-                { value: '2', tier: 'silver', label: window.t('showcase.pick.tier.silver') },
-                { value: '1', tier: 'bronze', label: window.t('showcase.pick.tier.bronze') },
-            ];
+            return buildPickTierList(function (k, p) { return window.t(k, p); });
         },
 
         // 跨切面 teardown 唯一實作（四個呼叫點：state-base.js 斷點 handler ×2、
-        // toggleActressMode()、hero 橋接、clearAllFilters()）。無條件覆寫四個 slot（_pillEditor／_releaseEditor／_resolutionEditor／_pickEditor），冪等。
+        // toggleActressMode()、hero 橋接、clearAllFilters()）。無條件覆寫五個浮層 slot，冪等。
         _teardownPillEditors() {
+            this._actressPickEditor = null;   // [T8-teardown]
             this._pillEditor = null;
             this._releaseEditor = null;
             this._resolutionEditor = null;
