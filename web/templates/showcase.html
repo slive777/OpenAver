@@ -1009,7 +1009,7 @@
                 <!-- 56c-T3fix: Magic 按鈕（與 .lightbox-close 鏡射對稱，video mode only）
                      56c-T4: 直接呼叫 openSimilarMode()——sparkle burst 已搬至 state-similar openSimilarMode 流程內部統一管理 -->
                 <button class="lightbox-similar-btn"
-                        x-show="currentLightboxVideo && !currentLightboxActress && !showFavoriteActresses && !_maskVisible"
+                        x-show="currentLightboxVideo && !currentLightboxActress && !_maskVisible"
                         @click="openSimilarMode()"
                         :aria-label="t('similar_mode.button_aria_label')">
                     <i class="bi bi-magic" aria-hidden="true"></i>
@@ -1364,7 +1364,6 @@
 
                             <!-- 56c-T3fix: Sparkle burst overlay（10 顆四角星，ring 分佈在封面區） -->
                             <div class="sparkle-burst"
-                                 x-show="!showFavoriteActresses"
                                  aria-hidden="true">
                                 <svg class="sparkle-star" data-sparkle-size="lg" style="--cx: 22%; --cy: 14%;" viewBox="-12 -12 24 24"><polygon points="0,-10 2,-2 10,0 2,2 0,10 -2,2 -10,0 -2,-2"/></svg>
                                 <svg class="sparkle-star" data-sparkle-size="lg" style="--cx: 64%; --cy: 28%;" viewBox="-12 -12 24 24"><polygon points="0,-10 2,-2 10,0 2,2 0,10 -2,2 -10,0 -2,-2"/></svg>

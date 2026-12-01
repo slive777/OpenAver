@@ -589,7 +589,7 @@ const RULES = [
     ['state-actress.js', /if \(this\.lightboxOpen && this\.actressLightboxIndex !== globalIdx\) \{/],
     ['state-lightbox.js', /openHeroCardLightbox\(\)\s*\{/],
   ].map(([file, anchor]) => ({ file: `web/static/js/pages/showcase/${file}`, kind: 'required-string', pattern: /(?<![\w:-])this\._navBlockedByFocalEdit\?\.\(\)/, scope: { anchor, braceBalanced: true }, stripLineComments: true, note: '[lint-guard:200a-T4-nav-guard]' })),
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: /&& !showFavoriteActresses && !_maskVisible"/, scope: { anchor: /<button class="lightbox-similar-btn"/, window: 200 }, stripLineComments: true, note: '[lint-guard:200a-T4-wand-hidden]' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: /&& !currentLightboxActress && !_maskVisible"/, scope: { anchor: /<button class="lightbox-similar-btn"/, window: 200 }, stripLineComments: true, note: '[lint-guard:200a-T4-wand-hidden]' },
   { file: 'web/static/js/pages/showcase/state-lightbox-mask.js', kind: 'required-string',
     pattern: ['focalSaveToast(data.poster)', 'this.showToast(window.t(toast.key), toast.type)'],
     scope: { anchor: /async\s+confirmMask\s*\(\s*\)\s*\{/, braceBalanced: true }, stripLineComments: true,

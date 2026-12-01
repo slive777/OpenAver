@@ -228,6 +228,7 @@ export function stateActress() {
             this.currentLightboxActress = (idx >= 0 && idx < _filteredActresses.length)
                 ? _filteredActresses[idx] : null;
             this.currentLightboxVideo = null;    // 互斥：清除影片
+            this.similarExitVideo = null;   // [T7b-actress-cleanse]
             this._actressChipsExpanded = { aliases: false, info: false };
             this.lbxApRebuild?.();               // 199b-T5：賦值之後重建（來源在顯示時判，這裡不看來源）
             this._refreshActressPhotoLoaded();   // §B-2b：切換/開啟女優皆走此函式，唯一呼叫點

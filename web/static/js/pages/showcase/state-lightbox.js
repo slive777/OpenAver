@@ -492,6 +492,15 @@ export function stateLightbox() {
                 self.lightboxCloseTimer = null;
             });
 
+            var switchingActressWall = this.showFavoriteActresses && !this.currentLightboxActress;
+            if (switchingActressWall) {
+                this._teardownPillEditors();
+                this.similarExitVideo = null;
+                this.actressLightboxSource = null;
+                window.scrollTo(0, 0);
+                this.showFavoriteActresses = false;   // [T7b-meta-switch]
+            }
+            var pillsBefore = this.pills;
             // TASK-124a-T2（CD-124a-6）：release 維度改走發售日入口 adapter，不經 addPill
             // （addPill 的正規化/去重路徑不適用 release 的 op/value2 結構）。
             if (dim === 'release') {
@@ -500,6 +509,9 @@ export function stateLightbox() {
                 this._setResolutionPillFromTier(value);   // 198a-T4：等級膠囊，同樣不經 addPill
             } else {
                 this.addPill(dim, value);
+            }
+            if (switchingActressWall) {
+                if (this.pills === pillsBefore) { this.saveState(); this._reconcileHeroCard(); }   // [T7b-meta-dup]
             }
         },
 

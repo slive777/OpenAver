@@ -17,6 +17,15 @@ try {
 const { stateLightboxPicker } = await import('../state-lightbox-picker.js');
 const { stateLightboxMask } = await import('../state-lightbox-mask.js');
 const { stateActress } = await import('../state-actress.js');
+const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+let stateVideos;
+try {
+    globalThis.window = {};
+    ({ stateVideos } = await import('../state-videos.js'));
+} finally {
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else delete globalThis.window;
+}
 const { stateLightboxAp } = await import('../state-lightbox-ap.js');
 const {
     _videos, _setVideos, _setVideosReady, _filteredVideos, _setFilteredVideos,
@@ -341,4 +350,62 @@ test('[T7a-close-to-wall] 跳進的影片燈箱關閉直接回女優牆、不飛
     assert.equal(c.lightboxOpen, false, 'Esc 走影片分支直接關');
     assert.equal(ghostCalls.length, 0, 'Esc 關閉也不飛');
     assert.equal(c.showFavoriteActresses, true);
+}));
+
+function setupT7b(c, video, pills = []) {
+    Object.assign(c, stateVideos(), {
+        showFavoriteActresses: true, currentLightboxActress: null, actressLightboxIndex: -1,
+        currentLightboxVideo: video, similarExitVideo: video, actressLightboxSource: 'grid',
+        lightboxOpen: true, pills, search: '', saveCalls: 0, heroCalls: 0,
+        _teardownPillEditors() {}, saveState() { this.saveCalls++; },
+        _animateFilter() { this.saveState(); }, _reconcileHeroCard() { this.heroCalls++; },
+    });
+}
+
+test('[T7b-meta-switch] 標籤切換影片牆', () => withHarness(({ c, videos }) => {
+    setupT7b(c, videos.vDefault);
+    const scrollFlags = [];
+    window.scrollTo = (x, y) => { assert.deepEqual([x, y], [0, 0]); scrollFlags.push(c.showFavoriteActresses); };
+    c.searchFromMetadata('NTR', 'tag');
+    assert.equal(c.showFavoriteActresses, false);
+    assert.equal(c.lightboxOpen, false);
+    assert.equal(c.similarExitVideo, null);
+    assert.equal(c.actressLightboxSource, null);
+    assert.ok(c.pills.some(p => p.dim === 'tag' && p.value === 'NTR'));
+    assert.deepEqual(scrollFlags, [true]);
+    console.log('[T7b-meta-switch] showFavoriteActresses=false, pill=tag, scroll flag=true');
+    setupT7b(c, videos.vDefault);
+    c.showFavoriteActresses = false;
+    scrollFlags.length = 0;
+    c.searchFromMetadata('NTR', 'tag');
+    assert.equal(scrollFlags.length, 0);
+}));
+
+test('[T7b-meta-dup-pill] 已有標籤仍儲存模式', () => withHarness(({ c, videos }) => {
+    setupT7b(c, videos.vDefault, [{ dim: 'tag', value: 'NTR' }]);
+    window.scrollTo = () => {};
+    c.searchFromMetadata('NTR', 'tag');
+    assert.equal(c.showFavoriteActresses, false);
+    assert.equal(c.saveCalls, 1);
+    assert.equal(c.heroCalls, 1);
+    console.log('[T7b-meta-dup-pill] saveCalls=1, heroCalls=1');
+    setupT7b(c, videos.vDefault);
+    c.searchFromMetadata('NTR', 'tag');
+    assert.equal(c.heroCalls, 1);
+}));
+
+test('[T7b-clickthrough] 暗幕外女優卡關閉時飛回', () => withHarness(({ c, videos, ghostCalls }) => {
+    const query = document.querySelector.bind(document);
+    document.querySelector = (selector) => selector === '[data-flip-id="actress:B"]' ? { id: 'B' } : query(selector);
+    c.getCurrentFilteredActressIndex = (index) => index;
+    for (const index of [0, 1]) {
+        setupT7b(c, videos.vDefault);
+        ghostCalls.length = 0;
+        c.openActressLightbox(index);
+        assert.equal(c.currentLightboxActress, _filteredActresses[index]);
+        assert.equal(c.similarExitVideo, null);
+        assert.equal(c.currentLightboxVideo, null);
+        c.closeLightbox();
+        assert.equal(ghostCalls.length, 1);
+    }
 }));
