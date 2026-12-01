@@ -391,6 +391,9 @@
 }
 
 @media (max-width: 768px) and (max-height: 719px) {
+    /* 預覽鈕保留原尺寸，並與右上角關閉鈕留出距離。 */
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame { min-width: min(15rem, 80vw); max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { display: block; margin-inline: auto; }
     .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { height: auto; max-height: 36vh; max-height: 36dvh; width: auto; max-width: 100%; }
     .lightbox-content:has(> .lbx-actress-branch) .actress-lb-cover-placeholder { height: 28dvh; min-height: 0; }
 }

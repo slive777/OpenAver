@@ -327,7 +327,9 @@ test('test_strip_reveal_wiring_targets_and_counts', async () => {
         const c = makeComponent({ $nextTick(fn) { fn(); }, lightboxOpen: true, _lightboxAnimating: false, actressLightboxSource: 'grid', currentLightboxActress: { name: 'A' } });
         c._refreshActressDerived();
         calls.length = 0;
+        strip.scrollLeft = 200;
         c.lbxApNext();
+        assert.equal(strip.scrollLeft, 0);
         assert.equal(calls.length, 1, '前置：下一批呼叫動畫一次');
         assert.equal(c.lbxApStart, 6);
         assert.deepEqual(c.lbxApBatch, videos.slice(6, 12));

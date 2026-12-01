@@ -193,6 +193,12 @@ export function stateLightboxAp() {
             const next = nextBatchStart(this.lbxApStart, LBX_AP_BATCH_SIZE, this.lbxApTotal);
             this.lbxApStart = next;
             this.lbxApBatch = items.slice(next, next + LBX_AP_BATCH_SIZE);
+            const generation = this._lightboxGeneration;
+            this.$nextTick(() => {
+                if (this._lightboxGeneration !== generation) return;
+                const strip = document.querySelector('.showcase-lightbox .lbx-ap-strip');
+                if (strip) strip.scrollLeft = 0;
+            });
             this.lbxApReveal('next');
         },
 
