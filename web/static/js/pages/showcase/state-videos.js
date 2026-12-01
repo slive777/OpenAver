@@ -247,6 +247,22 @@ export function stateVideos() {
             if (dim === 'pick' && this._pickEditor) this._pickEditor = null;
         },
 
+        sortLabel() {
+            var labels = {
+                date: window.t('showcase.sort.date'),
+                num: window.t('showcase.sort.num'),
+                title: window.t('showcase.sort.title'),
+                actor: window.t('showcase.sort.actor'),
+                maker: window.t('showcase.sort.maker'),
+                size: window.t('showcase.sort.size'),
+                mdate: window.t('showcase.sort.mdate'),
+                random: window.t('showcase.sort.random'),
+            };
+            if (this.sort == null) return '';
+            var label = labels[this.sort];
+            return label === undefined ? '' : label;
+        },
+
         // TASK-123-T6：「只看精選」漏斗選單項 ＋ pill chip 的一組讀寫入口（CD-123-9：
         // addPill()/removePill() 本體一行都不改，togglePickPill() 完全複用它們既有的（195d 起 addPill 多一行白名單清文字；pick 不在白名單，行為不變）
         // _animateFilter()/_reconcileHeroCard()/持久化副作用鏈）。
@@ -581,11 +597,7 @@ export function stateVideos() {
             if (this.showFavoriteActresses) {
                 this.actressSearch = '';
                 this.actressPills = [];
-                this.actressPage = 1;
-                this.applyActressFilterAndSort(); // 對應 onActressSearchChange() 的行為，不經 _animateFilter
-                // ⚠ 影片牆那條的 saveState() 埋在 _animateFilter() 裡（state-videos.js:517）；
-                // 本分支不走 _animateFilter，必須顯式補一次，否則「按 ✕ 清掉、重整又跑回來」。
-                this.saveState();
+                this._animateActressFilter();
                 // ⚠ 不呼叫 _reconcileHeroCard()：它只判斷 pill／文字、不判斷 showFavoriteActresses
                 //   （見本檔 :376-391 的明文不變式），在女優牆呼叫會拿影片牆還留著的 pill
                 //   算出一張不該出現的資料卡。
@@ -725,16 +737,7 @@ export function stateVideos() {
 
             // Step 0: capture（僅 grid mode，且僅影片模式）
             //
-            // 115-T7 review：`showFavoriteActresses` 為真時**一律不碰 DOM 動畫**。
-            // 本函式是「影片側篩選」的動畫，而 `captureFlipState()` 只認得 `.av-card-preview`；
-            // 餵它一面 `.actress-card` 會回 null → 掉進下面的 capture-failed fallback →
-            // 對整面女優牆重播一次 playEntry 入場動畫。使用者看到的是：在女優模式按清除，
-            // 每張女優卡無故閃一下（淡出↓20px 再淡回），而既有的 onActressSearchChange()
-            // 那條路本來就是零動畫。
-            //
-            // 修在這裡而不是在 clearAllFilters() 加旗標：這是「任何呼叫端在女優模式下走到
-            // _animateFilter 都會中」的類別問題，不是單一呼叫點的問題。onSearchChange() /
-            // searchFromMetadata() 兩條既有路徑只在影片模式可達，故行為逐位元組不變。
+            // 影片與女優篩選各自處理動畫；此 helper 只處理影片牆。
             if (this.mode === 'grid' && !this.showFavoriteActresses) {
                 grid = this._getActiveGrid();
                 if (grid) {

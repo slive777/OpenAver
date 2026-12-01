@@ -609,7 +609,8 @@ body.sidebar-collapsed .showcase-footer {
  * 否則 auto 在「標題已 flex-grow」時雖多半算成 0，但與 gap 的交互不直觀，且
  * 若日後標題 flex 被改掉會突然吞掉兩鈕之間的全部剩餘空間。 */
 .actress-lightbox-meta .actress-lb-header .lb-delete-btn {
-    margin-left: 12px;
+    margin-left: 0;
+    margin-right: 4px;
     flex-shrink: 0;
 }
 .actress-lightbox-meta .lb-name-en { font-size: 0.9em; opacity: 0.7; }
@@ -1073,10 +1074,8 @@ body.sidebar-collapsed .showcase-footer {
     cursor: pointer;
 }
 
-/* TASK-138-T4（CD-D1）：hero 卡標籤補白列強制獨占一行——.actress-card-info 是
-   flex-wrap 容器（:2564），不加這條會跟既有 age/height/cup/bwh 幾個 <span> 擠同一行。
-   scope 限定 .hero-card，不影響女優牆 .actress-card（Non-Goal，spec 缺口 D）。 */
-.hero-card .card-info.actress-card-info > .info-tags {
+/* 女優卡的標籤列獨占一行，避免與基本資料擠在一起。 */
+.card-info.actress-card-info > .info-tags {
     flex-basis: 100%;
 }
 

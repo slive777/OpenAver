@@ -84,18 +84,25 @@
 
 .actress-card {
     background: var(--bg-card);
+    border: 1px solid var(--border-light);
     border-radius: var(--fluent-radius-xl);
     box-shadow: var(--fluent-shadow-2);
     overflow: hidden;
     cursor: pointer;
     transition: transform var(--fluent-duration-fast) var(--fluent-ease-standard),
-                box-shadow var(--fluent-duration-fast) var(--fluent-ease-standard);
+                box-shadow var(--fluent-duration-fast) var(--fluent-ease-standard),
+                border-color var(--fluent-duration-fast) var(--fluent-ease-standard);
 }
 
 .actress-card:hover {
-    transform: translateY(-4px) scale(1.02);
+    transform: translateY(-4px) scale(1.01);
     box-shadow: var(--fluent-shadow-8);
+    border-color: var(--accent);
 }
+
+/* 209b-T1 flip-guard：排序／翻頁位移中游標掠過不再抖（只擋 hover 搶 transform，FLIP 由 T3 處理）。 */
+.actress-grid.flip-guard .actress-card { transition: box-shadow var(--fluent-duration-fast) var(--fluent-ease-standard), border-color var(--fluent-duration-fast) var(--fluent-ease-standard) !important; }
+.actress-grid.flip-guard .actress-card:hover { transform: none !important; box-shadow: none !important; }
 
 /* C21: GSAP cascade 進場期間關掉 CSS transition + 阻擋 hover 搶 transform */
 .actress-card.gsap-animating {
@@ -144,14 +151,12 @@
 /* Actress card hover overlay (44c-T7) */
 .actress-card-overlay {
     position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    inset: 0;
     display: flex;
     justify-content: center;
     align-items: flex-end;
     padding-bottom: 12px;
-    background: linear-gradient(to top, var(--overlay-gradient) 0%, rgba(0,0,0,0.2) 60%, transparent 100%); /* mid-stop optical fade */
+    background: linear-gradient(to top, oklch(0% 0 0 / 0.7) 0%, oklch(0% 0 0 / 0.3) 50%, transparent 100%);
     border-radius: 0 0 var(--radius-sm) var(--radius-sm);
     opacity: 0;
     transition: opacity var(--fluent-duration-fast) var(--fluent-ease-standard);
@@ -182,14 +187,6 @@
     min-width: 0;
 }
 
-.actress-count-badge {
-    font-size: 0.75rem;
-    color: var(--accent);
-    font-family: var(--font-mono);
-    flex-shrink: 0;
-    white-space: nowrap;
-}
-
 /* Actress Card Footer — three-column layout + hover swap (44c-T2, CD-3) */
 .actress-card-footer .footer-default {
     display: flex;
@@ -209,7 +206,7 @@
 
 .actress-sort-indicator {
     font-size: 0.75rem;
-    color: var(--accent);
+    color: var(--text-secondary);
     font-family: var(--font-mono);
     flex-shrink: 0;
     white-space: nowrap;

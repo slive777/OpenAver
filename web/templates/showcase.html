@@ -19,42 +19,8 @@
      @wheel="handleWheel($event)"
      x-on:showcase:clear-search.window="clearAllFilters()">
 
-    <!-- Loading State (初始顯示) -->
-    <div class="state-page" x-cloak x-show="!showFavoriteActresses && loading && videoCount === 0">
-        <i class="bi bi-hourglass-split state-page-icon"></i>
-        <p class="state-page-text">{{ t('showcase.state.loading') }}</p>
-    </div>
-
-    <!-- Empty State (API 回傳空資料時) -->
-    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount === 0">
-        <i class="bi bi-collection-play state-page-icon"></i>
-        <p class="state-page-text">{{ t('showcase.state.empty') }}</p>
-        <div class="empty-actions">
-            <a href="/scanner" class="btn btn-outline btn-primary btn-sm">
-                <i class="bi bi-plus-circle"></i> {{ t('showcase.state.generate_action') }}
-            </a>
-        </div>
-    </div>
-
-    <!-- 全部被藏：開關開且牆上 0 片、但有片被藏在未連線硬碟 -->
-    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount > 0">
-        <i class="bi bi-plug state-page-icon"></i>
-        <p class="state-page-text">{{ t('showcase.state.all_hidden') }}</p>
-    </div>
-
-    <!-- Error State (API 錯誤時) -->
-    <div class="state-page error" x-cloak x-show="!loading && error">
-        <i class="bi bi-exclamation-triangle state-page-icon"></i>
-        <p class="state-page-text" x-text="error"></p>
-        <div class="empty-actions">
-            <button class="btn btn-outline btn-primary btn-sm" @click="retry()">
-                <i class="bi bi-arrow-clockwise"></i> {{ t('showcase.state.retry') }}
-            </button>
-        </div>
-    </div>
-
     <!-- Main Content (API 載入後顯示) -->
-    <div x-show="!error && (videoCount > 0 || showFavoriteActresses)" x-cloak>
+    <div x-cloak>
 
         <!-- Toolbar -->
         <div class="showcase-toolbar" :class="{ 'mobile-toolbar-open': $store.ui.toolbarOpen }">
@@ -425,7 +391,7 @@
                     <div class="toolbar-dropdown-wrap" @click.outside="sortOpen = false">
                         <button class="btn-icon"
                                 @click="sortOpen = !sortOpen; modeOpen = false"
-                                :title="t('showcase.toolbar.sort_prefix') + ': ' + sort"
+                                :title="t('showcase.toolbar.sort_prefix') + ': ' + sortLabel()"
                                 :class="{ 'active': sortOpen || _hasPickPill() }">
                             <i class="bi bi-funnel"></i>
                         </button>
@@ -516,7 +482,7 @@
                     <div class="toolbar-dropdown-wrap" x-data="{ actressSortOpen: false }" @click.outside="actressSortOpen = false">
                         <button class="btn-icon"
                                 @click="actressSortOpen = !actressSortOpen"
-                                :title="t('showcase.toolbar.sort_prefix') + ': ' + actressSort"
+                                :title="t('showcase.toolbar.sort_prefix') + ': ' + actressSortLabel()"
                                 :class="{ 'active': actressSortOpen || _hasActressPickPill() }">
                             <i class="bi bi-funnel"></i>
                         </button>
@@ -547,10 +513,13 @@
                             <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'cup' }"
                                @click.prevent="actressSort = 'cup'; onActressSortChange(); actressSortOpen = false">
                                 <i class="bi bi-rulers"></i> {{ t('showcase.sort.actress.cup') }}</a>
+                            <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'random' }"
+                               @click.prevent="actressSort = 'random'; onActressSortChange(); actressSortOpen = false">
+                                <i class="bi bi-shuffle"></i> {{ t('showcase.sort.actress.random') }}</a>
                         </div>
                     </div>
                     <!-- 升降序 toggle -->
-                    <button class="btn-icon" @click="toggleActressOrder()" title="{{ t('showcase.action.toggle_order') }}">
+                    <button class="btn-icon" @click="toggleActressOrder()" :disabled="actressSort === 'random'" :class="{ 'opacity-40 cursor-not-allowed': actressSort === 'random' }" title="{{ t('showcase.action.toggle_order') }}">
                         <i class="bi" :class="actressOrder === 'asc' ? 'bi-sort-up' : 'bi-sort-down'"></i>
                     </button>
                     <!-- 資訊顯示開關（女優牆恆常顯示，不受 mode 限制） -->
@@ -569,9 +538,43 @@
         <!-- 81-T3: 行動工具列透明 backdrop（≤480，點擊收合）。用 @click（非 @click.outside，避子元素 .stop 吃掉觸發）-->
         <div class="mobile-toolbar-backdrop" x-show="$store.ui.toolbarOpen" @click="$store.ui.toolbarOpen = false" x-cloak></div>
 
+    <!-- Loading State (初始顯示) -->
+    <div class="state-page" x-cloak x-show="!showFavoriteActresses && loading && videoCount === 0">
+        <i class="bi bi-hourglass-split state-page-icon"></i>
+        <p class="state-page-text">{{ t('showcase.state.loading') }}</p>
+    </div>
+
+    <!-- Empty State (API 回傳空資料時) -->
+    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount === 0">
+        <i class="bi bi-collection-play state-page-icon"></i>
+        <p class="state-page-text">{{ t('showcase.state.empty') }}</p>
+        <div class="empty-actions">
+            <a href="/scanner" class="btn btn-outline btn-primary btn-sm">
+                <i class="bi bi-plus-circle"></i> {{ t('showcase.state.generate_action') }}
+            </a>
+        </div>
+    </div>
+
+    <!-- 全部被藏：開關開且牆上 0 片、但有片被藏在未連線硬碟 -->
+    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount > 0">
+        <i class="bi bi-plug state-page-icon"></i>
+        <p class="state-page-text">{{ t('showcase.state.all_hidden') }}</p>
+    </div>
+
+    <!-- Error State (API 錯誤時) -->
+    <div class="state-page error" x-cloak x-show="!showFavoriteActresses && !loading && error">
+        <i class="bi bi-exclamation-triangle state-page-icon"></i>
+        <p class="state-page-text" x-text="error"></p>
+        <div class="empty-actions">
+            <button class="btn btn-outline btn-primary btn-sm" @click="retry()">
+                <i class="bi bi-arrow-clockwise"></i> {{ t('showcase.state.retry') }}
+            </button>
+        </div>
+    </div>
+
         <!-- 影片模式：status bar + grid / table / list (CD-2: x-if 避免 Alpine 追蹤隱藏陣列 DOM) -->
         <template x-if="!showFavoriteActresses">
-        <div>
+        <div x-show="!error && videoCount > 0">
 
         <!-- Status Bar 已於 v0.7.8 (49a-T4) 移除，統合至底部 .showcase-footer 三段式 -->
 
@@ -963,7 +966,7 @@
                              :key 維持索引（CD-124b-9）：陣列整包重算、長度 ≤5。
                              不加 · 分隔符——.actress-card-info 靠 gap 分隔（showcase/07-card-info-expand.css）。 -->
                         <div class="card-info actress-card-info"
-                             :class="{'has-info': _actressInfoParts(actress).length}"
+                             :class="{'has-info': _actressInfoParts(actress).length || _heroCardTagParts(actress).length}"
                              x-cloak @click.stop>
                             <template x-for="(part, i) in _actressInfoParts(actress)" :key="i">
                                 <span>
@@ -973,6 +976,9 @@
                                        x-text="part.text"></a>
                                 </span>
                             </template>
+                            <div class="info-tags" x-show="_heroCardTagParts(actress).length" x-cloak>
+                                <template x-for="(part, i) in _heroCardTagParts(actress)" :key="i"><span class="tag" x-text="part.text" :title="part.title"></span></template>
+                            </div>
                         </div>
                     </div>
                 </template>
@@ -1003,7 +1009,7 @@
                 <!-- 56c-T3fix: Magic 按鈕（與 .lightbox-close 鏡射對稱，video mode only）
                      56c-T4: 直接呼叫 openSimilarMode()——sparkle burst 已搬至 state-similar openSimilarMode 流程內部統一管理 -->
                 <button class="lightbox-similar-btn"
-                        x-show="currentLightboxVideo && !currentLightboxActress && !showFavoriteActresses && !_maskVisible"
+                        x-show="currentLightboxVideo && !currentLightboxActress && !_maskVisible"
                         @click="openSimilarMode()"
                         :aria-label="t('similar_mode.button_aria_label')">
                     <i class="bi bi-magic" aria-hidden="true"></i>
@@ -1038,8 +1044,8 @@
                                  一致：CDP 實測（2026-07-16）佐々木さき（a=1.0 方形）gutter 各
                                  86px，亮窗中心偏移量與 gutter 完全相等，亮窗近半跑進留白、與圖片
                                  內容完全不對齊。
-                                 本 wrapper 只包 img/placeholder/遮罩三者（.cover-actions 不動——
-                                 按鈕位置沿用舊版、相對整個 cover 置中，非本次範圍），position:relative
+                                 本 wrapper 包住 img/placeholder/遮罩與操作鈕（209b-T6 起
+                                 .cover-actions 位於 frame 內，相對照片置中），position:relative
                                  且不設寬高，作為 flex item 隨內容 shrink-to-fit——img 是裡面唯一
                                  貢獻版面尺寸的內容，wrapper 版面尺寸=img 實際 render 尺寸（無 x-if/
                                  x-show 切換問題：img/placeholder 互斥顯示，wrapper 隨當前顯示者定
@@ -1087,76 +1093,79 @@
                                                 <button type="button" class="lb-action-btn js-open-folder" @click="openLocal(lbxApCover.path)" :data-tooltip="t('search.action.open_folder')" :aria-label="t('search.action.open_folder')">
                                                     <i class="bi bi-folder2-open"></i>
                                                 </button>
+                                                <button type="button" class="lb-action-btn" @click="lbxApOpenVideoLightbox()" :data-tooltip="t('showcase.actress.open_video_lightbox')" :aria-label="t('showcase.actress.open_video_lightbox')">
+                                                    <i class="bi bi-info-circle"></i>
+                                                </button>
                                             </div>
                                             <span class="lbx-ap-bar-text" :title="lbxApCover.title ? lbxApCover.number + ' · ' + lbxApCover.title : lbxApCover.number" x-text="lbxApCover.title ? lbxApCover.number + ' · ' + lbxApCover.title : lbxApCover.number"></span>
                                         </div>
                                     </div>
                                 </template>
-                            </div>
 
-                            <div class="cover-actions"
-                                 :data-picker-open="_pickerOpen"
-                                 :class="{'cover-actions--focal-edit': _maskVisible}"
-                                 x-show="!lbxApCover">
-                                <div class="lbx-faces">
-                                    <div class="lbx-face lbx-face--normal"
-                                         x-show="!_maskVisible"
-                                         x-transition:enter="lbx-face-t-enter"
-                                         x-transition:enter-start="lbx-face-t-enter-start"
-                                         x-transition:enter-end="lbx-face-t-enter-end"
-                                         x-transition:leave="lbx-face-t-leave"
-                                         x-transition:leave-start="lbx-face-t-leave-start"
-                                         x-transition:leave-end="lbx-face-t-leave-end"
-                                    >
-                                        <div class="lbx-actions">
-                                            <button class="lb-action-btn"
-                                                    x-show="actressLightboxSource === 'grid'"
-                                                    @click.stop="searchActressFilms(currentLightboxActress?.name, $el)"
-                                                    :disabled="_ghostFlyInFlight"
-                                                    :class="{ 'opacity-50 cursor-not-allowed': _ghostFlyInFlight }"
-                                                    :data-tooltip="t('showcase.actress.search_films')"
-                                                    :aria-label="t('showcase.actress.search_films')">
-                                                <i class="bi bi-camera-reels"></i>
-                                            </button>
-                                            <!-- 換照片按鈕（49b T4cd）-->
-                                            <button class="lb-action-btn"
-                                                    x-show="currentLightboxActress?.is_favorite"
-                                                    @click.stop="openActressPicker()"
-                                                    :data-tooltip="t('showcase.actress.change_photo')"
-                                                    :aria-label="t('showcase.actress.change_photo')">
-                                                <i class="bi bi-arrow-clockwise" :class="{ spin: _pickerLoading }"></i>
-                                            </button>
+                                <div class="cover-actions"
+                                     :data-picker-open="_pickerOpen"
+                                     :class="{'cover-actions--focal-edit': _maskVisible}"
+                                     x-show="!lbxApCover">
+                                    <div class="lbx-faces">
+                                        <div class="lbx-face lbx-face--normal"
+                                             x-show="!_maskVisible"
+                                             x-transition:enter="lbx-face-t-enter"
+                                             x-transition:enter-start="lbx-face-t-enter-start"
+                                             x-transition:enter-end="lbx-face-t-enter-end"
+                                             x-transition:leave="lbx-face-t-leave"
+                                             x-transition:leave-start="lbx-face-t-leave-start"
+                                             x-transition:leave-end="lbx-face-t-leave-end"
+                                        >
+                                            <div class="lbx-actions">
+                                                <button class="lb-action-btn"
+                                                        x-show="actressLightboxSource === 'grid'"
+                                                        @click.stop="searchActressFilms(currentLightboxActress?.name, $el)"
+                                                        :disabled="_ghostFlyInFlight"
+                                                        :class="{ 'opacity-50 cursor-not-allowed': _ghostFlyInFlight }"
+                                                        :data-tooltip="t('showcase.actress.search_films')"
+                                                        :aria-label="t('showcase.actress.search_films')">
+                                                    <i class="bi bi-camera-reels"></i>
+                                                </button>
+                                                <!-- 換照片按鈕（49b T4cd）-->
+                                                <button class="lb-action-btn"
+                                                        x-show="currentLightboxActress?.is_favorite"
+                                                        @click.stop="openActressPicker()"
+                                                        :data-tooltip="t('showcase.actress.change_photo')"
+                                                        :aria-label="t('showcase.actress.change_photo')">
+                                                    <i class="bi bi-arrow-clockwise" :class="{ spin: _pickerLoading }"></i>
+                                                </button>
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div class="lbx-face lbx-face--edit"
-                                         x-show="_maskVisible && !_maskDetecting"
-                                         :inert="!_maskVisible"
-                                         x-transition:enter="lbx-face-t-enter"
-                                         x-transition:enter-start="lbx-face-t-enter-start"
-                                         x-transition:enter-end="lbx-face-t-enter-end"
-                                         x-transition:leave="lbx-face-t-leave"
-                                         x-transition:leave-start="lbx-face-t-leave-start"
-                                         x-transition:leave-end="lbx-face-t-leave-end"
-                                    >
-                                        <div class="lbx-actions">
-                                            <!-- 100b-T2a：✓/✗ 鏡射影片版（:754-767），複用既有 5 個
-                                                 showcase.lightbox.mask_* i18n key（裁決4，不新增 key）。 -->
-                                            <button class="lb-action-btn lb-action-btn--success"
-                                                    @click.stop="confirmMask()"
-                                                    :data-tooltip="t('showcase.lightbox.mask_confirm')"
-                                                    :aria-label="t('showcase.lightbox.mask_confirm')">
-                                                <i class="bi bi-check-lg"></i>
-                                            </button>
-                                            <button class="lb-action-btn lb-action-btn--danger"
-                                                    @click.stop="cancelMask()"
-                                                    :data-tooltip="t('showcase.lightbox.mask_cancel')"
-                                                    :aria-label="t('showcase.lightbox.mask_cancel')">
-                                                <i class="bi bi-x-lg"></i>
-                                            </button>
+                                        <div class="lbx-face lbx-face--edit"
+                                             x-show="_maskVisible && !_maskDetecting"
+                                             :inert="!_maskVisible"
+                                             x-transition:enter="lbx-face-t-enter"
+                                             x-transition:enter-start="lbx-face-t-enter-start"
+                                             x-transition:enter-end="lbx-face-t-enter-end"
+                                             x-transition:leave="lbx-face-t-leave"
+                                             x-transition:leave-start="lbx-face-t-leave-start"
+                                             x-transition:leave-end="lbx-face-t-leave-end"
+                                        >
+                                            <div class="lbx-actions">
+                                                <!-- 100b-T2a：✓/✗ 鏡射影片版（:754-767），複用既有 5 個
+                                                     showcase.lightbox.mask_* i18n key（裁決4，不新增 key）。 -->
+                                                <button class="lb-action-btn lb-action-btn--success"
+                                                        @click.stop="confirmMask()"
+                                                        :data-tooltip="t('showcase.lightbox.mask_confirm')"
+                                                        :aria-label="t('showcase.lightbox.mask_confirm')">
+                                                    <i class="bi bi-check-lg"></i>
+                                                </button>
+                                                <button class="lb-action-btn lb-action-btn--danger"
+                                                        @click.stop="cancelMask()"
+                                                        :data-tooltip="t('showcase.lightbox.mask_cancel')"
+                                                        :aria-label="t('showcase.lightbox.mask_cancel')">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                            <p class="lbx-focal-hint"
+                                               x-show="!_maskSettling"
+                                               x-text="t('showcase.lightbox.focal_hint')"></p>
                                         </div>
-                                        <p class="lbx-focal-hint"
-                                           x-show="!_maskSettling"
-                                           x-text="t('showcase.lightbox.focal_hint')"></p>
                                     </div>
                                 </div>
                             </div>
@@ -1355,7 +1364,6 @@
 
                             <!-- 56c-T3fix: Sparkle burst overlay（10 顆四角星，ring 分佈在封面區） -->
                             <div class="sparkle-burst"
-                                 x-show="!showFavoriteActresses"
                                  aria-hidden="true">
                                 <svg class="sparkle-star" data-sparkle-size="lg" style="--cx: 22%; --cy: 14%;" viewBox="-12 -12 24 24"><polygon points="0,-10 2,-2 10,0 2,2 0,10 -2,2 -10,0 -2,-2"/></svg>
                                 <svg class="sparkle-star" data-sparkle-size="lg" style="--cx: 64%; --cy: 28%;" viewBox="-12 -12 24 24"><polygon points="0,-10 2,-2 10,0 2,2 0,10 -2,2 -10,0 -2,-2"/></svg>
@@ -1923,14 +1931,14 @@
                  _closePicker()（用排序讓壞狀態不可能，非加旗標），屬**影片路徑改動、需獨立
                  CDP 驗證**，已列 follow-up，不在本 PR 範圍。 -->
             <button class="lightbox-nav lightbox-nav-prev"
-                    @click.stop="showFavoriteActresses ? prevActressLightbox() : prevLightboxVideo()"
-                    x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"
+                    @click.stop="(currentLightboxActress && showFavoriteActresses) ? prevActressLightbox() : prevLightboxVideo()"
+                    x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"
                     title="{{ t('showcase.lightbox.prev') }}">
                 <i class="bi bi-chevron-left"></i>
             </button>
             <button class="lightbox-nav lightbox-nav-next"
-                    @click.stop="showFavoriteActresses ? nextActressLightbox() : nextLightboxVideo()"
-                    x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"
+                    @click.stop="(currentLightboxActress && showFavoriteActresses) ? nextActressLightbox() : nextLightboxVideo()"
+                    x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"
                     title="{{ t('showcase.lightbox.next') }}">
                 <i class="bi bi-chevron-right"></i>
             </button>

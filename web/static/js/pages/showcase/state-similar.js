@@ -267,7 +267,7 @@ export function stateSimilar() {
     async openSimilarMode() {
       if (this._navBlockedByFocalEdit?.()) return;
       if (this.similarModeAnimating) return;
-      if (this.showFavoriteActresses) return;     // CD-56C-13 fail-safe
+      if (this.currentLightboxActress) return;     // CD-56C-13 fail-safe
       if (!this.currentLightboxVideo) return;     // 無 lightbox video metadata 時 no-op
 
       // 83b-T1：手機 <960px → 全螢幕行動相似探索面板（Mobile Photo Picker 爆射）。

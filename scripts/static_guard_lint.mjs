@@ -561,7 +561,7 @@ const RULES = [
   // 唯一性已用 grep 確認），window 只需蓋過該分支內的 ✓/✗ 兩處、且在下一分支的同 pattern
   // 之前收尾，兩個分支才能被「各自」的 count:2 下限獨立守住。
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*(?<![\w:-])x-show="_maskVisible && !_maskDetecting"\s*$/m, /^\s*(?<![\w:-])@click\.stop="confirmMask\(\)"\s*$/m, /^\s*(?<![\w:-])@click\.stop="cancelMask\(\)"\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?(?=\n\s*<p class="lbx-focal-hint"))/, note: '[TestMaskToggleGuard] 99a-T5→100b-T1→100b P2-1 fix：女優編輯面等待偵測完成並保留確認與取消' },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*<p\s+(?<![\w:-])class="lbx-focal-hint"\s*$/m, /^\s*(?<![\w:-])x-show="!_maskSettling"\s*$/m, /^\s*(?<![\w:-])x-text="t\('showcase\.lightbox\.focal_hint'\)"><\/p>\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?)(?=\n                            <\/div>\n                        <\/div>)/, note: '[lint-guard:202-T6b-hint] 女優編輯面提示句' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*<p\s+(?<![\w:-])class="lbx-focal-hint"\s*$/m, /^\s*(?<![\w:-])x-show="!_maskSettling"\s*$/m, /^\s*(?<![\w:-])x-text="t\('showcase\.lightbox\.focal_hint'\)"><\/p>\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?)(?=\n                                <\/div>\n                            <\/div>)/, note: '[lint-guard:202-T6b-hint] 女優編輯面提示句' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*(?<![\w:-])x-show="!_maskVisible"\s*$/m, /^\s*(?<![\w:-])@click\.stop="searchActressFilms\(/m, /^\s*(?<![\w:-])@click\.stop="openActressPicker\(\)"\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--normal"[\s\S]*?(?=\n\s*<div class="lbx-face lbx-face--edit"))/, note: '[lint-guard:202-T6b-normal-face] 女優 normal 面收起按鈕' },
   // 200a-T3：影片分支 ✓/✗ 搬回 .lbx-cover-layer；錨 cover-actions.lbx-cover-layer（女優那份無 lbx-cover-layer，互不重疊）。
   // window：anchor 到第二個 ✗ </button> 結尾實測 2800，取 3640＝＋約 30%。
@@ -589,7 +589,7 @@ const RULES = [
     ['state-actress.js', /if \(this\.lightboxOpen && this\.actressLightboxIndex !== globalIdx\) \{/],
     ['state-lightbox.js', /openHeroCardLightbox\(\)\s*\{/],
   ].map(([file, anchor]) => ({ file: `web/static/js/pages/showcase/${file}`, kind: 'required-string', pattern: /(?<![\w:-])this\._navBlockedByFocalEdit\?\.\(\)/, scope: { anchor, braceBalanced: true }, stripLineComments: true, note: '[lint-guard:200a-T4-nav-guard]' })),
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: /&& !showFavoriteActresses && !_maskVisible"/, scope: { anchor: /<button class="lightbox-similar-btn"/, window: 200 }, stripLineComments: true, note: '[lint-guard:200a-T4-wand-hidden]' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: /&& !currentLightboxActress && !_maskVisible"/, scope: { anchor: /<button class="lightbox-similar-btn"/, window: 200 }, stripLineComments: true, note: '[lint-guard:200a-T4-wand-hidden]' },
   { file: 'web/static/js/pages/showcase/state-lightbox-mask.js', kind: 'required-string',
     pattern: ['focalSaveToast(data.poster)', 'this.showToast(window.t(toast.key), toast.type)'],
     scope: { anchor: /async\s+confirmMask\s*\(\s*\)\s*\{/, braceBalanced: true }, stripLineComments: true,
@@ -4219,6 +4219,9 @@ const RULES = [
     note: '[TestShowcaseAnimationsGuard] B8：playFlipFilter 的 onEnter 兩個分支各回一條 tween。' },
   { file: 'web/static/js/shared/grid-motion.js', kind: 'required-string', pattern: 'return gsap.to',
     note: '[TestShowcaseAnimationsGuard] B8：playFlipFilter 的 onLeave 回傳的 tween。' },
+  { file: 'web/static/js/shared/grid-motion.js', kind: 'required-string', pattern: '.actress-card',
+    scope: { anchor: /captureFlipState:\s*function/, window: 400 },
+    note: '[lint-guard 209b-T3-capture-actress-card] 使用者在女優牆換條件 → 抓不到卡片座標 → 整面牆重播入場動畫而非平滑換位' },
   {
     file: 'web/static/css/theme.css',
     kind: 'required-string',
@@ -4971,14 +4974,14 @@ const RULES = [
   // 需獨立 CDP 驗證，已列 follow-up——**不要**把它誤讀成「影片分支已經沒事」。
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: 'x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"',
-    scope: { anchor: /<button class="lightbox-nav lightbox-nav-prev"/, window: 400 },
+    pattern: 'x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"',
+    scope: { anchor: /<button class="lightbox-nav lightbox-nav-prev"/, window: 520 }, // 209b-T7a：實測新 x-show 結尾 338，×1.3≈440；照卡 ≥520
     note: '[nit-1 nav-arrow-picker] PR#108：picker 開啟時隱藏女優「上一位」箭頭（防死點擊）；影片分支 hasVisiblePrev() 維持零改動',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: 'x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"',
-    scope: { anchor: /<button class="lightbox-nav lightbox-nav-next"/, window: 400 },
+    pattern: 'x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"',
+    scope: { anchor: /<button class="lightbox-nav lightbox-nav-next"/, window: 520 }, // 209b-T7a：實測新 x-show 結尾 361，×1.3≈470；照卡 ≥520
     note: '[nit-1 nav-arrow-picker] PR#108：picker 開啟時隱藏女優「下一位」箭頭（防死點擊）；影片分支 hasVisibleNext() 維持零改動',
   },
 
@@ -6001,11 +6004,22 @@ const RULES = [
     note: '[131b-T3] 少這一行，$store.toast 是 undefined：五頁的 toast 容器綁定當場 TypeError，而且 this.showToast(...) 會往呼叫端拋——使用者按「重新刮削」「複製路徑」「儲存設定」不但沒有提示，那個函式後面那半段也不會跑',
   },
 
+  {
+    file: 'web/templates/showcase.html', kind: 'required-string',
+    pattern: ['x-show="!showFavoriteActresses && !loading && error"', /<template x-if="!showFavoriteActresses">\s*<div x-show="!error && videoCount > 0">/],
+    note: '[lint-guard 209b-T4-video-state-isolate] 使用者在影片載入失敗時切去女優牆 → 若錯誤頁沒帶 !showFavoriteActresses，影片錯誤整頁蓋住女優牆；若內層牆多帶 !loading，燈箱開著重刮時整面牆塌陷',
+  },
+  {
+    file: 'web/templates/showcase.html', kind: 'forbidden-string',
+    pattern: /<div x-show="!error && \(videoCount > 0 \|\| showFavoriteActresses\)"/,
+    note: '[lint-guard 209b-T4-no-outer-gate] 使用者在片庫為空或影片 API 失敗時 → 外層又被加回 !error／videoCount 條件，工具列整塊消失、進不了女優牆',
+  },
+
   // ---- [lint-guard 137-T1] showcase.html 三條假綠接線補守衛（plan-137 CD-3/CD-4） ----
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: 'x-show="part.clickable"',
-    scope: { anchor: /:class="\{'has-info': _actressInfoParts\(actress\)\.length\}"/, window: 600 },
+    scope: { anchor: /:class="\{'has-info': _actressInfoParts\(actress\)\.length \|\| _heroCardTagParts\(actress\)\.length\}"/, window: 600 },
     note: '[lint-guard 137-T1 #1] 拔掉這條 → 女優卡資訊區「不該可點」的欄位（如空白年齡）同時出現純文字和一個可點連結，點下去篩出空結果（來源 TASK-136a-T4.md:106-113）。**anchor 於 138-T2 改精確**：原本錨 `<div class="card-info actress-card-info"` 是 first-match，138-T2 讓 hero 卡也用同一組 class 之後會先命中 hero 卡區塊（那裡依 CD-B3 刻意不可點）⇒ 誤報。改錨女優牆獨有的 `_actressInfoParts(actress)`（hero 卡傳的是 `_matchedActress`），守的區塊與 pattern 一字未變（anchor 距 target 約 408 字元，window=600）。**anchor 於 148b-T5 再次 repoint**：模式 A 改造把女優卡 `.card-info` 的顯示從 `x-show="infoVisible && _actressInfoParts(actress).length"` 換成 `:class="{\'has-info\': _actressInfoParts(actress).length}"`（顯示改由 `.info-open` 容器 class 驅動），舊 anchor 字面消失。**守的區塊、pattern、window 一字未變**；沿用同一個區辨性質——女優牆傳 `actress`、hero 卡傳 `_matchedActress`，所以新 anchor 仍然只命中女優牆那一塊',
   },
   {
@@ -8788,11 +8802,6 @@ const RULES = [
     note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
   },
   {
-    file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string',
-    pattern: '_nameToGroup[a.name]',
-    note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
-  },
-  {
     file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string',
     pattern: '_nameToGroup[term]',
     note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
@@ -10678,10 +10687,22 @@ const RULES = [
     note: '[lint-guard:199b-T6-cover-in-frame] 封面疊層排到照片 <img> 之前，或跑出照片外框 → 使用者點縮圖，疊層蓋不齊照片（或 document.querySelector(".lightbox-cover img") 取到封面，關燈箱飛回牆上的動畫抓錯圖）',
   },
   {
+    file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'nested-count',
+    outerAnchor: /<div class="actress-lb-photo-frame">/,
+    outerTagName: 'div', innerToken: 'class="cover-actions"', expected: 1,
+    note: '[lint-guard:209b-T6-actions-in-frame] 使用者在女優燈箱照片上看到的「看她的片／換照片」鈕與底條 → 若 .cover-actions 跑回 frame 外，底條又拉成 600px 黑條橫跨照片兩側留白',
+  },
+  {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: ['playVideo(lbxApCover.path)', 'openLocal(lbxApCover.path)'],
     scope: { anchor: /class="lbx-ap-bar"/, window: 760 }, // 實測 anchor 到 playVideo(lbxApCover.path) 結尾 216、到 openLocal(lbxApCover.path) 結尾 584 字元，加約 30% 餘裕（T6 owner 修正：鈕列移到文字之前，766→584，窗 1000→760）
     note: '[lint-guard:199b-T6-bar-wired] 封面底條的 ▶ 或 📁 沒接到那部片的路徑 → 使用者看著封面按 ▶ 沒反應、或播到別部片、或 📁 開錯資料夾',
+  },
+  {
+    file: 'web/templates/showcase.html', kind: 'required-string',
+    pattern: ['lbxApOpenVideoLightbox()', 'open_video_lightbox'],
+    scope: { anchor: /class="lbx-ap-bar"/, window: 1571 }, // 209b-T7a：實測 anchor 到新按鈕 </button> 結尾 1208，×1.3≈1570 → 1571
+    note: '[lint-guard:209b-T7a-jump-wired] 使用者看封面想看完整介紹按『查看影片詳情』沒反應 → 底條資訊鈕必須接到 lbxApOpenVideoLightbox() 與 open_video_lightbox',
   },
   {
     file: 'web/templates/showcase.html', kind: 'structure-count',
@@ -11064,6 +11085,9 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', stripLineComments: true,
     pattern: [/(?<![\w:-])import\s*\{\s*shouldYieldVerticalWheel\s*\}\s*from\s*'@\/shared\/lbx-wheel\.js';/, /(?<![\w:-])if \(vertical && shouldYieldVerticalWheel\(event\.target\)\) return;/],
     id: '207b-T3c-wheel-showcase', note: '[lint-guard:207b-T3c-wheel-showcase] 燈箱滾輪共用判定缺失。' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', stripLineComments: true,
+    pattern: [/(?<![\w:-])import\s*\{\s*shouldYieldHorizontalWheel\s*\}\s*from\s*'@\/shared\/lbx-wheel\.js';/, /(?<![\w:-])if \(horizontal && isOverlay && shouldYieldHorizontalWheel\(event\.target\)\) return;/],
+    id: '209b-T5-wheel-yield-h', note: '[lint-guard:209b-T5-wheel-yield-h] 使用者在手機橫滑女優燈箱的片單 → 若橫向滾輪／觸控沒交還給片單，滑縮圖排時整位女優被換走' },
   { file: 'web/static/js/pages/search/state/navigation.js', kind: 'required-string', stripLineComments: true,
     pattern: [/(?<![\w:-])import\s*\{\s*shouldYieldVerticalWheel\s*\}\s*from\s*'@\/shared\/lbx-wheel\.js';/, /(?<![\w:-])if \(vertical && shouldYieldVerticalWheel\(event\.target\)\) return;/],
     id: '207b-T3c-wheel-search', note: '[lint-guard:207b-T3c-wheel-search] 搜尋燈箱滾輪共用判定缺失。' },

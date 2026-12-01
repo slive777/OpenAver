@@ -652,12 +652,21 @@
         var(--fluent-shadow-16);
 }
 
-/* Rule 31 — CD-B1 + CD-B2: actress-card hover converged (flat dim-scoped)
+/* Rule 31a — 209b-T1: actress-card glass shell (dim, flat (0,2,0))
+ * Same glass recipe as video-card Rule 27. Strictly NO backdrop-filter (90+ card perf). */
+[data-theme="dim"] .actress-card {
+    background: transparent;
+    border: 1px solid var(--glass-edge-highlight-strong);
+    box-shadow: inset 0 1px 0 var(--glass-caption-edge-top), 0 0 0 1px var(--glass-edge-lowlight-strong), var(--fluent-shadow-16);
+}
+
+/* Rule 31 — CD-B1 + CD-B2 + 209b-T1: actress-card hover converged (flat dim-scoped)
  * Specificity (0,3,0) — beats showcase.css:L382 (.actress-card:hover, (0,2,0)).
- * Keeps fluent-shadow-8 (actress hover has no accent glow, only transform convergence). */
+ * 209b-T1:補 border-color + 四層 box-shadow，對齊 Rule 30。 */
 [data-theme="dim"] .actress-card:hover {
     transform: translateY(-2px) scale(1.006);
-    box-shadow: var(--fluent-shadow-8);
+    border-color: var(--glass-caption-border-top);
+    box-shadow: inset 0 1px 0 var(--glass-caption-edge-top), 0 0 0 1px var(--glass-edge-highlight-soft), var(--fluent-shadow-16);
 }
 
 /* Rule 32 — CD-B1: actress-card footer glass base (flat dim-scoped, no backdrop-filter)

@@ -358,6 +358,48 @@
     }
 }
 
+@media (max-width: 768px) {
+    .lightbox-content:has(> .lbx-actress-branch) {
+        align-self: flex-start;
+        margin-top: 7vh;
+        margin-top: 7dvh;
+        max-height: 88vh;
+        max-height: 88dvh;
+        padding: 1rem;
+        gap: .625rem;
+    }
+
+    .lightbox-content:has(> .lbx-actress-branch) .lightbox-cover { min-width: 0; min-height: 0; max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .lbx-ap-meta { overflow-x: hidden; }
+    .lightbox-content:has(> .lbx-actress-branch) .lbx-ap-meta .lbx-ap-strip { display: flex; overflow-x: auto; overscroll-behavior-x: contain; gap: .375rem; scrollbar-width: thin; }
+    .lightbox-content:has(> .lbx-actress-branch) .lbx-ap-meta .lbx-ap-strip .lbx-ap-cell { flex: 0 0 3.75rem; }
+    .lightbox-content:has(> .lbx-actress-branch) .lbx-ap-meta .lbx-ap-strip .lbx-ap-next { grid-column: auto; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-cover-placeholder { min-width: min(55vw, 12rem); }
+}
+
+@media (max-width: 768px) and (min-height: 720px) {
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { height: auto; max-height: 44vh; max-height: 44dvh; width: auto; max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-cover-placeholder { height: 32dvh; min-height: 0; }
+}
+
+@media (min-width: 769px) and (max-height: 719px) {
+    .lightbox-content:has(> .lbx-actress-branch) { max-height: 94vh; max-height: 94dvh; padding: 1rem 1.25rem .75rem; gap: .5rem; }
+    .lightbox-content:has(> .lbx-actress-branch) .lightbox-cover { min-height: 0; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame { min-width: min(15rem, 80vw); max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { display: block; margin-inline: auto; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { height: auto; max-height: 44vh; max-height: 44dvh; width: auto; max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-cover-placeholder { min-height: 0; height: 36dvh; }
+    .lightbox-content:has(> .lbx-actress-branch) .lbx-ap-meta { min-height: 0; overflow-y: auto; }
+}
+
+@media (max-width: 768px) and (max-height: 719px) {
+    /* 預覽鈕保留原尺寸，並與右上角關閉鈕留出距離。 */
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame { min-width: min(15rem, 80vw); max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { display: block; margin-inline: auto; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-photo-frame > img { height: auto; max-height: 36vh; max-height: 36dvh; width: auto; max-width: 100%; }
+    .lightbox-content:has(> .lbx-actress-branch) .actress-lb-cover-placeholder { height: 28dvh; min-height: 0; }
+}
+
 /* ── 封面疊層（199b-T6）──────────────────────────────────────────────────────
    點縮圖後蓋在照片外框（.actress-lb-photo-frame，position:relative）上的絕對定位兄弟：inset:0 貼齊外框，
    不參與外框尺寸（外框寬高點擊前後不變）。不分視窗閘——閘外也要貼齊。

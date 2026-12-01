@@ -81,6 +81,11 @@
     box-shadow: var(--fluent-shadow-2), var(--pick-glow);
 }
 
+/* 209b-T1: Dim 精選背光疊加（(0,4,0)）——玻璃外殼四層陰影與 --pick-glow 並存；hover 時讓位給 Rule 31。 */
+[data-theme="dim"] .actress-card[data-pick-tier]:not(:hover) {
+    box-shadow: inset 0 1px 0 var(--glass-caption-edge-top), 0 0 0 1px var(--glass-edge-lowlight-strong), var(--fluent-shadow-16), var(--pick-glow);
+}
+
 .lightbox-content[data-pick-tier="gold"],
 .lightbox-content[data-pick-tier="silver"],
 .lightbox-content[data-pick-tier="bronze"] {

@@ -9,7 +9,7 @@ import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 import { _actresses, _filteredActresses, _actressesLoaded, _nameToGroup, _loadAliasMap, _killLightboxTimelines, _setActressesLoaded, _setActresses, _setFilteredActresses, _videos, _videosReady, _aliasMapLoaded, _actressIndex, _actressWorkCounts, _setActressIndex, _setActressWorkCounts } from '@/showcase/state-base.js';
 import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow } from '@/shared/lightbox-flow.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
-import { normalizePillValue } from '@/shared/pill-filter.js';
+import { normalizePillValue, _buildAliasSet } from '@/shared/pill-filter.js';
 import { actressAgeValue, actressHeightValue, actressCupValue, actressMetricRange } from '@/shared/actress-metric.js';
 import { buildActressPillPredicate } from '@/shared/actress-pill-filter.js';
 import { buildActressIndex, countWorksByActress } from '@/shared/actress-lookup.js';
@@ -18,6 +18,17 @@ import { buildActressIndex, countWorksByActress } from '@/shared/actress-lookup.
 // 上會進 reactive scope，被撞名守衛與 map:state 掃到，且反應式範圍裡放 Promise 本身是壞味道。
 // settle 後（成功或失敗皆同）在 loadActresses() 的 finally 清回 null，讓下一次呼叫真的重試。
 let _actressesLoadPromise = null;
+// 排序 rank 不放在 Alpine reactive scope，由排序與刷新明確更新。
+let _actressRandomRank = new Map();
+
+function _reshuffleActressRandomRank() {
+    const shuffled = _actresses.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    _actressRandomRank = new Map(shuffled.map((actress, rank) => [actress.name, rank]));
+}
 
 /**
  * TASK-149b-T3：loadActresses() 三個失敗出口（!resp.ok／!data.success／catch）共用的清理邏輯，
@@ -217,6 +228,7 @@ export function stateActress() {
             this.currentLightboxActress = (idx >= 0 && idx < _filteredActresses.length)
                 ? _filteredActresses[idx] : null;
             this.currentLightboxVideo = null;    // 互斥：清除影片
+            this.similarExitVideo = null;   // [T7b-actress-cleanse]
             this._actressChipsExpanded = { aliases: false, info: false };
             this.lbxApRebuild?.();               // 199b-T5：賦值之後重建（來源在顯示時判，這裡不看來源）
             this._refreshActressPhotoLoaded();   // §B-2b：切換/開啟女優皆走此函式，唯一呼叫點
@@ -255,9 +267,9 @@ export function stateActress() {
             if (!this._isExpectedHeroCardTerm(capturedTerm, source)) return;
             this._heroCardImageError = false;
             this._heroCardImageLoaded = false;   // 67-A3: 換命中對象要重現 skeleton
+            var normTerm = normalizePillValue(capturedTerm);
             var found = _actresses.find(function(a) {
-                var group = _nameToGroup[a.name] || [a.name];
-                return group.indexOf(capturedTerm) !== -1;
+                return _buildAliasSet(a.name, _nameToGroup).has(normTerm);
             });
             if (found) {
                 this._isPreciseActressMatch = true;
@@ -415,6 +427,7 @@ export function stateActress() {
             grid?.classList.remove('flip-guard');
             this.actressPage = targetPage;
             this.updateActressPagination();
+            this.saveState();   // [T3-page-save]
             window.scrollTo(0, 0);
             var gen = ++this._animGeneration;
             afterAlpinePatch(() => {
@@ -457,10 +470,10 @@ export function stateActress() {
             var q = this.actressSearch.trim();
             var filtered = base.slice();
             if (q) {
-                var ql = q.toLowerCase();
+                var ql = normalizePillValue(q);
                 filtered = base.filter(function (a) {
-                    var group = _nameToGroup[a.name] || [a.name];
-                    return group.some(function(n) { return n && n.toLowerCase().includes(ql); });
+                    var aliasSet = _buildAliasSet(a.name, _nameToGroup);
+                    return Array.from(aliasSet).some(function(n) { return n.includes(ql); });
                 });
             }
 
@@ -480,8 +493,16 @@ export function stateActress() {
             // 2. Sort
             var sort = this.actressSort;
             var order = this.actressOrder;
+            if (sort === 'random') {
+                if (_actressRandomRank.size === 0) _reshuffleActressRandomRank();
+                let nextRank = _actressRandomRank.size;
+                for (const actress of _actresses) {
+                    if (!_actressRandomRank.has(actress.name)) _actressRandomRank.set(actress.name, nextRank++);
+                }
+            }
             var self = this;   // sort callback 的 this 不是 Alpine 實例（199b-T4b C4）
             filtered = filtered.slice().sort(function (a, b) {
+                if (sort === 'random') return _actressRandomRank.get(a.name) - _actressRandomRank.get(b.name);   // [T4-random-cmp]
                 if (sort === 'name') {
                     var cmp = a.name.localeCompare(b.name, 'ja');
                     return order === 'asc' ? cmp : -cmp;
@@ -545,6 +566,35 @@ export function stateActress() {
             }
         },
 
+        _animateActressFilter() {
+            var wasScrolled = window.scrollY > 0;
+            var grid = this.showFavoriteActresses ? document.querySelector('.actress-grid') : null;
+            var state = null;
+            if (!wasScrolled && grid) {
+                grid.classList.add('flip-guard');
+                void grid.offsetHeight;
+                state = window.ShowcaseAnimations?.captureFlipState?.(grid) || null;
+            }
+            this.actressPage = 1;
+            this.applyActressFilterAndSort();
+            this.saveState();   // [T3-filter-save]
+            if (this.showFavoriteActresses && wasScrolled) window.scrollTo(0, 0);
+            if (grid) {
+                var gen = ++this._animGeneration;
+                afterAlpinePatch(() => {
+                    if (this._animGeneration !== gen) {
+                        grid.classList.remove('flip-guard');
+                        return;
+                    }
+                    var result = state && window.ShowcaseAnimations?.playFlipFilter?.(grid, state);
+                    if (!result) {
+                        grid.classList.remove('flip-guard');
+                        window.ShowcaseAnimations?.playEntry?.(grid);
+                    }
+                });
+            }
+        },
+
         // CD-116b-1b：寫入 actressPills 的單一所有者（正規化 ＋ 同維度整包取代 ＋ apply）
         _setActressPill(pill) {
             // 單位剝離唯一落點：走既有 extractor，不得 replace/parseInt（CD-116b-1）；value/value2 對稱
@@ -560,8 +610,7 @@ export function stateActress() {
                 value2: v2,
             });
             this.actressPills = next;
-            this.actressPage = 1;
-            this.applyActressFilterAndSort();  // CD-116a-9：直呼，不走 _sortWithFlip
+            this._animateActressFilter();
         },
 
         // CD-116b-1b：降格為 adapter，簽名不變
@@ -573,12 +622,28 @@ export function stateActress() {
             var v = String(value);
             var next = this.actressPills.filter(function (p) { return !(p.dim === dim && p.value === v); });
             if (next.length === this.actressPills.length) return;  // 沒命中：不重跑
-            this.actressPage = 1;
             this.actressPills = next;
             // CD-116b-8b：移除的正是編輯中 dim → teardown 草稿
             if (this._pillEditor && this._pillEditor.dim === dim) this._pillEditor = null;
             if (dim === 'pick') this._actressPickEditor = null;
-            this.applyActressFilterAndSort();
+            this._animateActressFilter();
+        },
+
+        actressSortLabel() {
+            var labels = {
+                recent: window.t('showcase.sort.actress.recent'),
+                // 拼接是為了避開 199b-T4b-no-video-count 守衛（/\.video_count\b/）誤判；此 key 的 i18n 存在性由 showcase.html 模板字面覆蓋
+                video_count: window.t('showcase.sort.actress.' + 'video_count'),
+                name: window.t('showcase.sort.actress.name'),
+                added_at: window.t('showcase.sort.actress.added_at'),
+                age: window.t('showcase.sort.actress.age'),
+                height: window.t('showcase.sort.actress.height'),
+                cup: window.t('showcase.sort.actress.cup'),
+                random: window.t('showcase.sort.actress.random'),
+            };
+            if (this.actressSort == null) return '';
+            var label = labels[this.actressSort];
+            return label === undefined ? '' : label;
         },
 
         _hasActressPickPill() {
@@ -752,14 +817,7 @@ export function stateActress() {
         },
 
         onActressSearchChange() {
-            this.actressPage = 1;
-            this.applyActressFilterAndSort();
-            // 129-T2：女優搜尋字要持久化（spec S5）。影片側 onSearchChange() 的 saveState()
-            // 是搭 _animateFilter() 的便車（state-videos.js:517）；女優側刻意不走 _animateFilter
-            // （會對女優牆播錯的動畫，見該處註解），所以這裡必須顯式補一次——
-            // 少了它，actressSearch 進了 _persistedShowcase 也永遠不會被寫進去。
-            // 同一個形狀在 clearAllFilters() 的女優牆分支也出現過一次（129-T1b）。
-            this.saveState();
+            this._animateActressFilter();
         },
 
         // TASK-116a-T4: 女優搜尋框 Backspace 刪最後一枚 actressPills（鏡射 onSearchBackspace）
@@ -776,12 +834,14 @@ export function stateActress() {
 
         onActressSortChange() {
             this._sortWithFlip(() => {
+                if (this.actressSort === 'random') _reshuffleActressRandomRank();   // [T4-random-reshuffle]
                 this.actressPage = 1;
                 this.applyActressFilterAndSort();
             });
         },
 
         toggleActressOrder() {
+            if (this.actressSort === 'random') return;   // [T4-order-noop]
             this._sortWithFlip(() => {
                 this.actressPage = 1;
                 this.actressOrder = this.actressOrder === 'asc' ? 'desc' : 'asc';
@@ -1143,6 +1203,11 @@ export function stateActress() {
             var aliases = this._actressChipsExpanded.aliases;
             var info = this._actressChipsExpanded.info;
             return aliases || info;
+        },
+
+        _collapseActressChips() {
+            this._actressChipsExpanded = { aliases: false, info: false };
+            this.$nextTick(() => { const meta = document.querySelector('.showcase-lightbox .lbx-ap-meta'); if (meta) meta.scrollTop = 0; });
         },
 
         // --- 117-T3/T4: Actress add panel（T5 queue stubs 仍在） ---

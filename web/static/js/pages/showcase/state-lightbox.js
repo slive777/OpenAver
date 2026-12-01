@@ -17,6 +17,7 @@ import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackTo
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 import { isHorizontalWheel, isVerticalWheel, createWheelNav } from '@/shared/wheel-nav.js';
 import { shouldYieldVerticalWheel } from '@/shared/lbx-wheel.js';
+import { shouldYieldHorizontalWheel } from '@/shared/lbx-wheel.js';
 import { shouldShowEnrichButton } from '@/shared/enrich-gate.js';
 import { computeActorAgesMap } from '@/shared/actress-release-age.js';
 import { versionsOf, sameWork, refreshRoute, applyWorkUpdate, writeWorkFields } from './work-versions.js';
@@ -302,6 +303,15 @@ export function stateLightbox() {
             if (this.lightboxOpen && this._navBlockedByFocalEdit?.()) return;
             if (this._lightboxAnimating) return;
             if (!this._matchedActress) return;
+            if (this.lightboxOpen && this.lightboxIndex === -1 && this.currentLightboxActress) return;   // [T6-hero-reenter]
+            var fromRect = null, coverSrc = null;
+            if (!this.lightboxOpen) {
+                var imgEl = document.querySelector('.showcase-grid .hero-card .av-card-preview-img img');
+                if (imgEl && imgEl.complete && imgEl.getBoundingClientRect().width > 0) {
+                    fromRect = imgEl.getBoundingClientRect();
+                    coverSrc = imgEl.currentSrc || imgEl.src;
+                }
+            }
             this._actressChipsExpanded = { aliases: false, info: false };
             // ★ 直接賦值（不走 _setLightboxIndex(-1)）
             this.lightboxIndex = -1;
@@ -321,7 +331,8 @@ export function stateLightbox() {
 
             openLightboxFlow(this, {
                 root: lightboxEl, openKey: 'lightboxOpen', genKey: '_lightboxGeneration',
-                busyKey: '_lightboxAnimating', animations: 'ShowcaseAnimations'
+                busyKey: '_lightboxAnimating', animations: 'ShowcaseAnimations',
+                fromRect: fromRect, coverSrc: coverSrc, posterCrop: false
             });
         },
 
@@ -348,7 +359,7 @@ export function stateLightbox() {
             // ★ C11: fly-back — 必須在 generation++ / lightboxOpen = false 之前捕獲
             // 56c-fix-v3: standalone similar-exit（similarExitVideo set，lightboxIndex 仍是進 similar mode 前舊值）
             // → closingIndex 設 -1 跳過 fly-back，避免新影片封面飛回舊 alice 卡片
-            var isSimilarExitStandalone = !!this.similarExitVideo;
+            var isSimilarExitStandalone = !!this.similarExitVideo || (this.showFavoriteActresses && !this.currentLightboxActress && !!this.currentLightboxVideo);   // [T7a-sv-close]
             var closingIndex = isSimilarExitStandalone
                 ? -1
                 : (this.showFavoriteActresses
@@ -370,6 +381,8 @@ export function stateLightbox() {
                     if (video) flybackFlipId = video.path;
                 }
             }
+
+            var isHeroClose = !isSimilarExitStandalone && !this.showFavoriteActresses && this.lightboxIndex === -1 && !!this.currentLightboxActress;   // [T6-hero-close]
 
             this._lightboxGeneration++;  // B19: invalidate pending $nextTick lightbox callbacks
             // Instant close — kill any in-progress lightbox animations
@@ -403,6 +416,13 @@ export function stateLightbox() {
             if (flybackFlipId) {
                 flyBackToGrid(this, {
                     findCard: function () { return document.querySelector('[data-flip-id="' + CSS.escape(flybackFlipId) + '"]'); },
+                    fromRect: flybackFromRect, coverSrc: flybackCoverSrc, fromImg: lbImg
+                });
+            }
+
+            else if (isHeroClose) {
+                flyBackToGrid(this, {
+                    findCard: function () { return document.querySelector('.showcase-grid .hero-card'); },
                     fromRect: flybackFromRect, coverSrc: flybackCoverSrc, fromImg: lbImg
                 });
             }
@@ -472,6 +492,15 @@ export function stateLightbox() {
                 self.lightboxCloseTimer = null;
             });
 
+            var switchingActressWall = this.showFavoriteActresses && !this.currentLightboxActress;
+            if (switchingActressWall) {
+                this._teardownPillEditors();
+                this.similarExitVideo = null;
+                this.actressLightboxSource = null;
+                window.scrollTo(0, 0);
+                this.showFavoriteActresses = false;   // [T7b-meta-switch]
+            }
+            var pillsBefore = this.pills;
             // TASK-124a-T2（CD-124a-6）：release 維度改走發售日入口 adapter，不經 addPill
             // （addPill 的正規化/去重路徑不適用 release 的 op/value2 結構）。
             if (dim === 'release') {
@@ -481,12 +510,15 @@ export function stateLightbox() {
             } else {
                 this.addPill(dim, value);
             }
+            if (switchingActressWall) {
+                if (this.pills === pillsBefore) { this.saveState(); this._reconcileHeroCard(); }   // [T7b-meta-dup]
+            }
         },
 
         // 44b-T4: Nav arrow visibility computed
         hasVisiblePrev() {
             // 56c-fix: standalone similar-exit mode — 沒有 list context，暫禁 prev/next
-            if (this.similarExitVideo) return false;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return false;   // [T7a-sv-prev-vis]
             if (this.showFavoriteActresses) return this.actressLightboxIndex > 0;
             if (this.lightboxIndex === -1) return false;
             if (this.lightboxIndex === 0) {
@@ -497,7 +529,7 @@ export function stateLightbox() {
 
         hasVisibleNext() {
             // 56c-fix: standalone similar-exit mode — 沒有 list context，暫禁 prev/next
-            if (this.similarExitVideo) return false;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return false;   // [T7a-sv-next-vis]
             if (this.showFavoriteActresses) return this.actressLightboxIndex < this.filteredActressCount - 1;
             if (this.lightboxIndex === -1) {
                 return _filteredVideos.length > 0;
@@ -511,6 +543,7 @@ export function stateLightbox() {
             // 插在它們之後＝「不換片但靜靜把 picker 關掉」，那是半套。
             // 切片會 _resetMask()，正在調的對焦位置就沒了。
             if (this._navBlockedByFocalEdit()) return;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return;   // [T7a-sv-prev]
             // C18: interrupt — kill open + switch timeline
             _killLightboxTimelines();
             this._lightboxAnimating = false;
@@ -536,6 +569,8 @@ export function stateLightbox() {
                 // 對掛載那一幀擋不住（gotchas-frontend §8b／T1 CDP 2/2 重現）。
                 this._resetMask();
                 this.currentLightboxActress = this._matchedActress;
+                this._actressChipsExpanded = { aliases: false, info: false };
+                this.actressLightboxSource = 'hero';
                 this.currentLightboxVideo = null;
                 this.addingLbTag = false;
                 this._refreshActressPhotoLoaded();   // §B-2b：hero card 橋接同樣是 actress 變為可見的入口
@@ -586,6 +621,7 @@ export function stateLightbox() {
             // 插在它們之後＝「不換片但靜靜把 picker 關掉」，那是半套。
             // 切片會 _resetMask()，正在調的對焦位置就沒了。
             if (this._navBlockedByFocalEdit()) return;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return;   // [T7a-sv-next]
             // C18: interrupt — kill open + switch timeline
             _killLightboxTimelines();
             this._lightboxAnimating = false;
@@ -654,6 +690,8 @@ export function stateLightbox() {
         // 呼叫點搶在方法定義前出現，誤導以 first-occurrence 定位方法體的既有 sentinel 守衛。
 
         _lbTouchStart(e) {
+            const strip = e.target?.closest?.('.lbx-ap-strip');
+            if (strip && strip.scrollWidth > strip.clientWidth) { this._lbTouchStartX = null; this._lbTouchStartY = null; return; }   // [T5-touch-strip]
             if (e.touches && e.touches.length > 0) {
                 this._lbTouchStartX = e.touches[0].clientX;
                 this._lbTouchStartY = e.touches[0].clientY;
@@ -703,9 +741,9 @@ export function stateLightbox() {
             this._lbTouchStartY = null;
             // CD-3 分流（CD-4 方向）
             if (dir === 'left') {           // 左滑 → 下一
-                this.showFavoriteActresses ? this.nextActressLightbox() : this.nextLightboxVideo();
+                (this.currentLightboxActress && this.showFavoriteActresses) ? this.nextActressLightbox() : this.nextLightboxVideo();
             } else if (dir === 'right') {   // 右滑 → 上一
-                this.showFavoriteActresses ? this.prevActressLightbox() : this.prevLightboxVideo();
+                (this.currentLightboxActress && this.showFavoriteActresses) ? this.prevActressLightbox() : this.prevLightboxVideo();
             }
         },
 
@@ -1173,6 +1211,8 @@ export function stateLightbox() {
                     if (key === 'ESCAPE') {
                         e.preventDefault();
                         if (this._maskVisible) { this.cancelMask(); return; }
+                        if (this.lbxApCover) { this.lbxApBackToPhoto?.(); return; }   // [T5-esc-cover]
+                        if (this._actressChipsIsExpanded?.()) { this._collapseActressChips?.(); return; }   // [T5-esc-chips]
                         this.closeLightbox();
                     } else if (key === 'ARROWLEFT') {
                         e.preventDefault();
@@ -1187,6 +1227,7 @@ export function stateLightbox() {
                         if (this._maskVisible) { e.preventDefault(); this.cancelMask(); return; }
                         if (this.lbxPop) { e.preventDefault(); this.lbxPopClose({ restoreFocus: true }); return; }
                         if (this.addingLbTag) { e.preventDefault(); this.cancelAddLbTag(); return; }
+                        if (this.currentLightboxActress && this._actressChipsIsExpanded?.()) { e.preventDefault(); this._collapseActressChips?.(); return; }   // [T5-esc-hero-chips]
                         e.preventDefault();
                         this.closeLightbox();
                     } else if (key === 'ARROWLEFT') {
@@ -1250,6 +1291,7 @@ export function stateLightbox() {
             if (event.target.closest(WHEEL_EXCLUDE_SELECTOR)) return;
             // overlay 內可垂直捲動的子容器（metadata 面板／浮層）：垂直滾輪交還原生捲動。
             if (vertical && shouldYieldVerticalWheel(event.target)) return;
+            if (horizontal && isOverlay && shouldYieldHorizontalWheel(event.target)) return;
 
             // 1. similar mode 最高優先（比照 handleKeydown 段 1）：獨佔，滾輪不穿透
             if (this.similarModeOpen || this.similarModeMobileOpen) return;
