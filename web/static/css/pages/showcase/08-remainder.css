@@ -1074,10 +1074,8 @@ body.sidebar-collapsed .showcase-footer {
     cursor: pointer;
 }
 
-/* TASK-138-T4（CD-D1）：hero 卡標籤補白列強制獨占一行——.actress-card-info 是
-   flex-wrap 容器（:2564），不加這條會跟既有 age/height/cup/bwh 幾個 <span> 擠同一行。
-   scope 限定 .hero-card，不影響女優牆 .actress-card（Non-Goal，spec 缺口 D）。 */
-.hero-card .card-info.actress-card-info > .info-tags {
+/* 女優卡的標籤列獨占一行，避免與基本資料擠在一起。 */
+.card-info.actress-card-info > .info-tags {
     flex-basis: 100%;
 }
 

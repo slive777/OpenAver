@@ -18,6 +18,17 @@ import { buildActressIndex, countWorksByActress } from '@/shared/actress-lookup.
 // 上會進 reactive scope，被撞名守衛與 map:state 掃到，且反應式範圍裡放 Promise 本身是壞味道。
 // settle 後（成功或失敗皆同）在 loadActresses() 的 finally 清回 null，讓下一次呼叫真的重試。
 let _actressesLoadPromise = null;
+// 排序 rank 不放在 Alpine reactive scope，由排序與刷新明確更新。
+let _actressRandomRank = new Map();
+
+function _reshuffleActressRandomRank() {
+    const shuffled = _actresses.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    _actressRandomRank = new Map(shuffled.map((actress, rank) => [actress.name, rank]));
+}
 
 /**
  * TASK-149b-T3：loadActresses() 三個失敗出口（!resp.ok／!data.success／catch）共用的清理邏輯，
@@ -481,8 +492,16 @@ export function stateActress() {
             // 2. Sort
             var sort = this.actressSort;
             var order = this.actressOrder;
+            if (sort === 'random') {
+                if (_actressRandomRank.size === 0) _reshuffleActressRandomRank();
+                let nextRank = _actressRandomRank.size;
+                for (const actress of _actresses) {
+                    if (!_actressRandomRank.has(actress.name)) _actressRandomRank.set(actress.name, nextRank++);
+                }
+            }
             var self = this;   // sort callback 的 this 不是 Alpine 實例（199b-T4b C4）
             filtered = filtered.slice().sort(function (a, b) {
+                if (sort === 'random') return _actressRandomRank.get(a.name) - _actressRandomRank.get(b.name);   // [T4-random-cmp]
                 if (sort === 'name') {
                     var cmp = a.name.localeCompare(b.name, 'ja');
                     return order === 'asc' ? cmp : -cmp;
@@ -619,6 +638,7 @@ export function stateActress() {
                 age: window.t('showcase.sort.actress.age'),
                 height: window.t('showcase.sort.actress.height'),
                 cup: window.t('showcase.sort.actress.cup'),
+                random: window.t('showcase.sort.actress.random'),
             };
             if (this.actressSort == null) return '';
             var label = labels[this.actressSort];
@@ -813,12 +833,14 @@ export function stateActress() {
 
         onActressSortChange() {
             this._sortWithFlip(() => {
+                if (this.actressSort === 'random') _reshuffleActressRandomRank();   // [T4-random-reshuffle]
                 this.actressPage = 1;
                 this.applyActressFilterAndSort();
             });
         },
 
         toggleActressOrder() {
+            if (this.actressSort === 'random') return;   // [T4-order-noop]
             this._sortWithFlip(() => {
                 this.actressPage = 1;
                 this.actressOrder = this.actressOrder === 'asc' ? 'desc' : 'asc';

@@ -19,42 +19,8 @@
      @wheel="handleWheel($event)"
      x-on:showcase:clear-search.window="clearAllFilters()">
 
-    <!-- Loading State (初始顯示) -->
-    <div class="state-page" x-cloak x-show="!showFavoriteActresses && loading && videoCount === 0">
-        <i class="bi bi-hourglass-split state-page-icon"></i>
-        <p class="state-page-text">{{ t('showcase.state.loading') }}</p>
-    </div>
-
-    <!-- Empty State (API 回傳空資料時) -->
-    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount === 0">
-        <i class="bi bi-collection-play state-page-icon"></i>
-        <p class="state-page-text">{{ t('showcase.state.empty') }}</p>
-        <div class="empty-actions">
-            <a href="/scanner" class="btn btn-outline btn-primary btn-sm">
-                <i class="bi bi-plus-circle"></i> {{ t('showcase.state.generate_action') }}
-            </a>
-        </div>
-    </div>
-
-    <!-- 全部被藏：開關開且牆上 0 片、但有片被藏在未連線硬碟 -->
-    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount > 0">
-        <i class="bi bi-plug state-page-icon"></i>
-        <p class="state-page-text">{{ t('showcase.state.all_hidden') }}</p>
-    </div>
-
-    <!-- Error State (API 錯誤時) -->
-    <div class="state-page error" x-cloak x-show="!loading && error">
-        <i class="bi bi-exclamation-triangle state-page-icon"></i>
-        <p class="state-page-text" x-text="error"></p>
-        <div class="empty-actions">
-            <button class="btn btn-outline btn-primary btn-sm" @click="retry()">
-                <i class="bi bi-arrow-clockwise"></i> {{ t('showcase.state.retry') }}
-            </button>
-        </div>
-    </div>
-
     <!-- Main Content (API 載入後顯示) -->
-    <div x-show="!error && (videoCount > 0 || showFavoriteActresses)" x-cloak>
+    <div x-cloak>
 
         <!-- Toolbar -->
         <div class="showcase-toolbar" :class="{ 'mobile-toolbar-open': $store.ui.toolbarOpen }">
@@ -547,10 +513,13 @@
                             <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'cup' }"
                                @click.prevent="actressSort = 'cup'; onActressSortChange(); actressSortOpen = false">
                                 <i class="bi bi-rulers"></i> {{ t('showcase.sort.actress.cup') }}</a>
+                            <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'random' }"
+                               @click.prevent="actressSort = 'random'; onActressSortChange(); actressSortOpen = false">
+                                <i class="bi bi-shuffle"></i> {{ t('showcase.sort.actress.random') }}</a>
                         </div>
                     </div>
                     <!-- 升降序 toggle -->
-                    <button class="btn-icon" @click="toggleActressOrder()" title="{{ t('showcase.action.toggle_order') }}">
+                    <button class="btn-icon" @click="toggleActressOrder()" :disabled="actressSort === 'random'" :class="{ 'opacity-40 cursor-not-allowed': actressSort === 'random' }" title="{{ t('showcase.action.toggle_order') }}">
                         <i class="bi" :class="actressOrder === 'asc' ? 'bi-sort-up' : 'bi-sort-down'"></i>
                     </button>
                     <!-- 資訊顯示開關（女優牆恆常顯示，不受 mode 限制） -->
@@ -569,9 +538,43 @@
         <!-- 81-T3: 行動工具列透明 backdrop（≤480，點擊收合）。用 @click（非 @click.outside，避子元素 .stop 吃掉觸發）-->
         <div class="mobile-toolbar-backdrop" x-show="$store.ui.toolbarOpen" @click="$store.ui.toolbarOpen = false" x-cloak></div>
 
+    <!-- Loading State (初始顯示) -->
+    <div class="state-page" x-cloak x-show="!showFavoriteActresses && loading && videoCount === 0">
+        <i class="bi bi-hourglass-split state-page-icon"></i>
+        <p class="state-page-text">{{ t('showcase.state.loading') }}</p>
+    </div>
+
+    <!-- Empty State (API 回傳空資料時) -->
+    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount === 0">
+        <i class="bi bi-collection-play state-page-icon"></i>
+        <p class="state-page-text">{{ t('showcase.state.empty') }}</p>
+        <div class="empty-actions">
+            <a href="/scanner" class="btn btn-outline btn-primary btn-sm">
+                <i class="bi bi-plus-circle"></i> {{ t('showcase.state.generate_action') }}
+            </a>
+        </div>
+    </div>
+
+    <!-- 全部被藏：開關開且牆上 0 片、但有片被藏在未連線硬碟 -->
+    <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount > 0">
+        <i class="bi bi-plug state-page-icon"></i>
+        <p class="state-page-text">{{ t('showcase.state.all_hidden') }}</p>
+    </div>
+
+    <!-- Error State (API 錯誤時) -->
+    <div class="state-page error" x-cloak x-show="!showFavoriteActresses && !loading && error">
+        <i class="bi bi-exclamation-triangle state-page-icon"></i>
+        <p class="state-page-text" x-text="error"></p>
+        <div class="empty-actions">
+            <button class="btn btn-outline btn-primary btn-sm" @click="retry()">
+                <i class="bi bi-arrow-clockwise"></i> {{ t('showcase.state.retry') }}
+            </button>
+        </div>
+    </div>
+
         <!-- 影片模式：status bar + grid / table / list (CD-2: x-if 避免 Alpine 追蹤隱藏陣列 DOM) -->
         <template x-if="!showFavoriteActresses">
-        <div>
+        <div x-show="!error && videoCount > 0">
 
         <!-- Status Bar 已於 v0.7.8 (49a-T4) 移除，統合至底部 .showcase-footer 三段式 -->
 
@@ -963,7 +966,7 @@
                              :key 維持索引（CD-124b-9）：陣列整包重算、長度 ≤5。
                              不加 · 分隔符——.actress-card-info 靠 gap 分隔（showcase/07-card-info-expand.css）。 -->
                         <div class="card-info actress-card-info"
-                             :class="{'has-info': _actressInfoParts(actress).length}"
+                             :class="{'has-info': _actressInfoParts(actress).length || _heroCardTagParts(actress).length}"
                              x-cloak @click.stop>
                             <template x-for="(part, i) in _actressInfoParts(actress)" :key="i">
                                 <span>
@@ -973,6 +976,9 @@
                                        x-text="part.text"></a>
                                 </span>
                             </template>
+                            <div class="info-tags" x-show="_heroCardTagParts(actress).length" x-cloak>
+                                <template x-for="(part, i) in _heroCardTagParts(actress)" :key="i"><span class="tag" x-text="part.text" :title="part.title"></span></template>
+                            </div>
                         </div>
                     </div>
                 </template>
