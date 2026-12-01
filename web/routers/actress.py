@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Optional, List
+from typing import Literal, Optional, List
 from urllib.parse import quote
 
 from fastapi import APIRouter, UploadFile, File, Query, HTTPException, Request
@@ -48,6 +48,7 @@ from core.actress_photo import (
     crop_video_cover, GFRIENDS_DIR, CONTENT_TYPE_MAP, validate_photo_url,
 )
 from core.focal import device_state, format_focal, parse_focal
+from core.pick_tier import tier_value
 from core.focal.subprocess_runner import run_detection
 from core.organizer import sanitize_filename
 from core.path_utils import to_file_uri as to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
@@ -96,6 +97,11 @@ class SetActressFocalRequest(BaseModel):
     focal: str
 
 
+class ActressUserRatingRequest(BaseModel):
+    name: str
+    tier: Literal["gold", "silver", "bronze", "none"]
+
+
 # ---------------------------------------------------------------------------
 # Response model（TASK-117-T1）：本 router 目前全用裸 JSONResponse，GET /library 是
 # 第一支用 response_model 的端點（plan CD 明文指定，非隨意引入新風格）。
@@ -138,6 +144,7 @@ _ACTRESS_SUBMIT_RESERVED = frozenset({
     "photo_source", "primary_text_source", "auto_focal", "crop_mode",
     "photo_fp_path", "photo_fp_mtime_ns", "photo_fp_size", "aliases",
     "name", "created_at", "updated_at",
+    "user_rating",
 })
 
 
@@ -283,6 +290,7 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
         "primary_text_source": actress.primary_text_source,
         "auto_focal": actress.auto_focal,
         "crop_mode": actress.crop_mode,
+        "user_rating": actress.user_rating or 0,
         "created_at": actress.created_at.isoformat() if actress.created_at else None,
         "video_count": video_count,
         "recent_score": round(recent_score, 6),
@@ -573,6 +581,16 @@ def _compensate_actress_submission(repo: ActressRepository, name: str,
             logger.warning("[actress] AI 提交補償未完成 name=%s", name)
     except Exception:
         logger.warning("[actress] AI 提交補償失敗 name=%s", name, exc_info=True)
+
+
+@router.post("/user-rating")
+def set_actress_user_rating(req: ActressUserRatingRequest):
+    init_db()
+    repo = ActressRepository()
+    value = tier_value(req.tier)
+    if not repo.set_user_rating(req.name, value):
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+    return {"success": True, "name": req.name, "picked": value > 0, "tier": req.tier, "user_rating": value}
 
 
 @router.post("/{name}")

@@ -37,6 +37,7 @@ class Actress:
     primary_text_source: Optional[str] = None
     auto_focal: str = ''
     crop_mode: str = 'auto'
+    user_rating: int = 0
     # 207c：這三欄是 face_* 結果所用照片的指紋（路徑字串、st_mtime_ns、st_size）。
     photo_fp_path: str = ''
     photo_fp_mtime_ns: int = 0
@@ -98,6 +99,7 @@ _ACTRESS_FOCAL_PRESERVE = frozenset({
     'name', 'auto_focal', 'crop_mode',
     'photo_fp_path', 'photo_fp_mtime_ns', 'photo_fp_size',
     'face_status', 'face_box', 'face_model',
+    'user_rating',
 })
 _JSON_COLUMNS = frozenset({'tags'})
 
@@ -262,6 +264,20 @@ class ActressRepository:
         cursor = conn.cursor()
         try:
             cursor.execute(sql, values + [name])
+            conn.commit()
+            return cursor.rowcount > 0
+        finally:
+            conn.close()
+
+    def set_user_rating(self, name: str, value: int) -> bool:
+        """寫入精選等級（0–3），不存在回 False 且不建列。"""
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                "UPDATE actresses SET user_rating = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?",
+                (value, name)
+            )
             conn.commit()
             return cursor.rowcount > 0
         finally:
