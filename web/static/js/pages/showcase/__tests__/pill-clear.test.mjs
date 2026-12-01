@@ -8,7 +8,7 @@
 // （importmap 實際指到 `pages/showcase/`）。比照 pill-state.test.mjs，
 // 本檔自帶與 base.html importmap 對齊的 resolve hook（FE-GUARD-11）。
 
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -20,6 +20,8 @@ globalThis.window.t = (key) => key;
 
 // clearAllFilters 寫 Alpine.store('ui').toolbarOpen
 const uiStore = { toolbarOpen: true, showcaseHasSearch: false };
+const _savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+after(() => { if (_savedDocument) Object.defineProperty(globalThis, 'document', _savedDocument); else delete globalThis.document; });
 globalThis.Alpine = {
     store: (name) => (name === 'ui' ? uiStore : {}),
 };
@@ -56,13 +58,15 @@ register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.u
 
 const { stateVideos } = await import('../state-videos.js');
 const { stateBase } = await import('../state-base.js');
+const { stateActress } = await import('../state-actress.js');
 
 
 /** 清除路徑用 harness：預設 spy _animateFilter；saveState 路徑另有專用測試。 */
 function makeClearComponent(overrides) {
     uiStore.toolbarOpen = true;
     uiStore.showcaseHasSearch = false;
-    const c = Object.assign({}, stateVideos(), {
+    globalThis.document = { querySelector: () => null };
+    const c = Object.assign({}, stateVideos(), stateActress(), {
         pills: [],
         actressPills: [],
         search: '',

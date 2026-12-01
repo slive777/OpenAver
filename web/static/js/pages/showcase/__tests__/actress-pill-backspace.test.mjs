@@ -61,6 +61,7 @@ function makeComponent(overrides) {
     const base = stateBase.call({ $persist: (obj) => ({ as: () => obj }) });
     const actress = stateActress();
     const c = Object.assign({}, base, actress, {
+        saveState() {},
         actressSearch: '',
         actressSort: 'video_count',
         actressOrder: 'desc',

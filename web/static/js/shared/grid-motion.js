@@ -154,7 +154,7 @@
         },
 
         /**
-         * B7/B8: 捕獲 Flip 狀態快照
+         * B7/B8: 捕獲 Flip 狀態快照，支援影片與女優卡片。
          * @param {Element} gridEl - .showcase-grid 容器
          * @returns {Object|null} Flip state 物件
          */
@@ -165,7 +165,7 @@
             // Flip guard
             if (typeof Flip === 'undefined') return null;
 
-            var cards = gridEl.querySelectorAll('.av-card-preview');
+            var cards = gridEl.querySelectorAll('.av-card-preview, .actress-card');
             if (!cards.length) return null;
 
             return Flip.getState(cards, { props: 'opacity', simple: true });

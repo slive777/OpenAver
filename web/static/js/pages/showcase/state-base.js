@@ -9,6 +9,7 @@
 // 101d-T1：影片焦點 icon gate 的 page-level narrow matchMedia listener 用（init 內註冊）。
 // 門檻 reuse 既有單一真理常數，不裸寫 899（plan-101d CD-1）。
 import { POSTER_CROP_MAX_W } from '@/shared/breakpoints.js';
+import { serializeActressPills, deserializeActressPills } from '@/shared/actress-pill-filter.js';
 import { serializePills, deserializePills } from '@/shared/pill-filter.js';
 import { computeBadges, resolveEnabledIds } from '@/shared/cover-badges.js';
 import { formatPartLabel } from '@/shared/part-label.js';
@@ -315,6 +316,8 @@ export function stateBase() {
             actressOrder: null,
             actressSortVersion: 0,
             actressSearch: '',
+            actressPills: [],
+            actressPage: 1,
             pills: [],
             cardShape: 'cover',
             infoVisible: false,
@@ -337,7 +340,7 @@ export function stateBase() {
 
         search: '',
         pills: [],  // TASK-115-T1: metadata pill filter（reactive only；持久化屬 T3）
-        actressPills: [],  // TASK-116a-T2: 女優數值 pill（reactive only；不持久化 CD-116a-5）
+        actressPills: [],  // TASK-116a-T2: 女優數值 pill（本機持久化）
         // TASK-116b-T2：浮層草稿（null=關閉）與桌機閘門（CD-116b-5 / CD-116b-8）
         // factory 初值比照 state-lightbox.js _isNarrow：就地求值一次；init() re-sync 是第二次。
         _pillEditor: null,
@@ -643,8 +646,10 @@ export function stateBase() {
             this._persistedShowcase.actressSortVersion = 1;
             // 129-T2 / CD-129-6：女優分頁的搜尋字比照影片分頁持久化（spec S5）。
             // 不走 URL params（與 showFavoriteActresses/actressSort/actressOrder 一致，
-            // 避免污染分享連結）；也**不**還原 actressPills——CD-116a-5 不翻案。
+            // 避免污染分享連結）；女優條件與頁碼也只存本機。
             this.actressSearch = state.actressSearch || '';
+            this.actressPills = deserializeActressPills(state.actressPills);
+            this.actressPage = Math.max(1, parseInt(state.actressPage, 10) || 1);
             // TASK-119-T3: 只走 localStorage，白名單比對（FE-JS-01：不可 || fallback）
             this.cardShape = state.cardShape === 'poster' ? 'poster' : 'cover';
             // TASK-124b-T1: 嚴格 === true（鏡射 showFavoriteActresses 慣例，FE-JS-01：不可 || fallback）
@@ -665,6 +670,8 @@ export function stateBase() {
             this._persistedShowcase.actressOrder = this.actressOrder;                    // ★ 44a
             this._persistedShowcase.actressSortVersion = 1;                              // ★ 184
             this._persistedShowcase.actressSearch = this.actressSearch;                  // ★ 129-T2
+            this._persistedShowcase.actressPills = serializeActressPills(this.actressPills);
+            this._persistedShowcase.actressPage = this.actressPage;
             this._persistedShowcase.pills = serializePills(this.pills);
             this._persistedShowcase.cardShape = this.cardShape;
 

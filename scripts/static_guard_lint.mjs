@@ -4219,6 +4219,9 @@ const RULES = [
     note: '[TestShowcaseAnimationsGuard] B8：playFlipFilter 的 onEnter 兩個分支各回一條 tween。' },
   { file: 'web/static/js/shared/grid-motion.js', kind: 'required-string', pattern: 'return gsap.to',
     note: '[TestShowcaseAnimationsGuard] B8：playFlipFilter 的 onLeave 回傳的 tween。' },
+  { file: 'web/static/js/shared/grid-motion.js', kind: 'required-string', pattern: '.actress-card',
+    scope: { anchor: /captureFlipState:\s*function/, window: 400 },
+    note: '[lint-guard 209b-T3-capture-actress-card] 使用者在女優牆換條件 → 抓不到卡片座標 → 整面牆重播入場動畫而非平滑換位' },
   {
     file: 'web/static/css/theme.css',
     kind: 'required-string',

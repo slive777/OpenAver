@@ -7,7 +7,7 @@
  */
 
 import { actressAgeValue, actressHeightValue, actressCupValue } from './actress-metric.js';
-import { matchesPickPill } from './pick-tier.js';
+import { matchesPickPill, PICK_OPS } from './pick-tier.js';
 
 var EXTRACTORS = { age: actressAgeValue, height: actressHeightValue, cup: actressCupValue };
 var FIELD_NAME = { age: 'age', height: 'height', cup: 'cup' };
@@ -51,4 +51,28 @@ function _buildOne(pill) {
         return function (a) { var v = extractor(a); return v != null && v >= lo && v <= hi; };
     }
     return _never;                                          // fail-closed：未知 op
+}
+
+export function serializeActressPills(pills) {
+    return (Array.isArray(pills) ? pills : []).map(p => ({ dim: p.dim, op: p.op, value: p.value, value2: p.value2 }));
+}
+
+export function deserializeActressPills(raw) {
+    if (!Array.isArray(raw)) return [];
+    var result = [];
+    for (var pill of raw) {
+        if (!pill || typeof pill !== 'object' || typeof pill.value !== 'string') continue;
+        var dim = pill.dim;
+        if (dim === 'pick') {
+            if (!['1', '2', '3'].includes(pill.value) || (pill.op !== undefined && !PICK_OPS.includes(pill.op))) continue;
+        } else {
+            if (!Object.prototype.hasOwnProperty.call(EXTRACTORS, dim) || !['=', '<=', '>=', 'range'].includes(pill.op)) continue;
+            if (dim === 'cup' && pill.op === 'range') continue;
+            if (_pillScalar(EXTRACTORS[dim], FIELD_NAME[dim], pill.value) == null) continue;
+            if (pill.op === 'range' && (typeof pill.value2 !== 'string' || _pillScalar(EXTRACTORS[dim], FIELD_NAME[dim], pill.value2) == null)) continue;
+        }
+        result = result.filter(p => p.dim !== dim);
+        result.push({ dim: dim, op: pill.op, value: pill.value, value2: pill.op === 'range' ? pill.value2 : null });
+    }
+    return result;
 }

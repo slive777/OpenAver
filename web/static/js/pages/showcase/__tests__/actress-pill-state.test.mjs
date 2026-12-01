@@ -56,6 +56,7 @@ const { stateBase, _setActresses } = await import('../state-base.js');
  * $persist stub 比照 pill-persist.test.mjs:55-58。
  */
 function makeComponent(overrides) {
+    stubWindow();
     const base = stateBase.call({ $persist: (obj) => ({ as: () => obj }) });
     const actress = stateActress();
     const c = Object.assign({}, base, actress, {

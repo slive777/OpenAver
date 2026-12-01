@@ -415,6 +415,7 @@ export function stateActress() {
             grid?.classList.remove('flip-guard');
             this.actressPage = targetPage;
             this.updateActressPagination();
+            this.saveState();   // [T3-page-save]
             window.scrollTo(0, 0);
             var gen = ++this._animGeneration;
             afterAlpinePatch(() => {
@@ -545,6 +546,35 @@ export function stateActress() {
             }
         },
 
+        _animateActressFilter() {
+            var wasScrolled = window.scrollY > 0;
+            var grid = this.showFavoriteActresses ? document.querySelector('.actress-grid') : null;
+            var state = null;
+            if (!wasScrolled && grid) {
+                grid.classList.add('flip-guard');
+                void grid.offsetHeight;
+                state = window.ShowcaseAnimations?.captureFlipState?.(grid) || null;
+            }
+            this.actressPage = 1;
+            this.applyActressFilterAndSort();
+            this.saveState();   // [T3-filter-save]
+            if (this.showFavoriteActresses && wasScrolled) window.scrollTo(0, 0);
+            if (grid) {
+                var gen = ++this._animGeneration;
+                afterAlpinePatch(() => {
+                    if (this._animGeneration !== gen) {
+                        grid.classList.remove('flip-guard');
+                        return;
+                    }
+                    var result = state && window.ShowcaseAnimations?.playFlipFilter?.(grid, state);
+                    if (!result) {
+                        grid.classList.remove('flip-guard');
+                        window.ShowcaseAnimations?.playEntry?.(grid);
+                    }
+                });
+            }
+        },
+
         // CD-116b-1b：寫入 actressPills 的單一所有者（正規化 ＋ 同維度整包取代 ＋ apply）
         _setActressPill(pill) {
             // 單位剝離唯一落點：走既有 extractor，不得 replace/parseInt（CD-116b-1）；value/value2 對稱
@@ -560,8 +590,7 @@ export function stateActress() {
                 value2: v2,
             });
             this.actressPills = next;
-            this.actressPage = 1;
-            this.applyActressFilterAndSort();  // CD-116a-9：直呼，不走 _sortWithFlip
+            this._animateActressFilter();
         },
 
         // CD-116b-1b：降格為 adapter，簽名不變
@@ -573,12 +602,11 @@ export function stateActress() {
             var v = String(value);
             var next = this.actressPills.filter(function (p) { return !(p.dim === dim && p.value === v); });
             if (next.length === this.actressPills.length) return;  // 沒命中：不重跑
-            this.actressPage = 1;
             this.actressPills = next;
             // CD-116b-8b：移除的正是編輯中 dim → teardown 草稿
             if (this._pillEditor && this._pillEditor.dim === dim) this._pillEditor = null;
             if (dim === 'pick') this._actressPickEditor = null;
-            this.applyActressFilterAndSort();
+            this._animateActressFilter();
         },
 
         actressSortLabel() {
@@ -768,14 +796,7 @@ export function stateActress() {
         },
 
         onActressSearchChange() {
-            this.actressPage = 1;
-            this.applyActressFilterAndSort();
-            // 129-T2：女優搜尋字要持久化（spec S5）。影片側 onSearchChange() 的 saveState()
-            // 是搭 _animateFilter() 的便車（state-videos.js:517）；女優側刻意不走 _animateFilter
-            // （會對女優牆播錯的動畫，見該處註解），所以這裡必須顯式補一次——
-            // 少了它，actressSearch 進了 _persistedShowcase 也永遠不會被寫進去。
-            // 同一個形狀在 clearAllFilters() 的女優牆分支也出現過一次（129-T1b）。
-            this.saveState();
+            this._animateActressFilter();
         },
 
         // TASK-116a-T4: 女優搜尋框 Backspace 刪最後一枚 actressPills（鏡射 onSearchBackspace）
