@@ -943,13 +943,14 @@
              @click="handleLightboxBackdropClick($event)">
 
             <div class="lightbox-content" @click.stop
-                 :data-pick-tier="currentLightboxActress ? null : pickTierName(currentLightboxVideo?.user_rating)">
+                 :data-pick-tier="currentLightboxActress ? pickTierName(currentLightboxActress.user_rating) : pickTierName(currentLightboxVideo?.user_rating)">
                 <!-- Close Button (shared between actress and video branches) -->
                 <button class="lightbox-close"
                         @click="closeLightbox()"
                         title="{{ t('showcase.lightbox.close') }}">
                     <i class="bi bi-x-lg"></i>
                 </button>
+                <svg class="pick-ring" aria-hidden="true" focusable="false"><path class="soft"/><path class="main"/></svg>
 
                 <!-- 56c-T3fix: Magic 按鈕（與 .lightbox-close 鏡射對稱，video mode only）
                      56c-T4: 直接呼叫 openSimilarMode()——sparkle burst 已搬至 state-similar openSimilarMode 流程內部統一管理 -->
@@ -1120,8 +1121,13 @@
                              :data-expanded="_actressChipsIsExpanded()">
                             <!-- Row 1: Header — name + name_en + heart icon -->
                             <div class="actress-lb-header">
-                                <div class="actress-lb-title">
-                                    <span class="lb-name" x-text="currentLightboxActress?.name"></span>
+                                <div class="actress-lb-title"><button type="button" class="pick-star"
+                                        :class="{'is-picked': (currentLightboxActress?.user_rating || 0) > 0}"
+                                        :aria-pressed="(currentLightboxActress?.user_rating || 0) > 0"
+                                        :aria-label="pickStarAria(currentLightboxActress?.user_rating)"
+                                        :aria-busy="!!_actressPickInFlight[currentLightboxActress?.name]"
+                                        @click.stop="toggleActressPickStar()"><i class="bi bi-star pick-star-outline" aria-hidden="true"></i><i class="bi bi-star-fill pick-star-fill" aria-hidden="true"
+                                       :style="{ '--pick-fill': (currentLightboxActress?.user_rating || 0) > 0 ? '0%' : '100%' }"></i></button><span class="lb-name" x-text="currentLightboxActress?.name"></span>
                                     <span class="lb-name-en"
                                           x-show="currentLightboxActress?.name_en"
                                           x-text="currentLightboxActress?.name_en"></span>
@@ -1264,7 +1270,6 @@
                 <!-- Video Lightbox Branch (wrapped in x-if to prevent 44b hero card conflict) -->
                 <template x-if="currentLightboxVideo && !currentLightboxActress">
                     <div class="lb-video-branch" style="display:contents">
-                        <svg class="pick-ring" aria-hidden="true" focusable="false"><path class="soft"/><path class="main"/></svg>
                         <!-- Cover Image -->
                         <!-- T8(Codex P2): has-cover 旗標 — 僅有封面時才讓 ≤480px min-height:0 塌到圖盒；
                              無封面時保留 min-height 避免 cover 區塌成 0 高（補封面入口會壞）。 -->

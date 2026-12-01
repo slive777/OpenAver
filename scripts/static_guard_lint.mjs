@@ -1249,9 +1249,9 @@ const RULES = [
   // 資料相依的間歇失敗只有守衛鎖得到。
   {
     file: 'web/static/js/pages/showcase/state-lightbox-picker.js', kind: 'required-string',
-    pattern: 'this.currentLightboxActress.photo_url = data.photo_url;',
-    scope: { anchor: /async\s+_uploadActressPhoto\s*\(\s*evt\s*\)\s*\{/, braceBalanced: true },
-    note: '[TestMaskToggleGuard] 100b-T2b：_uploadActressPhoto 成功後顯式同步 currentLightboxActress.photo_url（CD-10 訂正：_fetchLiveAliases 的 Object.assign 讓「同物件」前提失效，缺此行燈箱主圖不換）',
+    pattern: 'currentLightboxActress: this.currentLightboxActress',
+    scope: { anchor: /_syncActressesArray\s*\(\s*name\s*,\s*data\s*\)\s*\{/, braceBalanced: true },
+    note: '[TestMaskToggleGuard] 100b-T2b：同步脫鉤燈箱副本，否則有別名的女優上傳或換候選後燈箱主圖不換',
   },
   // §B-2b 第四呼叫點（Opus 2026-07-16 裁決）：換候選成功換 URL 後亦須刷新，與上傳同形。
   {
@@ -1569,7 +1569,7 @@ const RULES = [
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: ':title="t(\'showcase.lightbox.mask_toggle\')"\n                                        :aria-label="t(\'showcase.lightbox.mask_toggle\')">\n                                    <i class="bi bi-person-bounding-box"></i>',
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3200 },
+    scope: { anchor: /<div class="actress-lb-header">/, window: 3700 },
     note: '[TestMaskToggleGuard] 100c-T2（CD-2）：女優 focal icon 用原生 :title=（非 :data-tooltip=），鏡射影片版 .lb-mask-btn（:849）',
   },
 
@@ -5575,7 +5575,7 @@ const RULES = [
       '@click.stop="openRemoveActressModal()"',
       ':title="t(\'showcase.actress.remove\')"',
     ],
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3200 },
+    scope: { anchor: /<div class="actress-lb-header">/, window: 4200 },
     note: '[117b-T9] AC-9.1/9.2/CD-117b-5：刪除鈕必須在 .actress-lb-header 內、綁 openRemoveActressModal()、且用 :title= 提示。破了＝刪除又回到照片浮層（破壞性操作混進常用 hover 列）、點擊死掉、或 hover 沒有任何提示。`!_maskVisible` 掉了＝使用者正在拖曳調整女優頭像對焦時，刪除鈕仍可按，可在遮罩編輯中途開啟移除確認，破壞既有互斥流程（原 R3「header 內禁 :data-tooltip=」已於 Codex PR#133 review 後移除：真故障模式由本條的 :title= 覆蓋，R3 只剩無害的加法場景卻有 scope 假紅風險）',
   },
   // R2：.cover-actions 區不得再出現 openRemoveActressModal()
@@ -5662,6 +5662,8 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier=', scope: { anchor: /class="table-row-clickable"/, window: 100 }, note: '[lint-guard:201-T5-bind-row] 缺少等級綁定會讓使用者看不到對應的精選色彩。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier=', scope: { anchor: /class="list-item"/, window: 365 }, note: '[lint-guard:201-T5-bind-list] 缺少等級綁定會讓使用者看不到對應的精選色彩。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier=', scope: { anchor: /<div class="lightbox-content" @click\.stop/, window: 205 }, note: '[lint-guard:201-T5-bind-lightbox] 缺少等級綁定會讓使用者看不到對應的精選色彩。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [':data-pick-tier="currentLightboxActress ? pickTierName(currentLightboxActress.user_rating)', 'pickTierName(currentLightboxVideo?.user_rating)'], scope: { anchor: /<div class="lightbox-content" @click\.stop/, window: 250 }, note: '[lint-guard:209a-T6-tier] 女優與影片燈箱須有各自的精選背光。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['class="pick-star"', '@click.stop="toggleActressPickStar()"', 'pick-star-outline', 'pick-star-fill', '_actressPickInFlight'], scope: { anchor: /class="actress-lb-title"/, window: 1000 }, note: '[lint-guard:209a-T6-star] 女優燈箱須有可操作的精選星。' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', stripLineComments: true,
     scope: { anchor: /async togglePickStar\(\) \{/, braceBalanced: true }, pattern: /if \(newValue > 0\) \{\s*window\.ShowcaseAnimations\?\.playPickRing\?\.\(/,
     note: '[lint-guard:201-T7-ring] 按星繞線必須掛在正等級之下，否則取消時也會繞線或按星沒有回饋。' },

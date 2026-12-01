@@ -451,8 +451,10 @@ export function stateLightboxMask() {
                 if (!data || !data.success) throw new Error((data && data.error) || 'API failed');
                 // 燈箱主圖：video 走 T2 既有 applyCellFocal $watch 接手；actress 直接寫
                 // targetObj（= 這次送出時捕獲的 currentLightboxActress，await 前已凍結）。
-                targetObj.auto_focal = data.auto_focal;
-                targetObj.crop_mode = 'manual';
+                if (kind !== 'actress') {
+                    targetObj.auto_focal = data.auto_focal;
+                    targetObj.crop_mode = 'manual';
+                }
                 // 100b-T4（Opus 審核裁決 1，CDP 實測背書）：牆上小格側寫入。
                 // 🔴 上面兩行原本的舊註解主張「actress 分支的 targetObj 與 paginatedActresses[idx]
                 // 恆為同一物件參考、改一邊即改兩邊」——這個前提已被推翻，此處曾經是全函式唯一的
@@ -483,10 +485,6 @@ export function stateLightboxMask() {
                 // 此時只寫 targetObj（= 脫鉤副本）改不到 hero 卡讀的 _matchedActress。
                 // 不得拆 Object.assign；不動 syncActressFields 簽章；用 targetObj.name
                 // （await 前捕獲）比對，沿用既有 by-name 寫法，不自創正規化。
-                if (kind === 'actress' && this._matchedActress && this._matchedActress.name === targetObj.name) {
-                    this._matchedActress.auto_focal = data.auto_focal;
-                    this._matchedActress.crop_mode = 'manual';
-                }
                 if (kind === 'video') {
                     const toast = focalSaveToast(data.poster);
                     this.showToast(window.t(toast.key), toast.type);

@@ -212,6 +212,7 @@ export function stateActress() {
             this.lbxApReset?.();                 // 199b-T5：縮圖排清空，排在賦值之前（x-if 重新掛載那一幀不能看到舊批）
             this.actressLightboxIndex = idx;
             this._actressPhotoError = false;
+            window.ShowcaseAnimations?.killPickStarTweens?.({ clearTransform: true });
             this.currentLightboxActress = (idx >= 0 && idx < _filteredActresses.length)
                 ? _filteredActresses[idx] : null;
             this.currentLightboxVideo = null;    // 互斥：清除影片
@@ -446,7 +447,7 @@ export function stateActress() {
             else this.goToPage(p);
         },
 
-        applyActressFilterAndSort() {
+        _computeFilteredActresses() {
             // Stage 0（116a-T2）：pill 精準比對，跑在既有名字模糊搜尋之前（鏡射 spec §3.1 步驟 6）
             var pillMatch = buildActressPillPredicate(this.actressPills);
             var base = _actresses.filter(pillMatch);
@@ -462,6 +463,19 @@ export function stateActress() {
                 });
             }
 
+            return filtered;
+        },
+
+        _actressPickFilterStale() {
+            if (!(this.actressPills || []).some(p => p.dim === 'pick')) return false;
+            var next = this._computeFilteredActresses();
+            if (next.length !== _filteredActresses.length) return true;
+            var current = new Set(_filteredActresses.map(a => a.name));
+            return next.some(a => !current.has(a.name));
+        },
+
+        applyActressFilterAndSort() {
+            var filtered = this._computeFilteredActresses();
             // 2. Sort
             var sort = this.actressSort;
             var order = this.actressOrder;

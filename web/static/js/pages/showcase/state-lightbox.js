@@ -75,6 +75,7 @@ export function stateLightbox() {
         // 「牆面是否需要重篩」不再用旗標代理（見 _pickFilterStale()，Codex review 抓到
         // 舊版靠兩個旗標代理「牆面是否過期」，並發下會脫鉤——直接觀察真實資料，見下方）。
         _pickInFlight: {},
+        _actressPickInFlight: {},
 
         _lbFullLoaded: false,           // 71-T6 blur-up：原圖（cover_full_url）@load 後翻 true → overlay opacity 淡入
         _lbFullErrorPill: false,        // 120a-T1：.lb-full @error 通過判定後顯示提示 pill
@@ -394,6 +395,7 @@ export function stateLightbox() {
             // 樂觀值——這時候重篩可能把「等一下要回滾」的卡移出清單，回滾後述詞掃不到它，
             // 卡就回不來了。等最後一個請求落地（成功或已回滾）再判定，見 _pickHasInFlight()。
             if (!this._pickHasInFlight() && this._pickFilterStale()) this.applyFilterAndSort();
+            if (!this._actressPickHasInFlight() && this._actressPickFilterStale?.()) this.applyActressFilterAndSort?.();
             this.actressLightboxSource = null;   // T5: reset 進入路徑
             document.body.classList.remove('overflow-hidden');
 
@@ -787,6 +789,43 @@ export function stateLightbox() {
         _pickHasInFlight() {
             for (var k in this._pickInFlight) { if (this._pickInFlight[k]) return true; }
             return false;
+        },
+
+        _actressPickHasInFlight() {
+            return Object.values(this._actressPickInFlight).some(Boolean);
+        },
+
+        async toggleActressPickStar() {
+            var actress = this.currentLightboxActress;
+            if (!actress || !actress.name) return;
+            var capturedName = actress.name;
+            if (this._actressPickInFlight[capturedName]) return;   // [T6-lock]
+            var oldValue = actress.user_rating || 0;
+            var newValue = nextPickValue(oldValue);
+            this._actressPickInFlight[capturedName] = true;
+            this._syncActressesArray(capturedName, { user_rating: newValue });
+            this.$nextTick(() => {
+                window.ShowcaseAnimations?.playPickFill?.(document.querySelector('.lightbox-content .pick-star-fill'), document.querySelector('.lightbox-content .pick-star-outline'), oldValue > 0, newValue > 0);
+                if (newValue > 0) window.ShowcaseAnimations?.playPickRing?.(document.querySelector('.lightbox-content .pick-ring'), document.querySelector('.lightbox-content .pick-star'), document.querySelector('.lightbox-content'));
+            });
+            try {
+                var resp = await fetch('/api/actresses/user-rating', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: capturedName, tier: pickTierName(newValue) ?? 'none' }),
+                });
+                if (!resp.ok) throw new Error('HTTP failure');
+                var data = await resp.json();
+                if (data.success !== true) throw new Error('API failure');
+            } catch (e) {
+                this._syncActressesArray(capturedName, { user_rating: oldValue });
+                if (this.currentLightboxActress?.name === capturedName) {   // [T6-same-person]
+                    this.$nextTick(() => window.ShowcaseAnimations?.playPickFill?.(document.querySelector('.lightbox-content .pick-star-fill'), document.querySelector('.lightbox-content .pick-star-outline'), newValue > 0, oldValue > 0));
+                }
+                this.showToast(window.t('showcase.pick.save_failed'), 'error');
+            } finally {
+                delete this._actressPickInFlight[capturedName];
+                if (!this.lightboxOpen && !this._actressPickHasInFlight() && this._actressPickFilterStale?.()) this.applyActressFilterAndSort?.();
+            }
         },
 
         async togglePickStar() {
