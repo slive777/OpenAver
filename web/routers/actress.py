@@ -48,6 +48,7 @@ from core.database import (
 )
 from core.actress_photo import (
     download_actress_photo, get_local_photo_path, delete_local_photo, scan_local_photos,
+    lookup_scanned_photo,
     crop_video_cover, GFRIENDS_DIR, CONTENT_TYPE_MAP, validate_photo_url,
 )
 from core.focal import device_state, format_focal, parse_focal
@@ -274,7 +275,7 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
             except OSError:
                 local_path = None
     else:
-        entry = photos.get(sanitize_filename(actress.name))
+        entry = lookup_scanned_photo(photos, actress.name)
         local_path = entry[0] if entry else None
         if entry:
             fp = (str(entry[0]), entry[1], entry[2])

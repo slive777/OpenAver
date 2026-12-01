@@ -252,6 +252,25 @@ def scan_local_photos() -> dict[str, tuple[Path, int, int]]:
     return photos
 
 
+
+def _glob_case_insensitive() -> bool:
+    """判斷 glob 的大小寫行為，供查找與測試使用。"""
+    return os.path.normcase("Aa") != "Aa"
+
+
+def lookup_scanned_photo(photos: dict, name: str):
+    """依女優名查掃描結果；必要時依大小寫不敏感的 glob 規則查找。"""
+    safe = sanitize_filename(name)
+    if safe in photos:
+        return photos[safe]
+    if not _glob_case_insensitive():
+        return None
+    hits = [v for k, v in photos.items() if k.lower() == safe.lower()]
+    if not hits:
+        return None
+    return max(hits, key=lambda v: (v[1], v[0].name))
+
+
 def delete_local_photo(name: str) -> bool:
     """
     刪除女優的本地照片（idempotent）。
