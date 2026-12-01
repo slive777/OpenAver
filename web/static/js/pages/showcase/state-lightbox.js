@@ -303,6 +303,15 @@ export function stateLightbox() {
             if (this.lightboxOpen && this._navBlockedByFocalEdit?.()) return;
             if (this._lightboxAnimating) return;
             if (!this._matchedActress) return;
+            if (this.lightboxOpen && this.lightboxIndex === -1 && this.currentLightboxActress) return;   // [T6-hero-reenter]
+            var fromRect = null, coverSrc = null;
+            if (!this.lightboxOpen) {
+                var imgEl = document.querySelector('.showcase-grid .hero-card .av-card-preview-img img');
+                if (imgEl && imgEl.complete && imgEl.getBoundingClientRect().width > 0) {
+                    fromRect = imgEl.getBoundingClientRect();
+                    coverSrc = imgEl.currentSrc || imgEl.src;
+                }
+            }
             this._actressChipsExpanded = { aliases: false, info: false };
             // ★ 直接賦值（不走 _setLightboxIndex(-1)）
             this.lightboxIndex = -1;
@@ -322,7 +331,8 @@ export function stateLightbox() {
 
             openLightboxFlow(this, {
                 root: lightboxEl, openKey: 'lightboxOpen', genKey: '_lightboxGeneration',
-                busyKey: '_lightboxAnimating', animations: 'ShowcaseAnimations'
+                busyKey: '_lightboxAnimating', animations: 'ShowcaseAnimations',
+                fromRect: fromRect, coverSrc: coverSrc, posterCrop: false
             });
         },
 
@@ -372,6 +382,8 @@ export function stateLightbox() {
                 }
             }
 
+            var isHeroClose = !isSimilarExitStandalone && !this.showFavoriteActresses && this.lightboxIndex === -1 && !!this.currentLightboxActress;   // [T6-hero-close]
+
             this._lightboxGeneration++;  // B19: invalidate pending $nextTick lightbox callbacks
             // Instant close — kill any in-progress lightbox animations
             _killLightboxTimelines();
@@ -404,6 +416,13 @@ export function stateLightbox() {
             if (flybackFlipId) {
                 flyBackToGrid(this, {
                     findCard: function () { return document.querySelector('[data-flip-id="' + CSS.escape(flybackFlipId) + '"]'); },
+                    fromRect: flybackFromRect, coverSrc: flybackCoverSrc, fromImg: lbImg
+                });
+            }
+
+            else if (isHeroClose) {
+                flyBackToGrid(this, {
+                    findCard: function () { return document.querySelector('.showcase-grid .hero-card'); },
                     fromRect: flybackFromRect, coverSrc: flybackCoverSrc, fromImg: lbImg
                 });
             }

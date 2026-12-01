@@ -561,7 +561,7 @@ const RULES = [
   // 唯一性已用 grep 確認），window 只需蓋過該分支內的 ✓/✗ 兩處、且在下一分支的同 pattern
   // 之前收尾，兩個分支才能被「各自」的 count:2 下限獨立守住。
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*(?<![\w:-])x-show="_maskVisible && !_maskDetecting"\s*$/m, /^\s*(?<![\w:-])@click\.stop="confirmMask\(\)"\s*$/m, /^\s*(?<![\w:-])@click\.stop="cancelMask\(\)"\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?(?=\n\s*<p class="lbx-focal-hint"))/, note: '[TestMaskToggleGuard] 99a-T5→100b-T1→100b P2-1 fix：女優編輯面等待偵測完成並保留確認與取消' },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*<p\s+(?<![\w:-])class="lbx-focal-hint"\s*$/m, /^\s*(?<![\w:-])x-show="!_maskSettling"\s*$/m, /^\s*(?<![\w:-])x-text="t\('showcase\.lightbox\.focal_hint'\)"><\/p>\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?)(?=\n                            <\/div>\n                        <\/div>)/, note: '[lint-guard:202-T6b-hint] 女優編輯面提示句' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*<p\s+(?<![\w:-])class="lbx-focal-hint"\s*$/m, /^\s*(?<![\w:-])x-show="!_maskSettling"\s*$/m, /^\s*(?<![\w:-])x-text="t\('showcase\.lightbox\.focal_hint'\)"><\/p>\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?)(?=\n                                <\/div>\n                            <\/div>)/, note: '[lint-guard:202-T6b-hint] 女優編輯面提示句' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*(?<![\w:-])x-show="!_maskVisible"\s*$/m, /^\s*(?<![\w:-])@click\.stop="searchActressFilms\(/m, /^\s*(?<![\w:-])@click\.stop="openActressPicker\(\)"\s*$/m], scope: /<div class="cover-actions"\s*\n\s*:data-picker-open[\s\S]*?(<div class="lbx-face lbx-face--normal"[\s\S]*?(?=\n\s*<div class="lbx-face lbx-face--edit"))/, note: '[lint-guard:202-T6b-normal-face] 女優 normal 面收起按鈕' },
   // 200a-T3：影片分支 ✓/✗ 搬回 .lbx-cover-layer；錨 cover-actions.lbx-cover-layer（女優那份無 lbx-cover-layer，互不重疊）。
   // window：anchor 到第二個 ✗ </button> 結尾實測 2800，取 3640＝＋約 30%。
@@ -10685,6 +10685,12 @@ const RULES = [
       { pattern: '<div class="cover-actions"' },
     ],
     note: '[lint-guard:199b-T6-cover-in-frame] 封面疊層排到照片 <img> 之前，或跑出照片外框 → 使用者點縮圖，疊層蓋不齊照片（或 document.querySelector(".lightbox-cover img") 取到封面，關燈箱飛回牆上的動畫抓錯圖）',
+  },
+  {
+    file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'nested-count',
+    outerAnchor: /<div class="actress-lb-photo-frame">/,
+    outerTagName: 'div', innerToken: 'class="cover-actions"', expected: 1,
+    note: '[lint-guard:209b-T6-actions-in-frame] 使用者在女優燈箱照片上看到的「看她的片／換照片」鈕與底條 → 若 .cover-actions 跑回 frame 外，底條又拉成 600px 黑條橫跨照片兩側留白',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
