@@ -115,7 +115,15 @@
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: transform var(--fluent-duration-fast) var(--fluent-ease-standard);
+    opacity: 0;
+    transition: transform var(--fluent-duration-fast) var(--fluent-ease-standard), opacity var(--fluent-duration-fast) var(--fluent-ease-standard);
+}
+
+.actress-card-photo img.cover-loaded { opacity: 1; }
+.actress-card-photo .skeleton-cover { position: absolute; inset: 0; background: var(--color-base-300); }
+
+@media (prefers-reduced-motion: reduce) {
+    .actress-card-photo img { transition: none; opacity: 1; }
 }
 
 .actress-card:hover .actress-card-photo img {

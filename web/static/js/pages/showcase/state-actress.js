@@ -25,6 +25,7 @@ let _actressesLoadPromise = null;
  * 成功算出的舊年齡——伺服器偶發回錯時，燈箱不能顯示 stale 的女優歲數）。
  */
 function _clearActressesOnLoadFailure(self) {
+    self.actressError = window.t('showcase.actress.load_error');   // [T5-error-exits]
     _actresses.splice(0, _actresses.length);
     self._refreshCardActorAges?.();
     _filteredActresses.splice(0, _filteredActresses.length);
@@ -44,6 +45,7 @@ function _clearActressesOnLoadFailure(self) {
  * （149b-CD-3 第 5 條 structure-count 守衛比對的是那個確切字面，不是 `self.` 開頭）。
  */
 async function _fetchActressesAndApply() {
+    this.actressError = '';
     this.actressLoading = true;
     try {
         var resp = await fetch('/api/actresses');
@@ -155,6 +157,8 @@ export function stateActress() {
         actressPage: 1,
         actressTotalPages: 1,
         actressLoading: false,          // 載入中
+        actressError: '',
+        _actressPhotoError: false,
         actressWorkRev: 0,              // 199b-T4b：作品數版本號（_refreshActressDerived 每次 ++，讀取端經 actressWorkCount() 訂閱）
         actressLightboxIndex: -1,       // 指向 _filteredActresses 的索引
         currentLightboxActress: null,   // 當前 lightbox 女優；與 currentLightboxVideo 互斥
@@ -207,6 +211,7 @@ export function stateActress() {
             this._resetMask();
             this.lbxApReset?.();                 // 199b-T5：縮圖排清空，排在賦值之前（x-if 重新掛載那一幀不能看到舊批）
             this.actressLightboxIndex = idx;
+            this._actressPhotoError = false;
             this.currentLightboxActress = (idx >= 0 && idx < _filteredActresses.length)
                 ? _filteredActresses[idx] : null;
             this.currentLightboxVideo = null;    // 互斥：清除影片
@@ -351,6 +356,12 @@ export function stateActress() {
             }
             _actressesLoadPromise = _fetchActressesAndApply.call(this);
             try { return await _actressesLoadPromise; } finally { _actressesLoadPromise = null; }
+        },
+
+        retryLoadActresses() {
+            this.actressError = '';
+            this.actressLoading = true;
+            return this.loadActresses();
         },
 
         // 199b-T4b（CD-199b-5／6）：女優片數的唯一來源與刷新點。

@@ -555,7 +555,7 @@
                      --actress-crop-ratio（抄錯不會報錯，只會裁得不一致）。
                      $watch 路徑一律用 ?.——_matchedActress 在沒有精準命中時是 null，
                      影片卡／女優卡 watch 的是 x-for 迴圈變數（永遠存在），那個形狀不能照抄。 -->
-                <img :src="_matchedActress?.photo_url || ''"
+                <img :src="_matchedActress?.photo_thumb_url || _matchedActress?.photo_url || ''"
                      :alt="_matchedActress?.name"
                      loading="eager"
                      fetchpriority="high"
@@ -848,9 +848,15 @@
             <!-- Loading spinner -->
             <div class="state-page" x-cloak x-show="actressLoading">
                 <i class="bi bi-hourglass-split state-page-icon"></i>
+                <p class="state-page-text" x-text="t('showcase.actress.loading')"></p>
+            </div>
+            <div class="state-page error" x-cloak x-show="!actressLoading && !!actressError">
+                <i class="bi bi-exclamation-circle state-page-icon"></i>
+                <p class="state-page-text" x-text="actressError"></p>
+                <div class="empty-actions"><button @click="retryLoadActresses()" x-text="t('showcase.state.retry')"></button></div>
             </div>
             <!-- Empty state -->
-            <div class="state-page" x-cloak x-show="!actressLoading && actressCount === 0">
+            <div class="state-page" x-cloak x-show="!actressLoading && !actressError && actressCount === 0">
                 <i class="bi bi-person-heart state-page-icon"></i>
                 <p class="state-page-text" x-text="t('showcase.actress.empty')"></p>
                 <p class="state-page-text" x-text="t('showcase.actress.emptyHint')"></p>
@@ -867,24 +873,19 @@
                          :data-flip-id="'actress:' + actress.name"
                          @click="openActressLightbox(index)">
                         <!-- Photo -->
-                        <div class="actress-card-photo">
-                            <template x-if="actress.photo_url">
-                                <!-- 100b-T4（§A／CD-6）：比照 video 牆格三件套（:330-333），ratioVar
-                                     傳 '--actress-crop-ratio'（CD-3）。x-if 只在 photo_url 從無到有時
-                                     掛載一次（女優已有照片、換照片/焦點的常態路徑不重新掛載）——
-                                     @load 蓋首次掛載，$watch 蓋之後所有欄位變動（applyCellFocal.js
-                                     開頭註解：node:test 測不到「resolve 後寫哪個變數」，這裡靠
-                                     paginatedActresses[idx] 本身是 reactive 物件，$watch 才追蹤得到）。 -->
-                                <img :src="actress.photo_url" :alt="actress.name" loading="lazy"
-                                     @load="applyCellFocal($el, actress, '--actress-crop-ratio')"
-                                     x-init="$watch('actress.auto_focal', () => applyCellFocal($el, actress, '--actress-crop-ratio'));
-                                             $watch('actress.crop_mode', () => applyCellFocal($el, actress, '--actress-crop-ratio'))">
-                            </template>
-                            <template x-if="!actress.photo_url">
-                                <div class="actress-no-photo">
-                                    <i class="bi bi-person-circle"></i>
-                                </div>
-                            </template>
+                        <div class="actress-card-photo" x-intersect.once.margin.690px="actress._photoRequested = true">
+                            <img :src="(index < 8 || actress._photoRequested) ? (actress.photo_thumb_url || actress.photo_url) : null" :alt="actress.name"
+                                 :loading="index < 8 ? 'eager' : 'lazy'" :fetchpriority="index < 8 ? 'high' : 'auto'"
+                                 x-show="(actress.photo_thumb_url || actress.photo_url) && !actress._photoError"
+                                 :class="{ 'cover-loaded': actress._photoLoaded }"
+                                 @load="actress._photoLoaded = true; applyCellFocal($el, actress, '--actress-crop-ratio')"
+                                 @error="if (index < 8 || actress._photoRequested) actress._photoError = true"
+                                 x-init="$watch('actress.auto_focal', () => applyCellFocal($el, actress, '--actress-crop-ratio'));
+                                         $watch('actress.crop_mode', () => applyCellFocal($el, actress, '--actress-crop-ratio')); if ($el.complete && $el.naturalWidth > 0) actress._photoLoaded = true;">
+                            <div class="skeleton-cover shimmer" x-show="(actress.photo_thumb_url || actress.photo_url) && !actress._photoError && !actress._photoLoaded"></div>
+                            <div class="actress-no-photo" x-show="!(actress.photo_thumb_url || actress.photo_url) || actress._photoError">
+                                <i class="bi bi-person-circle"></i>
+                            </div>
                             <!-- Search films overlay (44c-T7) -->
                             <div class="actress-card-overlay">
                                 <button class="btn-glass-circle"
@@ -999,12 +1000,13 @@
                                  video 分支（.has-cover 貼合 AR、無 gutter）完全未觸碰，零回歸。 -->
                             <div class="actress-lb-photo-frame">
                                 <img x-ref="pickerCoverImg"
-                                     x-show="currentLightboxActress?.photo_url"
+                                     x-show="currentLightboxActress?.photo_url && !_actressPhotoError"
                                      :src="currentLightboxActress?.photo_url"
-                                     @load="_readyActressPhotoState($el)"
+                                     @load="_actressPhotoError = false; _readyActressPhotoState($el)"
+                                     @error="_actressPhotoError = true"
                                      :alt="currentLightboxActress?.name">
                                 <div class="actress-lb-cover-placeholder"
-                                     x-show="!currentLightboxActress?.photo_url">
+                                     x-show="!currentLightboxActress?.photo_url || _actressPhotoError">
                                     <i class="bi bi-person-circle" style="font-size:4rem; opacity:0.3"></i>
                                 </div>
 

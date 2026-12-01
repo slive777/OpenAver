@@ -526,17 +526,20 @@ const RULES = [
     stripLineComments: true,
     note: '[lint-guard:199b-T4b-no-video-count] state-actress.js 又讀了女優物件上的 .video_count（伺服器算的檔數）→ 使用者看到的片數是「檔案數」不是「作品數」，多版本片被算兩次，與牆上「共 N 部」對不上，且隱藏未連線硬碟時不會跟著少',
   },
-  // 第 4a 列：F5 停在女優牆時，片庫（fetchVideos）必須先於女優載入（loadActresses），片數第一次出現就是最終值。
+  // 第 4a 列：直開女優牆時並行載入，影片完成後不重打。
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'order',
     scope: { anchor: /async init\(\) \{/, braceBalanced: true },
     stripLineComments: true,
     items: [
+      { pattern: 'this.loadActresses();', occurrence: 'first' },
       { pattern: 'await this.fetchVideos();' },
-      { pattern: 'if (!_actressesLoaded) this.loadActresses();' },
+      { pattern: 'if (!actressInitStarted && !_actressesLoaded) this.loadActresses();' },
     ],
-    note: '[lint-guard:199b-T4b-init-order] init() 把 loadActresses 排到 fetchVideos 之前 → 使用者重新整理停在女優牆，卡片先以空白／舊值出現、片庫到了才跳成新數字，卡片順序也會重排',
+    note: '[lint-guard:199b-T4b-init-order] 使用者重新整理停在女優牆 → 女優載入若排到影片之後或影片到齊後被重打，會先看到「尚未收藏任何女優」或錯誤畫面一閃即逝、資料被洗掉',
   },
+  { file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string', scope: { anchor: /async init\(\) \{/, braceBalanced: true }, pattern: 'actressInitStarted = true', note: '[lint-guard:T5-init-started] 使用者重新整理停在女優牆 → 未記錄已起跑時影片到齊後會重打女優請求，錯誤畫面一閃即逝或資料被洗掉' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['actress._photoRequested = true', 'actress._photoError = true', '_actressPhotoError = true', '_matchedActress?.photo_thumb_url', "t('showcase.actress.loading')", 'retryLoadActresses()'], note: '[lint-guard:T5-actress-display] 使用者載入女優牆、捲動卡片或重試 → 接線缺失時會看不到載入提示、照片或錯誤佔位，或無法重試' },
 
   // ---- [TestMaskToggleGuard] 99a-T5：detect-first 重新設計（Bug 1 修法）+ 星空等待動畫 lifecycle ----
   // 舊 race 旗標退役（比照既有 _maskVideoPath/_maskMode/closeMask 先例 :136/193/197/201）。
@@ -1268,7 +1271,8 @@ const RULES = [
   // 「圖載完旗標真的翻」）。
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: '@load="_readyActressPhotoState($el)"',
+    pattern: /@load="[^"]*_readyActressPhotoState\(\$el\)[^"]*"/,
+    scope: /(<img x-ref="pickerCoverImg"[\s\S]*?>)/,
     note: '[TestMaskToggleGuard] 100c-T2：女優封面 img 的 @load 是兩旗標在未快取路徑（上傳/換候選的 cache-bust URL）的唯一 writer',
   },
 
@@ -1858,9 +1862,9 @@ const RULES = [
   // ---- [TestStatePageCloakGuard] div.state-page 全 x-cloak（tag-scan class-tag multi） ----
   {
     file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag',
-    tagName: 'div', className: 'state-page', multi: true, expectedCount: 7,
+    tagName: 'div', className: 'state-page', multi: true, expectedCount: 8,
     required: ['x-cloak'],
-    note: '[TestStatePageCloakGuard] test_showcase_state_pages_cloaked — showcase.html 7 個 div.state-page 皆 x-cloak（195b-T5 新增「全部被藏」分支，6→7；不變式不變：每一個都要 x-cloak）',
+    note: '[TestStatePageCloakGuard] test_showcase_state_pages_cloaked — showcase.html 8 個 div.state-page 皆 x-cloak（195b-T5 新增「全部被藏」分支，6→7；209a-T5 女優載入錯誤頁，7→8；不變式不變：每一個都要 x-cloak）',
   },
   // 195b-T5：footer 來源開關按鈕接線（tag 開標籤錨定，不得用裸 required-string）
   {
@@ -7516,13 +7520,13 @@ const RULES = [
       'fetchpriority="high"',
       'loading="eager"',
     ],
-    scope: /(<img :src="_matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_has_load_and_heroloaded_fade] hero 女優照片須綁 _heroCardImageLoaded 淡入與 eager+high — 遷自 test_frontend_lint.py',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="_matchedActress\?\.photo_url && !_heroCardImageError"/,
-    scope: /(<img :src="_matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_xshow_gated_on_photo_url] hero <img> x-show 須 gate by photo_url（防空 url 空白框） — 遷自 test_frontend_lint.py',
   },
   {
