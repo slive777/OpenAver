@@ -60,6 +60,7 @@ def _make_actress_mock(name="橋本ありな", aliases=None):
     actress.primary_text_source = "xcity"
     actress.auto_focal = ''
     actress.crop_mode = 'auto'
+    actress.user_rating = 0
     actress.created_at = datetime(2026, 4, 13)
     return actress
 
