@@ -583,7 +583,7 @@ const RULES = [
     ['state-lightbox-tags.js', /showAddLbTagInput\(\)\s*\{/],
     ['state-similar.js', /async\s+openSimilarMode\s*\(\s*\)\s*\{/],
     ['state-lightbox.js', /if \(this\.lightboxOpen && this\.lightboxIndex !== index\) \{/],
-    ['state-actress.js', /if \(this\.lightboxOpen && this\.actressLightboxIndex !== index\) \{/],
+    ['state-actress.js', /if \(this\.lightboxOpen && this\.actressLightboxIndex !== globalIdx\) \{/],
     ['state-lightbox.js', /openHeroCardLightbox\(\)\s*\{/],
   ].map(([file, anchor]) => ({ file: `web/static/js/pages/showcase/${file}`, kind: 'required-string', pattern: /(?<![\w:-])this\._navBlockedByFocalEdit\?\.\(\)/, scope: { anchor, braceBalanced: true }, stripLineComments: true, note: '[lint-guard:200a-T4-nav-guard]' })),
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: /&& !showFavoriteActresses && !_maskVisible"/, scope: { anchor: /<button class="lightbox-similar-btn"/, window: 200 }, stripLineComments: true, note: '[lint-guard:200a-T4-wand-hidden]' },
@@ -4875,8 +4875,8 @@ const RULES = [
     pattern: [
       'class="showcase-footer"', 'class="footer-left"', 'class="footer-center"', 'class="footer-right"',
       'bi-film', 'bi-person-circle', '<kbd>A</kbd>', '<kbd>S</kbd>', '<kbd>ESC</kbd>', '<kbd>←</kbd>', '<kbd>→</kbd>',
-      'class="footer-pager"', 'x-show="!showFavoriteActresses && totalPages > 1"',
-      'prevPage()', 'nextPage()', 'x-ref="pageSelectFooter"', 'class="pager-current"', 'openPagePicker',
+      'class="footer-pager"', 'x-show="(showFavoriteActresses ? actressTotalPages : totalPages) > 1"',
+      'prevActivePage()', 'nextActivePage()', 'x-ref="pageSelectFooter"', 'class="pager-current"', 'openPagePicker',
     ],
     note: '[TestT4FooterStructure] test_showcase_html_contains — footer 結構/快捷鍵/pager 存在',
   },
@@ -6718,6 +6718,8 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: "actressLightboxSource === 'grid'", note: '[lint-guard 162c-test_source_state_init_and_html] 使用者從女優牆開女優燈箱 → 相機鈕(找此女優作品)要出現；缺 state 初值/x-show 綁定則鈕消失或在 hero 燈箱誤出現 — 遷自 test_frontend_lint.py' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: /this\.actressLightboxSource\s*=\s*['"]hero['"]/, scope: { anchor: /openHeroCardLightbox\s*\([^)]*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_source_set_in_open_methods] 使用者從 hero 卡開燈箱後再關閉 → 進入路徑 state 沒設 \'hero\'/沒在關閉時歸 null，相機鈕顯隱會錯 — 遷自 test_frontend_lint.py' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: /this\.actressLightboxSource\s*=\s*null/, scope: { anchor: /closeLightbox\s*\([^)]*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_source_set_in_open_methods] 使用者從 hero 卡開燈箱後再關閉 → 進入路徑 state 沒設 \'hero\'/沒在關閉時歸 null，相機鈕顯隱會錯 — 遷自 test_frontend_lint.py' },
+  { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /prevActivePage\(\) \{/, braceBalanced: true }, pattern: ['this.prevActressPage()', 'this.prevPage()'], note: '[T4-prev-active] 雙模式上一頁委派' },
+  { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /nextActivePage\(\) \{/, braceBalanced: true }, pattern: ['this.nextActressPage()', 'this.nextPage()'], note: '[T4-next-active] 雙模式下一頁委派' },
   { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'structure-count', pattern: /this\.actressLightboxSource\s*=\s*['"]grid['"]/, min: 2, scope: { anchor: /openActressLightbox\s*\([^)]*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_open_actress_lightbox_sets_grid] 使用者在女優牆開女優燈箱、或切換上/下一位 → 少一處設 \'grid\' 則相機鈕在該路徑消失、無法跳去搜該女優作品 — 遷自 test_frontend_lint.py' },
 
   // 162c: TestShowcasePreciseMatchState

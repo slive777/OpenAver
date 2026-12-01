@@ -152,6 +152,8 @@ export function stateActress() {
         actressSearch: '',              // 女優搜尋框（獨立於 search）
         actressSort: 'recent',          // 預設排序（184：最近常收）
         actressOrder: 'desc',           // 預設降冪
+        actressPage: 1,
+        actressTotalPages: 1,
         actressLoading: false,          // 載入中
         actressWorkRev: 0,              // 199b-T4b：作品數版本號（_refreshActressDerived 每次 ++，讀取端經 actressWorkCount() 訂閱）
         actressLightboxIndex: -1,       // 指向 _filteredActresses 的索引
@@ -378,6 +380,61 @@ export function stateActress() {
             if (_actressesLoaded) this.applyActressFilterAndSort();
         },
 
+        _effectiveActressPerPage() {
+            var perPage = parseInt(this.perPage, 10);
+            return Number.isNaN(perPage) || perPage <= 0 ? 120 : perPage;
+        },
+
+        updateActressPagination() {
+            var perPage = this._effectiveActressPerPage();
+            this.actressTotalPages = Math.max(1, Math.ceil(_filteredActresses.length / perPage));
+            this.actressPage = Math.max(1, Math.min(this.actressPage || 1, this.actressTotalPages));
+            var start = (this.actressPage - 1) * perPage;
+            this.paginatedActresses = _filteredActresses.slice(start, start + perPage);
+        },
+
+        getCurrentFilteredActressIndex(pageLocalIndex) {
+            return ((this.actressPage || 1) - 1) * (this._effectiveActressPerPage?.() || 90) + pageLocalIndex;
+        },
+
+        _animateActressPageChange(direction, targetPage) {
+            var grid = document.querySelector('.actress-grid');
+            grid?.classList.remove('flip-guard');
+            this.actressPage = targetPage;
+            this.updateActressPagination();
+            window.scrollTo(0, 0);
+            var gen = ++this._animGeneration;
+            afterAlpinePatch(() => {
+                if (this._animGeneration !== gen) return;
+                window.ShowcaseAnimations?.playEntry?.(grid);
+            });
+        },
+        prevActressPage() {
+            if (this.actressPage > 1) this._animateActressPageChange('prev', this.actressPage - 1);
+        },
+        nextActressPage() {
+            if (this.actressPage < this.actressTotalPages) this._animateActressPageChange('next', this.actressPage + 1);
+        },
+        goToActressPage(p) {
+            var page = parseInt(p, 10);
+            if (Number.isNaN(page) || page < 1 || page > this.actressTotalPages || page === this.actressPage) return;
+            this._animateActressPageChange(page > this.actressPage ? 'next' : 'prev', page);
+        },
+        get activePage() { return this.showFavoriteActresses ? this.actressPage : this.page; },
+        get activeTotalPages() { return this.showFavoriteActresses ? this.actressTotalPages : this.totalPages; },
+        prevActivePage() {
+            if (this.showFavoriteActresses) this.prevActressPage();
+            else this.prevPage();
+        },
+        nextActivePage() {
+            if (this.showFavoriteActresses) this.nextActressPage();
+            else this.nextPage();
+        },
+        goToActivePage(p) {
+            if (this.showFavoriteActresses) this.goToActressPage(p);
+            else this.goToPage(p);
+        },
+
         applyActressFilterAndSort() {
             // Stage 0（116a-T2）：pill 精準比對，跑在既有名字模糊搜尋之前（鏡射 spec §3.1 步驟 6）
             var pillMatch = buildActressPillPredicate(this.actressPills);
@@ -444,7 +501,7 @@ export function stateActress() {
             _setFilteredActresses(filtered);
             this.actressCount = _actresses.length;
             this.filteredActressCount = _filteredActresses.length;
-            this.paginatedActresses = _filteredActresses.slice();  // CD-9: 全量，不分頁
+            this.updateActressPagination();   // [T4-keep-page]
 
             // 199b 修正：女優燈箱開著（來源＝女優牆）時牆被重排，索引要跟著「目前那位」走，
             // 否則上一位／下一位會指到別人、關燈箱飛回錯的卡。用 name 找（_fetchLiveAliases 會把
@@ -477,6 +534,7 @@ export function stateActress() {
                 value2: v2,
             });
             this.actressPills = next;
+            this.actressPage = 1;
             this.applyActressFilterAndSort();  // CD-116a-9：直呼，不走 _sortWithFlip
         },
 
@@ -489,6 +547,7 @@ export function stateActress() {
             var v = String(value);
             var next = this.actressPills.filter(function (p) { return !(p.dim === dim && p.value === v); });
             if (next.length === this.actressPills.length) return;  // 沒命中：不重跑
+            this.actressPage = 1;
             this.actressPills = next;
             // CD-116b-8b：移除的正是編輯中 dim → teardown 草稿
             if (this._pillEditor && this._pillEditor.dim === dim) this._pillEditor = null;
@@ -621,6 +680,7 @@ export function stateActress() {
         },
 
         onActressSearchChange() {
+            this.actressPage = 1;
             this.applyActressFilterAndSort();
             // 129-T2：女優搜尋字要持久化（spec S5）。影片側 onSearchChange() 的 saveState()
             // 是搭 _animateFilter() 的便車（state-videos.js:517）；女優側刻意不走 _animateFilter
@@ -644,12 +704,14 @@ export function stateActress() {
 
         onActressSortChange() {
             this._sortWithFlip(() => {
+                this.actressPage = 1;
                 this.applyActressFilterAndSort();
             });
         },
 
         toggleActressOrder() {
             this._sortWithFlip(() => {
+                this.actressPage = 1;
                 this.actressOrder = this.actressOrder === 'asc' ? 'desc' : 'asc';
                 this.applyActressFilterAndSort();
             });
@@ -658,22 +720,24 @@ export function stateActress() {
         // --- 44a: 女優 Lightbox 方法 ---
 
         openActressLightbox(index) {
+            var globalIdx = this.getCurrentFilteredActressIndex(index);
+            if (globalIdx < 0 || globalIdx >= _filteredActresses.length) return;
             if (this.lightboxCloseTimer) {
                 clearTimeout(this.lightboxCloseTimer);
                 this.lightboxCloseTimer = null;
             }
             if (this._lightboxAnimating) return;
-            if (this.lightboxOpen && this.actressLightboxIndex === index) return;
+            if (this.lightboxOpen && this.actressLightboxIndex === globalIdx) return;
 
             // 若已開啟（切換女優）
-            if (this.lightboxOpen && this.actressLightboxIndex !== index) {
+            if (this.lightboxOpen && this.actressLightboxIndex !== globalIdx) {
                 if (this._navBlockedByFocalEdit?.()) return;
                 _killLightboxTimelines({ killOpen: false, killSwitch: true });
-                var direction = index > this.actressLightboxIndex ? 'next' : 'prev';
-                this._setActressLightboxIndex(index);
+                var direction = globalIdx > this.actressLightboxIndex ? 'next' : 'prev';
+                this._setActressLightboxIndex(globalIdx);
                 this.actressLightboxSource = 'grid';   // T5: 切換女優分支
                 // T3: fire-and-forget 即時查 aliases
-                this._fetchLiveAliases(this.currentLightboxActress?.name, index);
+                this._fetchLiveAliases(this.currentLightboxActress?.name, globalIdx);
                 var lbGen = ++this._lightboxGeneration;
                 var self = this;
                 afterAlpinePatch(function () {
@@ -697,7 +761,7 @@ export function stateActress() {
             if (!this.lightboxOpen) {
                 var gridEl = this._getActiveGrid();
                 if (gridEl) {
-                    var actress = _filteredActresses[index];
+                    var actress = _filteredActresses[globalIdx];
                     var cardEl = actress
                         ? gridEl.querySelector('[data-flip-id="actress:' + CSS.escape(actress.name) + '"]')
                         : null;
@@ -711,12 +775,12 @@ export function stateActress() {
                 }
             }
 
-            this._setActressLightboxIndex(index);
+            this._setActressLightboxIndex(globalIdx);
             this.actressLightboxSource = 'grid';   // T5: 首次進入分支
             var lightboxEl = document.querySelector(LIGHTBOX_ROOT_SELECTOR);
             document.body.classList.add('overflow-hidden');
             // T3: fire-and-forget 即時查 aliases
-            this._fetchLiveAliases(this.currentLightboxActress?.name, index);
+            this._fetchLiveAliases(this.currentLightboxActress?.name, globalIdx);
 
             openLightboxFlow(this, {
                 root: lightboxEl, openKey: 'lightboxOpen', genKey: '_lightboxGeneration',
@@ -1282,7 +1346,7 @@ export function stateActress() {
             _actresses.push(actress);
             this._refreshCardActorAges?.();
             this._refreshActressDerived?.();
-            this.applyActressFilterAndSort();
+            if (!_actressesLoaded) this.applyActressFilterAndSort();
         },
 
         // 117-T5：重開面板時把 'error' 態清成 'idle'（queued/loading/covered 保留，見
@@ -1323,7 +1387,7 @@ export function stateActress() {
                     _actresses.push(data.actress);
                     this._refreshCardActorAges?.();
                     this._refreshActressDerived?.();
-                    this.applyActressFilterAndSort();
+                    if (!_actressesLoaded) this.applyActressFilterAndSort();
                     this.showToast(window.t('showcase.actress.addSuccess'), 'success');
                 } else {
                     this.showToast(window.t('showcase.actress.addNotFound'), 'error');
@@ -1357,7 +1421,7 @@ export function stateActress() {
                         _actresses.push(actress);
                         this._refreshCardActorAges?.();
                         this._refreshActressDerived?.();
-                        this.applyActressFilterAndSort();
+                        if (!_actressesLoaded) this.applyActressFilterAndSort();
                     }
                     if (resp.status === 200) {
                         this.showToast(window.t('showcase.actress.addSuccess'), 'success');
@@ -1405,7 +1469,7 @@ export function stateActress() {
                     if (idx >= 0) _actresses.splice(idx, 1);
                     this._refreshCardActorAges?.();
                     this._refreshActressDerived?.();
-                    this.applyActressFilterAndSort();
+                    if (!_actressesLoaded) this.applyActressFilterAndSort();
                     // stale guard: lightbox switched to a different actress during request
                     if (this.currentLightboxActress?.name !== name) {
                         this.showToast(window.t('showcase.actress.removeSuccess'), 'success');

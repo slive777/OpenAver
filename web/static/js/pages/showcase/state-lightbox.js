@@ -1169,10 +1169,12 @@ export function stateLightbox() {
                 const idx = order.indexOf(this._currentPresentation());
                 this.selectPresentation(order[(idx + 1) % order.length]);
             } else if (key === 'ARROWLEFT') {
+                if (this.showFavoriteActresses) { if (this.actressPage > 1) this.prevActressPage(); return; }
                 if (this.page > 1) {
                     this.prevPage();
                 }
             } else if (key === 'ARROWRIGHT') {
+                if (this.showFavoriteActresses) { if (this.actressPage < this.actressTotalPages) this.nextActressPage(); return; }
                 if (this.page < this.totalPages) {
                     this.nextPage();
                 }
@@ -1302,6 +1304,16 @@ export function stateLightbox() {
             // Codex P2 修正：邊界（page=1 左撥 / page=totalPages 右撥）在 feed() 之前提早
             // return——不觸發 util、不消耗累積、不 preventDefault、不進冷卻窗，原生捲動/
             // 後續正常滾動不受影響（比照 handleKeydown 段 6 的邊界 guard，但提早到 feed 前）。
+            if (this.showFavoriteActresses) {
+                if (event.deltaX < 0 && this.actressPage <= 1) return;
+                if (event.deltaX > 0 && this.actressPage >= this.actressTotalPages) return;
+                const triggered = wheelNavPage.feed(event, {
+                    onLeft: () => this.prevActressPage(),
+                    onRight: () => this.nextActressPage(),
+                });
+                if (triggered) event.preventDefault();
+                return;
+            }
             if (event.deltaX < 0 && this.page <= 1) return;
             if (event.deltaX > 0 && this.page >= this.totalPages) return;
             const triggered = wheelNavPage.feed(event, {

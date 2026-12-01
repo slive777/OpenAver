@@ -588,6 +588,7 @@ export function stateVideos() {
             if (this.showFavoriteActresses) {
                 this.actressSearch = '';
                 this.actressPills = [];
+                this.actressPage = 1;
                 this.applyActressFilterAndSort(); // 對應 onActressSearchChange() 的行為，不經 _animateFilter
                 // ⚠ 影片牆那條的 saveState() 埋在 _animateFilter() 裡（state-videos.js:517）；
                 // 本分支不走 _animateFilter，必須顯式補一次，否則「按 ✕ 清掉、重整又跑回來」。
@@ -688,8 +689,10 @@ export function stateVideos() {
 
             // Step 1: data change
             changeFn();
-            this.page = savedPage;
-            this.updatePagination();
+            if (!this.showFavoriteActresses) {
+                this.page = savedPage;
+                this.updatePagination();
+            }
             this.saveState();
 
             // Step 2: animate

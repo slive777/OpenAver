@@ -2542,7 +2542,7 @@
         <!-- Center: shortcut hint（左側在講 DSM 授權步驟時讓位——那句很長，疊在快捷鍵上會讀不完）-->
         <div class="footer-center" x-show="!unreachableSources.some(s => s.dsm_hint)">
             <span class="hint-text">
-                <kbd>A</kbd> {{ t('showcase.shortcut.switch_mode') }} ·
+                <span x-show="!showFavoriteActresses"><kbd>A</kbd> {{ t('showcase.shortcut.switch_mode') }} ·</span>
                 <kbd>S</kbd> {{ t('showcase.shortcut.toggle_info') }} ·
                 <kbd>←</kbd> <kbd>→</kbd> {{ t('showcase.shortcut.pagination') }} ·
                 <kbd>ESC</kbd> {{ t('showcase.shortcut.close') }}
@@ -2551,29 +2551,29 @@
 
         <!-- Right: pager pill（影片模式 + totalPages > 1 才顯示）-->
         <div class="footer-right">
-            <div class="footer-pager" x-show="!showFavoriteActresses && totalPages > 1">
+            <div class="footer-pager" x-show="(showFavoriteActresses ? actressTotalPages : totalPages) > 1">
                 <button class="pager-btn"
-                        @click="prevPage()"
-                        :disabled="page === 1"
+                        @click="prevActivePage()"
+                        :disabled="activePage === 1"
                         :aria-label="t('showcase.nav.prev_page')"
                         :title="t('showcase.nav.prev_page')">‹</button>
                 <span class="pager-current"
                       @click="openPagePicker($refs.pageSelectFooter)"
                       :title="t('showcase.shortcut.pagination')">
-                    <b x-text="page"></b>/<b x-text="totalPages"></b>
+                    <b x-text="activePage"></b>/<b x-text="activeTotalPages"></b>
                 </span>
                 <select class="page-select" x-ref="pageSelectFooter"
-                        @change="goToPage($event.target.value)"
+                        @change="goToActivePage($event.target.value)"
                         tabindex="-1"
                         aria-hidden="true"
                         style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px">
-                    <template x-for="p in totalPages" :key="p">
-                        <option :value="p" x-text="p" :selected="p === page"></option>
+                    <template x-for="p in activeTotalPages" :key="p">
+                        <option :value="p" x-text="p" :selected="p === activePage"></option>
                     </template>
                 </select>
                 <button class="pager-btn"
-                        @click="nextPage()"
-                        :disabled="page === totalPages"
+                        @click="nextActivePage()"
+                        :disabled="activePage === activeTotalPages"
                         :aria-label="t('showcase.nav.next_page')"
                         :title="t('showcase.nav.next_page')">›</button>
             </div>
