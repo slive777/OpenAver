@@ -17,6 +17,7 @@ import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackTo
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 import { isHorizontalWheel, isVerticalWheel, createWheelNav } from '@/shared/wheel-nav.js';
 import { shouldYieldVerticalWheel } from '@/shared/lbx-wheel.js';
+import { shouldYieldHorizontalWheel } from '@/shared/lbx-wheel.js';
 import { shouldShowEnrichButton } from '@/shared/enrich-gate.js';
 import { computeActorAgesMap } from '@/shared/actress-release-age.js';
 import { versionsOf, sameWork, refreshRoute, applyWorkUpdate, writeWorkFields } from './work-versions.js';
@@ -536,6 +537,8 @@ export function stateLightbox() {
                 // 對掛載那一幀擋不住（gotchas-frontend §8b／T1 CDP 2/2 重現）。
                 this._resetMask();
                 this.currentLightboxActress = this._matchedActress;
+                this._actressChipsExpanded = { aliases: false, info: false };
+                this.actressLightboxSource = 'hero';
                 this.currentLightboxVideo = null;
                 this.addingLbTag = false;
                 this._refreshActressPhotoLoaded();   // §B-2b：hero card 橋接同樣是 actress 變為可見的入口
@@ -654,6 +657,8 @@ export function stateLightbox() {
         // 呼叫點搶在方法定義前出現，誤導以 first-occurrence 定位方法體的既有 sentinel 守衛。
 
         _lbTouchStart(e) {
+            const strip = e.target?.closest?.('.lbx-ap-strip');
+            if (strip && strip.scrollWidth > strip.clientWidth) { this._lbTouchStartX = null; this._lbTouchStartY = null; return; }   // [T5-touch-strip]
             if (e.touches && e.touches.length > 0) {
                 this._lbTouchStartX = e.touches[0].clientX;
                 this._lbTouchStartY = e.touches[0].clientY;
@@ -1173,6 +1178,8 @@ export function stateLightbox() {
                     if (key === 'ESCAPE') {
                         e.preventDefault();
                         if (this._maskVisible) { this.cancelMask(); return; }
+                        if (this.lbxApCover) { this.lbxApBackToPhoto?.(); return; }   // [T5-esc-cover]
+                        if (this._actressChipsIsExpanded?.()) { this._collapseActressChips?.(); return; }   // [T5-esc-chips]
                         this.closeLightbox();
                     } else if (key === 'ARROWLEFT') {
                         e.preventDefault();
@@ -1187,6 +1194,7 @@ export function stateLightbox() {
                         if (this._maskVisible) { e.preventDefault(); this.cancelMask(); return; }
                         if (this.lbxPop) { e.preventDefault(); this.lbxPopClose({ restoreFocus: true }); return; }
                         if (this.addingLbTag) { e.preventDefault(); this.cancelAddLbTag(); return; }
+                        if (this.currentLightboxActress && this._actressChipsIsExpanded?.()) { e.preventDefault(); this._collapseActressChips?.(); return; }   // [T5-esc-hero-chips]
                         e.preventDefault();
                         this.closeLightbox();
                     } else if (key === 'ARROWLEFT') {
@@ -1250,6 +1258,7 @@ export function stateLightbox() {
             if (event.target.closest(WHEEL_EXCLUDE_SELECTOR)) return;
             // overlay 內可垂直捲動的子容器（metadata 面板／浮層）：垂直滾輪交還原生捲動。
             if (vertical && shouldYieldVerticalWheel(event.target)) return;
+            if (horizontal && isOverlay && shouldYieldHorizontalWheel(event.target)) return;
 
             // 1. similar mode 最高優先（比照 handleKeydown 段 1）：獨佔，滾輪不穿透
             if (this.similarModeOpen || this.similarModeMobileOpen) return;

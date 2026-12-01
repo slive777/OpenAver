@@ -16,3 +16,8 @@ export function shouldYieldVerticalWheel(target) {
 // 199b-T4：女優資料區 .lbx-ap-meta 平常 overflow:hidden（捲不動）→ 與 .lbx-meta 同一套「可捲且真溢出才交還」。
 const WHEEL_VERTICAL_EXCLUDE_SELECTOR = '.lightbox-metadata:not(.lbx-meta):not(.lbx-ap-meta), .lbx-pop';
 
+
+export function shouldYieldHorizontalWheel(target) {
+    const strip = target.closest('.lbx-ap-strip');
+    return !!strip && strip.scrollWidth > strip.clientWidth;
+}

@@ -1204,6 +1204,11 @@ export function stateActress() {
             return aliases || info;
         },
 
+        _collapseActressChips() {
+            this._actressChipsExpanded = { aliases: false, info: false };
+            this.$nextTick(() => { const meta = document.querySelector('.showcase-lightbox .lbx-ap-meta'); if (meta) meta.scrollTop = 0; });
+        },
+
         // --- 117-T3/T4: Actress add panel（T5 queue stubs 仍在） ---
 
         // AC-1.3 / AC-1.6：殼同步開，不 await 網路；每次開啟重載（無快取——片數必須與當下庫一致）
