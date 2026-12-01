@@ -545,6 +545,7 @@
                  x-transition:leave="transition ease-in duration-200"
                  x-transition:leave-start="opacity-100 translate-y-0"
                  x-transition:leave-end="opacity-0 -translate-y-2"
+                 :data-pick-tier="pickTierName(_matchedActress?.user_rating)"
                  x-cloak
                  @click="openHeroCardLightbox()">
               <div class="av-card-preview-img">
@@ -586,7 +587,11 @@
               </div>
               <div class="av-card-preview-footer">
                 <div class="footer-default" x-show="_matchedActress">
-                  <span class="av-num" x-text="_matchedActress?.name || '-'">-</span>
+                  <span class="hero-num-group">
+                      <span class="pick-star-mark bi bi-star-fill" aria-hidden="true"
+                            x-show="(_matchedActress?.user_rating || 0) > 0"></span>
+                      <span class="av-num" x-text="_matchedActress?.name || '-'">-</span>
+                  </span>
                   <span class="av-actress"
                         x-text="_matchedActress?.age ? _matchedActress.age + t('search.unit.age') : ''"></span>
                 </div>
@@ -870,6 +875,7 @@
             <div class="actress-grid" :class="{ 'info-open': infoVisible }" x-show="!actressLoading && filteredActressCount > 0">
                 <template x-for="(actress, index) in paginatedActresses" :key="actress.name">
                     <div class="actress-card"
+                         :data-pick-tier="pickTierName(actress.user_rating)"
                          :data-flip-id="'actress:' + actress.name"
                          @click="openActressLightbox(index)">
                         <!-- Photo -->
@@ -900,7 +906,11 @@
                         <!-- Footer -->
                         <div class="actress-card-footer">
                             <div class="footer-default">
-                                <span class="av-num" x-text="actress.name"></span>
+                                <span class="actress-num-group">
+                                    <span class="pick-star-mark bi bi-star-fill" aria-hidden="true"
+                                          x-show="(actress.user_rating || 0) > 0"></span>
+                                    <span class="av-num" x-text="actress.name"></span>
+                                </span>
                                 <span class="actress-sort-indicator" x-text="_actressCardMiddle(actress)"></span>
                                 <span class="av-actress" x-text="actress.age ? actress.age + t('search.unit.age') : ''"></span>
                             </div>

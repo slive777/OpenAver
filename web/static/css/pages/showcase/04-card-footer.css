@@ -27,11 +27,14 @@
    本 wrapper 把星标+.av-num 綁成一個 flex 子元素（與 .av-actress 對稱），內部用
    inline-flex 排星标在前、.av-num 在後。未精選時 .pick-star-mark 是 x-show="false"
    （display:none，不佔位），wrapper 內只剩 .av-num，行為與改動前逐像素相同（AC-19）。 */
-.footer-num-group {
+.footer-num-group, .actress-num-group, .hero-num-group {
     display: inline-flex;
     align-items: center;
     min-width: 0; /* 讓內層 .av-num 的 overflow:hidden;text-overflow:ellipsis 仍能生效 */
 }
+
+/* 209a-T7：女優 footer 的 .av-num 原為 flex:1 的直接子元素，外包 wrapper 後由 wrapper 承接，否則中段欄位位置改變。 */
+.actress-num-group { flex: 1; }
 
 /* 123-T5：牆上三處（grid/table/list）唯讀精選星標。獨立於 .lightbox-metadata .lb-details
    .pick-star（T3，可切換、有 clip-path 兩層疊置動效），不共用——牆上永遠只顯示單一實心
