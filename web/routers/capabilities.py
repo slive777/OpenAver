@@ -781,6 +781,35 @@ _TOOLS: list[dict] = [
         "_example_template": "curl -X POST -H 'Content-Type: application/json' -d '{{\"file_path\":\"file:///C:/AVtest/SONE-205/SONE-205.mp4\",\"tier\":\"silver\"}}' {base}/api/user-rating",
     },
     {
+        "name": "actress_user_rating",
+        "description": (
+            "設定已收藏女優的精選等級（gold=金、silver=銀、bronze=銅、none=取消精選）；"
+            "只改已收藏女優的精選等級、不寫 NFO，可用 none 取消。"
+            "女優不存在回 404，不新建列。"
+        ),
+        "method": "POST",
+        "path": "/api/actresses/user-rating",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "女優名"},
+                "tier": {"type": "string", "enum": ["gold", "silver", "bronze", "none"], "description": "目標等級：gold=金、silver=銀、bronze=銅、none=取消精選"},
+            },
+            "required": ["name", "tier"],
+        },
+        "output_schema": {
+            "success": "boolean",
+            "name": "string — 女優名",
+            "picked": "boolean — 等級是否為金銀銅任一（value > 0）",
+            "tier": "string — 本次設定的目標等級（gold/silver/bronze/none）",
+            "user_rating": "integer — 精選等級（0=未精選 / 1=銅 / 2=銀 / 3=金）",
+        },
+        "side_effect": True,
+        "confirmation_required": True,
+        "retry_safe": True,
+        "_example_template": "curl -X POST -H 'Content-Type: application/json' -d '{{\"name\":\"三上悠亜\",\"tier\":\"gold\"}}' {base}/api/actresses/user-rating",
+    },
+    {
         "name": "get_user_tags",
         "description": (
             "查詢指定影片的現有 user_tags（user_tags POST 的對等讀取端點；回的是單一檔的清單，"
@@ -1154,7 +1183,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "list_actresses",
-        "description": "列出所有已收藏女優，每筆含 video_count（本地收藏片數）、recent_score（依影片檔時間算的「最近常收」分數，半衰期 120 天，越大越近期，0 代表小而舊的片庫）、created_at（收藏時間）、照片 URL 等完整資料。適合 AI 查看用戶收藏總覽或依條件篩選女優。",
+        "description": "列出所有已收藏女優，每筆含 video_count（本地收藏片數）、recent_score（依影片檔時間算的「最近常收」分數，半衰期 120 天，越大越近期，0 代表小而舊的片庫）、created_at（收藏時間）、照片 URL、user_rating（精選等級 0–3）等完整資料。適合 AI 查看用戶收藏總覽或依條件篩選女優。",
         "method": "GET",
         "path": "/api/actresses",
         "input_schema": {
@@ -1208,7 +1237,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "get_actress",
-        "description": "查詢單一收藏女優資料（含本地照片 URL）。不修改資料庫",
+        "description": "查詢單一收藏女優資料（含本地照片 URL、user_rating 精選等級 0–3）。不修改資料庫",
         "side_effect": False,
         "method": "GET",
         "path": "/api/actresses/{name}",
@@ -2211,7 +2240,7 @@ _TOOLS: list[dict] = [
             "不可寫的內部欄位（帶了就 400，不靜默忽略）："
             "photo_source / primary_text_source / auto_focal / crop_mode / "
             "photo_fp_path / photo_fp_mtime_ns / photo_fp_size / aliases / "
-            "name / created_at / updated_at。"
+            "name / created_at / updated_at / user_rating。"
             "別名不在這條流程裡——要新增/刪除別名，走既有的 "
             "POST /api/actress-aliases/{name}/alias。"
             "身分守衛：提交的名字若是某位已收藏女優的別名，一律擋下並告知"

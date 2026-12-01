@@ -347,6 +347,8 @@ export function stateBase() {
         _resolutionEditor: null,
         // TASK-201-T6a：精選 pill 浮層獨立 slot（null 或 { op, value }；三個 slot 至多一個非 null）。
         _pickEditor: null,
+        // 女優精選等級浮層草稿
+        _actressPickEditor: null,
         _pillPopoverEnabled: (typeof window.matchMedia === 'function')
             ? !window.matchMedia('(max-width: 480px)').matches
             : (window.innerWidth > 480),
@@ -387,6 +389,13 @@ export function stateBase() {
             }
 
             this.restoreState();        // M2c: 先恢復狀態
+            var actressInitStarted = false;
+            if (this.showFavoriteActresses) {
+                actressInitStarted = true;
+                this.actressLoading = true;
+                this.actressError = '';
+                this.loadActresses();   // [T5-parallel-start]
+            }
             const savedPage = this.page;
 
             // 195b-T4（CD-195-9）：來源可達性（原 TASK-142-T4 的 fire-and-forget）移入分片 _hsInit，
@@ -432,7 +441,7 @@ export function stateBase() {
             // 改成只在「還沒成功載入」時才呼叫——失敗時 _actressesLoaded 會被
             // _clearActressesOnLoadFailure() 明確設回 false（CD-149b-2 第 3 項），
             // 這個閘不會擋住重試路徑。
-            if (!_actressesLoaded) this.loadActresses();
+            if (!actressInitStarted && !_actressesLoaded) this.loadActresses();
 
             // CD-C3：逾時降級，不取消 in-flight 判斷
             await _awaitHeroCardWithTimeout(heroCardPromise);

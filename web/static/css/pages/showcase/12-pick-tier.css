@@ -73,6 +73,14 @@
     box-shadow: inset 0 1px 0 var(--glass-caption-edge-top), 0 0 0 1px var(--glass-edge-lowlight-strong), var(--fluent-shadow-16), var(--pick-glow);
 }
 
+[data-theme="dim"] :is(#ds-gallery-components, .ds-gallery-composition) .av-card-preview.hero-card[data-pick-tier]:not(:hover) {
+    box-shadow: inset 0 1px 0 color-mix(in oklch, var(--color-base-content) 8%, transparent), var(--fluent-shadow-4), var(--pick-glow);
+}
+
+.actress-card[data-pick-tier]:not(:hover) {
+    box-shadow: var(--fluent-shadow-2), var(--pick-glow);
+}
+
 .lightbox-content[data-pick-tier="gold"],
 .lightbox-content[data-pick-tier="silver"],
 .lightbox-content[data-pick-tier="bronze"] {

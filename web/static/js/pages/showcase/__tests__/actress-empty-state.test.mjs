@@ -131,10 +131,11 @@ const GRID_SHOW = extractGridShow(ACTRESS_BLOCK);
 
 
 // 實際抽出的條件（互斥求值以此為準）
-assert.equal(STATE_PAGE_SHOWS.length, 3, `預期 3 個 state-page，實際：${JSON.stringify(STATE_PAGE_SHOWS)}`);
+assert.equal(STATE_PAGE_SHOWS.length, 4, `預期 4 個 state-page，實際：${JSON.stringify(STATE_PAGE_SHOWS)}`);
 const LOADING_SHOW = STATE_PAGE_SHOWS[0];
-const EMPTY_SHOW = STATE_PAGE_SHOWS[1];
-const SEARCH_EMPTY_SHOW = STATE_PAGE_SHOWS[2];
+const ERROR_SHOW = STATE_PAGE_SHOWS[1];
+const EMPTY_SHOW = STATE_PAGE_SHOWS[2];
+const SEARCH_EMPTY_SHOW = STATE_PAGE_SHOWS[3];
 
 // [lint-guard: node-justified] 162e 暫留：缺 depth-aware scope（ACTRESS_BLOCK 到 grid 配對 </div>）與 class-token 語意，exact 3 state-page 計數會漏數 grid 內多出的
 
@@ -159,9 +160,14 @@ function evalExpr(expr, ctx) {
  */
 const EMPTY_STATE_CASES = [
     {
+        name: '載入失敗 → 只命中錯誤',
+        ctx: { actressLoading: false, actressError: 'error', actressCount: 0, filteredActressCount: 0 },
+        expect: { loading: false, error: true, empty: false, searchEmpty: false, grid: false },
+    },
+    {
         name: '#3 loading=false, count>0, filtered=0 → 只命中 Search Empty',
-        ctx: { actressLoading: false, actressCount: 3, filteredActressCount: 0 },
-        expect: { loading: false, empty: false, searchEmpty: true, grid: false },
+        ctx: { actressLoading: false, actressError: '', actressCount: 3, filteredActressCount: 0 },
+        expect: { loading: false, error: false, empty: false, searchEmpty: true, grid: false },
     },
 ];
 
@@ -171,6 +177,7 @@ for (const tc of EMPTY_STATE_CASES) {
         // 求值用 HTML 實際抽出的條件（非硬編碼期望字面）
         const hits = {
             loading: evalExpr(LOADING_SHOW, tc.ctx),
+            error: evalExpr(ERROR_SHOW, tc.ctx),
             empty: evalExpr(EMPTY_SHOW, tc.ctx),
             searchEmpty: evalExpr(SEARCH_EMPTY_SHOW, tc.ctx),
             grid: evalExpr(GRID_SHOW, tc.ctx),
@@ -192,9 +199,11 @@ test('空狀態：任意合法 (loading, count, filtered) 組合 state-page 分�
         for (const actressCount of counts) {
             // 合法 filtered：0..actressCount
             for (let filteredActressCount = 0; filteredActressCount <= actressCount; filteredActressCount++) {
-                const ctx = { actressLoading, actressCount, filteredActressCount };
+              for (const actressError of (actressCount === 0 ? ['', 'error'] : [''])) {
+                const ctx = { actressLoading, actressError, actressCount, filteredActressCount };
                 const spHits = [
                     evalExpr(LOADING_SHOW, ctx),
+                    evalExpr(ERROR_SHOW, ctx),
                     evalExpr(EMPTY_SHOW, ctx),
                     evalExpr(SEARCH_EMPTY_SHOW, ctx),
                 ].filter(Boolean).length;
@@ -202,6 +211,7 @@ test('空狀態：任意合法 (loading, count, filtered) 組合 state-page 分�
                     spHits <= 1,
                     `state-page 同時命中 ${spHits} 個：${JSON.stringify(ctx)}`,
                 );
+              }
             }
         }
     }

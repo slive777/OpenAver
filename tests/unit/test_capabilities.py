@@ -113,6 +113,7 @@ EXPECTED_TOOL_NAMES = {
     "wishlist_add",
     "wishlist_membership",
     "image_search_number",
+    "actress_user_rating",
 }
 
 REQUIRED_TOOL_FIELDS = [
@@ -273,6 +274,20 @@ class TestCapabilitiesEndpoint:
         assert "picked" not in tool["input_schema"]["required"]
         assert "金" in tool["description"] and "銀" in tool["description"] and "銅" in tool["description"]
         assert "不寫 NFO" in tool["description"]
+
+
+    def test_actress_user_rating_tool_flags(self, client):
+        data = client.get("/api/capabilities").json()
+        tool = next((t for t in data["tools"] if t["name"] == "actress_user_rating"), None)
+        assert tool is not None
+        assert tool["method"] == "POST"
+        assert tool["path"] == "/api/actresses/user-rating"
+        assert tool.get("side_effect") is True
+        assert tool.get("confirmation_required") is True
+        assert tool.get("retry_safe") is True
+        assert "不寫 NFO" in tool["description"]
+        assert "none" in tool["description"] or "取消" in tool["description"]
+        assert tool["input_schema"]["properties"]["tier"]["enum"] == ["gold", "silver", "bronze", "none"]
 
 
     def test_video_rescrape_side_effect_flags(self, client):

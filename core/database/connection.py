@@ -346,6 +346,7 @@ def init_db(db_path: Path = None) -> None:
             primary_text_source TEXT,
             auto_focal TEXT DEFAULT '',
             crop_mode TEXT NOT NULL DEFAULT 'auto',
+            user_rating INTEGER NOT NULL DEFAULT 0,
             photo_fp_path TEXT DEFAULT '',
             photo_fp_mtime_ns INTEGER DEFAULT 0,
             photo_fp_size INTEGER DEFAULT 0,
@@ -476,6 +477,8 @@ def init_db(db_path: Path = None) -> None:
         cursor.execute("ALTER TABLE actresses ADD COLUMN auto_focal TEXT DEFAULT ''")
     if 'crop_mode' not in existing_actress_cols:
         cursor.execute("ALTER TABLE actresses ADD COLUMN crop_mode TEXT NOT NULL DEFAULT 'auto'")
+    if 'user_rating' not in existing_actress_cols:
+        cursor.execute("ALTER TABLE actresses ADD COLUMN user_rating INTEGER NOT NULL DEFAULT 0")
     if 'photo_fp_path' not in existing_actress_cols:
         cursor.execute("ALTER TABLE actresses ADD COLUMN photo_fp_path TEXT DEFAULT ''")
     if 'photo_fp_mtime_ns' not in existing_actress_cols:

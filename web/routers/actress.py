@@ -3,6 +3,7 @@
 
 端點：
     POST   /api/actresses/favorite          收藏女優
+    GET    /api/actresses/thumb/{name}      取得女優縮圖
     GET    /api/actresses/photo/{name}      取得本地照片（binary）
     GET    /api/actresses/face-crop/{name}  取得臉部特寫
     GET    /api/actresses/library           列出庫內全部女優（依 alias group 聚合，TASK-117-T1）
@@ -14,6 +15,7 @@
 """
 
 import asyncio
+import hashlib
 import json
 import random
 import re
@@ -21,18 +23,19 @@ import uuid
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Optional, List
+from typing import Literal, Optional, List
 from urllib.parse import quote
 
 from fastapi import APIRouter, UploadFile, File, Query, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse, RedirectResponse
 from pydantic import BaseModel, ValidationError
 from PIL import Image
-from core import actress_avatar
+from core import actress_avatar, thumbnail_cache
 from core.actress_face import avatar_stamp, current_photo_fp, result_is_valid
 from core.ai_services import actress_faces
 from core.atomic_write import atomic_write
-from core.database.version_tracker import bump_showcase_revision
+from core.database.version_tracker import (bump_showcase_revision, compute_db_fingerprint,
+                                           compute_etag, get_showcase_revision)
 from core.database.actress_library import get_favorite_actress_stats
 from core.maker_mapping import load_prefix_mapping
 from core.scrapers.actress.graphis_pool import (
@@ -44,10 +47,12 @@ from core.database import (
     get_library_actresses,
 )
 from core.actress_photo import (
-    download_actress_photo, get_local_photo_path, delete_local_photo,
+    download_actress_photo, get_local_photo_path, delete_local_photo, scan_local_photos,
+    lookup_scanned_photo,
     crop_video_cover, GFRIENDS_DIR, CONTENT_TYPE_MAP, validate_photo_url,
 )
 from core.focal import device_state, format_focal, parse_focal
+from core.pick_tier import tier_value
 from core.focal.subprocess_runner import run_detection
 from core.organizer import sanitize_filename
 from core.path_utils import to_file_uri as to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
@@ -96,6 +101,11 @@ class SetActressFocalRequest(BaseModel):
     focal: str
 
 
+class ActressUserRatingRequest(BaseModel):
+    name: str
+    tier: Literal["gold", "silver", "bronze", "none"]
+
+
 # ---------------------------------------------------------------------------
 # Response model（TASK-117-T1）：本 router 目前全用裸 JSONResponse，GET /library 是
 # 第一支用 response_model 的端點（plan CD 明文指定，非隨意引入新風格）。
@@ -138,6 +148,7 @@ _ACTRESS_SUBMIT_RESERVED = frozenset({
     "photo_source", "primary_text_source", "auto_focal", "crop_mode",
     "photo_fp_path", "photo_fp_mtime_ns", "photo_fp_size", "aliases",
     "name", "created_at", "updated_at",
+    "user_rating",
 })
 
 
@@ -231,10 +242,11 @@ def _face_crop_valid(actress: Actress, fp) -> bool:
     return actress.face_status == "found" and result_is_valid(actress, fp)
 
 
-def avatar_url_for(actress: Actress) -> str:
+def avatar_url_for(actress: Actress, fp=None) -> str:
     if actress.face_status != "found":
         return ""
-    fp = current_photo_fp(actress.name)
+    if fp is None:
+        fp = current_photo_fp(actress.name)
     if fp is None or not _face_crop_valid(actress, fp):
         return ""
     return f"/api/actresses/face-crop/{quote(actress.name)}?v={avatar_stamp(actress)}"
@@ -250,13 +262,30 @@ def _if_none_match_hits(header, etag) -> bool:
     return etag in [tag.strip().removeprefix("W/") for tag in header.split(",")]
 
 
-def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score: float = 0.0) -> dict:
-    """將 Actress dataclass 轉為 API response dict"""
-    local_path = get_local_photo_path(actress.name)
-    if local_path is not None:
-        photo_url = f"/api/actresses/photo/{quote(actress.name)}"
+def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score: float = 0.0,
+                         photos=None, thumb_enabled=None) -> dict:
+    """將 Actress dataclass 轉為 API response dict。"""
+    fp = None
+    if photos is None:
+        local_path = get_local_photo_path(actress.name)
+        if local_path is not None:
+            try:
+                st = local_path.stat()
+                fp = (str(local_path), st.st_mtime_ns, st.st_size)
+            except OSError:
+                local_path = None
     else:
-        photo_url = None
+        entry = lookup_scanned_photo(photos, actress.name)
+        local_path = entry[0] if entry else None
+        if entry:
+            fp = (str(entry[0]), entry[1], entry[2])
+    photo_url = f"/api/actresses/photo/{quote(actress.name)}" if local_path else None
+    photo_thumb_url = None
+    if fp:
+        if thumb_enabled is None:
+            thumb_enabled = load_config().get("thumbnail_cache_enabled", False)
+        if thumb_enabled:
+            photo_thumb_url = f"/api/actresses/thumb/{quote(actress.name)}?v={fp[1]}-{fp[2]}"
 
     return {
         "name": actress.name,
@@ -278,11 +307,13 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
         "blog_url": actress.blog_url,
         "official_url": actress.official_url,
         "photo_url": photo_url,
-        "avatar_url": avatar_url_for(actress),
+        "photo_thumb_url": photo_thumb_url,
+        "avatar_url": avatar_url_for(actress, fp=fp) if fp else "",
         "photo_source": actress.photo_source,
         "primary_text_source": actress.primary_text_source,
         "auto_focal": actress.auto_focal,
         "crop_mode": actress.crop_mode,
+        "user_rating": actress.user_rating or 0,
         "created_at": actress.created_at.isoformat() if actress.created_at else None,
         "video_count": video_count,
         "recent_score": round(recent_score, 6),
@@ -445,6 +476,9 @@ def add_favorite(req: FavoriteRequest):
         actress.name, profile.get("photo_url"), profile.get("photo_source")
     )
 
+    if photo_downloaded:
+        thumbnail_cache.invalidate_actress(actress.name)
+
     actress_faces.kick()  # 207c-T6 add_favorite
     alias_repo = AliasRepository()
     video_count = repo.count_videos_for_actress_names(alias_repo.resolve(actress.name))
@@ -575,6 +609,16 @@ def _compensate_actress_submission(repo: ActressRepository, name: str,
         logger.warning("[actress] AI 提交補償失敗 name=%s", name, exc_info=True)
 
 
+@router.post("/user-rating")
+def set_actress_user_rating(req: ActressUserRatingRequest):
+    init_db()
+    repo = ActressRepository()
+    value = tier_value(req.tier)
+    if not repo.set_user_rating(req.name, value):
+        return JSONResponse(status_code=404, content={"error": "not_found"})
+    return {"success": True, "name": req.name, "picked": value > 0, "tier": req.tier, "user_rating": value}
+
+
 @router.post("/{name}")
 async def submit_actress(name: str, payload: dict):
     # 🔴 PR #211 第三輪 delta review P3：整個函式主體包在一個外層 try/except——
@@ -643,26 +687,58 @@ async def submit_actress(name: str, payload: dict):
 # NOTE：必須定義在 GET /{name} 之前！
 # ---------------------------------------------------------------------------
 
+_PHOTO_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+               ".webp": "image/webp", ".gif": "image/gif"}
+
+
+def _original_photo_response(path, etag, request):
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _if_none_match_hits(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    try:
+        return Response(path.read_bytes(), media_type=_PHOTO_MIME.get(path.suffix.lower(), "image/jpeg"), headers=headers)
+    except OSError:
+        return Response(b"", status_code=404)
+
+
 @router.get("/photo/{name}")
-def get_actress_photo(name: str):
-    """
-    取得女優本地照片（binary image response）。
-    FastAPI 自動 decode URL-encoded path parameter。
-    """
+def get_actress_photo(name: str, request: Request):
     path = get_local_photo_path(name)
     if path is None:
         return Response(b"", status_code=404)
+    try:
+        st = path.stat()
+    except OSError:
+        return Response(b"", status_code=404)
+    etag = f'"{st.st_mtime_ns}-{st.st_size}"'
+    return _original_photo_response(path, etag, request)
 
-    _MIME_MAP = {
-        ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-        ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
-    }
-    media_type = _MIME_MAP.get(path.suffix.lower(), "image/jpeg")
 
-    return Response(
-        content=path.read_bytes(),
-        media_type=media_type,
-    )
+@router.get("/thumb/{name}")
+def get_actress_thumb(name: str, request: Request):
+    path = get_local_photo_path(name)
+    if path is None:
+        return Response(b"", status_code=404)
+    try:
+        st = path.stat()
+    except OSError:
+        return Response(b"", status_code=404)
+    stamp = f"{st.st_mtime_ns}-{st.st_size}"
+    original_etag = f'"{stamp}"'
+    if not load_config().get("thumbnail_cache_enabled", False):
+        return _original_photo_response(path, original_etag, request)
+    etag = f'"{stamp}-w400"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _if_none_match_hits(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    thumb = thumbnail_cache.get_or_create_actress_thumb(
+        name, path, stamp, enabled_check=lambda: load_config().get("thumbnail_cache_enabled", False))
+    if thumb is not None:
+        try:
+            return Response(thumb.read_bytes(), media_type="image/webp", headers=headers)
+        except OSError:
+            logger.warning("actress thumbnail read failed", exc_info=True)
+    return _original_photo_response(path, original_etag, request)
 
 
 @router.get("/face-crop/{name}")
@@ -698,31 +774,42 @@ def get_actress_face_crop(name: str, request: Request, v: Optional[str] = Query(
 # NOTE：必須定義在 GET /{name} 之前！
 # ---------------------------------------------------------------------------
 
+def _today_str():
+    return datetime.now().date().isoformat()
+
+
 @router.get("")
-def list_actresses():
-    """
-    列出所有已收藏女優，每筆含 video_count 和 created_at。
-    """
+def list_actresses(request: Request):
+    """列出收藏女優，並以照片及資料庫指紋提供條件回應。"""
     init_db()
     repo = ActressRepository()
+    photos = scan_local_photos()
+    dir_fp = hashlib.sha1(json.dumps(
+        sorted((key, value[1], value[2]) for key, value in photos.items()),
+        ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+    thumb_enabled = load_config().get("thumbnail_cache_enabled", False)
+    projection = {
+        "thumbnail_cache_enabled": thumb_enabled,
+        "photo_dir_fp": dir_fp,
+        "today": _today_str(),
+    }
+    etag = compute_etag(get_showcase_revision(), compute_db_fingerprint(repo.db_path), projection)
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _if_none_match_hits(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
     actresses = repo.get_all()
-    stats = get_favorite_actress_stats(actress_repo=repo, alias_repo=AliasRepository())
+    stats = get_favorite_actress_stats(
+        actress_repo=repo, alias_repo=AliasRepository(), favorite_names=[a.name for a in actresses])
     result = []
     for actress in actresses:
         st = stats.get(actress.name)
         result.append(_actress_to_response(
-            actress,
-            st.video_count if st else 0,
-            recent_score=st.score if st else 0.0,
-        ))
-    return JSONResponse(
-        status_code=200,
-        content={
-            "success": True,
-            "actresses": result,
-            "total": len(result),
-        }
-    )
+            actress, st.video_count if st else 0, recent_score=st.score if st else 0.0,
+            photos=photos, thumb_enabled=thumb_enabled))
+    return JSONResponse(status_code=200, headers=headers, content={
+        "success": True, "actresses": result, "total": len(result),
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -1384,6 +1471,8 @@ async def _apply_photo_change(repo: ActressRepository, actress: Actress, name: s
                 logger.exception("[actress] set_photo local_crop 寫檔失敗 name=%s", name)
                 return None, JSONResponse(status_code=500, content={"error": _SET_PHOTO_ERR_FAILED}), False
 
+        await asyncio.to_thread(thumbnail_cache.invalidate_actress, name)
+
         # 更新 photo_source + 回傳（CD-7）——此時檔案已寫入，失敗一律 rollback_safe=False。
         err = await _persist_photo_source(
             repo, actress, req.source, ctx="set_photo", err_msg=_SET_PHOTO_ERR_FAILED)
@@ -1582,6 +1671,8 @@ async def upload_actress_photo(name: str, file: UploadFile = _UPLOAD_FILE_PARAM)
         except Exception:
             logger.exception("[actress] upload 寫檔失敗 name=%s", name)
             return JSONResponse(status_code=500, content={"error": _UPLOAD_ERR_FAILED})
+
+        await asyncio.to_thread(thumbnail_cache.invalidate_actress, name)
 
         # CD-7：photo_source 必須持久化；clear_focal 語意已知（''/'auto'），直接寫死，
         # 不多一次 DB round-trip 只為了讀已知的值。
@@ -1817,6 +1908,7 @@ def delete_actress(name: str):
     repo.delete_by_name(name)
     delete_local_photo(name)  # idempotent，不需檢查回傳值
     actress_avatar.invalidate(name)
+    thumbnail_cache.invalidate_actress(name)
     logger.info("[actress] 刪除女優：%s", name)
 
     return JSONResponse(

@@ -526,17 +526,20 @@ const RULES = [
     stripLineComments: true,
     note: '[lint-guard:199b-T4b-no-video-count] state-actress.js 又讀了女優物件上的 .video_count（伺服器算的檔數）→ 使用者看到的片數是「檔案數」不是「作品數」，多版本片被算兩次，與牆上「共 N 部」對不上，且隱藏未連線硬碟時不會跟著少',
   },
-  // 第 4a 列：F5 停在女優牆時，片庫（fetchVideos）必須先於女優載入（loadActresses），片數第一次出現就是最終值。
+  // 第 4a 列：直開女優牆時並行載入，影片完成後不重打。
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'order',
     scope: { anchor: /async init\(\) \{/, braceBalanced: true },
     stripLineComments: true,
     items: [
+      { pattern: 'this.loadActresses();', occurrence: 'first' },
       { pattern: 'await this.fetchVideos();' },
-      { pattern: 'if (!_actressesLoaded) this.loadActresses();' },
+      { pattern: 'if (!actressInitStarted && !_actressesLoaded) this.loadActresses();' },
     ],
-    note: '[lint-guard:199b-T4b-init-order] init() 把 loadActresses 排到 fetchVideos 之前 → 使用者重新整理停在女優牆，卡片先以空白／舊值出現、片庫到了才跳成新數字，卡片順序也會重排',
+    note: '[lint-guard:199b-T4b-init-order] 使用者重新整理停在女優牆 → 女優載入若排到影片之後或影片到齊後被重打，會先看到「尚未收藏任何女優」或錯誤畫面一閃即逝、資料被洗掉',
   },
+  { file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string', scope: { anchor: /async init\(\) \{/, braceBalanced: true }, pattern: 'actressInitStarted = true', note: '[lint-guard:T5-init-started] 使用者重新整理停在女優牆 → 未記錄已起跑時影片到齊後會重打女優請求，錯誤畫面一閃即逝或資料被洗掉' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['actress._photoRequested = true', 'actress._photoError = true', '_actressPhotoError = true', '_matchedActress?.photo_thumb_url', "t('showcase.actress.loading')", 'retryLoadActresses()'], note: '[lint-guard:T5-actress-display] 使用者載入女優牆、捲動卡片或重試 → 接線缺失時會看不到載入提示、照片或錯誤佔位，或無法重試' },
 
   // ---- [TestMaskToggleGuard] 99a-T5：detect-first 重新設計（Bug 1 修法）+ 星空等待動畫 lifecycle ----
   // 舊 race 旗標退役（比照既有 _maskVideoPath/_maskMode/closeMask 先例 :136/193/197/201）。
@@ -583,7 +586,7 @@ const RULES = [
     ['state-lightbox-tags.js', /showAddLbTagInput\(\)\s*\{/],
     ['state-similar.js', /async\s+openSimilarMode\s*\(\s*\)\s*\{/],
     ['state-lightbox.js', /if \(this\.lightboxOpen && this\.lightboxIndex !== index\) \{/],
-    ['state-actress.js', /if \(this\.lightboxOpen && this\.actressLightboxIndex !== index\) \{/],
+    ['state-actress.js', /if \(this\.lightboxOpen && this\.actressLightboxIndex !== globalIdx\) \{/],
     ['state-lightbox.js', /openHeroCardLightbox\(\)\s*\{/],
   ].map(([file, anchor]) => ({ file: `web/static/js/pages/showcase/${file}`, kind: 'required-string', pattern: /(?<![\w:-])this\._navBlockedByFocalEdit\?\.\(\)/, scope: { anchor, braceBalanced: true }, stripLineComments: true, note: '[lint-guard:200a-T4-nav-guard]' })),
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: /&& !showFavoriteActresses && !_maskVisible"/, scope: { anchor: /<button class="lightbox-similar-btn"/, window: 200 }, stripLineComments: true, note: '[lint-guard:200a-T4-wand-hidden]' },
@@ -1246,9 +1249,9 @@ const RULES = [
   // 資料相依的間歇失敗只有守衛鎖得到。
   {
     file: 'web/static/js/pages/showcase/state-lightbox-picker.js', kind: 'required-string',
-    pattern: 'this.currentLightboxActress.photo_url = data.photo_url;',
-    scope: { anchor: /async\s+_uploadActressPhoto\s*\(\s*evt\s*\)\s*\{/, braceBalanced: true },
-    note: '[TestMaskToggleGuard] 100b-T2b：_uploadActressPhoto 成功後顯式同步 currentLightboxActress.photo_url（CD-10 訂正：_fetchLiveAliases 的 Object.assign 讓「同物件」前提失效，缺此行燈箱主圖不換）',
+    pattern: 'currentLightboxActress: this.currentLightboxActress',
+    scope: { anchor: /_syncActressesArray\s*\(\s*name\s*,\s*data\s*\)\s*\{/, braceBalanced: true },
+    note: '[TestMaskToggleGuard] 100b-T2b：同步脫鉤燈箱副本，否則有別名的女優上傳或換候選後燈箱主圖不換',
   },
   // §B-2b 第四呼叫點（Opus 2026-07-16 裁決）：換候選成功換 URL 後亦須刷新，與上傳同形。
   {
@@ -1268,7 +1271,8 @@ const RULES = [
   // 「圖載完旗標真的翻」）。
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: '@load="_readyActressPhotoState($el)"',
+    pattern: /@load="[^"]*_readyActressPhotoState\(\$el\)[^"]*"/,
+    scope: /(<img x-ref="pickerCoverImg"[\s\S]*?>)/,
     note: '[TestMaskToggleGuard] 100c-T2：女優封面 img 的 @load 是兩旗標在未快取路徑（上傳/換候選的 cache-bust URL）的唯一 writer',
   },
 
@@ -1565,7 +1569,7 @@ const RULES = [
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: ':title="t(\'showcase.lightbox.mask_toggle\')"\n                                        :aria-label="t(\'showcase.lightbox.mask_toggle\')">\n                                    <i class="bi bi-person-bounding-box"></i>',
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3200 },
+    scope: { anchor: /<div class="actress-lb-header">/, window: 3700 },
     note: '[TestMaskToggleGuard] 100c-T2（CD-2）：女優 focal icon 用原生 :title=（非 :data-tooltip=），鏡射影片版 .lb-mask-btn（:849）',
   },
 
@@ -1858,9 +1862,9 @@ const RULES = [
   // ---- [TestStatePageCloakGuard] div.state-page 全 x-cloak（tag-scan class-tag multi） ----
   {
     file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag',
-    tagName: 'div', className: 'state-page', multi: true, expectedCount: 7,
+    tagName: 'div', className: 'state-page', multi: true, expectedCount: 8,
     required: ['x-cloak'],
-    note: '[TestStatePageCloakGuard] test_showcase_state_pages_cloaked — showcase.html 7 個 div.state-page 皆 x-cloak（195b-T5 新增「全部被藏」分支，6→7；不變式不變：每一個都要 x-cloak）',
+    note: '[TestStatePageCloakGuard] test_showcase_state_pages_cloaked — showcase.html 8 個 div.state-page 皆 x-cloak（195b-T5 新增「全部被藏」分支，6→7；209a-T5 女優載入錯誤頁，7→8；不變式不變：每一個都要 x-cloak）',
   },
   // 195b-T5：footer 來源開關按鈕接線（tag 開標籤錨定，不得用裸 required-string）
   {
@@ -4875,8 +4879,8 @@ const RULES = [
     pattern: [
       'class="showcase-footer"', 'class="footer-left"', 'class="footer-center"', 'class="footer-right"',
       'bi-film', 'bi-person-circle', '<kbd>A</kbd>', '<kbd>S</kbd>', '<kbd>ESC</kbd>', '<kbd>←</kbd>', '<kbd>→</kbd>',
-      'class="footer-pager"', 'x-show="!showFavoriteActresses && totalPages > 1"',
-      'prevPage()', 'nextPage()', 'x-ref="pageSelectFooter"', 'class="pager-current"', 'openPagePicker',
+      'class="footer-pager"', 'x-show="(showFavoriteActresses ? actressTotalPages : totalPages) > 1"',
+      'prevActivePage()', 'nextActivePage()', 'x-ref="pageSelectFooter"', 'class="pager-current"', 'openPagePicker',
     ],
     note: '[TestT4FooterStructure] test_showcase_html_contains — footer 結構/快捷鍵/pager 存在',
   },
@@ -5571,7 +5575,7 @@ const RULES = [
       '@click.stop="openRemoveActressModal()"',
       ':title="t(\'showcase.actress.remove\')"',
     ],
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3200 },
+    scope: { anchor: /<div class="actress-lb-header">/, window: 4200 },
     note: '[117b-T9] AC-9.1/9.2/CD-117b-5：刪除鈕必須在 .actress-lb-header 內、綁 openRemoveActressModal()、且用 :title= 提示。破了＝刪除又回到照片浮層（破壞性操作混進常用 hover 列）、點擊死掉、或 hover 沒有任何提示。`!_maskVisible` 掉了＝使用者正在拖曳調整女優頭像對焦時，刪除鈕仍可按，可在遮罩編輯中途開啟移除確認，破壞既有互斥流程（原 R3「header 內禁 :data-tooltip=」已於 Codex PR#133 review 後移除：真故障模式由本條的 :title= 覆蓋，R3 只剩無害的加法場景卻有 scope 假紅風險）',
   },
   // R2：.cover-actions 區不得再出現 openRemoveActressModal()
@@ -5658,6 +5662,17 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier=', scope: { anchor: /class="table-row-clickable"/, window: 100 }, note: '[lint-guard:201-T5-bind-row] 缺少等級綁定會讓使用者看不到對應的精選色彩。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier=', scope: { anchor: /class="list-item"/, window: 365 }, note: '[lint-guard:201-T5-bind-list] 缺少等級綁定會讓使用者看不到對應的精選色彩。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier=', scope: { anchor: /<div class="lightbox-content" @click\.stop/, window: 205 }, note: '[lint-guard:201-T5-bind-lightbox] 缺少等級綁定會讓使用者看不到對應的精選色彩。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [':data-pick-tier="currentLightboxActress ? pickTierName(currentLightboxActress.user_rating)', 'pickTierName(currentLightboxVideo?.user_rating)'], scope: { anchor: /<div class="lightbox-content" @click\.stop/, window: 250 }, note: '[lint-guard:209a-T6-tier] 女優與影片燈箱須有各自的精選背光。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['class="pick-star"', '@click.stop="toggleActressPickStar()"', 'pick-star-outline', 'pick-star-fill', '_actressPickInFlight'], scope: { anchor: /class="actress-lb-title"/, window: 1000 }, note: '[lint-guard:209a-T6-star] 女優燈箱須有可操作的精選星。' },
+  // ---- [lint-guard:209a-T7] 女優卡與 Hero Card 精選背光＋名字前唯讀小星（TASK-209a-T7） ----
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier="pickTierName(actress.user_rating)"', scope: { anchor: /class="actress-card"/, window: 120 }, note: '[lint-guard:209a-T7-actress-bind] 女優卡缺等級綁定 → 使用者精選了某位女優，女優牆上看不出來。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['<span class="pick-star-mark bi bi-star-fill"', 'x-show="(actress.user_rating || 0) > 0"', 'aria-hidden="true"'], scope: { anchor: /class="actress-num-group"/, window: 260 }, note: '[lint-guard:209a-T7-actress-star] 女優卡名字前缺唯讀小星 → 精選了看不出來。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-pick-tier="pickTierName(_matchedActress?.user_rating)"', scope: { anchor: /<div class="av-card-preview hero-card"/, window: 490 }, note: '[lint-guard:209a-T7-hero-bind] Hero 卡缺等級綁定 → 搜到已精選女優時影片牆上方那張看不出精選。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['<span class="pick-star-mark bi bi-star-fill"', 'x-show="(_matchedActress?.user_rating || 0) > 0"', 'aria-hidden="true"'], scope: { anchor: /class="hero-num-group"/, window: 215 }, note: '[lint-guard:209a-T7-hero-star] Hero 卡名字前缺唯讀小星 → 搜到已精選女優時看不出精選。' },
+  { file: 'web/templates/showcase.html', kind: 'forbidden-string', pattern: '@click', scope: { anchor: /class="actress-num-group"/, window: 360 }, note: '[lint-guard:209a-T7-actress-readonly] 女優卡小星被接成可點 → 誤觸即改動精選且牆上無確認。' },
+  { file: 'web/templates/showcase.html', kind: 'forbidden-string', pattern: '@click', scope: { anchor: /class="hero-num-group"/, window: 340 }, note: '[lint-guard:209a-T7-hero-readonly] Hero 卡小星被接成可點 → 誤觸即改動精選且牆上無確認。' },
+  { file: 'web/templates/showcase.html', kind: 'structure-count', pattern: 'class="footer-num-group"', count: 1, note: '[lint-guard:209a-T7-footer-unique] 影片卡 footer-num-group 必須全檔唯一 → 被 Hero／女優卡複用會讓既有守衛首個命中漂移而靜默失效。' },
+  { file: 'web/static/css/pages/showcase/12-pick-tier.css', kind: 'required-string', pattern: ['[data-theme="dim"] :is(#ds-gallery-components, .ds-gallery-composition) .av-card-preview.hero-card[data-pick-tier]:not(:hover) {', '.actress-card[data-pick-tier]:not(:hover) {'], note: '[lint-guard:209a-T7-glow-css] 缺背光 CSS → 暗色 Hero／女優卡精選了卻沒有背光，與影片卡不一致。' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', stripLineComments: true,
     scope: { anchor: /async togglePickStar\(\) \{/, braceBalanced: true }, pattern: /if \(newValue > 0\) \{\s*window\.ShowcaseAnimations\?\.playPickRing\?\.\(/,
     note: '[lint-guard:201-T7-ring] 按星繞線必須掛在正等級之下，否則取消時也會繞線或按星沒有回饋。' },
@@ -5671,6 +5686,19 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: [/<template x-if="pill\.dim === 'pick' && _pillPopoverEnabled">\s*<button type="button" class="filter-pill-value"\s*@click\.stop="_togglePickEditor\(pill\)"/, /<template x-if="!\(\(pill\.dim === 'release' \|\| pill\.dim === 'resolution' \|\| pill\.dim === 'pick'\) && _pillPopoverEnabled\)">/],
     note: '[lint-guard:201-T6b-chip] 精選 chip 分流缺失時，使用者在桌機點擊無反應或看到重複 chip。' },
+  { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag',
+    tagPattern: /<div\b(?=[^>]*(?<![\w:-])aria-labelledby="actress-pick-editor-title")[^>]*>/,
+    required: [/(?<![\w:-])x-show="_actressPickEditor && showFavoriteActresses && _pillPopoverEnabled"/, /(?<![\w:-])x-trap="!!_actressPickEditor"/, /(?<![\w:-])@click\.outside="_actressPickEditor && _cancelActressPickEditor\(\)"/],
+    forbidden: ['x-trap.inert'],
+    note: '[lint-guard:209a-T8-popover] 女優精選浮層缺少顯示條件、焦點限制或取消時會殘留或無法關閉。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string',
+    scope: { anchor: /@click\.outside="actressSortOpen = false"/, window: 3855 },
+    pattern: ['@click.prevent="toggleActressPickPill(); actressSortOpen = false"', "'is-checked': _hasActressPickPill()", "'active': actressSortOpen || _hasActressPickPill()", '<i class="bi bi-rulers"></i>'],
+    note: '[lint-guard:209a-T8-funnel] 女優精選漏斗缺失會讓使用者無法篩選或辨認狀態。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string',
+    scope: { anchor: /class="filter-pill-group actress-filter-pill-group"/, window: 2128 },
+    pattern: [/<template x-if="pill\.dim === 'pick' && _pillPopoverEnabled">\s*<button type="button" class="filter-pill-value"\s*@click\.stop="_toggleActressPickEditor\(pill\)"/, /<template x-if="pill\.dim !== 'pick' && _pillPopoverEnabled">/],
+    note: '[lint-guard:209a-T8-chip] 使用者在寬螢幕點女優精選 chip 沒反應。' },
   // ==== [123-T5] CD-123-13：三個唯讀表面 + 燈箱既有插入點的粗顆粒守衛（AC-4/5/6） ====
   // [Codex review BLOCKER 修正] 前一版把 anchor 錨在「自己要驗的那段字面」上
   // （/<span class="pick-star-mark...[\s\S]{0,300}class="av-num"/ 這類）。anchor.exec()
@@ -6718,6 +6746,8 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: "actressLightboxSource === 'grid'", note: '[lint-guard 162c-test_source_state_init_and_html] 使用者從女優牆開女優燈箱 → 相機鈕(找此女優作品)要出現；缺 state 初值/x-show 綁定則鈕消失或在 hero 燈箱誤出現 — 遷自 test_frontend_lint.py' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: /this\.actressLightboxSource\s*=\s*['"]hero['"]/, scope: { anchor: /openHeroCardLightbox\s*\([^)]*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_source_set_in_open_methods] 使用者從 hero 卡開燈箱後再關閉 → 進入路徑 state 沒設 \'hero\'/沒在關閉時歸 null，相機鈕顯隱會錯 — 遷自 test_frontend_lint.py' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: /this\.actressLightboxSource\s*=\s*null/, scope: { anchor: /closeLightbox\s*\([^)]*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_source_set_in_open_methods] 使用者從 hero 卡開燈箱後再關閉 → 進入路徑 state 沒設 \'hero\'/沒在關閉時歸 null，相機鈕顯隱會錯 — 遷自 test_frontend_lint.py' },
+  { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /prevActivePage\(\) \{/, braceBalanced: true }, pattern: ['this.prevActressPage()', 'this.prevPage()'], note: '[T4-prev-active] 雙模式上一頁委派' },
+  { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /nextActivePage\(\) \{/, braceBalanced: true }, pattern: ['this.nextActressPage()', 'this.nextPage()'], note: '[T4-next-active] 雙模式下一頁委派' },
   { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'structure-count', pattern: /this\.actressLightboxSource\s*=\s*['"]grid['"]/, min: 2, scope: { anchor: /openActressLightbox\s*\([^)]*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_open_actress_lightbox_sets_grid] 使用者在女優牆開女優燈箱、或切換上/下一位 → 少一處設 \'grid\' 則相機鈕在該路徑消失、無法跳去搜該女優作品 — 遷自 test_frontend_lint.py' },
 
   // 162c: TestShowcasePreciseMatchState
@@ -7514,13 +7544,13 @@ const RULES = [
       'fetchpriority="high"',
       'loading="eager"',
     ],
-    scope: /(<img :src="_matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_has_load_and_heroloaded_fade] hero 女優照片須綁 _heroCardImageLoaded 淡入與 eager+high — 遷自 test_frontend_lint.py',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="_matchedActress\?\.photo_url && !_heroCardImageError"/,
-    scope: /(<img :src="_matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_xshow_gated_on_photo_url] hero <img> x-show 須 gate by photo_url（防空 url 空白框） — 遷自 test_frontend_lint.py',
   },
   {

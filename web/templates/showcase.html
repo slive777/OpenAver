@@ -130,7 +130,7 @@
                         <span class="filter-pill-list" role="list" x-show="actressPills.length">
                             <template x-for="pill in actressPills" :key="pill.dim">
                                 <span class="filter-pill" role="listitem"
-                                      :class="{ 'is-editing': _pillEditor && _pillEditor.dim === pill.dim }"
+                                      :class="{ 'is-editing': (_pillEditor && _pillEditor.dim === pill.dim) || (!!_actressPickEditor && pill.dim === 'pick') }"
                                       :title="t('showcase.pill.dim_label.' + pill.dim)">
                                     <!-- 116b-T3: 桌機（≥481px）可點開浮層編輯；手機（≤480px）純文字不可點
                                          （spec §5.7，CD-116b-8）。兩個 <template x-if> 換元素型別
@@ -139,9 +139,14 @@
                                          .is-editing 掛在外層 .filter-pill（CD-116b-12b 逐字）——浮層錨在整條
                                          搜尋列下方、不黏著被編輯的那一枚，整枚 pill 的 accent 邊框才是
                                          CD-116b-4 要求的那個「是哪一枚」訊號，文字 tint 太弱。 -->
-                                    <template x-if="_pillPopoverEnabled">
+                                    <template x-if="pill.dim !== 'pick' && _pillPopoverEnabled">
                                         <button type="button" class="filter-pill-value"
                                                 @click.stop="_togglePillEditor(pill)"
+                                                x-text="_actressPillDisplayText(pill)"></button>
+                                    </template>
+                                    <template x-if="pill.dim === 'pick' && _pillPopoverEnabled">
+                                        <button type="button" class="filter-pill-value"
+                                                @click.stop="_toggleActressPickEditor(pill)"
                                                 x-text="_actressPillDisplayText(pill)"></button>
                                     </template>
                                     <template x-if="!_pillPopoverEnabled">
@@ -347,6 +352,34 @@
                         </div>
                     </div>
 
+                    <div class="pill-editor-popover"
+                         x-show="_actressPickEditor && showFavoriteActresses && _pillPopoverEnabled"
+                         x-cloak
+                         x-transition.opacity.duration.150ms
+                         x-trap="!!_actressPickEditor"
+                         @click.outside="_actressPickEditor && _cancelActressPickEditor()"
+                         @click.stop
+                         role="dialog"
+                         aria-modal="false"
+                         aria-labelledby="actress-pick-editor-title">
+                        <div class="pill-editor-title" id="actress-pick-editor-title" x-text="t('showcase.pill.dim_label.pick')"></div>
+
+                        <div class="pill-editor-modes">
+                            <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.op === '=' }"
+                                    @click="_applyActressPickOp('=')" :aria-label="t('showcase.pill.op.eq')">=</button>
+                            <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.op === '<=' }"
+                                    @click="_applyActressPickOp('<=')" :aria-label="t('showcase.pill.op.lte')">≤</button>
+                            <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.op === '>=' }"
+                                    @click="_applyActressPickOp('>=')" :aria-label="t('showcase.pill.op.gte')">≥</button>
+                        </div>
+                        <div class="pill-editor-modes pill-editor-modes--tiers">
+                            <template x-for="tier in actressPickTierList()" :key="tier.value">
+                                <button type="button" class="pill-editor-mode" :class="{ 'is-active': _actressPickEditor?.value === tier.value }"
+                                        @click="_applyActressPickTier(tier.value)" x-text="tier.label"></button>
+                            </template>
+                        </div>
+                    </div>
+
                     <div class="search-actions-right">
                         <!-- 44b: heart icon (precise match) -->
                         <button class="btn-icon"
@@ -484,10 +517,15 @@
                         <button class="btn-icon"
                                 @click="actressSortOpen = !actressSortOpen"
                                 :title="t('showcase.toolbar.sort_prefix') + ': ' + actressSort"
-                                :class="{ 'active': actressSortOpen }">
+                                :class="{ 'active': actressSortOpen || _hasActressPickPill() }">
                             <i class="bi bi-funnel"></i>
                         </button>
                         <div class="toolbar-dropdown" x-show="actressSortOpen" x-transition.opacity.duration.150ms @click.stop>
+                            <a href="#" class="dropdown-item dropdown-item-pick" :class="{ 'is-checked': _hasActressPickPill() }" @click.prevent="toggleActressPickPill(); actressSortOpen = false">
+                                <i class="bi bi-star-fill"></i> {{ t('showcase.filter.pick_only') }}
+                                <i class="bi bi-check2 dropdown-item-pick-check" x-show="_hasActressPickPill()"></i>
+                            </a>
+                            <div class="dropdown-divider"></div>
                             <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'recent' }"
                                @click.prevent="actressSort = 'recent'; onActressSortChange(); actressSortOpen = false">
                                 <i class="bi bi-clock-history"></i> {{ t('showcase.sort.actress.recent') }}</a>
@@ -508,7 +546,7 @@
                                 <i class="bi bi-arrow-up"></i> {{ t('showcase.sort.actress.height') }}</a>
                             <a href="#" class="dropdown-item" :class="{ 'active': actressSort === 'cup' }"
                                @click.prevent="actressSort = 'cup'; onActressSortChange(); actressSortOpen = false">
-                                <i class="bi bi-star"></i> {{ t('showcase.sort.actress.cup') }}</a>
+                                <i class="bi bi-rulers"></i> {{ t('showcase.sort.actress.cup') }}</a>
                         </div>
                     </div>
                     <!-- 升降序 toggle -->
@@ -545,6 +583,7 @@
                  x-transition:leave="transition ease-in duration-200"
                  x-transition:leave-start="opacity-100 translate-y-0"
                  x-transition:leave-end="opacity-0 -translate-y-2"
+                 :data-pick-tier="pickTierName(_matchedActress?.user_rating)"
                  x-cloak
                  @click="openHeroCardLightbox()">
               <div class="av-card-preview-img">
@@ -555,7 +594,7 @@
                      --actress-crop-ratio（抄錯不會報錯，只會裁得不一致）。
                      $watch 路徑一律用 ?.——_matchedActress 在沒有精準命中時是 null，
                      影片卡／女優卡 watch 的是 x-for 迴圈變數（永遠存在），那個形狀不能照抄。 -->
-                <img :src="_matchedActress?.photo_url || ''"
+                <img :src="_matchedActress?.photo_thumb_url || _matchedActress?.photo_url || ''"
                      :alt="_matchedActress?.name"
                      loading="eager"
                      fetchpriority="high"
@@ -586,7 +625,11 @@
               </div>
               <div class="av-card-preview-footer">
                 <div class="footer-default" x-show="_matchedActress">
-                  <span class="av-num" x-text="_matchedActress?.name || '-'">-</span>
+                  <span class="hero-num-group">
+                      <span class="pick-star-mark bi bi-star-fill" aria-hidden="true"
+                            x-show="(_matchedActress?.user_rating || 0) > 0"></span>
+                      <span class="av-num" x-text="_matchedActress?.name || '-'">-</span>
+                  </span>
                   <span class="av-actress"
                         x-text="_matchedActress?.age ? _matchedActress.age + t('search.unit.age') : ''"></span>
                 </div>
@@ -848,9 +891,15 @@
             <!-- Loading spinner -->
             <div class="state-page" x-cloak x-show="actressLoading">
                 <i class="bi bi-hourglass-split state-page-icon"></i>
+                <p class="state-page-text" x-text="t('showcase.actress.loading')"></p>
+            </div>
+            <div class="state-page error" x-cloak x-show="!actressLoading && !!actressError">
+                <i class="bi bi-exclamation-circle state-page-icon"></i>
+                <p class="state-page-text" x-text="actressError"></p>
+                <div class="empty-actions"><button @click="retryLoadActresses()" x-text="t('showcase.state.retry')"></button></div>
             </div>
             <!-- Empty state -->
-            <div class="state-page" x-cloak x-show="!actressLoading && actressCount === 0">
+            <div class="state-page" x-cloak x-show="!actressLoading && !actressError && actressCount === 0">
                 <i class="bi bi-person-heart state-page-icon"></i>
                 <p class="state-page-text" x-text="t('showcase.actress.empty')"></p>
                 <p class="state-page-text" x-text="t('showcase.actress.emptyHint')"></p>
@@ -864,27 +913,23 @@
             <div class="actress-grid" :class="{ 'info-open': infoVisible }" x-show="!actressLoading && filteredActressCount > 0">
                 <template x-for="(actress, index) in paginatedActresses" :key="actress.name">
                     <div class="actress-card"
+                         :data-pick-tier="pickTierName(actress.user_rating)"
                          :data-flip-id="'actress:' + actress.name"
                          @click="openActressLightbox(index)">
                         <!-- Photo -->
-                        <div class="actress-card-photo">
-                            <template x-if="actress.photo_url">
-                                <!-- 100b-T4（§A／CD-6）：比照 video 牆格三件套（:330-333），ratioVar
-                                     傳 '--actress-crop-ratio'（CD-3）。x-if 只在 photo_url 從無到有時
-                                     掛載一次（女優已有照片、換照片/焦點的常態路徑不重新掛載）——
-                                     @load 蓋首次掛載，$watch 蓋之後所有欄位變動（applyCellFocal.js
-                                     開頭註解：node:test 測不到「resolve 後寫哪個變數」，這裡靠
-                                     paginatedActresses[idx] 本身是 reactive 物件，$watch 才追蹤得到）。 -->
-                                <img :src="actress.photo_url" :alt="actress.name" loading="lazy"
-                                     @load="applyCellFocal($el, actress, '--actress-crop-ratio')"
-                                     x-init="$watch('actress.auto_focal', () => applyCellFocal($el, actress, '--actress-crop-ratio'));
-                                             $watch('actress.crop_mode', () => applyCellFocal($el, actress, '--actress-crop-ratio'))">
-                            </template>
-                            <template x-if="!actress.photo_url">
-                                <div class="actress-no-photo">
-                                    <i class="bi bi-person-circle"></i>
-                                </div>
-                            </template>
+                        <div class="actress-card-photo" x-intersect.once.margin.690px="actress._photoRequested = true">
+                            <img :src="(index < 8 || actress._photoRequested) ? (actress.photo_thumb_url || actress.photo_url) : null" :alt="actress.name"
+                                 :loading="index < 8 ? 'eager' : 'lazy'" :fetchpriority="index < 8 ? 'high' : 'auto'"
+                                 x-show="(actress.photo_thumb_url || actress.photo_url) && !actress._photoError"
+                                 :class="{ 'cover-loaded': actress._photoLoaded }"
+                                 @load="actress._photoLoaded = true; applyCellFocal($el, actress, '--actress-crop-ratio')"
+                                 @error="if (index < 8 || actress._photoRequested) actress._photoError = true"
+                                 x-init="$watch('actress.auto_focal', () => applyCellFocal($el, actress, '--actress-crop-ratio'));
+                                         $watch('actress.crop_mode', () => applyCellFocal($el, actress, '--actress-crop-ratio')); if ($el.complete && $el.naturalWidth > 0) actress._photoLoaded = true;">
+                            <div class="skeleton-cover shimmer" x-show="(actress.photo_thumb_url || actress.photo_url) && !actress._photoError && !actress._photoLoaded"></div>
+                            <div class="actress-no-photo" x-show="!(actress.photo_thumb_url || actress.photo_url) || actress._photoError">
+                                <i class="bi bi-person-circle"></i>
+                            </div>
                             <!-- Search films overlay (44c-T7) -->
                             <div class="actress-card-overlay">
                                 <button class="btn-glass-circle"
@@ -899,7 +944,11 @@
                         <!-- Footer -->
                         <div class="actress-card-footer">
                             <div class="footer-default">
-                                <span class="av-num" x-text="actress.name"></span>
+                                <span class="actress-num-group">
+                                    <span class="pick-star-mark bi bi-star-fill" aria-hidden="true"
+                                          x-show="(actress.user_rating || 0) > 0"></span>
+                                    <span class="av-num" x-text="actress.name"></span>
+                                </span>
                                 <span class="actress-sort-indicator" x-text="_actressCardMiddle(actress)"></span>
                                 <span class="av-actress" x-text="actress.age ? actress.age + t('search.unit.age') : ''"></span>
                             </div>
@@ -942,13 +991,14 @@
              @click="handleLightboxBackdropClick($event)">
 
             <div class="lightbox-content" @click.stop
-                 :data-pick-tier="currentLightboxActress ? null : pickTierName(currentLightboxVideo?.user_rating)">
+                 :data-pick-tier="currentLightboxActress ? pickTierName(currentLightboxActress.user_rating) : pickTierName(currentLightboxVideo?.user_rating)">
                 <!-- Close Button (shared between actress and video branches) -->
                 <button class="lightbox-close"
                         @click="closeLightbox()"
                         title="{{ t('showcase.lightbox.close') }}">
                     <i class="bi bi-x-lg"></i>
                 </button>
+                <svg class="pick-ring" aria-hidden="true" focusable="false"><path class="soft"/><path class="main"/></svg>
 
                 <!-- 56c-T3fix: Magic 按鈕（與 .lightbox-close 鏡射對稱，video mode only）
                      56c-T4: 直接呼叫 openSimilarMode()——sparkle burst 已搬至 state-similar openSimilarMode 流程內部統一管理 -->
@@ -999,12 +1049,13 @@
                                  video 分支（.has-cover 貼合 AR、無 gutter）完全未觸碰，零回歸。 -->
                             <div class="actress-lb-photo-frame">
                                 <img x-ref="pickerCoverImg"
-                                     x-show="currentLightboxActress?.photo_url"
+                                     x-show="currentLightboxActress?.photo_url && !_actressPhotoError"
                                      :src="currentLightboxActress?.photo_url"
-                                     @load="_readyActressPhotoState($el)"
+                                     @load="_actressPhotoError = false; _readyActressPhotoState($el)"
+                                     @error="_actressPhotoError = true"
                                      :alt="currentLightboxActress?.name">
                                 <div class="actress-lb-cover-placeholder"
-                                     x-show="!currentLightboxActress?.photo_url">
+                                     x-show="!currentLightboxActress?.photo_url || _actressPhotoError">
                                     <i class="bi bi-person-circle" style="font-size:4rem; opacity:0.3"></i>
                                 </div>
 
@@ -1118,8 +1169,13 @@
                              :data-expanded="_actressChipsIsExpanded()">
                             <!-- Row 1: Header — name + name_en + heart icon -->
                             <div class="actress-lb-header">
-                                <div class="actress-lb-title">
-                                    <span class="lb-name" x-text="currentLightboxActress?.name"></span>
+                                <div class="actress-lb-title"><button type="button" class="pick-star"
+                                        :class="{'is-picked': (currentLightboxActress?.user_rating || 0) > 0}"
+                                        :aria-pressed="(currentLightboxActress?.user_rating || 0) > 0"
+                                        :aria-label="pickStarAria(currentLightboxActress?.user_rating)"
+                                        :aria-busy="!!_actressPickInFlight[currentLightboxActress?.name]"
+                                        @click.stop="toggleActressPickStar()"><i class="bi bi-star pick-star-outline" aria-hidden="true"></i><i class="bi bi-star-fill pick-star-fill" aria-hidden="true"
+                                       :style="{ '--pick-fill': (currentLightboxActress?.user_rating || 0) > 0 ? '0%' : '100%' }"></i></button><span class="lb-name" x-text="currentLightboxActress?.name"></span>
                                     <span class="lb-name-en"
                                           x-show="currentLightboxActress?.name_en"
                                           x-text="currentLightboxActress?.name_en"></span>
@@ -1262,7 +1318,6 @@
                 <!-- Video Lightbox Branch (wrapped in x-if to prevent 44b hero card conflict) -->
                 <template x-if="currentLightboxVideo && !currentLightboxActress">
                     <div class="lb-video-branch" style="display:contents">
-                        <svg class="pick-ring" aria-hidden="true" focusable="false"><path class="soft"/><path class="main"/></svg>
                         <!-- Cover Image -->
                         <!-- T8(Codex P2): has-cover 旗標 — 僅有封面時才讓 ≤480px min-height:0 塌到圖盒；
                              無封面時保留 min-height 避免 cover 區塌成 0 高（補封面入口會壞）。 -->
@@ -2542,7 +2597,7 @@
         <!-- Center: shortcut hint（左側在講 DSM 授權步驟時讓位——那句很長，疊在快捷鍵上會讀不完）-->
         <div class="footer-center" x-show="!unreachableSources.some(s => s.dsm_hint)">
             <span class="hint-text">
-                <kbd>A</kbd> {{ t('showcase.shortcut.switch_mode') }} ·
+                <span x-show="!showFavoriteActresses"><kbd>A</kbd> {{ t('showcase.shortcut.switch_mode') }} ·</span>
                 <kbd>S</kbd> {{ t('showcase.shortcut.toggle_info') }} ·
                 <kbd>←</kbd> <kbd>→</kbd> {{ t('showcase.shortcut.pagination') }} ·
                 <kbd>ESC</kbd> {{ t('showcase.shortcut.close') }}
@@ -2551,29 +2606,29 @@
 
         <!-- Right: pager pill（影片模式 + totalPages > 1 才顯示）-->
         <div class="footer-right">
-            <div class="footer-pager" x-show="!showFavoriteActresses && totalPages > 1">
+            <div class="footer-pager" x-show="(showFavoriteActresses ? actressTotalPages : totalPages) > 1">
                 <button class="pager-btn"
-                        @click="prevPage()"
-                        :disabled="page === 1"
+                        @click="prevActivePage()"
+                        :disabled="activePage === 1"
                         :aria-label="t('showcase.nav.prev_page')"
                         :title="t('showcase.nav.prev_page')">‹</button>
                 <span class="pager-current"
                       @click="openPagePicker($refs.pageSelectFooter)"
                       :title="t('showcase.shortcut.pagination')">
-                    <b x-text="page"></b>/<b x-text="totalPages"></b>
+                    <b x-text="activePage"></b>/<b x-text="activeTotalPages"></b>
                 </span>
                 <select class="page-select" x-ref="pageSelectFooter"
-                        @change="goToPage($event.target.value)"
+                        @change="goToActivePage($event.target.value)"
                         tabindex="-1"
                         aria-hidden="true"
                         style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px">
-                    <template x-for="p in totalPages" :key="p">
-                        <option :value="p" x-text="p" :selected="p === page"></option>
+                    <template x-for="p in activeTotalPages" :key="p">
+                        <option :value="p" x-text="p" :selected="p === activePage"></option>
                     </template>
                 </select>
                 <button class="pager-btn"
-                        @click="nextPage()"
-                        :disabled="page === totalPages"
+                        @click="nextActivePage()"
+                        :disabled="activePage === activeTotalPages"
                         :aria-label="t('showcase.nav.next_page')"
                         :title="t('showcase.nav.next_page')">›</button>
             </div>

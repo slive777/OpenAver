@@ -324,7 +324,8 @@
  *    改判「標題前更清楚，不管標題有沒有番號」——**不要**假設標題以 [番號] 開頭，正式 scraper
  *    會刻意剝掉番號前綴（core/scrapers/javdb.py / javbus.py 的 strip_number_prefix、
  *    core/readonly_producer.py 的 _strip_num_prefixes），多數片的標題根本沒有番號。 */
-.lightbox-metadata .lb-title .pick-star {
+.lightbox-metadata .lb-title .pick-star,
+.lightbox-metadata .actress-lb-title .pick-star {
     position: relative;           /* T4 火花 .pick-spark-dot 的定位錨 */
     display: inline-flex;
     align-items: center;
@@ -357,7 +358,9 @@
 }
 
 .lightbox-metadata .lb-title .pick-star-outline,
-.lightbox-metadata .lb-title .pick-star-fill {
+.lightbox-metadata .actress-lb-title .pick-star-outline,
+.lightbox-metadata .lb-title .pick-star-fill,
+.lightbox-metadata .actress-lb-title .pick-star-fill {
     display: block;               /* Opus ①：不得留 inline */
     line-height: 1;
     font-size: 1em;               /* 跟著 .pick-star 的 0.875rem，不另外定死 */
@@ -374,11 +377,14 @@
  * ⚠️ 不得一併套到牆上的 .pick-star-mark：那裡容器脈絡不同，實測 bi 的 -.125em 反而是
  *    正貢獻（grid -0.86 / table +0.54 / list +0.50 px，歸零後三者都變差）。逐處量，別全域套。 */
 .lightbox-metadata .lb-title .pick-star-outline::before,
-.lightbox-metadata .lb-title .pick-star-fill::before {
+.lightbox-metadata .actress-lb-title .pick-star-outline::before,
+.lightbox-metadata .lb-title .pick-star-fill::before,
+.lightbox-metadata .actress-lb-title .pick-star-fill::before {
     vertical-align: 0;
 }
 
-.lightbox-metadata .lb-title .pick-star-outline {
+.lightbox-metadata .lb-title .pick-star-outline,
+.lightbox-metadata .actress-lb-title .pick-star-outline {
     color: var(--text-muted);     /* 未精選：低調，不與標題（--text-primary）搶 */
     transition: color var(--fluent-duration-normal) var(--fluent-ease-standard);
     position: relative;
@@ -386,15 +392,19 @@
 }
 
 .lightbox-metadata .lb-title .pick-star:hover .pick-star-outline,
-.lightbox-metadata .lb-title .pick-star:focus-visible .pick-star-outline {
+.lightbox-metadata .actress-lb-title .pick-star:hover .pick-star-outline,
+.lightbox-metadata .lb-title .pick-star:focus-visible .pick-star-outline,
+.lightbox-metadata .actress-lb-title .pick-star:focus-visible .pick-star-outline {
     color: var(--text-primary);
 }
 
-.lightbox-metadata .lb-title .pick-star.is-picked .pick-star-outline {
+.lightbox-metadata .lb-title .pick-star.is-picked .pick-star-outline,
+.lightbox-metadata .actress-lb-title .pick-star.is-picked .pick-star-outline {
     color: var(--pick-star, var(--text-primary));
 }
 
-.lightbox-metadata .lb-title .pick-star-fill {
+.lightbox-metadata .lb-title .pick-star-fill,
+.lightbox-metadata .actress-lb-title .pick-star-fill {
     position: absolute;
     inset: 0 auto 0 0;            /* 靠左：必須跟 outline 那層（justify-content:flex-start）同一個 x */
     margin: auto 0;               /* 上下 auto ＝ 垂直置中，比照 outline 的 align-items:center */
@@ -405,9 +415,15 @@
     z-index: 0;
 }
 
-.lightbox-metadata .lb-title .pick-star:focus-visible {
+.lightbox-metadata .lb-title .pick-star:focus-visible,
+.lightbox-metadata .actress-lb-title .pick-star:focus-visible {
     outline: 2px solid var(--text-primary);   /* 中性色（199a） */
     outline-offset: 2px;
+}
+
+/* 對應 09-lightbox-v2.css 影片星的內縮焦點框。 */
+.lightbox-metadata .actress-lb-title .pick-star:focus-visible {
+    outline-offset: -2px;
 }
 
 /* AC-23 觸控可點區。可以放心撐大盒子：對齊由 vertical-align: baseline（＝按鈕自己的
@@ -415,7 +431,8 @@
  * 「星底 − 標題基線」都是 0.00。這正是搬到標題行之後才成立的性質；舊的 .lb-details
  * 版本靠盒子被 align-items:center 置中，盒子一改尺寸對齊就跟著跑。 */
 @media (pointer: coarse) {
-    .lightbox-metadata .lb-title .pick-star {
+    .lightbox-metadata .lb-title .pick-star,
+    .lightbox-metadata .actress-lb-title .pick-star {
         width: 44px;
         height: 44px;
         margin-right: calc(1.45em - 44px);   /* 同上：維持 0.45em 的視覺間距，換 44px 盒 */

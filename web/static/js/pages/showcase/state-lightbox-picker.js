@@ -9,6 +9,7 @@ import { waitForMount } from '@/shared/dom-timing.js';
 import { computeMaskDragRoom, MASK_MIN_DRAG_ROOM } from '@/shared/mask-geometry.js';
 import { syncActressFields } from '@/shared/actress-sync.js';
 import { addSeen, buildCandidatesUrl } from '@/shared/picker-seen.js';
+import { _actresses } from '@/showcase/state-base.js';
 
 export function stateLightboxPicker() {
     // 供 BurstPicker.playPickerBurst/Float/HoverIn/HoverOut/ExitAll 使用
@@ -332,10 +333,6 @@ export function stateLightboxPicker() {
                 }
 
                 this._syncActressesArray(capturedName, data);
-                if (this.currentLightboxActress && this.currentLightboxActress.name === capturedName) {
-                    this.currentLightboxActress.photo_url = data.photo_url;
-                    this.currentLightboxActress.photo_source = data.photo_source;
-                }
 
                 // 100b-T2b（§B-2b 第四呼叫點，Opus 2026-07-16 裁決）：換候選成功換 URL 後
                 // 亦須刷新 _actressPhotoLoaded——photo_url 一變就要重新等載入，與上傳同形
@@ -400,7 +397,7 @@ export function stateLightboxPicker() {
          * （confirmMask／_uploadActressPhoto／_onPickerSelect）皆 by-name 傳入部分欄位。
          */
         _syncActressesArray(name, data) {
-            syncActressFields(this.paginatedActresses, name, data);
+            syncActressFields(this.paginatedActresses, name, data, { allActresses: _actresses, matchedActress: this._matchedActress, currentLightboxActress: this.currentLightboxActress });
         },
 
         /**
@@ -492,8 +489,6 @@ export function stateLightboxPicker() {
                 // currentLightboxActress.auto_focal/.crop_mode 不影響這裡的 render，只有
                 // 牆上小格（paginatedActresses[idx]）的 applyCellFocal 會消費這兩欄——已由
                 // 上方 _syncActressesArray（100b-T4 擴四欄）處理。
-                this.currentLightboxActress.photo_url = data.photo_url;
-                this.currentLightboxActress.photo_source = data.photo_source;
 
                 // 順序＝比照 _onPickerSelect 的既有前例（顯式同步 → 刷新旗標），與鄰居一致。
                 // ⚠️ 這個順序是否「承重」（＝反轉會不會壞）**未經實測，不要據此宣稱因果**：

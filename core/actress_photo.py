@@ -231,6 +231,46 @@ def get_local_photo_path(name: str) -> Optional[Path]:
     return max(matches, key=_freshness)
 
 
+def scan_local_photos() -> dict[str, tuple[Path, int, int]]:
+    """單次掃描照片目錄，以時間及檔名選出各姓名最新照片。"""
+    photos = {}
+    try:
+        with os.scandir(GFRIENDS_DIR) as entries:
+            for entry in entries:
+                try:
+                    path = Path(entry.path)
+                    if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".gif"} or not entry.is_file():
+                        continue
+                    st = entry.stat()
+                    previous = photos.get(path.stem)
+                    if previous is None or (st.st_mtime_ns, entry.name) > (previous[1], previous[0].name):
+                        photos[path.stem] = (path, st.st_mtime_ns, st.st_size)
+                except OSError:
+                    logger.warning("actress photo scan entry failed: %s", entry.name, exc_info=True)
+    except FileNotFoundError:
+        return {}
+    return photos
+
+
+
+def _glob_case_insensitive() -> bool:
+    """判斷 glob 的大小寫行為，供查找與測試使用。"""
+    return os.path.normcase("Aa") != "Aa"
+
+
+def lookup_scanned_photo(photos: dict, name: str):
+    """依女優名查掃描結果；必要時依大小寫不敏感的 glob 規則查找。"""
+    safe = sanitize_filename(name)
+    if safe in photos:
+        return photos[safe]
+    if not _glob_case_insensitive():
+        return None
+    hits = [v for k, v in photos.items() if k.lower() == safe.lower()]
+    if not hits:
+        return None
+    return max(hits, key=lambda v: (v[1], v[0].name))
+
+
 def delete_local_photo(name: str) -> bool:
     """
     刪除女優的本地照片（idempotent）。
