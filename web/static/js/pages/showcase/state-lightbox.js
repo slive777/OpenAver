@@ -359,7 +359,7 @@ export function stateLightbox() {
             // ★ C11: fly-back — 必須在 generation++ / lightboxOpen = false 之前捕獲
             // 56c-fix-v3: standalone similar-exit（similarExitVideo set，lightboxIndex 仍是進 similar mode 前舊值）
             // → closingIndex 設 -1 跳過 fly-back，避免新影片封面飛回舊 alice 卡片
-            var isSimilarExitStandalone = !!this.similarExitVideo;
+            var isSimilarExitStandalone = !!this.similarExitVideo || (this.showFavoriteActresses && !this.currentLightboxActress && !!this.currentLightboxVideo);   // [T7a-sv-close]
             var closingIndex = isSimilarExitStandalone
                 ? -1
                 : (this.showFavoriteActresses
@@ -506,7 +506,7 @@ export function stateLightbox() {
         // 44b-T4: Nav arrow visibility computed
         hasVisiblePrev() {
             // 56c-fix: standalone similar-exit mode — 沒有 list context，暫禁 prev/next
-            if (this.similarExitVideo) return false;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return false;   // [T7a-sv-prev-vis]
             if (this.showFavoriteActresses) return this.actressLightboxIndex > 0;
             if (this.lightboxIndex === -1) return false;
             if (this.lightboxIndex === 0) {
@@ -517,7 +517,7 @@ export function stateLightbox() {
 
         hasVisibleNext() {
             // 56c-fix: standalone similar-exit mode — 沒有 list context，暫禁 prev/next
-            if (this.similarExitVideo) return false;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return false;   // [T7a-sv-next-vis]
             if (this.showFavoriteActresses) return this.actressLightboxIndex < this.filteredActressCount - 1;
             if (this.lightboxIndex === -1) {
                 return _filteredVideos.length > 0;
@@ -531,6 +531,7 @@ export function stateLightbox() {
             // 插在它們之後＝「不換片但靜靜把 picker 關掉」，那是半套。
             // 切片會 _resetMask()，正在調的對焦位置就沒了。
             if (this._navBlockedByFocalEdit()) return;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return;   // [T7a-sv-prev]
             // C18: interrupt — kill open + switch timeline
             _killLightboxTimelines();
             this._lightboxAnimating = false;
@@ -608,6 +609,7 @@ export function stateLightbox() {
             // 插在它們之後＝「不換片但靜靜把 picker 關掉」，那是半套。
             // 切片會 _resetMask()，正在調的對焦位置就沒了。
             if (this._navBlockedByFocalEdit()) return;
+            if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return;   // [T7a-sv-next]
             // C18: interrupt — kill open + switch timeline
             _killLightboxTimelines();
             this._lightboxAnimating = false;
@@ -727,9 +729,9 @@ export function stateLightbox() {
             this._lbTouchStartY = null;
             // CD-3 分流（CD-4 方向）
             if (dir === 'left') {           // 左滑 → 下一
-                this.showFavoriteActresses ? this.nextActressLightbox() : this.nextLightboxVideo();
+                (this.currentLightboxActress && this.showFavoriteActresses) ? this.nextActressLightbox() : this.nextLightboxVideo();
             } else if (dir === 'right') {   // 右滑 → 上一
-                this.showFavoriteActresses ? this.prevActressLightbox() : this.prevLightboxVideo();
+                (this.currentLightboxActress && this.showFavoriteActresses) ? this.prevActressLightbox() : this.prevLightboxVideo();
             }
         },
 

@@ -4974,14 +4974,14 @@ const RULES = [
   // 需獨立 CDP 驗證，已列 follow-up——**不要**把它誤讀成「影片分支已經沒事」。
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: 'x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"',
-    scope: { anchor: /<button class="lightbox-nav lightbox-nav-prev"/, window: 400 },
+    pattern: 'x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"',
+    scope: { anchor: /<button class="lightbox-nav lightbox-nav-prev"/, window: 520 }, // 209b-T7a：實測新 x-show 結尾 338，×1.3≈440；照卡 ≥520
     note: '[nit-1 nav-arrow-picker] PR#108：picker 開啟時隱藏女優「上一位」箭頭（防死點擊）；影片分支 hasVisiblePrev() 維持零改動',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: 'x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"',
-    scope: { anchor: /<button class="lightbox-nav lightbox-nav-next"/, window: 400 },
+    pattern: 'x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"',
+    scope: { anchor: /<button class="lightbox-nav lightbox-nav-next"/, window: 520 }, // 209b-T7a：實測新 x-show 結尾 361，×1.3≈470；照卡 ≥520
     note: '[nit-1 nav-arrow-picker] PR#108：picker 開啟時隱藏女優「下一位」箭頭（防死點擊）；影片分支 hasVisibleNext() 維持零改動',
   },
 
@@ -10697,6 +10697,12 @@ const RULES = [
     pattern: ['playVideo(lbxApCover.path)', 'openLocal(lbxApCover.path)'],
     scope: { anchor: /class="lbx-ap-bar"/, window: 760 }, // 實測 anchor 到 playVideo(lbxApCover.path) 結尾 216、到 openLocal(lbxApCover.path) 結尾 584 字元，加約 30% 餘裕（T6 owner 修正：鈕列移到文字之前，766→584，窗 1000→760）
     note: '[lint-guard:199b-T6-bar-wired] 封面底條的 ▶ 或 📁 沒接到那部片的路徑 → 使用者看著封面按 ▶ 沒反應、或播到別部片、或 📁 開錯資料夾',
+  },
+  {
+    file: 'web/templates/showcase.html', kind: 'required-string',
+    pattern: ['lbxApOpenVideoLightbox()', 'open_video_lightbox'],
+    scope: { anchor: /class="lbx-ap-bar"/, window: 1571 }, // 209b-T7a：實測 anchor 到新按鈕 </button> 結尾 1208，×1.3≈1570 → 1571
+    note: '[lint-guard:209b-T7a-jump-wired] 使用者看封面想看完整介紹按『查看影片詳情』沒反應 → 底條資訊鈕必須接到 lbxApOpenVideoLightbox() 與 open_video_lightbox',
   },
   {
     file: 'web/templates/showcase.html', kind: 'structure-count',

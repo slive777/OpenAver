@@ -19,7 +19,7 @@
  * 大圖卻停在離線檔的封面，回照片的入口跟著不見）；封面那部還在就不動，換批、隱藏切換都不影響已選的那部。
  */
 
-import { _videos, _videosReady, _aliasMapLoaded, _actressIndex } from '@/showcase/state-base.js';
+import { _videos, _videosReady, _aliasMapLoaded, _actressIndex, _killLightboxTimelines } from '@/showcase/state-base.js';
 import { worksOfActress } from '@/shared/actress-lookup.js';
 import { focalCellObjectPosition } from '@/shared/focal.js';
 import { batchLabel, nextBatchStart, sortWorksByRelease, coverSwapPlan, stripRevealPlan } from './lbx-logic.js';
@@ -133,6 +133,32 @@ export function stateLightboxAp() {
                 window.ShowcaseAnimations?.createGhost?.(panel, { parent: frame, kind: 'cover' })?.release();
             }
             this.lbxApCover = null; this.lbxApCoverFailed = false; this.lbxApCoverShown = false;
+        },
+
+        // 209b-T7a：封面預覽 → 直跳該部影片燈箱（背後仍是女優牆；單部檢視）
+        lbxApOpenVideoLightbox() {
+            if (!this.lbxApCover || this._navBlockedByFocalEdit?.() || this._lightboxAnimating) return;
+            const fullVideo = _videos.find((w) => sameWork(w, this.lbxApCover));
+            if (!fullVideo) return;
+            _killLightboxTimelines();
+            window.ShowcaseAnimations?.killPickStarTweens?.({ clearFill: true, clearTransform: true });
+            this._resetMask?.();
+            if (this._pickerOpen) this._closePicker?.();
+            this.lbxApReset();
+            this.currentLightboxActress = null;
+            this.actressLightboxSource = null;
+            this.actressLightboxIndex = -1;
+            this.lightboxIndex = -1;
+            this.addingLbTag = false;
+            this.similarExitVideo = fullVideo;
+            this.currentLightboxVideo = fullVideo;
+            this._refreshLbFullBlurUp?.();
+            this._refreshLbActorAges?.();
+            const gen = this._lightboxGeneration;
+            this.$nextTick(() => {
+                if (this._lightboxGeneration !== gen) return;
+                document.querySelector('.showcase-lightbox .lightbox-close')?.focus();
+            });
         },
 
         // 封面 <img> @error：讀不到 → 顯示無封面塊，同時結束淡入等待

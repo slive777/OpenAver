@@ -1093,6 +1093,9 @@
                                                 <button type="button" class="lb-action-btn js-open-folder" @click="openLocal(lbxApCover.path)" :data-tooltip="t('search.action.open_folder')" :aria-label="t('search.action.open_folder')">
                                                     <i class="bi bi-folder2-open"></i>
                                                 </button>
+                                                <button type="button" class="lb-action-btn" @click="lbxApOpenVideoLightbox()" :data-tooltip="t('showcase.actress.open_video_lightbox')" :aria-label="t('showcase.actress.open_video_lightbox')">
+                                                    <i class="bi bi-info-circle"></i>
+                                                </button>
                                             </div>
                                             <span class="lbx-ap-bar-text" :title="lbxApCover.title ? lbxApCover.number + ' · ' + lbxApCover.title : lbxApCover.number" x-text="lbxApCover.title ? lbxApCover.number + ' · ' + lbxApCover.title : lbxApCover.number"></span>
                                         </div>
@@ -1929,14 +1932,14 @@
                  _closePicker()（用排序讓壞狀態不可能，非加旗標），屬**影片路徑改動、需獨立
                  CDP 驗證**，已列 follow-up，不在本 PR 範圍。 -->
             <button class="lightbox-nav lightbox-nav-prev"
-                    @click.stop="showFavoriteActresses ? prevActressLightbox() : prevLightboxVideo()"
-                    x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"
+                    @click.stop="(currentLightboxActress && showFavoriteActresses) ? prevActressLightbox() : prevLightboxVideo()"
+                    x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex > 0) : hasVisiblePrev())"
                     title="{{ t('showcase.lightbox.prev') }}">
                 <i class="bi bi-chevron-left"></i>
             </button>
             <button class="lightbox-nav lightbox-nav-next"
-                    @click.stop="showFavoriteActresses ? nextActressLightbox() : nextLightboxVideo()"
-                    x-show="!_maskVisible && (showFavoriteActresses ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"
+                    @click.stop="(currentLightboxActress && showFavoriteActresses) ? nextActressLightbox() : nextLightboxVideo()"
+                    x-show="!_maskVisible && ((currentLightboxActress && showFavoriteActresses) ? (!_pickerOpen && actressLightboxIndex < filteredActressCount - 1) : hasVisibleNext())"
                     title="{{ t('showcase.lightbox.next') }}">
                 <i class="bi bi-chevron-right"></i>
             </button>
