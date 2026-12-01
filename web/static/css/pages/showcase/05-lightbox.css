@@ -764,6 +764,16 @@
         pointer-events: none;
     }
 
+    /* 209b-T1 純觸控保名：合成 :hover 不得把藝名翻成三圍（:focus-within 一律不壓，見上 a11y 說明）。 */
+    .actress-card:hover .footer-default {
+        opacity: 1;
+    }
+
+    .actress-card:hover .footer-hover {
+        opacity: 0;
+        transform: translateY(100%);
+    }
+
     /* 108-T7-fix（Codex PR#117 三審 P2）：觸控下把 overlay 的動作鈕設 pointer-events:none，讓整張封面成
        單一 tap target（tap 穿透到卡片 → openLightbox），不讓看不見的 play/enrich/搜尋鈕被誤觸。
        根因：.btn-glass-circle base pointer-events:auto（theme.css:1148，無條件）會覆蓋 overlay 的 none，

@@ -3262,6 +3262,61 @@ const RULES = [
     },
   },
 
+  // CG-209B-01 ← 209b-T1：Dim 女優卡區塊不得 backdrop-filter（90+ 卡捲動 perf）
+  {
+    id: 'CG-209B-01',
+    file: 'components/fluent-materials.css',
+    kind: 'selector-forbid',
+    markers: ['[data-theme="dim"]', '.actress-card'],
+    pattern: /backdrop-filter\s*:/,
+    msg: '.actress-card dim block must not have backdrop-filter (90-card perf)',
+  },
+
+  // CG-209B-02 ← 209b-T1：純觸控裸 @media (any-hover: none) 內須有 footer 保名兩條
+  // （藝名不被黏住的 :hover 翻成三圍）。fn 形狀照 CG-TOUCH-04 逐 rule 對 selector 文字斷言。
+  {
+    id: 'CG-209B-02',
+    file: 'pages/showcase/05-lightbox.css',
+    kind: 'fn',
+    check(ctx) {
+      const css = ctx.text;
+      const mediaRe = /@media\b([^{]*)\{/g;
+      let m;
+      let found = false;
+      while ((m = mediaRe.exec(css)) !== null) {
+        const header = m[1];
+        // 只取裸 any-hover:none block（排除 pointer:coarse 複合 gate，與 CG-TOUCH-04 同判別）
+        if (!/any-hover\s*:\s*none/.test(header) || /pointer\s*:\s*coarse/.test(header)) continue;
+        let depth = 1;
+        let i = mediaRe.lastIndex;
+        while (i < css.length && depth > 0) {
+          if (css[i] === '{') depth += 1;
+          else if (css[i] === '}') depth -= 1;
+          i += 1;
+        }
+        const body = css.slice(mediaRe.lastIndex, i - 1);
+        if (!/\.actress-card-overlay\b/.test(body)) continue; // 確認是女優卡觸控壓制 block
+        found = true;
+        const rules = [...body.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((mm) => ({ sel: mm[1].trim(), decl: mm[2] }));
+        const dRule = rules.find((r) => /\.actress-card:hover\s+\.footer-default\b/.test(r.sel));
+        const hRule = rules.find((r) => /\.actress-card:hover\s+\.footer-hover\b/.test(r.sel));
+        if (!dRule) {
+          ctx.fail('CG-209B-02: 找不到 .actress-card:hover .footer-default 觸控保名規則（純觸控點卡藝名被翻成三圍）');
+        } else if (!/opacity\s*:\s*1/.test(dRule.decl)) {
+          ctx.fail('CG-209B-02: .actress-card:hover .footer-default 須含 opacity: 1（保藝名可見）');
+        }
+        if (!hRule) {
+          ctx.fail('CG-209B-02: 找不到 .actress-card:hover .footer-hover 觸控保名規則（純觸控點卡藝名被翻成三圍）');
+        } else if (!/opacity\s*:\s*0/.test(hRule.decl)) {
+          ctx.fail('CG-209B-02: .actress-card:hover .footer-hover 須含 opacity: 0（壓三圍層）');
+        }
+      }
+      if (!found) {
+        ctx.fail('CG-209B-02: 找不到 @media (any-hover: none) 的女優卡觸控保名 block');
+      }
+    },
+  },
+
 ];
 
 // 解析 _showcase_css.html 的 <link href> 出現順序——單一來源＝ CD-148a-3 的 template，
