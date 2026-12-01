@@ -8788,11 +8788,6 @@ const RULES = [
     note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
   },
   {
-    file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string',
-    pattern: '_nameToGroup[a.name]',
-    note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
-  },
-  {
     file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string',
     pattern: '_nameToGroup[term]',
     note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',

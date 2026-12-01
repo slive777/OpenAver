@@ -247,6 +247,22 @@ export function stateVideos() {
             if (dim === 'pick' && this._pickEditor) this._pickEditor = null;
         },
 
+        sortLabel() {
+            var labels = {
+                date: window.t('showcase.sort.date'),
+                num: window.t('showcase.sort.num'),
+                title: window.t('showcase.sort.title'),
+                actor: window.t('showcase.sort.actor'),
+                maker: window.t('showcase.sort.maker'),
+                size: window.t('showcase.sort.size'),
+                mdate: window.t('showcase.sort.mdate'),
+                random: window.t('showcase.sort.random'),
+            };
+            if (this.sort == null) return '';
+            var label = labels[this.sort];
+            return label === undefined ? '' : label;
+        },
+
         // TASK-123-T6：「只看精選」漏斗選單項 ＋ pill chip 的一組讀寫入口（CD-123-9：
         // addPill()/removePill() 本體一行都不改，togglePickPill() 完全複用它們既有的（195d 起 addPill 多一行白名單清文字；pick 不在白名單，行為不變）
         // _animateFilter()/_reconcileHeroCard()/持久化副作用鏈）。

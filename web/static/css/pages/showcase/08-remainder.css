@@ -609,7 +609,8 @@ body.sidebar-collapsed .showcase-footer {
  * 否則 auto 在「標題已 flex-grow」時雖多半算成 0，但與 gap 的交互不直觀，且
  * 若日後標題 flex 被改掉會突然吞掉兩鈕之間的全部剩餘空間。 */
 .actress-lightbox-meta .actress-lb-header .lb-delete-btn {
-    margin-left: 12px;
+    margin-left: 0;
+    margin-right: 4px;
     flex-shrink: 0;
 }
 .actress-lightbox-meta .lb-name-en { font-size: 0.9em; opacity: 0.7; }

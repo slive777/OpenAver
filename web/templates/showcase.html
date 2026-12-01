@@ -425,7 +425,7 @@
                     <div class="toolbar-dropdown-wrap" @click.outside="sortOpen = false">
                         <button class="btn-icon"
                                 @click="sortOpen = !sortOpen; modeOpen = false"
-                                :title="t('showcase.toolbar.sort_prefix') + ': ' + sort"
+                                :title="t('showcase.toolbar.sort_prefix') + ': ' + sortLabel()"
                                 :class="{ 'active': sortOpen || _hasPickPill() }">
                             <i class="bi bi-funnel"></i>
                         </button>
@@ -516,7 +516,7 @@
                     <div class="toolbar-dropdown-wrap" x-data="{ actressSortOpen: false }" @click.outside="actressSortOpen = false">
                         <button class="btn-icon"
                                 @click="actressSortOpen = !actressSortOpen"
-                                :title="t('showcase.toolbar.sort_prefix') + ': ' + actressSort"
+                                :title="t('showcase.toolbar.sort_prefix') + ': ' + actressSortLabel()"
                                 :class="{ 'active': actressSortOpen || _hasActressPickPill() }">
                             <i class="bi bi-funnel"></i>
                         </button>

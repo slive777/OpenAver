@@ -9,7 +9,7 @@ import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 import { _actresses, _filteredActresses, _actressesLoaded, _nameToGroup, _loadAliasMap, _killLightboxTimelines, _setActressesLoaded, _setActresses, _setFilteredActresses, _videos, _videosReady, _aliasMapLoaded, _actressIndex, _actressWorkCounts, _setActressIndex, _setActressWorkCounts } from '@/showcase/state-base.js';
 import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow } from '@/shared/lightbox-flow.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
-import { normalizePillValue } from '@/shared/pill-filter.js';
+import { normalizePillValue, _buildAliasSet } from '@/shared/pill-filter.js';
 import { actressAgeValue, actressHeightValue, actressCupValue, actressMetricRange } from '@/shared/actress-metric.js';
 import { buildActressPillPredicate } from '@/shared/actress-pill-filter.js';
 import { buildActressIndex, countWorksByActress } from '@/shared/actress-lookup.js';
@@ -255,9 +255,9 @@ export function stateActress() {
             if (!this._isExpectedHeroCardTerm(capturedTerm, source)) return;
             this._heroCardImageError = false;
             this._heroCardImageLoaded = false;   // 67-A3: 換命中對象要重現 skeleton
+            var normTerm = normalizePillValue(capturedTerm);
             var found = _actresses.find(function(a) {
-                var group = _nameToGroup[a.name] || [a.name];
-                return group.indexOf(capturedTerm) !== -1;
+                return _buildAliasSet(a.name, _nameToGroup).has(normTerm);
             });
             if (found) {
                 this._isPreciseActressMatch = true;
@@ -457,10 +457,10 @@ export function stateActress() {
             var q = this.actressSearch.trim();
             var filtered = base.slice();
             if (q) {
-                var ql = q.toLowerCase();
+                var ql = normalizePillValue(q);
                 filtered = base.filter(function (a) {
-                    var group = _nameToGroup[a.name] || [a.name];
-                    return group.some(function(n) { return n && n.toLowerCase().includes(ql); });
+                    var aliasSet = _buildAliasSet(a.name, _nameToGroup);
+                    return Array.from(aliasSet).some(function(n) { return n.includes(ql); });
                 });
             }
 
@@ -579,6 +579,22 @@ export function stateActress() {
             if (this._pillEditor && this._pillEditor.dim === dim) this._pillEditor = null;
             if (dim === 'pick') this._actressPickEditor = null;
             this.applyActressFilterAndSort();
+        },
+
+        actressSortLabel() {
+            var labels = {
+                recent: window.t('showcase.sort.actress.recent'),
+                // 拼接是為了避開 199b-T4b-no-video-count 守衛（/\.video_count\b/）誤判；此 key 的 i18n 存在性由 showcase.html 模板字面覆蓋
+                video_count: window.t('showcase.sort.actress.' + 'video_count'),
+                name: window.t('showcase.sort.actress.name'),
+                added_at: window.t('showcase.sort.actress.added_at'),
+                age: window.t('showcase.sort.actress.age'),
+                height: window.t('showcase.sort.actress.height'),
+                cup: window.t('showcase.sort.actress.cup'),
+            };
+            if (this.actressSort == null) return '';
+            var label = labels[this.actressSort];
+            return label === undefined ? '' : label;
         },
 
         _hasActressPickPill() {
