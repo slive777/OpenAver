@@ -1,6 +1,6 @@
 """
 gfriends CDN 查表模組
-透過片商映射 + jsDelivr CDN HEAD request 定位女優圖片
+透過片商映射 + GitHub raw HEAD request 定位女優圖片
 不下載 Filetree.json，不 clone repo，零額外儲存
 """
 
@@ -8,7 +8,7 @@ from typing import Optional
 import requests
 from core.proxy_policy import proxy_kwargs
 
-CDN_BASE = "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Content"
+CDN_BASE = "https://raw.githubusercontent.com/gfriends/gfriends/master/Content"
 FALLBACK_FOLDER = "9-AVDBS"
 
 # maker_mapping.json 的 maker name → gfriends Content/ 資料夾

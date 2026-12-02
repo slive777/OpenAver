@@ -279,7 +279,7 @@ def _sink_table():
          'xcity.jp'),
         ('gfriends._check_gfriends_url',
          lambda p: _drive_gfriends(),
-         'cdn.jsdelivr.net'),
+          'raw.githubusercontent.com'),
     ]
 
 

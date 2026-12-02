@@ -308,7 +308,7 @@ def test_get_actress_profile_gfriends_wins():
     To let gfriends win, graphis must have prof_url=None."""
     from core.scrapers.actress.orchestrator import get_actress_profile
 
-    gfriends_url = 'https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Content/7-S1/桜空もも.jpg'
+    gfriends_url = 'https://raw.githubusercontent.com/gfriends/gfriends/master/Content/7-S1/桜空もも.jpg'
 
     with patch('core.scrapers.actress.xcity.scrape_xcity', return_value=None), \
          patch('core.scrapers.actress.wiki_ja.scrape_wiki_ja', return_value=None), \
@@ -329,7 +329,7 @@ def test_get_actress_profile_gfriends_only():
     """gfriends 有圖但 javbus/graphis 都沒資料 → 仍回傳 minimal profile"""
     from core.scrapers.actress.orchestrator import get_actress_profile
 
-    gfriends_url = 'https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Content/7-S1/桜空もも.jpg'
+    gfriends_url = 'https://raw.githubusercontent.com/gfriends/gfriends/master/Content/7-S1/桜空もも.jpg'
 
     with patch('core.scrapers.actress.xcity.scrape_xcity', return_value=None), \
          patch('core.scrapers.actress.wiki_ja.scrape_wiki_ja', return_value=None), \

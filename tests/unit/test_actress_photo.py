@@ -272,7 +272,7 @@ def test_download_actress_photo_replace_failure_preserves_old(gfriends_dir):
 
 
 # ===================================================================
-# Fix A (Codex round-2): 擴充 host 白名單 — jsdelivr / data.graphis
+# Fix A (Codex round-2): 擴充 host 白名單 — data.graphis
 # ===================================================================
 
 
