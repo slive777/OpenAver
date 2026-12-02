@@ -275,7 +275,7 @@ def _write_nfo(
         existing = repo.get_by_path(path_uri)
         user_tags = existing.user_tags if existing else []
 
-    generate_nfo(
+    nfo_written = generate_nfo(
         number=number,
         title=meta.get("title", ""),
         original_title=meta.get("original_title", ""),
@@ -302,6 +302,9 @@ def _write_nfo(
         has_fanart=has_fanart,
         nfo_title_format=nfo_title_format,
     )
+    if nfo_written and external_manager in ("emby", "kodi"):
+        from core.actor_avatars import on_nfo_written
+        on_nfo_written(nfo_path)
     return True
 
 

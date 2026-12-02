@@ -165,7 +165,7 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "呼叫模組層 `_fit_utf8_bytes`，邏輯不在函式內）。",
     ),
     ("core/config.py", "_load_config_unlocked"): (
-        350,
+        356,
         "config 遷移主流程，每加一個設定欄位都得改它；收斂設計已列 backlog"
         "（OpenAver架構評估-回應.md §七）。170 加 translate.claude 遷移 +9 行（335→344）。"
         "2026-09-21（feature/152c T3）304→310：新增 top-level `focal_device` 的 additive "
@@ -180,7 +180,8 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "BE-DATA-13 守衛（約 16 行，含說明註解）——CONFIG_PATH 已在資料根內且無 "
         ".layout.json 時改讀 default 進記憶體，避免 bootstrap 前自動建檔造成永久啟動衝突。"
         "2026-09-24（feature/154b T5）331→335：新增 scraper.nfo_title_format 的 additive migration（3 行程式碼 ＋ 1 行間隔空行）。"
-        "195-T3 hide_unreachable_sources additive migration（344→350）。",
+        "195-T3 hide_unreachable_sources additive migration（344→350）。"
+        "209c-T1 新增 scraper.actor_avatars additive migration（350→356）。",
     ),
     ("web/routers/scraper.py", "batch_enrich_endpoint"): (
         295,
@@ -240,7 +241,7 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "難以追蹤資源釋放順序。",
     ),
     ("core/readonly_assets.py", "_write_movie_assets"): (
-        243,
+        245,
         "109 剛落地的唯讀單片產出主流程，寫入 nfo/cover/poster/fanart 等多個資產，需要維持"
         "同一次 I/O 序列的可推理性（部分失敗時的處置順序）；剛穩定，暫不再拆避免二次擾動。"
         " ── 218→235（v0.14.6 / TASK-126-T4b）：封面與 extrafanart 各接上代理備胎，"
@@ -257,7 +258,8 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "`old_base`／`strm_mappings_getter` 都有），reviewer 讀 diff 時查不到 `user_tags` 的合約"
         "（尤其是 CD-143-5「呼叫端必須在 _upsert_db 之前讀」那條時序要求）。"
         "**零可執行行、零分支、圈複雜度不變**；本閘量的是 AST 的 end_lineno-lineno+1，"
-        "docstring 一併計入，所以補文件也要調基準。",
+        "docstring 一併計入，所以補文件也要調基準。"
+        " 209c-T6：+2 行＝掛點 lazy import＋呼叫，無新分支。",
     ),
     ("build.py", "download_and_install_packages"): (
         204,

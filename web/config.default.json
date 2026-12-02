@@ -23,7 +23,8 @@
     ],
     "jellyfin_mode": false,
     "external_manager": "off",
-    "download_sample_images": false
+    "download_sample_images": false,
+    "actor_avatars": false
   },
   "search": {
     "search_filter": "",

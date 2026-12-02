@@ -47,6 +47,7 @@ const MUST_BE_OUTSIDE_ANCHORED = ['videoExtensions', 'data-focal-auto-pill', 'th
 // 錨點表：一 key 一行；regex 帶前導邊界（FE-GUARD-36），檔內必須恰命中 1 次
 const ANCHOR = {
   proxyUrl: /(?<![\w:-])x-model="form\.proxyUrl"/g,
+  actorAvatars: /(?<![\w:-])id="actorAvatars"/g,
   searchFavoriteFolder: /(?<![\w:-])id="searchFavoriteFolder"/g,
   createFolder: /(?<![\w:-])id="createFolder"/g,
   maxTitleLength: /(?<![\w:-])id="maxTitleLength"/g,
@@ -82,7 +83,7 @@ const ANCHOR = {
 // 分頁歸屬表：分頁卡 → 其內必有的控件
 const PANEL_OWNS = {
   sources: ['proxyUrl'],
-  scraping: ['searchFavoriteFolder', 'createFolder', 'downloadSampleImages', 'filenameFormat', 'maxTitleLength', 'maxFilenameLength'],
+  scraping: ['actorAvatars', 'searchFavoriteFolder', 'createFolder', 'downloadSampleImages', 'filenameFormat', 'maxTitleLength', 'maxFilenameLength'],
   gallery: [
     'avlistSort', 'avlistOrder', 'avlistItemsPerPage', 'avlistMinSize', 'videoExtensions',
     'thumbnailCacheEnabled', 'data-focal-auto-pill', 'avlistMode', 'avlistOutputDir', 'avlistOutputFilename',
@@ -93,7 +94,7 @@ const PANEL_NAMES = ['sources', 'scraping', 'gallery', 'ai', 'system'];
 
 // 組內序（indexOf 嚴格遞增）；'@galleryExport' = 離線匯出摺疊容器開標籤
 const ORDER_GROUPS = [
-  ['externalManager', 'searchFavoriteFolder', 'createFolder', 'namingPreview', 'filenameFormat'],
+  ['externalManager', 'actorAvatars', 'searchFavoriteFolder', 'createFolder', 'namingPreview', 'filenameFormat'],
   ['avlistSort', 'coverBadgesEnabled', 'thumbnailCacheEnabled', 'data-focal-auto-pill', 'avlistMinSize', 'videoExtensions', '@galleryExport'],
   ['translateEnabled', 'translateProvider', 'connTranslate', 'ollamaFields'],
   ['aiTagsEnabled', 'aiTagsProvider', 'connTags', 'aiTagsModel', 'aiTagsBackfill'],

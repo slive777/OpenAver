@@ -723,6 +723,8 @@ def _write_movie_assets(
     )
     if not nfo_ok:
         raise RuntimeError(f"NFO write failed: {nfo_fs}")
+    from core.actor_avatars import on_nfo_written
+    on_nfo_written(nfo_fs, config)
     # CD-104-4 (TASK-104-T1): real write mtime, not a hardcoded 0.0 — nfo_ok is
     # True here so the file is guaranteed to exist (generate_nfo already raised
     # above otherwise). MUTATION LOCK: replacing this stat with a hardcoded 0.0

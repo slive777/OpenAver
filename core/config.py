@@ -84,6 +84,7 @@ class ScraperConfig(BaseModel):
     jellyfin_mode: bool = False
     external_manager: Literal["off", "jellyfin", "emby", "kodi"] = "off"
     download_sample_images: bool = False
+    actor_avatars: bool = False
     strm_path_mappings: Dict[str, str] = {}
 
 
@@ -637,6 +638,12 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
         s = raw_config.get('scraper', {})
         if 'download_sample_images' not in s:
             s['download_sample_images'] = False
+            need_save = True
+
+        # 確保 scraper.actor_avatars 存在（TASK-209c-T1：Emby/Kodi 演員頭像開關）
+        s = raw_config.get('scraper', {})
+        if 'actor_avatars' not in s:
+            s['actor_avatars'] = False
             need_save = True
 
         # 確保 scraper.strm_path_mappings 存在（TASK-90a-T2：strm 路徑映射表）
