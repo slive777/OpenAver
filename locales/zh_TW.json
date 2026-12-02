@@ -859,6 +859,10 @@
       "external_manager_jellyfin_hint": "另存 `{番號}-poster.jpg`／`{番號}-fanart.jpg`，並在 NFO 補上媒體庫辨識欄位（番號 ID／排序／產地）；cd1／cd2／part1 等多段自動合併成一部片。",
       "external_manager_emby_hint": "另存 `{番號}-poster.jpg`／`{番號}-fanart.jpg` 並補上 NFO 辨識欄位；多段（cd1／cd2／part1）自動合併；整理後保留檔名 VR 投影標記（供 DeoVR 等頭顯 App 辨識）。注意：Emby 讀海報與 NFO，但不認 `{番號}-fanart.jpg` 背景圖命名（fanart 在 Emby 不顯示，Jellyfin／Kodi 正常）。",
       "external_manager_kodi_hint": "另存 `{番號}-poster.jpg`／`{番號}-fanart.jpg`（Kodi 各種資料夾結構都辨識），並補上 NFO 辨識欄位；cd1／cd2／part1 多段自動合併。",
+      "actor_avatars_label": "抓取女優頭像",
+      "actor_avatars_hint": "開啟後，整理或重刮影片時，片中的女優會自動加入女優收藏，頭像放在影片旁的 .actors 資料夾，Emby、Kodi 就會顯示女優照片。Emby 裡已經有的片，要在 Emby 對該片「刷新 metadata」才會出現；Emby 已經有頭像的女優，之後換照片不會更新。",
+      "actor_avatars_jellyfin_hint": "Jellyfin 不讀 .actors 頭像資料夾，這個功能在 Jellyfin 用不到。",
+      "actor_avatars_emby_layer_hint": "Emby 要每部片有自己的資料夾才讀得到頭像，請把下方資料夾層級的最後一層設成番號。",
       "download_sample_images_label": "下載劇照",
       "download_sample_images_hint": "整理時自動下載劇照至 extrafanart/ 子目錄（需啟用「建立資料夾」）",
       "strm_mapping": {

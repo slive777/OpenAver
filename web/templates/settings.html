@@ -675,6 +675,19 @@
                             </div>
                         </div>
 
+                        <div class="settings-form-row" id="actorAvatarsRow" x-show="actorAvatarsRowState() !== 'hidden'" x-cloak>
+                            <label class="row-label" for="actorAvatars">{{ t('settings.scraper.actor_avatars_label') }}</label>
+                            <div class="flex-1 flex flex-col gap-1">
+                                <input type="checkbox" class="toggle toggle-primary" id="actorAvatars"
+                                       x-model="form.actorAvatars"
+                                       x-show="['enabled', 'disabled'].includes(actorAvatarsRowState())"
+                                       :disabled="actorAvatarsRowState() !== 'enabled'">
+                                <small class="settings-hint" data-testid="actor-avatars-hint" x-show="actorAvatarsRowState() === 'enabled'">{{ t('settings.scraper.actor_avatars_hint') }}</small>
+                                <small class="settings-hint" data-testid="actor-avatars-jellyfin-hint" x-show="actorAvatarsRowState() === 'disabled'">{{ t('settings.scraper.actor_avatars_jellyfin_hint') }}</small>
+                                <small class="settings-hint" data-testid="actor-avatars-layer-hint" x-show="actorAvatarsRowState() === 'layer_hint'">{{ t('settings.scraper.actor_avatars_emby_layer_hint') }}</small>
+                            </div>
+                        </div>
+
                         <!-- strm 路徑映射（spec 90a）— media-server 風味才顯示；與 external_manager 同層並列 -->
                         <div class="settings-form-row"
                              x-show="['jellyfin','emby','kodi'].includes(form.externalManager)">

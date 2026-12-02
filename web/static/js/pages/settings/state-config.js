@@ -1,3 +1,4 @@
+import { actorAvatarsRowState } from './actor-avatars-logic.js';
 import { ChipEditor } from '@/settings/chip-editor.js';
 import { normalizeFolderLayers, buildNamingPreview, buildNfoTitlePreview } from '@/shared/naming-preview.js';
 import { whenBridgeReady, callBridge } from '@/shared/shell-client.js';
@@ -70,6 +71,7 @@ export function stateConfig() {
             videoExtensions: '.mp4, .avi, .mkv, .wmv, .rmvb, .flv, .mov, .m4v, .ts',
             suffixKeywords: [],
             externalManager: 'off',
+            actorAvatars: false,
             downloadSampleImages: false,
             strmRules: [],   // strm 路徑映射編輯狀態（array of {local, remote}）；load/save 兩端與 dict 對稱轉換
 
@@ -558,6 +560,13 @@ export function stateConfig() {
             }
         },
 
+        actorAvatarsRowState() {
+            return actorAvatarsRowState(
+                this.form.externalManager, this.form.createFolder,
+                this.form.folderLayerList.map(layer => layer.value)
+            );
+        },
+
         // 90c-T5: 全域模式切換破壞性 confirm ─────────────────────────────────────
         // 攔截 external_manager segmented button：即時 fetch 判離線來源 → 有則跳破壞性
         // confirm（消費 T4 POST /api/config/switch-external-manager）→ 成功後同步三處。
@@ -785,6 +794,7 @@ export function stateConfig() {
                     this.form.videoExtensions = config.scraper.video_extensions.join(', ');
                     this.form.suffixKeywords = config.scraper?.suffix_keywords || ['-cd1', '-cd2', '-4k', '-uc'];
                     this.form.externalManager = config.scraper?.external_manager || 'off';
+                    this.form.actorAvatars = config.scraper?.actor_avatars || false;
                     this.form.downloadSampleImages = config.scraper?.download_sample_images || false;
                     // strm 路徑映射：dict → array（唯一編輯狀態）
                     this.form.strmRules = Object.entries(config.scraper?.strm_path_mappings || {})
@@ -1067,6 +1077,7 @@ export function stateConfig() {
                         .split(',').map(s => s.trim()).filter(s => s),
                     suffix_keywords: this.form.suffixKeywords,
                     external_manager: this.form.externalManager,
+                    actor_avatars: this.form.actorAvatars,
                     download_sample_images: this.form.downloadSampleImages,
                     // strm 路徑映射：array → dict；local/remote 皆 trim（去貼上殘留空白）。
                     // 兩欄都非空才存（PR #93 P2）：半填規則 {local: ""}（如按範本「填入左欄」
