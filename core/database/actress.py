@@ -162,6 +162,26 @@ class ActressRepository:
         finally:
             conn.close()
 
+    def insert_if_absent(self, actress: Actress) -> bool:
+        """Insert a new favorite without changing an existing row."""
+        conn = self._get_connection()
+        try:
+            data = actress.to_dict()
+            data.pop('created_at', None)
+            data.pop('updated_at', None)
+            columns = list(data)
+            placeholders = ', '.join(['?'] * len(columns))
+            sql = f"""
+                INSERT INTO actresses ({', '.join(columns)})
+                VALUES ({placeholders})
+                ON CONFLICT(name) DO NOTHING
+            """
+            cursor = conn.execute(sql, list(data.values()))
+            conn.commit()
+            return cursor.rowcount > 0
+        finally:
+            conn.close()
+
     def clear_focal(self, name: str) -> bool:
         """換照片時原子清空手動焦點、臉部結果及其照片指紋。
 
