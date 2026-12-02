@@ -53,8 +53,12 @@ def _chmod_by_umask(dest: Path) -> None:
     if os.name == "nt":
         return
     try:
-        m = os.umask(0)
-        os.umask(m)
+        try:
+            with open("/proc/self/status", encoding="utf-8") as status:
+                m = int(next(line for line in status if line.startswith("Umask:")).split()[1], 8)
+        except (OSError, ValueError, IndexError, StopIteration):
+            m = os.umask(0)
+            os.umask(m)
         os.chmod(dest, 0o666 & ~m)
     except OSError as e:
         logger.debug("[actor_avatars] chmod failed: %s", e)
