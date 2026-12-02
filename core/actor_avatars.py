@@ -49,6 +49,17 @@ def avatar_filename(name: str) -> str:
     return text + ".jpg"
 
 
+def _chmod_by_umask(dest: Path) -> None:
+    if os.name == "nt":
+        return
+    try:
+        m = os.umask(0)
+        os.umask(m)
+        os.chmod(dest, 0o666 & ~m)
+    except OSError as e:
+        logger.debug("[actor_avatars] chmod failed: %s", e)
+
+
 def write_avatar_jpg(src_photo: Union[str, Path], dest_dir: str, filename: str) -> bool:
     if _avatar_exists(dest_dir, filename):
         return False
@@ -73,6 +84,7 @@ def write_avatar_jpg(src_photo: Union[str, Path], dest_dir: str, filename: str) 
                         flat.paste(rgb, mask=rgb.split()[3])
                         rgb = flat
                     rgb.save(fh, "JPEG", quality=90)
+            _chmod_by_umask(dest)
         except Exception:
             try:
                 target = Path(dest_dir)

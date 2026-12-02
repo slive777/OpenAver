@@ -7,6 +7,8 @@ tests/unit/test_actor_avatars.py — TASK-209c-T1：scraper.actor_avatars 生效
 """
 
 import json
+import os
+import stat
 
 import pytest
 
@@ -247,3 +249,17 @@ def test_disabled_returns_empty_before_touching_anything(_t3_env, monkeypatch):
     monkeypatch.setattr(avatars, "resolve_favorite_photo", _boom)
     assert avatars.emit_actor_avatars(_t3_nfo(_t3_env["movie"], ["Aoi Sora"]), _mk(actor_avatars=False)) == []
     assert not (_t3_env["movie"] / ".actors").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+@pytest.mark.parametrize("ext", ["jpg", "png"])
+def test_avatar_file_mode_follows_umask(tmp_path, ext):
+    src = _t3_photo(tmp_path, "actor", ext, (255, 0, 0))
+    dest_dir = tmp_path / ".actors"
+    dest = dest_dir / "actor.jpg"
+    old = os.umask(0o002)
+    try:
+        assert write_avatar_jpg(src, str(dest_dir), dest.name)
+        assert stat.S_IMODE(os.stat(dest).st_mode) == 0o666 & ~0o002
+    finally:
+        os.umask(old)
