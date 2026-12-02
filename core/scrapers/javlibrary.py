@@ -119,6 +119,48 @@ def _sel_all(soup: BeautifulSoup, *selectors: str) -> list[str]:
     return []
 
 
+def javlibrary_score_to_rating(score: Optional[float]) -> Optional[float]:
+    """站上 0–10 → NFO 0–5。None→None。"""
+    if score is None:
+        return None
+    return score / 2
+
+
+def _video_from_fields(fields: dict, number: str, detail_url: str) -> Video:
+    """步驟 11：欄位映射 → Video（行為與原 `_video_from_detail_html` 逐字相同）。"""
+    # length → duration（re.search → int，無值 → None）
+    duration: Optional[int] = None
+    length_str = fields.get("length")
+    if length_str:
+        m = re.search(r'\d+', str(length_str))
+        if m:
+            duration = int(m.group())
+
+    # cast → actresses（過濾空名，防 Actress min_length=1 ValidationError）
+    actresses = [
+        Actress(name=name)
+        for name in fields.get("cast", [])
+        if name.strip()
+    ]
+
+    return Video(
+        number=fields.get("number") or number,
+        title=str(fields.get("title") or ""),
+        date=str(fields.get("date") or ""),
+        duration=duration,
+        director=str(fields.get("director") or ""),
+        maker=str(fields.get("maker") or ""),
+        label=str(fields.get("label") or ""),
+        rating=javlibrary_score_to_rating(fields.get("score")),
+        cover_url=str(fields.get("cover") or ""),
+        tags=fields.get("genres") or [],
+        actresses=actresses,
+        sample_images=fields.get("samples") or [],
+        source='javlibrary',
+        detail_url=detail_url,
+    )
+
+
 def _extract_score(soup: BeautifulSoup) -> Optional[float]:
     """從 #video_review 中提取 0–10 的浮點評分（如 '(7.90)' → 7.90）。"""
     raw = _sel_text(soup, "#video_review span", "#video_review .score", "#video_review")
@@ -452,37 +494,7 @@ class JavLibraryScraper(BaseScraper):
             return None
 
         # 步驟 11：欄位映射 → Video
-        # length → duration（re.search → int，無值 → None）
-        duration: Optional[int] = None
-        length_str = fields.get("length")
-        if length_str:
-            m = re.search(r'\d+', str(length_str))
-            if m:
-                duration = int(m.group())
-
-        # cast → actresses（過濾空名，防 Actress min_length=1 ValidationError）
-        actresses = [
-            Actress(name=name)
-            for name in fields.get("cast", [])
-            if name.strip()
-        ]
-
-        return Video(
-            number=fields.get("number") or number,
-            title=str(fields.get("title") or ""),
-            date=str(fields.get("date") or ""),
-            duration=duration,
-            director=str(fields.get("director") or ""),
-            maker=str(fields.get("maker") or ""),
-            label=str(fields.get("label") or ""),
-            rating=fields.get("score"),
-            cover_url=str(fields.get("cover") or ""),
-            tags=fields.get("genres") or [],
-            actresses=actresses,
-            sample_images=fields.get("samples") or [],
-            source='javlibrary',
-            detail_url=detail_url,
-        )
+        return _video_from_fields(fields, number, detail_url)
 
     def search_all_versions(self, number: str) -> list[Video]:
         """

@@ -269,7 +269,7 @@ class TestEnrichSingleRefreshFullRatingRoundtrip:
     （假綠）。
     """
 
-    def _run_refresh_full(self, tmp_path):
+    def _run_refresh_full(self, tmp_path, extra=None):
         video_path = tmp_path / "SONE-205.mp4"
         if not video_path.exists():
             video_path.write_bytes(b"fake video bytes")
@@ -280,6 +280,8 @@ class TestEnrichSingleRefreshFullRatingRoundtrip:
             "_summary": "AI 審過的新劇情",
             "url": "http://ai.example/",
         }
+        if extra:
+            scraper_data.update(extra)
 
         mock_repo = MagicMock()
         mock_repo.get_by_path.return_value = None
@@ -308,6 +310,7 @@ class TestEnrichSingleRefreshFullRatingRoundtrip:
             )
         assert result.success is True, f"enrich_single 應成功，error={result.error}"
         assert result.nfo_written is True, "NFO 應真的被寫出（否則翻倍與否測不出來）"
+        return result
 
     def test_rating_stable_across_two_refresh_full_runs(self, tmp_path):
         import xml.etree.ElementTree as ET
@@ -330,6 +333,24 @@ class TestEnrichSingleRefreshFullRatingRoundtrip:
         assert second_rating == "7.0", (
             f"第二次跑完不應翻倍成 14.0，實際：{second_rating}"
         )
+
+    def test_refresh_full_overwrites_legacy_doubled_rating(self, tmp_path):
+        """使用者對升級前寫壞（<rating>15.8</rating>）的片按 ⚙ 進階重刮 → NFO 變 7.9。"""
+        import xml.etree.ElementTree as ET
+
+        nfo_path = tmp_path / "SONE-205.nfo"
+        nfo_path.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<movie>\n"
+            "  <rating>15.8</rating>\n"
+            "</movie>\n",
+            encoding="utf-8",
+        )
+
+        result = self._run_refresh_full(tmp_path, extra={"_rating": 3.95})
+        assert result.nfo_written is True
+        rating = ET.parse(str(nfo_path)).getroot().find("rating").text
+        assert rating == "7.9", f"重刮後應為 7.9，實際：{rating}"
 
 
 # ── 14. write_nfo=False ───────────────────────────────────────────────────────
