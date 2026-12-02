@@ -1,4 +1,4 @@
-import { actorAvatarsRowState } from './actor-avatars-logic.js';
+import { actorAvatarsRowVisible } from './actor-avatars-logic.js';
 import { ChipEditor } from '@/settings/chip-editor.js';
 import { normalizeFolderLayers, buildNamingPreview, buildNfoTitlePreview } from '@/shared/naming-preview.js';
 import { whenBridgeReady, callBridge } from '@/shared/shell-client.js';
@@ -560,8 +560,8 @@ export function stateConfig() {
             }
         },
 
-        actorAvatarsRowState() {
-            return actorAvatarsRowState(
+        actorAvatarsRowVisible() {
+            return actorAvatarsRowVisible(
                 this.form.externalManager, this.form.createFolder,
                 this.form.folderLayerList.map(layer => layer.value)
             );

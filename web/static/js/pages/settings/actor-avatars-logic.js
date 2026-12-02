@@ -8,10 +8,9 @@ function lastLayerHasNum(folderLayers) {
     return effective[effective.length - 1].includes('{num}');
 }
 
-export function actorAvatarsRowState(externalManager, createFolder, folderLayers) {
-    if (!createFolder) return 'hidden';
-    if (externalManager === 'jellyfin') return 'disabled';
-    if (externalManager === 'kodi') return 'enabled';
-    if (externalManager === 'emby') return lastLayerHasNum(folderLayers) ? 'enabled' : 'layer_hint';
-    return 'hidden';
+export function actorAvatarsRowVisible(externalManager, createFolder, folderLayers) {
+    if (!createFolder) return false;
+    if (externalManager === 'kodi') return true;
+    if (externalManager === 'emby') return lastLayerHasNum(folderLayers);
+    return false;
 }
