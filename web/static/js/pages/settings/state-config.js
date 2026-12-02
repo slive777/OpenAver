@@ -1,3 +1,4 @@
+import { strmMappingVisible } from '@/shared/strm-mapping-visible.js';
 import { actorAvatarsRowVisible } from './actor-avatars-logic.js';
 import { ChipEditor } from '@/settings/chip-editor.js';
 import { normalizeFolderLayers, buildNamingPreview, buildNfoTitlePreview } from '@/shared/naming-preview.js';
@@ -1532,6 +1533,10 @@ export function stateConfig() {
 
         // 範本回顯：唯讀 media-server 來源的掃描路徑（顯示形，可預填左欄）。
         // scannerDirectories 由 state-ui.js _initB1() 載入；dirPath / window.pathToDisplay 為既有共用純函式。
+        strmMappingVisible() {
+            return strmMappingVisible(this.form.externalManager, this.scannerDirectories);
+        },
+
         get strmTemplateDirs() {
             return (this.scannerDirectories || [])
                 .filter(d => d && d.readonly === true)

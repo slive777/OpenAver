@@ -1,5 +1,6 @@
 import { copyText } from '@/shared/clipboard.js';
 import { copyItemList } from '@/shared/drilldown-copy.js';
+import { strmMappingVisible } from '@/shared/strm-mapping-visible.js';
 import { dirPath } from '@/shared/dir-path.js';
 
 let _dragTimeoutHandle = null;
@@ -82,6 +83,10 @@ export function stateScan() {
         eventSource: null,
 
         // ===== Computed Properties =====
+        strmMappingVisible() {
+            return strmMappingVisible(this.config?.scraper?.external_manager, this.directories);
+        },
+
         get isFolderDirty() {
             if (!this.folderSnapshot) return false;
             return JSON.stringify(this.directories) !== this.folderSnapshot;

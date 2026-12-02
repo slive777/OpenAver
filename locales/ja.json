@@ -833,7 +833,6 @@
       "download_sample_images_hint": "整理時にスクリーンショットを extrafanart/ にダウンロード（「フォルダー作成」が必要）",
       "strm_mapping": {
         "title": "再生側パスの置換",
-        "intro": "Emby／Jellyfin／Kodi が別のマシンにあり、見えるソースパスがこのPCと異なる場合、これらのルールで「ローカルのスキャン接頭辞」を「再生側の接頭辞」に置き換えます。ルールがない場合、strm にはローカルのパスがそのまま書き込まれます。ルールは全体で1つで、すべての .strm（Emby／Kodi 用を含む）に適用されます。Jellyfin 10.11.7 以降、.strm が指せるのは URL（http／https／rtsp／rtp）のみで、ディスクのパスを書いた .strm はディスクがどのマシンにあっても再生されません。Emby と Kodi は影響を受けません。クラウドドライブが Alist／OpenList などで HTTP 提供されている場合は、「再生側パスの置換」の再生側にその URL 接頭辞を入力してください（例：/volume1/cloud → http://nas:5244/d/115）。",
         "local_placeholder": "このマシンの接頭辞（例：Z:\\115）",
         "remote_placeholder": "再生側の接頭辞（例：/volume1/movie）",
         "add_rule": "ルールを追加",

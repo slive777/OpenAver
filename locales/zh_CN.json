@@ -833,7 +833,6 @@
       "download_sample_images_hint": "整理时自动下载剧照至 extrafanart/ 子目录（需启用「建立文件夹」）",
       "strm_mapping": {
         "title": "播放端路径替换",
-        "intro": "当 Emby／Jellyfin／Kodi 在另一台机器、看到的来源路径与本机不同时，用这些规则把「本机扫描前缀」替换成「播放端前缀」。没有规则时 strm 直接写本机路径。规则是全局一份，应用到所有 .strm（含 Emby／Kodi 的）。Jellyfin 10.11.7 起 .strm 只能指向网址（http／https／rtsp／rtp），写硬盘路径的 .strm 一律不播——不管硬盘在哪台机器；Emby、Kodi 不受影响。若你的云盘本来就通过 Alist／OpenList 等以 HTTP 提供，把「播放端路径替换」的播放端填成那个网址前缀即可（例：/volume1/cloud → http://nas:5244/d/115）。",
         "local_placeholder": "本机前缀（例：Z:\\115）",
         "remote_placeholder": "播放端前缀（例：/volume1/movie）",
         "add_rule": "新增规则",

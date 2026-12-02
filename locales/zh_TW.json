@@ -866,7 +866,9 @@
       "download_sample_images_hint": "整理時自動下載劇照至 extrafanart/ 子目錄（需啟用「建立資料夾」）",
       "strm_mapping": {
         "title": "播放端路徑替換",
-        "intro": "當 Emby／Jellyfin／Kodi 在另一台機器、看到的來源路徑與本機不同時，用這些規則把「本機掃描前綴」替換成「播放端前綴」。沒有規則時 strm 直接寫本機路徑。規則是全域一份，套用到所有 .strm（含 Emby／Kodi 的）。Jellyfin 10.11.7 起 .strm 只能指向網址（http／https／rtsp／rtp），寫硬碟路徑的 .strm 一律不播——不管硬碟在哪台機器；Emby、Kodi 不受影響。若你的雲端硬碟本來就透過 Alist／OpenList 等以 HTTP 提供，把「播放端路徑替換」的播放端填成那個網址前綴即可（例：/volume1/cloud → http://nas:5244/d/115）。",
+        "short_hint": "唯讀資料夾的 .strm 要給另一台機器播放時才需要設定。",
+        "help_aria": "播放端路徑替換說明",
+        "help": "當 Emby／Jellyfin／Kodi 在另一台機器、看到的來源路徑與本機不同時，用這些規則把「本機掃描前綴」替換成「播放端前綴」。沒有規則時 strm 直接寫本機路徑。\n規則是全域一份，套用到所有 .strm（含 Emby／Kodi 的）。\nJellyfin 10.11.7 起 .strm 只能指向網址（http／https／rtsp／rtp），寫硬碟路徑的 .strm 一律不播——不管硬碟在哪台機器；Emby、Kodi 不受影響。\n若你的雲端硬碟本來就透過 Alist／OpenList 等以 HTTP 提供，把「播放端路徑替換」的播放端填成那個網址前綴即可（例：/volume1/cloud → http://nas:5244/d/115）。",
         "local_placeholder": "本機前綴（例：Z:\\115）",
         "remote_placeholder": "播放端前綴（例：/volume1/movie）",
         "add_rule": "新增規則",

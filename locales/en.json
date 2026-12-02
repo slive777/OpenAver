@@ -833,7 +833,6 @@
       "download_sample_images_hint": "Download stills to extrafanart/ during organize (requires Create Folder enabled)",
       "strm_mapping": {
         "title": "Playback-side path mapping",
-        "intro": "When Emby / Jellyfin / Kodi runs on another machine and sees source paths that differ from this machine's, use these rules to replace the \"local scan prefix\" with the \"player prefix\". With no rules, strm files contain local paths. The rules are global and apply to all .strm files (including Emby / Kodi ones). Since Jellyfin 10.11.7, .strm files may only point to URLs (http / https / rtsp / rtp); a .strm containing a disk path will not play, no matter which machine the disk is on. Emby and Kodi are not affected. If your cloud drive is already served over HTTP (e.g. via Alist / OpenList), set the player side of \"Playback-side path mapping\" to that URL prefix (e.g. /volume1/cloud → http://nas:5244/d/115).",
         "local_placeholder": "Local prefix (e.g. Z:\\115)",
         "remote_placeholder": "Playback-side prefix (e.g. /volume1/movie)",
         "add_rule": "Add rule",

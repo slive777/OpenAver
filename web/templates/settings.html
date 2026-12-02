@@ -699,14 +699,25 @@
                             </div>
                         </div>
 
-                        <!-- strm 路徑映射（spec 90a）— media-server 風味才顯示；與 external_manager 同層並列 -->
-                        <div class="settings-form-row"
-                             x-show="['jellyfin','emby','kodi'].includes(form.externalManager)">
-                            <label class="row-label">
-                                {{ t('settings.scraper.strm_mapping.title') }}
-                                <small class="settings-hint">{{ t('settings.scraper.strm_mapping.intro') }}</small>
-                            </label>
-                            <div class="flex-1 flex flex-col gap-2">
+                        <!-- 唯讀來源的 strm 路徑映射 -->
+                        <div class="settings-form-row" x-show="strmMappingVisible()" x-cloak>
+                            <div class="row-label flex-1 min-w-0">
+                                <div class="settings-attr-head popover-anchor" x-data="helpPopover">
+                                    <span>{{ t('settings.scraper.strm_mapping.title') }}</span>
+                                    <button type="button" class="help-popover-btn"
+                                            @click="toggle()" :aria-expanded="open"
+                                            aria-controls="strmMappingHelp"
+                                            aria-label="{{ t('settings.scraper.strm_mapping.help_aria') }}">
+                                        <i class="bi bi-question-circle"></i>
+                                    </button>
+                                    <div id="strmMappingHelp" x-show="open" x-cloak x-transition
+                                         @click.outside="close()" class="help-popover">
+                                        <small class="help-popover__body">{{ t('settings.scraper.strm_mapping.help') }}</small>
+                                    </div>
+                                </div>
+                                <small class="settings-hint">{{ t('settings.scraper.strm_mapping.short_hint') }}</small>
+                            </div>
+                            <div class="flex-1 min-w-0 flex flex-col gap-2">
                                 <!-- 規則列：本機前綴 → 播放端前綴 + 刪除 -->
                                 <template x-for="(rule, idx) in form.strmRules" :key="idx">
                                     <div class="flex items-center gap-2 flex-wrap">
@@ -724,7 +735,7 @@
                                 </template>
                                 <!-- 新增規則 -->
                                 <div>
-                                    <button class="btn btn-xs btn-outline" type="button" @click="addStrmRule()">
+                                    <button class="btn btn-xs btn-outline whitespace-nowrap" type="button" @click="addStrmRule()">
                                         + <span x-text="window.t('settings.scraper.strm_mapping.add_rule')"></span>
                                     </button>
                                 </div>

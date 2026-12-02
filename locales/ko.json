@@ -833,7 +833,6 @@
       "download_sample_images_hint": "정리 시 extrafanart/ 하위 디렉터리에 자동으로 포스터를 다운로드합니다(‘폴더 생성’ 활성화 필요)",
       "strm_mapping": {
         "title": "재생 장치 경로 대체",
-        "intro": "Emby/Jellyfin/Kodi가 다른 장치에서 실행될 때, 보이는 소스 경로가 로컬과 다를 경우, 이 규칙들을 사용하여 '로컬 스캔 접두사'를 '재생 장치 접두사'로 대체합니다. 규칙이 없으면 strm은 로컬 경로를 직접 사용합니다. 규칙은 전역적으로 하나이며 모든 .strm(Emby/Kodi 포함)에 적용됩니다. Jellyfin 10.11.7부터 .strm은 URL(http/https/rtsp/rtp)만 가리킬 수 있으며, 하드 드라이브 경로를 가리키는 .strm은 어떤 장치에 있든 재생되지 않습니다. Emby와 Kodi는 영향을 받지 않습니다. 만약 클라우드 하드 드라이브가 이미 Alist/OpenList 등을 통해 HTTP로 제공된다면, '재생 장치 경로 대체'의 재생 장치에 해당 URL 접두사(예: /volume1/cloud → http://nas:5244/d/115）。)를 입력하면 됩니다.",
         "local_placeholder": "로컬 접두사(예: Z:\\115)",
         "remote_placeholder": "재생 장치 접두사(예: /volume1/movie)",
         "add_rule": "규칙 추가",

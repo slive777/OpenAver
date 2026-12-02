@@ -4307,7 +4307,7 @@ const RULES = [
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: 'x-for="(rule, idx) in form.strmRules"', note: '[TestStrmMappingGuard] test_settings_html_has_editor — strmRules x-for row 編輯器' },
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: 'x-model="rule.local"', note: '[TestStrmMappingGuard] test_settings_html_has_editor — 本機前綴欄' },
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: 'x-model="rule.remote"', note: '[TestStrmMappingGuard] test_settings_html_has_editor — 播放端前綴欄' },
-  { file: 'web/templates/settings.html', kind: 'required-string', pattern: "['jellyfin','emby','kodi'].includes(form.externalManager)", note: '[TestStrmMappingGuard] test_settings_html_has_editor — media-server 風味 x-show gating（無空格版，勿與 scanner.html 有空格版混淆）' },
+  { file: 'web/templates/settings.html', kind: 'required-string', pattern: 'x-show="strmMappingVisible()"', note: '[TestStrmMappingGuard] test_settings_html_has_editor — strm-ui：顯示條件改為有唯讀資料夾' },
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: '@click="addStrmRule()"', note: '[TestStrmMappingGuard] test_settings_html_has_editor — 新增規則' },
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: '@click="removeStrmRule(idx)"', note: '[TestStrmMappingGuard] test_settings_html_has_editor — 刪除規則' },
   { file: 'web/static/js/pages/settings/state-config.js', kind: 'required-string', pattern: 'addStrmRule()', note: '[TestStrmMappingGuard] test_config_js_has_methods_and_conversion' },
@@ -4318,7 +4318,7 @@ const RULES = [
   { file: 'web/static/js/pages/settings/state-config.js', kind: 'forbidden-string', pattern: 'strmPathMappings', note: '[TestStrmMappingGuard] test_config_js_no_dict_passthrough — 舊 dict passthrough 已移除' },
   { file: 'web/templates/scanner.html', kind: 'required-string', pattern: 'scanner.folder.cross_machine_hint', note: '[TestStrmMappingGuard] test_scanner_html_has_cross_machine_hint' },
   { file: 'web/templates/scanner.html', kind: 'required-string', pattern: 'scanner.folder.cross_machine_settings_link', note: '[TestStrmMappingGuard] test_scanner_html_has_cross_machine_hint' },
-  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: "['jellyfin', 'emby', 'kodi'].includes(config?.scraper?.external_manager)", note: '[TestStrmMappingGuard] test_scanner_html_has_cross_machine_hint — media-server 風味 x-show gating（有空格版，勿與 settings.html 無空格版混淆）' },
+  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: 'x-show="strmMappingVisible()"', note: '[TestStrmMappingGuard] test_scanner_html_has_cross_machine_hint — strm-ui：顯示條件改為有唯讀資料夾' },
 
   // ---- [TestReadonlyConfirmGuard] scanner.html 唯讀 checkbox 確認 modal 骨架 + 攔截邏輯 + state-scan.js
   // （cross-plan：96d 建 HTML/JS 半邊；i18n key + 「風味」半邊 → 96a i18n_lint，不建）----
@@ -5986,8 +5986,8 @@ const RULES = [
   // 拆掉其中一顆仍會過；count 讓「少一顆」直接紅）。131b branch review P3。
   {
     file: 'web/templates/settings.html', kind: 'structure-count',
-    pattern: 'x-data="helpPopover"', count: 13,
-    note: '[131b-T4] settings 的 13 個 ? 說明浮層各自掛一份 helpPopover——少一顆＝那顆點下去沒反應（console ReferenceError，畫面無事發生）。133b-T1 新增第 7 顆（顯示表格與清單）時同步 +1；152c-T9 新增第 8 顆（人臉自動對焦狀態）時同步 +1；154b-T4 新增 NFO 標題格式說明浮層 +1；186-T2 新增 AI 功能卡說明 +1；190a-T2a 新增待整理資料夾說明 +1；195-T3 隱藏未連線硬碟 +1；209c-T9 新增抓取女優頭像說明 +1',
+    pattern: 'x-data="helpPopover"', count: 14,
+    note: '[131b-T4] settings 的 13 個 ? 說明浮層各自掛一份 helpPopover——少一顆＝那顆點下去沒反應（console ReferenceError，畫面無事發生）。133b-T1 新增第 7 顆（顯示表格與清單）時同步 +1；152c-T9 新增第 8 顆（人臉自動對焦狀態）時同步 +1；154b-T4 新增 NFO 標題格式說明浮層 +1；186-T2 新增 AI 功能卡說明 +1；190a-T2a 新增待整理資料夾說明 +1；195-T3 隱藏未連線硬碟 +1；209c-T9 新增抓取女優頭像說明 +1；strm-ui 新增播放端路徑替換說明 +1',
   },
   {
     file: 'web/templates/scanner.html', kind: 'structure-count',
