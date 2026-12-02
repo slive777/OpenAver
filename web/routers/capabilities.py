@@ -17,6 +17,16 @@ _CUSTOM_SOURCES_DOC_URL = "https://github.com/slive777/OpenAver/blob/main/docs/c
 _CUSTOM_SOURCES_ENABLE_NOTE = "驗收通過即自動啟用（使用者可在設定頁關掉；同內容重驗不會把使用者關掉的再打開），請使用者重新整理搜尋頁／瀏覽頁；啟用／關閉端點不在 API，AI 沒有啟用端點。"
 _CUSTOM_SOURCE_ID_NOTE = "也可填 `custom:<id>`（使用者自訂來源）：須已上傳、驗收通過，且已啟用（驗收通過即啟用），三者缺一都會被拒絕。"
 
+_VIDEO_FIELDS_NOTE = (
+    "每筆 Video 常用欄位：number 番號、title 官方原文標題、actors 女優名陣列、date 發行日（YYYY-MM-DD）、maker 片商、cover 封面網址（下載／顯示用它）、preview_cover_url（只有 metatube 來源才有值，其他來源是空字串；取圖用 preview_cover_url || cover）、sample_images、source 該筆資料的主要來源。底線開頭的 _summary、_rating 是正式欄位，不是內部欄位，但不是每筆都有：女優／前綴／關鍵字等列表型搜尋的結果完全沒有這兩個 key，有的也可能是空字串或 null，取用時要容忍缺少。_summary＝來源的簡介（多為日文，metatube 來源截到 500 字）；_rating＝多數來源為 0–5 分（滿分 5），javlibrary 為 0–10 分（未換算）；合併多家來源的結果，_summary／_rating 可能是從 source 以外的來源補上的，不保證評分者就是 source。actors 與 title 不一致是正常的：title 是官方原文、可能還帶舊藝名，actors 是來源給的女優名（例：DASS-092 的 title 含「美谷朱里」、actors 為「美谷朱音」），請以 actors 為準，不要拿其他來源的舊名去「修正」actors。"
+)
+_SEARCH_NOT_FOUND_NOTE = (
+    "查無時 success=false、data 為空。mode=auto 或 mode=exact 不指定 source 時，無法區分「來源真的沒有這片」與「來源暫時連不上」；指定 source 時，若回應帶 access_error（unreachable／blocked），代表那個來源連不上或被拒，不是查無。不要反覆換寫法重試（實測 agent 會試 4–6 種都沒用），請照實回報使用者「查無，可能是來源暫時失效」。auto／exact 模式會自動補正番號大小寫與缺少的連字號（例：sone205 → SONE-205）；空白、底線不會補正（會被當成女優名搜尋）。"
+)
+_BATCH_NOT_FOUND_NOTE = (
+    "查無時 found=false，且無法區分「來源真的沒有這片」與「來源暫時連不上」：不要反覆換寫法重試，請照實回報使用者「查無，可能是來源暫時失效」。results 的 key 是你送出的字串轉大寫（送 sone205 得到 key SONE205，不是 SONE-205），請用同樣方式對回。"
+)
+
 
 _TOOLS: list[dict] = [
     {
@@ -55,7 +65,8 @@ _TOOLS: list[dict] = [
         },
         "output_schema": {
             "success": "boolean",
-            "data": "[Video] — 搜尋結果陣列。discovery=false 時含完整欄位；discovery=true 時只有 number + title",
+            "data": "[Video] — 搜尋結果陣列。discovery=false 時含完整欄位；discovery=true 時只有 number + title。" + _VIDEO_FIELDS_NOTE,
+            "not_found": _SEARCH_NOT_FOUND_NOTE,
             "total": "integer — 結果總數",
             "mode": "string — 實際使用的搜尋模式",
             "discovery": "boolean — 是否為探索模式（僅 discovery=true 時出現）",
@@ -78,7 +89,7 @@ _TOOLS: list[dict] = [
             "required": ["numbers"],
         },
         "output_schema": {
-            "results": "{number: Video} — 以番號為 key 的搜尋結果 map",
+            "results": "{number: Video} — 以番號為 key 的搜尋結果 map；每筆多一個 found 布林，查無的只有 {found: false}。Video 欄位同 search 的 data：" + _VIDEO_FIELDS_NOTE + _BATCH_NOT_FOUND_NOTE,
             "summary": "{total, found, not_found} — 統計摘要",
         },
         "retry_safe": True,
@@ -2475,6 +2486,7 @@ def _build_image_display(curl_auth: str) -> dict:
         ],
         "rules": [
             "禁止直接 curl 遠端圖片 URL — 常會被擋，請改用 /api/proxy-image",
+            f"封面網址含 ? & 等字元時要做 URL 編碼，最穩的寫法是讓 curl 代勞（參數名稱是 url）：curl -G {curl_auth}'<base_url>/api/proxy-image' --data-urlencode 'url=<封面網址>' -o x.jpg",
             "一律透過 /api/proxy-image 代理下載",
             "metatube 來源優先用 preview_* 欄位：preview_* 是同一張圖"
             "經使用者自己的 metatube 伺服器取得的可達副本。空字串代表該格沒有代理，"
@@ -2550,6 +2562,14 @@ async def get_capabilities(request: Request):
             "scope": "lan",
             "auth": network_auth,
             "note": "本地/區網服務，不上公網",
+            "auth_note": (
+                "什麼時候需要 Bearer token：從本機（127.0.0.1／::1）連線一律不需要；"
+                "從區網連線時，只有使用者在設定頁開啟密碼保護才需要（請求標頭帶 Bearer token），沒開密碼就不需要。"
+                "本欄 auth 為 none 代表目前沒開密碼保護；為物件代表已開。已開時，非本機請求帶了認證標頭但無效回 401；"
+                "完全沒帶會回 HTTP 200 的 HTML 偽裝頁（不是 JSON）——看到 200 但內容不是 JSON，就是沒帶 token。"
+                "GET /api/health 永遠不需要 token。"
+                "桌面版沒開伺服器模式時，非本機通常根本連不上（connection refused），不代表服務掛了。"
+            ),
         },
         "agent_instructions": agent_instructions,
         "image_display": _build_image_display(curl_auth),

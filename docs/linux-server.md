@@ -122,6 +122,9 @@ hostname -I
 | `openaver autostart on` ／ `off` | 開／關開機自動啟動。`off` 會一併停止服務，要繼續用請再 `openaver start` |
 | `openaver update [vX.Y.Z]` | 升級（或換成指定版本），見〈升級〉 |
 
+`openaver start` 會等到服務真的能回應（最多約 30 秒）才返回；起不來或逾時會印錯誤並回非 0，所以接著就能直接用，不必再 `sleep`（服務本來就在跑時會直接回 0）。
+想確認服務真的能回應，打唯讀的 `GET /api/health`：回 `{"status":"ok", ...}` 就是好了，就算開了密碼也不需要登入。`openaver status` 只看程式有沒有在跑（在跑回 0、沒跑回 3），不保證已經能回應。
+
 port 固定是 `49152`，**不會**被占用時自動往後找。被別的程式占了的話：
 
 - 沒登記開機自動啟動：`openaver start` 會當場告訴你
