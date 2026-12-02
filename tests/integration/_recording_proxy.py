@@ -21,7 +21,7 @@ HOST_OF = {
     'd2pass': ('1pondo.tv', 'caribbeancom.com', '10musume.com'),
     'heyzo': ('heyzo.com',),
     'fc2': ('fc2.com',),
-    'avsox': ('avsox.click', 'avsox.monster', 'avsox.website'),
+    'avsox': ('avsox.shop',),
 }
 ALL_SOURCES = tuple(HOST_OF)
 
