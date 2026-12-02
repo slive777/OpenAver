@@ -5,6 +5,140 @@
 """
 from __future__ import annotations
 
+import os
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional, Union
+
+from core.atomic_write import atomic_write
+from core.logger import get_logger
+from core.nfo_read import nfo_actor_names
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class AvatarJob:
+    name: str
+    dest_dir: str
+    filename: str
+
+
+def _avatar_exists(dest_dir: str, filename: str) -> bool:
+    try:
+        with os.scandir(dest_dir) as entries:
+            lowered = filename.casefold()
+            for entry in entries:
+                if entry.name.casefold() == lowered:
+                    return True
+    except FileNotFoundError:
+        return False
+    return False
+
+
+def avatar_filename(name: str) -> str:
+    import re
+
+    from core import organizer as _organizer
+
+    cleaned = _organizer.sanitize_filename(name)
+    text = _organizer._strip_windows_trailing(re.sub(r"\s+", "_", cleaned))
+    if not text:
+        return ""
+    return text + ".jpg"
+
+
+def write_avatar_jpg(src_photo: Union[str, Path], dest_dir: str, filename: str) -> bool:
+    if _avatar_exists(dest_dir, filename):
+        return False
+    from PIL import Image, ImageOps
+
+    src = Path(src_photo)
+    data = src.read_bytes() if src.suffix.lower() == ".jpg" else None
+    picture = None if data is not None else Image.open(src)
+    try:
+        created = not Path(dest_dir).exists()
+        dest = Path(dest_dir) / filename
+        try:
+            os.makedirs(dest_dir, exist_ok=True)
+            with atomic_write(dest, suffix='.tmp') as fh:
+                if data is not None:
+                    fh.write(data)
+                else:
+                    frame = ImageOps.exif_transpose(picture)
+                    rgb = frame.convert("RGBA") if frame.mode in ("RGBA", "LA") else frame.convert("RGB")
+                    if rgb.mode == "RGBA":
+                        flat = Image.new("RGB", rgb.size, (255, 255, 255))
+                        flat.paste(rgb, mask=rgb.split()[3])
+                        rgb = flat
+                    rgb.save(fh, "JPEG", quality=90)
+        except Exception:
+            try:
+                target = Path(dest_dir)
+                if created and target.is_dir() and not any(target.iterdir()):
+                    os.rmdir(target)
+            except OSError:
+                pass
+            raise
+        return True
+    finally:
+        if picture is not None:
+            picture.close()
+
+
+def resolve_favorite_photo(name: str) -> Optional[Path]:
+    from core.actress_photo import get_local_photo_path
+    from core.database import ActressRepository, AliasRepository
+
+    candidates = [name, *sorted(AliasRepository().resolve(name) - {name})]
+    for candidate in candidates:
+        if not ActressRepository().exists(candidate):
+            continue
+        photo = get_local_photo_path(candidate)
+        if photo is not None:
+            return photo
+    return None
+
+
+def emit_actor_avatars(nfo_fs_path: str, scraper_cfg) -> list[AvatarJob]:
+    if not avatars_enabled(scraper_cfg):
+        return []
+    parent = Path(nfo_fs_path).parent
+    if not parent.is_dir():
+        return []
+    try:
+        root = ET.parse(nfo_fs_path).getroot()
+    except Exception as e:
+        logger.warning("[actor_avatars] NFO parse failed path=%s err=%s", nfo_fs_path, e)
+        return []
+    dest_dir = str(parent / ".actors")
+    jobs: list[AvatarJob] = []
+    seen: set[str] = set()
+    for name in nfo_actor_names(root):
+        if name in seen:
+            continue
+        seen.add(name)
+        fname = avatar_filename(name)
+        if not fname:
+            continue
+        try:
+            photo = resolve_favorite_photo(name)
+        except Exception as e:
+            logger.warning("[actor_avatars] resolve failed name=%s err=%s", name, e)
+            continue
+        if photo is None:
+            jobs.append(AvatarJob(name=name, dest_dir=dest_dir, filename=fname))
+            continue
+        try:
+            wrote = write_avatar_jpg(str(photo), dest_dir, fname)
+        except Exception as e:
+            logger.warning("[actor_avatars] copy failed name=%s err=%s", name, e)
+            continue
+        if not wrote:
+            continue
+    return jobs
+
 
 def last_folder_layer_has_num(scraper_cfg) -> bool:
     """最後一個有效資料夾層是否含 `{num}`（CD-1 四步）。
