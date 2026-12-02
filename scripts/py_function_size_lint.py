@@ -241,7 +241,7 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "難以追蹤資源釋放順序。",
     ),
     ("core/readonly_assets.py", "_write_movie_assets"): (
-        243,
+        245,
         "109 剛落地的唯讀單片產出主流程，寫入 nfo/cover/poster/fanart 等多個資產，需要維持"
         "同一次 I/O 序列的可推理性（部分失敗時的處置順序）；剛穩定，暫不再拆避免二次擾動。"
         " ── 218→235（v0.14.6 / TASK-126-T4b）：封面與 extrafanart 各接上代理備胎，"
@@ -258,7 +258,8 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "`old_base`／`strm_mappings_getter` 都有），reviewer 讀 diff 時查不到 `user_tags` 的合約"
         "（尤其是 CD-143-5「呼叫端必須在 _upsert_db 之前讀」那條時序要求）。"
         "**零可執行行、零分支、圈複雜度不變**；本閘量的是 AST 的 end_lineno-lineno+1，"
-        "docstring 一併計入，所以補文件也要調基準。",
+        "docstring 一併計入，所以補文件也要調基準。"
+        " 209c-T6：+2 行＝掛點 lazy import＋呼叫，無新分支。",
     ),
     ("build.py", "download_and_install_packages"): (
         204,

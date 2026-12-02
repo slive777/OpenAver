@@ -1606,6 +1606,8 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
         ):
             result['nfo_path'] = nfo_path
+            from core.actor_avatars import on_nfo_written
+            on_nfo_written(nfo_path, config)
 
         result['used_fallbacks'] = used_fallbacks
         result['success'] = True

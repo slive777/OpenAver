@@ -140,6 +140,21 @@ def emit_actor_avatars(nfo_fs_path: str, scraper_cfg) -> list[AvatarJob]:
     return jobs
 
 
+def on_nfo_written(nfo_fs_path: str, scraper_cfg: dict | None = None) -> None:
+    try:
+        if scraper_cfg is None:
+            from core.config import load_config
+            scraper_cfg = load_config()["scraper"]
+        if not avatars_enabled(scraper_cfg):
+            return
+        jobs = emit_actor_avatars(nfo_fs_path, scraper_cfg)
+        if jobs:
+            from core.actor_avatar_queue import submit
+            submit(jobs)
+    except Exception as e:  # hook:swallow
+        logger.warning("[actor_avatars] hook failed path=%s err=%s", nfo_fs_path, e)
+
+
 def last_folder_layer_has_num(scraper_cfg) -> bool:
     """最後一個有效資料夾層是否含 `{num}`（CD-1 四步）。
 
