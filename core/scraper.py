@@ -759,20 +759,28 @@ def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: 
 
         avail_map = metatube_state.routing_availability_map()
         enabled_sids = get_enabled_source_ids(availability_map=avail_map)
+        unreachable: List[str] = []
         for sid in enabled_sids:
             if status_callback:
                 status_callback(sid, 'searching')
             try:
-                res = search_jav_single_source(query, sid)
+                # surface_access_errors=True：讓「連不到／被拒」浮上來與「查無」分流
+                # （分類沿用 access_error_info 的 SourceBlocked／SourceUnreachable）
+                res = search_jav_single_source(query, sid, surface_access_errors=True)
                 if res:
                     res['_mode'] = 'exact'
                     if status_callback:
                         status_callback('done', 'found:1')
                     return [res]
+            except (SourceBlocked, SourceUnreachable) as e:
+                unreachable.append(sid)
+                logger.debug('fast-path %s unreachable: %s', sid, e)
             except Exception as e:
                 logger.debug('fast-path %s miss/error: %s', sid, e)
 
-        # 全部 miss（極冷門番號/打錯字）
+        # 全部 miss（極冷門番號/打錯字）；有來源連不上時讓呼叫端分得出「查無」與「連不上」
+        if unreachable and meta is not None:
+            meta['unreachable_sources'] = unreachable
         if status_callback:
             status_callback('done', 'found:0')
         return []

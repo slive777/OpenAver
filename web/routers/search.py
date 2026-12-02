@@ -335,6 +335,15 @@ def proxy_image(url: str = Query(..., description="圖片 URL")):
     return Response(content=b'', media_type='image/jpeg', status_code=404)
 
 
+def _finalize_search_response(base_response: dict, use_discovery: bool, detected_mode: str, meta: dict) -> dict:
+    """search() 回應的選擇性欄位：discovery 旗標、查無時連不上的來源（清單為空時不帶 key）。"""
+    if use_discovery and detected_mode in ('actress', 'partial', 'prefix'):
+        base_response["discovery"] = True
+    if meta.get("unreachable_sources"):
+        base_response["unreachable_sources"] = list(meta["unreachable_sources"])
+    return base_response
+
+
 @router.get("/search")
 def search(
     q: Optional[str] = Query(None, description="番號、局部番號、或女優名"),
@@ -532,9 +541,7 @@ def search(
         "has_more": False,
         "actress_profile": None
     }
-    if use_discovery and detected_mode in ('actress', 'partial', 'prefix'):
-        base_response["discovery"] = True
-    return base_response
+    return _finalize_search_response(base_response, use_discovery, detected_mode, meta)
 
 
 def _extract_top_makers(results: list) -> list:
@@ -719,14 +726,14 @@ def batch_search(body: BatchSearchRequest) -> dict:
     批量番號搜尋
 
     - **numbers**: 番號列表（必填，最多 50 筆）
-    - **include_covers**: 是否回傳封面 URL（預設 true）
+    - **include_covers**: 是否回傳封面網址（cover、preview_cover_url；預設 true）
 
     回傳：
     ```json
     {
       "results": {
-        "SONE-205": {"found": true, "title": "...", "cover_url": "..."},
-        "FAKE-999": {"found": false}
+        "SONE-205": {"found": true, "title": "...", "cover": "..."},
+        "FAKE-999": {"found": false}  // 若有來源連不上，另帶 "unreachable_sources": ["javdb"]
       },
       "summary": {"total": 2, "found": 1, "not_found": 1}
     }
@@ -746,11 +753,14 @@ def batch_search(body: BatchSearchRequest) -> dict:
 
     def _search_one(num: str):
         try:
-            data = smart_search(num, limit=1)
+            meta: dict = {}
+            data = smart_search(num, limit=1, meta=meta)
             if data:
                 entry = data[0]
                 entry['found'] = True
                 return num, entry
+            if meta.get('unreachable_sources'):
+                return num, {'found': False, 'unreachable_sources': list(meta['unreachable_sources'])}
         except Exception:
             logger.error('batch_search: %s failed', num)
         return num, {'found': False}
@@ -763,7 +773,8 @@ def batch_search(body: BatchSearchRequest) -> dict:
 
     if not body.include_covers:
         for entry in results.values():
-            entry.pop('cover_url', None)
+            entry.pop('cover', None)
+            entry.pop('preview_cover_url', None)
 
     found_count = sum(1 for e in results.values() if e.get('found'))
     return {

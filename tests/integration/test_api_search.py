@@ -782,7 +782,7 @@ class TestBatchSearch:
         """1 found + 1 not found → results + summary 正確"""
         def mock_smart_search(q, limit=1, **kwargs):
             if q == 'SONE-205':
-                return [{'number': 'SONE-205', 'title': 'Found Title', 'cover_url': 'http://example.com/cover.jpg'}]
+                return [{'number': 'SONE-205', 'title': 'Found Title', 'cover': 'http://example.com/cover.jpg'}]
             return []
 
         mocker.patch('web.routers.search.smart_search', side_effect=mock_smart_search)
@@ -803,7 +803,7 @@ class TestBatchSearch:
     def test_batch_search_include_covers_false_removes_cover_url(self, client, mocker):
         """include_covers=false 從結果刪除 cover_url"""
         def mock_smart_search(q, limit=1, **kwargs):
-            return [{'number': q, 'title': 'Title', 'cover_url': 'http://example.com/cover.jpg'}]
+            return [{'number': q, 'title': 'Title', 'cover': 'http://example.com/cover.jpg'}]
 
         mocker.patch('web.routers.search.smart_search', side_effect=mock_smart_search)
 
@@ -813,19 +813,19 @@ class TestBatchSearch:
         })
         assert response.status_code == 200
         data = response.json()
-        assert 'cover_url' not in data['results']['SONE-100']
+        assert 'cover' not in data['results']['SONE-100']
 
     def test_batch_search_include_covers_true_keeps_cover_url(self, client, mocker):
-        """include_covers=true（預設）保留 cover_url"""
+        """include_covers=true（預設）保留 cover"""
         def mock_smart_search(q, limit=1, **kwargs):
-            return [{'number': q, 'title': 'Title', 'cover_url': 'http://example.com/cover.jpg'}]
+            return [{'number': q, 'title': 'Title', 'cover': 'http://example.com/cover.jpg'}]
 
         mocker.patch('web.routers.search.smart_search', side_effect=mock_smart_search)
 
         response = client.post('/api/batch-search', json={'numbers': ['SONE-100']})
         assert response.status_code == 200
         data = response.json()
-        assert 'cover_url' in data['results']['SONE-100']
+        assert 'cover' in data['results']['SONE-100']
 
 
 class TestAutoOrganizeHooks:

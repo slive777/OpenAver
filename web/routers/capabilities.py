@@ -21,10 +21,10 @@ _VIDEO_FIELDS_NOTE = (
     "每筆 Video 常用欄位：number 番號、title 官方原文標題、actors 女優名陣列、date 發行日（YYYY-MM-DD）、maker 片商、cover 封面網址（下載／顯示用它）、preview_cover_url（只有 metatube 來源才有值，其他來源是空字串；取圖用 preview_cover_url || cover）、sample_images、source 該筆資料的主要來源。底線開頭的 _summary、_rating 是正式欄位，不是內部欄位，但不是每筆都有：女優／前綴／關鍵字等列表型搜尋的結果完全沒有這兩個 key，有的也可能是空字串或 null，取用時要容忍缺少。_summary＝來源的簡介（多為日文，metatube 來源截到 500 字）；_rating＝多數來源為 0–5 分（滿分 5），javlibrary 為 0–10 分（未換算）；合併多家來源的結果，_summary／_rating 可能是從 source 以外的來源補上的，不保證評分者就是 source。actors 與 title 不一致是正常的：title 是官方原文、可能還帶舊藝名，actors 是來源給的女優名（例：DASS-092 的 title 含「美谷朱里」、actors 為「美谷朱音」），請以 actors 為準，不要拿其他來源的舊名去「修正」actors。"
 )
 _SEARCH_NOT_FOUND_NOTE = (
-    "查無時 success=false、data 為空。mode=auto 或 mode=exact 不指定 source 時，無法區分「來源真的沒有這片」與「來源暫時連不上」；指定 source 時，若回應帶 access_error（unreachable／blocked），代表那個來源連不上或被拒，不是查無。不要反覆換寫法重試（實測 agent 會試 4–6 種都沒用），請照實回報使用者「查無，可能是來源暫時失效」。auto／exact 模式會自動補正番號大小寫與缺少的連字號（例：sone205 → SONE-205）；空白、底線不會補正（會被當成女優名搜尋）。"
+    "查無時 success=false、data 為空。mode=auto 以番號查詢（走精確比對）查無時，若回應帶 unreachable_sources（來源 id 陣列），代表那些來源連不上或被拒，不能算查無，可以稍後再試。沒有這個欄位只代表沒偵測到連線錯誤，不保證每個來源都確認沒有（其他錯誤不會列入；無碼、女優、前綴等其他搜尋路徑也不會帶這個欄位）。指定 source 時，若回應帶 access_error（unreachable／blocked），代表那個來源連不上或被拒，不是查無。mode=exact 不指定 source 時不帶這兩個欄位，無法區分「真的沒有」與「暫時連不上」。不要反覆換寫法重試（實測 agent 會試 4–6 種都沒用），請照實回報使用者「查無，可能是來源暫時失效」。auto／exact 模式會自動補正番號大小寫與缺少的連字號（例：sone205 → SONE-205）；空白、底線不會補正（會被當成女優名搜尋）。"
 )
 _BATCH_NOT_FOUND_NOTE = (
-    "查無時 found=false，且無法區分「來源真的沒有這片」與「來源暫時連不上」：不要反覆換寫法重試，請照實回報使用者「查無，可能是來源暫時失效」。results 的 key 是你送出的字串轉大寫（送 sone205 得到 key SONE205，不是 SONE-205），請用同樣方式對回。"
+    "查無時 found=false；若該筆帶 unreachable_sources（來源 id 陣列），代表那些來源連不上或被拒，不能算查無，可以稍後再試；沒有這個欄位只代表沒偵測到連線錯誤，不保證每個來源都確認沒有。不要反覆換寫法重試。batch 命中第一家來源就停、不合併多家，所以 _rating 或 _summary 缺的那幾部，可以再用 GET /api/search?q=<番號>&mode=exact 單查補。results 的 key 是你送出的字串轉大寫（送 sone205 得到 key SONE205，不是 SONE-205），請用同樣方式對回。"
 )
 
 
@@ -84,7 +84,7 @@ _TOOLS: list[dict] = [
             "type": "object",
             "properties": {
                 "numbers": {"type": "array", "items": {"type": "string"}, "description": "番號陣列"},
-                "include_covers": {"type": "boolean", "default": True, "description": "是否包含封面 URL"},
+                "include_covers": {"type": "boolean", "default": True, "description": "是否包含封面網址；false 時不回 cover 與 preview_cover_url"},
             },
             "required": ["numbers"],
         },
