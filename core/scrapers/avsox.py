@@ -53,7 +53,7 @@ class AVSOXScraper(BaseScraper):
         return "avsox"
 
     def probe_plan(self, timeout):
-        """測試連線：三個鏡像各打 {domain}/cn（與取 token 同一條），任一通即可。"""
+        """測試連線：`BASE_DOMAINS` 每個網域各打 {domain}/cn（與取 token 同一條），任一通即可。"""
         targets = []
         for domain in self.BASE_DOMAINS:
             def send(domain=domain):

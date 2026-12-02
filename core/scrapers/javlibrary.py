@@ -127,7 +127,7 @@ def javlibrary_score_to_rating(score: Optional[float]) -> Optional[float]:
 
 
 def _video_from_fields(fields: dict, number: str, detail_url: str) -> Video:
-    """步驟 11：欄位映射 → Video（行為與原 `_video_from_detail_html` 逐字相同）。"""
+    """步驟 11：欄位映射 → Video（欄位映射同原 `_video_from_detail_html`，唯 `rating` 經 `javlibrary_score_to_rating` 換成 0–5）。"""
     # length → duration（re.search → int，無值 → None）
     duration: Optional[int] = None
     length_str = fields.get("length")

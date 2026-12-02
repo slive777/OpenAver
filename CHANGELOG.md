@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 已知限制
 
 - 升級前用 JavLibrary 整理過的片，NFO 裡的舊分數（例如 15.8）不會自動修正。要修的話，在該片的燈箱按 ⚙ 進階重刮，並選 JavLibrary 來源。
-- 網路連不上 GitHub 時，收藏女優會抓不到 gfriends 的照片，只能靠其他來源；有設定 Proxy 的話會經由 Proxy 連線。
+- 網路連不上 GitHub 時，收藏女優會抓不到 gfriends 的照片，只能靠其他來源；Proxy 的代理範圍選「所有來源」時，會經由 Proxy 連線。
 
 ## [0.19.9] - 2026-12-01
 
