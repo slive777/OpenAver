@@ -12,6 +12,9 @@ import contextlib
 from unittest.mock import patch
 
 import pytest
+from fastapi.testclient import TestClient
+
+from web.app import app
 
 from tests.integration._recording_proxy import (
     ALL_SOURCES, clear_proxy_env, set_system_proxy, sources_seen,
@@ -261,9 +264,11 @@ def _graphis_photo_host() -> str:
 
 
 def _sink_table():
-    """(sink 名, 驅動函式(tmp_path)->None, 該 sink 一定會連到的 host)。九個進入點。"""
+    """(sink 名, 驅動函式(tmp_path)->None, 該 sink 一定會連到的 host)。十個進入點。"""
     gh = _graphis_photo_host()
     return [
+        ('javdb login', lambda p: TestClient(app).post('/api/settings/javdb/login',
+         json={'username': 'user', 'password': 'fake-password'}), 'jdforrepam.com'),
         ('organizer.download_image',
          lambda p: _drive_organizer(p, 'https://img-org.test/a.jpg'), 'img-org.test'),
         ('wishlist_cover_cache.download_and_save',
@@ -294,8 +299,8 @@ _SINK_IDS = [s[0] for s in _sink_table()]
 
 @pytest.mark.parametrize('scope', ['all'])
 @pytest.mark.parametrize('idx', range(len(_SINK_IDS)), ids=_SINK_IDS)
-def test_every_sink_follows_scope(recorders, photo_dir, idx, scope):
-    """九個非 scraper 進入點：all → 只走 POL；dmm／Proxy 欄空白 → 只走系統代理。"""
+def test_every_sink_follows_scope(recorders, photo_dir, idx, scope, isolate_secret_store):
+    """十個非 scraper 進入點：all → 只走 POL；dmm／Proxy 欄空白 → 只走系統代理。"""
     _, drive, host = _sink_table()[idx]
     write_search_config(
         proxy_url='' if scope == 'blank' else recorders.pol,
