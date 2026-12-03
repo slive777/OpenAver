@@ -613,13 +613,19 @@
     },
     "switch_mode_confirm": {
       "title": "切換媒體伺服器模式",
-      "body": "切換到「{mode}」會移除目前 {count} 個唯讀來源與它們產生的媒體卡（你輸出夾裡的檔案不會被刪），之後重新加入即可在新模式下重建。其他已開啟的分頁請重新整理後再操作。",
+      "body": "切換至 {mode} 將移除 {count} 個唯讀資料夾的片卡，影片與旁檔不會變動。",
       "cancel": "取消",
       "confirm": "確認切換並移除",
       "failed": "切換模式失敗，請稍後再試。",
       "generate_in_progress": "更新片庫進行中，請等更新完成後再切換模式。",
       "mode_off": "預設模式",
-      "mode_media": "Emby·Jellyfin·Kodi 模式"
+      "mode_media": "Emby·Jellyfin·Kodi 模式",
+      "body_output_removed": "目前為 OpenAver 模式，這些資料夾的輸出檔也會刪除。",
+      "stale_scope": "清單或模式已變更，請重新確認",
+      "busy": "正在處理其他設定，請稍後再試",
+      "kept_shared_by_other_source": "{folder} 的輸出夾被其他資料夾使用，已保留",
+      "kept_is_link_or_outside": "{folder} 的輸出夾已保留（位置不在 OpenAver 內部）",
+      "kept_incomplete": "{folder} 的輸出夾沒有清乾淨"
     },
     "section": {
       "search": "搜尋與刮削",
@@ -1392,6 +1398,26 @@
       "image_check": "圖片檢查進行中，離開將會中斷！",
       "folder_dirty": "您有未儲存的資料夾變更",
       "confirm": "{message}確定要離開嗎？"
+    },
+    "forget_confirm_modal": {
+      "remove_title": "忘記資料夾",
+      "readonly_off_title": "取消唯讀",
+      "remove_body": "移除後，這個資料夾在 OpenAver 裡的片卡（含精選、手動焦點、標籤）會刪除；影片和影片旁的檔案不會動。",
+      "readonly_off_body": "取消唯讀後，這個資料夾在 OpenAver 裡的片卡（含精選、手動焦點、標籤）會刪除，之後當成新的一般資料夾重新整理；影片和影片旁的檔案不會動。",
+      "readonly_on_body": "設為唯讀後，這個資料夾在 OpenAver 裡的片卡（含精選、手動焦點、標籤）會刪除，之後當成新的唯讀資料夾重新整理；影片和影片旁的檔案不會動。",
+      "confirm": "確認",
+      "body_output_removed": "OpenAver 替它產的輸出檔也會刪除。"
+    },
+    "forget_toast": {
+      "done_remove": "已忘記資料夾，移除 {count} 張片卡",
+      "done_toggle": "已變更唯讀設定，移除 {count} 張片卡",
+      "kept_shared_by_other_source": "{folder} 的輸出夾被其他資料夾使用，已保留",
+      "kept_is_link_or_outside": "{folder} 的輸出夾已保留（位置不在 OpenAver 內部）",
+      "kept_incomplete": "{folder} 的輸出夾沒有清乾淨",
+      "stale_scope": "清單或模式已變更，請重新確認",
+      "generate_in_progress": "正在產生，請等完成後再試",
+      "busy": "正在處理其他設定，請稍後再試",
+      "failed": "操作失敗，請稍後再試"
     }
   },
   "scraper": {

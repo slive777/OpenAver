@@ -4325,10 +4325,10 @@ const RULES = [
   { file: 'web/templates/scanner.html', kind: 'required-string', pattern: ':checked="dir.readonly"', note: '[TestReadonlyConfirmGuard] test_scanner_html_checkbox_intercepted — 單向綁定，避免勾選閃爍' },
   { file: 'web/templates/scanner.html', kind: 'required-string', pattern: '@click.prevent="onReadonlyToggleClick(idx', note: '[TestReadonlyConfirmGuard] test_scanner_html_checkbox_intercepted — checkbox click 攔截（開放子字串，忠實照抄 pytest 原字面，故意不含收尾括號）' },
   { file: 'web/templates/scanner.html', kind: 'forbidden-string', pattern: 'x-model="dir.readonly"', note: '[TestReadonlyConfirmGuard] test_scanner_html_checkbox_intercepted — 不可殘留舊雙向綁定（CD-96d-7 負守衛）' },
-  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: "'modal-open': readonlyConfirmModalOpen", note: '[TestReadonlyConfirmGuard] test_scanner_html_has_confirm_modal' },
-  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: '@click="readonlyConfirmAccept()"', note: '[TestReadonlyConfirmGuard] test_scanner_html_has_confirm_modal' },
-  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: '@click="readonlyConfirmCancel()"', note: '[TestReadonlyConfirmGuard] test_scanner_html_has_confirm_modal' },
-  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: 'readonlyConfirmModalOpen && readonlyConfirmCancel()', note: '[TestReadonlyConfirmGuard] test_scanner_html_esc_chain_includes_readonly_confirm' },
+  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: "'modal-open': forgetConfirmModalOpen", note: '[TestReadonlyConfirmGuard] test_scanner_html_has_confirm_modal' },
+  { file: 'web/templates/scanner.html', kind: 'required-string', id: '211-T2-accept', pattern: '@click="forgetConfirmAccept()"', note: '[lint-guard:211-T2-accept] 確認鈕失效會阻止忘記資料夾' },
+  { file: 'web/templates/scanner.html', kind: 'required-string', pattern: '@click="forgetConfirmCancel()"', note: '[TestReadonlyConfirmGuard] test_scanner_html_has_confirm_modal' },
+  { file: 'web/templates/scanner.html', kind: 'required-string', id: '211-T2-esc', pattern: 'forgetConfirmModalOpen && forgetConfirmCancel()', note: '[lint-guard:211-T2-esc] Esc 無法關閉確認框' },
   ...[
     'scanner.readonly_confirm_modal.title',
     'scanner.readonly_confirm_modal.cancel',
@@ -4347,15 +4347,26 @@ const RULES = [
     note: '[TestReadonlyConfirmGuard] test_state_scan_js_new_folders_readonly_false — addFolderPath/addManualPath 各自 push readonly: false（現況恰 2 次，L455/L480，高風險貼齊門檻列）',
   },
   ...[
-    'readonlyConfirmModalOpen',
-    'readonlyConfirmTargetIdx',
+    'forgetConfirmModalOpen',
+    'forgetConfirmTargetPath',
     'onReadonlyToggleClick',
-    'readonlyConfirmCancel',
-    'readonlyConfirmAccept',
+    'forgetConfirmCancel',
+    'forgetConfirmAccept',
   ].map((name) => ({
     file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: name,
     note: '[TestReadonlyConfirmGuard] test_state_scan_js_has_confirm_state_and_methods — for-loop 5 項',
   })),
+
+  { id: '211-T2-open', file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: "this.openForgetConfirm('remove', idx);", note: '[lint-guard:211-T2-open] 使用者無法開啟確認框' },
+  { id: '211-T2-body', file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: 'buildForgetBody(', note: '[lint-guard:211-T2-body] 請求缺少快照會被拒絕' },
+  { id: '211-T2-apply', file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: 'applyForgetToList(', note: '[lint-guard:211-T2-apply] 成功後清單不會更新' },
+  { id: '211-T2-import', file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: "from './forget-folder-logic.js'", note: '[lint-guard:211-T2-import] 確認功能無法載入' },
+  { id: '211-T2-switch-expect', file: 'web/static/js/pages/settings/state-config.js', kind: 'required-string', pattern: 'body: JSON.stringify(buildSwitchBody(val, snapshot))', note: '[lint-guard:211-T2-switch-expect] 切換請求缺少快照會被拒絕' },
+  { id: '211-T2-folders', file: 'web/templates/settings.html', kind: 'required-string', pattern: 'pendingOfflineDirs', note: '[lint-guard:211-T2-folders] 使用者看不到將移除的資料夾' },
+  { id: '211-T2-old-body', file: 'web/static/js/pages/settings/state-config.js', kind: 'forbidden-string', pattern: 'JSON.stringify({ external_manager: val })', note: '[lint-guard:211-T2-old-body] 舊請求缺少快照會被拒絕' },
+  { id: '211-T2-old-copy', file: 'locales/zh_TW.json', kind: 'forbidden-string', pattern: '你輸出夾裡的檔案不會被刪', note: '[lint-guard:211-T2-old-copy] 錯誤文案會誤導使用者' },
+  { id: '211-T2-old-html', file: 'web/templates/scanner.html', kind: 'forbidden-string', pattern: 'readonlyConfirm', note: '[lint-guard:211-T2-old-html] 舊綁定無法開啟確認框' },
+  { id: '211-T2-old-state', file: 'web/static/js/pages/scanner/state-scan.js', kind: 'forbidden-string', pattern: 'readonlyConfirm', note: '[lint-guard:211-T2-old-state] 舊狀態無法控制確認框' },
 
   // ---- [TestOutputPathVisibilityGuard] scanner.html .folder-item-output x-show 白名單顯隱
   // （pure-96d，scope 綁定 x-show 屬性值本身（非整個 tag），CD-96d-7 負守衛：本卡最高風險列，

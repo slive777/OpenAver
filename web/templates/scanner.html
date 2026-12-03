@@ -19,7 +19,8 @@
      @drop.document.prevent="handleDrop($event)"
      @copy-fail-dump.window="$event.preventDefault(); openCopyFailModal($event.detail.text)"
      @media-probe-finished.window="checkMissing()"
-     @keydown.escape.window="dirtyCheckModalOpen && dirtyCheckCancel(); missingConfirmModalOpen && cancelLargeMissingEnrich(); deleteAliasGroupModalOpen && cancelDeleteAliasGroupModal(); deleteTagAliasGroupModalOpen && cancelDeleteTagAliasGroupModal(); copyFailModalOpen && closeCopyFailModal(); readonlyConfirmModalOpen && readonlyConfirmCancel();">
+     @keydown.escape.window="dirtyCheckModalOpen && dirtyCheckCancel(); missingConfirmModalOpen && cancelLargeMissingEnrich(); deleteAliasGroupModalOpen && cancelDeleteAliasGroupModal(); deleteTagAliasGroupModalOpen && cancelDeleteTagAliasGroupModal(); copyFailModalOpen && closeCopyFailModal();
+     forgetConfirmModalOpen && forgetConfirmCancel();">
     <!-- Drag Overlay (must be inside x-data scope) -->
     <div class="drag-overlay" id="dragOverlay" :class="{ active: showDragOverlay }">
         <div class="drag-overlay-content">
@@ -855,33 +856,38 @@
 
     <!-- TASK-90b-T1: Readonly Confirm Modal -->
     <dialog class="modal fluent-modal"
-            :class="{ 'modal-open': readonlyConfirmModalOpen }"
-            @click.self="readonlyConfirmCancel()">
+            :class="{ 'modal-open': forgetConfirmModalOpen }"
+            @click.self="forgetConfirmCancel()">
         <div class="modal-box fluent-modal-box">
             <h3 class="fluent-modal-title">
-                <i class="bi bi-exclamation-triangle"></i> {{ t('scanner.readonly_confirm_modal.title') }}
+                <i class="bi bi-exclamation-triangle"></i> <span x-show="forgetConfirmKind === 'readonly_on'">{{ t('scanner.readonly_confirm_modal.title') }}</span><span x-show="forgetConfirmKind !== 'readonly_on'" x-text="window.t(forgetConfirmKind === 'remove' ? 'scanner.forget_confirm_modal.remove_title' : 'scanner.forget_confirm_modal.readonly_off_title')"></span>
             </h3>
-            <p class="fluent-modal-body">
+            <p class="fluent-modal-body" x-show="forgetConfirmKind === 'readonly_on'">
+                {{ t('scanner.forget_confirm_modal.readonly_on_body') }}
+            </p>
+            <p class="fluent-modal-body" x-show="forgetConfirmKind === 'readonly_on'">
                 {{ t('scanner.readonly_confirm_modal.intro') }}
             </p>
             <p class="fluent-modal-body"
-               x-show="['jellyfin', 'emby', 'kodi'].includes(config?.scraper?.external_manager)">
+               x-show="forgetConfirmKind === 'readonly_on' && ['jellyfin', 'emby', 'kodi'].includes(forgetConfirmSnapshot?.mode)">
                 {{ t('scanner.readonly_confirm_modal.output_hint_media_server') }}
             </p>
             <p class="fluent-modal-body"
-               x-show="!['jellyfin', 'emby', 'kodi'].includes(config?.scraper?.external_manager)">
+               x-show="forgetConfirmKind === 'readonly_on' && !['jellyfin', 'emby', 'kodi'].includes(forgetConfirmSnapshot?.mode)">
                 {{ t('scanner.readonly_confirm_modal.output_hint_offline') }}
             </p>
             <p class="fluent-modal-body"
-               x-show="!['jellyfin', 'emby', 'kodi'].includes(config?.scraper?.external_manager)">
+               x-show="forgetConfirmKind === 'readonly_on' && !['jellyfin', 'emby', 'kodi'].includes(forgetConfirmSnapshot?.mode)">
                 {{ t('scanner.readonly_confirm_modal.nas_hint') }}
             </p>
+            <p class="fluent-modal-body" x-show="forgetConfirmKind !== 'readonly_on'" x-text="window.t(forgetConfirmKind === 'remove' ? 'scanner.forget_confirm_modal.remove_body' : 'scanner.forget_confirm_modal.readonly_off_body')"></p>
+            <p class="fluent-modal-body" x-show="forgetConfirmKind !== 'readonly_on' && forgetConfirmSnapshot?.mode === 'off' && forgetConfirmSnapshot?.directories.some(dir => dir.path === forgetConfirmTargetPath && dir.readonly)" x-text="window.t('scanner.forget_confirm_modal.body_output_removed')"></p>
             <div class="modal-action fluent-modal-actions">
-                <button type="button" class="btn btn-ghost" @click="readonlyConfirmCancel()">
+                <button type="button" class="btn btn-ghost" @click="forgetConfirmCancel()">
                     {{ t('scanner.readonly_confirm_modal.cancel') }}
                 </button>
-                <button type="button" class="btn btn-primary" @click="readonlyConfirmAccept()">
-                    {{ t('scanner.readonly_confirm_modal.confirm') }}
+                <button type="button" class="btn btn-primary" @click="forgetConfirmAccept()">
+                    <span x-show="forgetConfirmKind === 'readonly_on'">{{ t('scanner.readonly_confirm_modal.confirm') }}</span><span x-show="forgetConfirmKind !== 'readonly_on'">{{ t('scanner.forget_confirm_modal.confirm') }}</span>
                 </button>
             </div>
         </div>
