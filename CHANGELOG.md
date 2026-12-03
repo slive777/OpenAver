@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 升級前用 JavLibrary 整理過的片，NFO 裡的舊分數（例如 15.8）不會自動修正。要修的話，在該片的燈箱按 ⚙ 進階重刮，並選 JavLibrary 來源。
 - 網路連不上 GitHub 時，收藏女優會抓不到 gfriends 的照片，只能靠其他來源；Proxy 的代理範圍選「所有來源」時，會經由 Proxy 連線。
-- javdb 登入被登出或被站方拒絕時，設定頁 javdb 旁的點會變琥珀色，該次查詢改走網頁版：封面會帶浮水印，javdb 網頁版要求登入時也可能查不到；重新登入即可恢復。
+- javdb 登入被登出或被站方拒絕時，設定頁 javdb 旁的點會變琥珀色。這時番號查詢改走網頁版（封面會帶浮水印，javdb 網頁版要求登入時也可能查不到），女優、片商的模糊搜尋則拿不到 javdb 的結果。可以試著重新登入；帳號被站方停用時，重新登入也不會成功。
 
 ## [0.19.9] - 2026-12-01
 
