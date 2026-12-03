@@ -82,5 +82,5 @@ def _mark_locked(state: str, sent_token: str) -> None:
         return
     try:
         secret_store.apply_changes({_STATE_KEY: state}, [])
-    except secret_store.SecretStoreError as exc:
+    except Exception as exc:  # 狀態寫入失敗一律吞掉（含 sqlite3 例外），不影響本次查詢
         logger.warning("javdb_auth state write failed type=%s", type(exc).__name__)
