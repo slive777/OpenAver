@@ -328,6 +328,19 @@
                                 <span class="source-pill-mt-badge"
                                       x-show="s.type === 'metatube'"
                                       aria-hidden="true">m</span>
+                                <template x-if="s.id === 'javdb'">
+                                    <span x-data="javdbLogin">
+                                        <button type="button" class="source-pill-jdblogin"
+                                                :data-state="jlDescription().state" :title="jlLabel()" :aria-label="jlLabel()"
+                                                @mousedown.prevent
+                                                @click.stop="jlToggle()"
+                                                @keydown.enter.stop
+                                                @keydown.space.stop>
+                                            <i class="bi" :class="jlDescription().icon" aria-hidden="true"></i>
+                                        </button>
+                                        {% include 'partials/javdb_login_dialog.html' %}
+                                    </span>
+                                </template>
                                 {# 163b-T4b：測試連線狀態點。放在膠囊內，點擊與鍵盤事件都要擋住冒泡，
                                    否則會翻轉這顆膠囊的開關；有結果且為四態之一才顯示；按下時取消預設動作，避免從點發起膠囊的原生拖曳。 #}
                                 <button
