@@ -307,3 +307,30 @@ def test_repeated_readonly_change_refuses_without_side_effects(env, readonly, ac
     assert env.repo.count() == count
     assert lib.is_dir()
     assert env.snapshot() == before
+
+
+def test_repeated_mode_refuses_without_side_effects(env):
+    from core.folder_forget import switch_mode
+    from core.readonly_paths import resolve_output_root
+
+    source = {'path': str(env.root / 'media'), 'readonly': True}
+    lib = Path(resolve_output_root(iter_gallery_sources({'directories': [source]})[0],
+                                   {'scraper': {'external_manager': 'off'}}))
+    env.write([source])
+    env.add(Path(source['path']) / 'a.mp4')
+    lib.mkdir(parents=True)
+    (lib / 'keep').write_text('keep')
+    assert switch_mode('jellyfin', env.expect(), repo=env.repo)['success']
+    assert env.repo.count() == 0
+    assert not lib.exists()
+
+    env.write([source])
+    env.add(Path(source['path']) / 'a.mp4')
+    lib.mkdir(parents=True)
+    (lib / 'keep').write_text('keep')
+    before, count = env.snapshot(), env.repo.count()
+    result = switch_mode('off', env.expect(), repo=env.repo)
+    assert result['reason'] == 'stale_scope'
+    assert env.repo.count() == count
+    assert lib.is_dir()
+    assert env.snapshot() == before

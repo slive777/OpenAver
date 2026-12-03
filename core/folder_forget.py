@@ -260,6 +260,8 @@ def switch_mode(new_mode, expect, repo=None):
     stale = _check_scope(expect, compute_sources_hash(sources, mappings, mode))
     if stale:
         return stale
+    if mode == new_mode:
+        return _stale_scope()
     entries = _entries(sources, mappings)
     readonly = [s for s in sources if s.readonly is True]
     repo = _repo(repo)
