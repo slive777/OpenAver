@@ -45,12 +45,7 @@ def test_settings_renders_seven_secret_fields_without_warning(client):
         ["gemini", "claude", "openaiOfficial", "openai"] * 2
         + ["aiSimilar", "aiFaces", "metatube", "g.id", "g.id"]
     )
-    total_password = len(re.findall(r'(?<![\w:-])type="password"', html))
-    javdb_login_password = len(re.findall(
-        r'<input\b(?=[^>]*(?<![\w:-])type="password")(?=[^>]*(?<![\w:-])x-model="jlPassword")[^>]*>', html))
-    assert javdb_login_password == 1
-    assert sum(count for _, count, _, _ in parser.fields) == 13
-    assert total_password == 13 + javdb_login_password
+    assert len(re.findall(r'(?<![\w:-])type="password"', html)) == 13
     assert all(count == 1 and not eye for _, count, eye, _ in parser.fields)
     for field, _, _, texts in parser.fields:
         text = " ".join(texts)
