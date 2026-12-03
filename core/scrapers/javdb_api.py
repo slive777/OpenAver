@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 import uuid
 from typing import Any, NamedTuple, Optional
@@ -75,6 +76,10 @@ def sign(ts: int | None = None) -> str:
 def _success_truthy(value: Any) -> bool:
     """寬鬆判斷信封 success 為真（實測常見 int 1；也可能是 true / \"1\"）。"""
     return bool(value) and value not in (0, "0", "false", "False")
+
+
+def _safe_action(value: Any) -> str:
+    return value if isinstance(value, str) and len(value) <= 64 and re.fullmatch(r"[A-Za-z0-9_.-]+", value) else "-"
 
 
 _TOKEN_UNSET = object()
@@ -229,6 +234,7 @@ def api_login(username: str, password: str, proxies: Optional[dict] = None) -> L
             last_error = SourceUnreachable("javdb login unavailable")
             continue
         if resp.status_code in (403, 429, 503):
+            logger.warning("javdb login failed reason=blocked action=-")
             last_error = SourceBlocked("javdb login blocked")
             continue
         if resp.status_code != 200:
@@ -243,7 +249,7 @@ def api_login(username: str, password: str, proxies: Optional[dict] = None) -> L
             last_error = SourceUnreachable("javdb login unavailable")
             continue
         if not _success_truthy(envelope.get("success")):
-            logger.warning("javdb login failed reason=rejected action=-")
+            logger.warning("javdb login failed reason=rejected action=%s", _safe_action(envelope.get("action")))
             raise JavdbLoginFailed("javdb login failed") from None
         result = envelope.get("data")
         token = result.get("token") if isinstance(result, dict) else None
