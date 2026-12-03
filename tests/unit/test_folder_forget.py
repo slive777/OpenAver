@@ -284,3 +284,26 @@ def test_delete_by_paths_crosses_batch(env):
     env.repo.upsert_batch([Video(path=path) for path in paths])
     assert env.repo.delete_by_paths(paths) == 501
     assert env.repo.count() == 0
+
+
+@pytest.mark.parametrize('readonly,action', [(True, 'readonly_on'), (False, 'readonly_off')])
+def test_repeated_readonly_change_refuses_without_side_effects(env, readonly, action):
+    from core.folder_forget import forget_source
+    from core.readonly_paths import resolve_output_root
+
+    source = {'path': str(env.root / 'media'), 'readonly': not readonly}
+    env.write([source])
+    env.add(Path(source['path']) / 'a.mp4')
+    assert forget_source(source['path'], action, env.expect(), repo=env.repo)['success']
+    env.add(Path(source['path']) / 'a.mp4')
+    source['readonly'] = readonly
+    lib = Path(resolve_output_root(iter_gallery_sources({'directories': [source]})[0],
+                                   {'scraper': {'external_manager': 'off'}}))
+    lib.mkdir(parents=True, exist_ok=True)
+    (lib / 'keep').write_text('keep')
+    before, count = env.snapshot(), env.repo.count()
+    result = forget_source(source['path'], action, env.expect(), repo=env.repo)
+    assert result['reason'] == 'stale_scope'
+    assert env.repo.count() == count
+    assert lib.is_dir()
+    assert env.snapshot() == before

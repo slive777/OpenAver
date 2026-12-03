@@ -94,3 +94,47 @@ def test_failed_write_does_not_stamp_and_retry_converges(client, setup_env, monk
     assert client.post('/api/enrich-single', json=payload).json()['success']
     assert repo.get_by_path(uri).scrape_attempted_at > 0
     assert uri not in {item['file_path'] for item in client.get('/api/gallery/missing-check').json()['data']['items']}
+
+
+def test_readonly_existing_nfo_cannot_be_replaced(client, setup_env):
+    if os.name == 'nt' or (hasattr(os, 'geteuid') and os.geteuid() == 0):
+        pytest.skip('POSIX permissions require a non-root process')
+    _, video, _ = setup_env
+    target = video.with_suffix('.nfo')
+    target.write_bytes(b'old nfo')
+    target.chmod(0o644)
+    assert client.post('/api/enrich-single', json=request(video)).json()['success']
+    assert target.read_bytes() != b'old nfo'
+    target.write_bytes(b'old nfo')
+    target.chmod(0o444)
+    try:
+        result = client.post('/api/enrich-single', json=request(video)).json()
+        assert not result['success']
+        assert '無法寫入：權限不足' in result['error']
+        assert target.read_bytes() == b'old nfo'
+        assert target.stat().st_mode & 0o777 == 0o444
+        assert not list(target.parent.glob('*.tmp'))
+    finally:
+        target.chmod(0o644)
+
+
+def test_both_write_failures_do_not_update_metadata(client, setup_env, monkeypatch):
+    db, video, uri = setup_env
+    repo = VideoRepository(db)
+    before = repo.get_by_path(uri)
+    original = os.replace
+    def fail_both(src, dst, *args, **kwargs):
+        if Path(dst) in (video.with_suffix('.nfo'), video.with_suffix('.jpg')):
+            raise OSError(errno.ENOSPC, 'injected')
+        return original(src, dst, *args, **kwargs)
+    monkeypatch.setattr(os, 'replace', fail_both)
+    payload = request(video, metadata={'title': 'New title', 'source': 'javbus',
+                                      'cover': 'https://example.com/cover.jpg', 'tags': ['new tag']})
+    result = client.post('/api/enrich-single', json=payload).json()
+    assert not result['success']
+    after = repo.get_by_path(uri)
+    assert (after.title, after.tags, after.maker, after.scrape_attempted_at) == (
+        before.title, before.tags, before.maker, before.scrape_attempted_at)
+    monkeypatch.setattr(os, 'replace', original)
+    assert client.post('/api/enrich-single', json=payload).json()['success']
+    assert repo.get_by_path(uri).title != before.title

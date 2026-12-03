@@ -65,6 +65,8 @@ def _landing_perm(dest: Path):
 def artifact_write(dest, kind: str, *, mode: str, encoding=None):
     dest = Path(dest)
     try:
+        if os.name != "nt" and dest.exists() and not os.access(dest, os.W_OK):
+            raise PermissionError()
         perm = _landing_perm(dest)
         with atomic_write(dest, mode=mode, encoding=encoding) as fh:
             if perm is not None:

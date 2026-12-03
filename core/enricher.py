@@ -132,6 +132,12 @@ def _sync_tags_to_db(repo, path_uri: str, tags: list, number: str) -> None:
         logger.warning("tags 同步失敗 (%s): %s", number, e)
 
 
+def _sync_after_writes(repo, path_uri, meta, number, fs_path, fs_path_for_db, write_failures, nfo_written, cover_written):
+    if not write_failures or nfo_written or cover_written:
+        _sync_tags_to_db(repo, path_uri, meta.get('tags', []), number)
+    _sync_nfo_mtime(repo, fs_path, fs_path_for_db, number)
+
+
 def _pick_row_for_path(videos: list, path_uri: str) -> Video:
     """同番號可能有多列（cd1/cd2、-4k/-uc 變體；見 config 的 suffix_keywords 預設值），
     優先挑路徑與當前檔案相符的那一列，挑不到才退回第一列。
@@ -804,7 +810,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
 
     # DB upsert 在寫檔後執行，才能知道本地封面路徑
     # db_to_sidecar 不打 scraper 也不更新 DB（metadata 不變）
-    if mode in ("refresh_full", "fill_missing") and source_used not in ("db", "nfo", ""):
+    if (not _write_failures or nfo_written or cover_written) and mode in ("refresh_full", "fill_missing") and source_used not in ("db", "nfo", ""):
         local_cover = resolve_cover_target(str(Path(fs_path).with_suffix("")), external_manager) if cover_written else ""
         nfo_mtime, has_plot = _nfo_mtime_and_plot_flag(fs_path, number)
         # wrapper callsite decision point; helper itself: enforced at callsites
@@ -826,9 +832,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
                 repo, path_uri, number, meta.get("maker"), local_cover, path_mappings
             )
 
-    _sync_tags_to_db(repo, path_uri, meta.get('tags', []), number)
-
-    _sync_nfo_mtime(repo, fs_path, fs_path_for_db, number)
+    _sync_after_writes(repo, path_uri, meta, number, fs_path, fs_path_for_db, _write_failures, nfo_written, cover_written)
     if first_ingested and nfo_written:
         first_ingest.on_done(path_uri)
 

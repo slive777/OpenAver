@@ -42,9 +42,13 @@ def normalize_dir_uri(uri):
     return stripped
 
 
+def _stale_scope():
+    return {"success": False, "reason": "stale_scope", "error": "清單或模式已變更，請重新確認"}
+
+
 def _check_scope(expect, current_hash):
     if expect.get("sources_hash") != current_hash:
-        return {"success": False, "reason": "stale_scope", "error": "清單或模式已變更，請重新確認"}
+        return _stale_scope()
     return None
 
 
@@ -213,6 +217,8 @@ def forget_source(path, action, expect, repo=None):
     target = next((e for e in entries if e.source is target_source), None)
     if target is None:
         return {"success": False, "error": "資料夾路徑無效"}
+    if (action == "readonly_on" and target.readonly) or (action == "readonly_off" and not target.readonly):
+        return _stale_scope()
     repo = _repo(repo)
     cards = repo.list_paths_and_output_dirs()
     victims = _owned_cards(target, entries, [p for p, _ in cards])
