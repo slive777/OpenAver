@@ -2085,6 +2085,8 @@
                    mode: window.t(pendingExternalManager === 'off' ? 'settings.switch_mode_confirm.mode_off' : 'settings.switch_mode_confirm.mode_media'),
                    count: pendingOfflineCount
                })"></p>
+            <ul><template x-for="folder in pendingOfflineDirs" :key="folder"><li x-text="folder"></li></template></ul>
+            <p class="fluent-modal-body" x-show="pendingFromMode === 'off'" x-text="window.t('settings.switch_mode_confirm.body_output_removed')"></p>
             <div class="modal-action fluent-modal-actions">
                 <button type="button" class="btn btn-ghost" @click="cancelSwitchMode()"
                         x-text="window.t('settings.switch_mode_confirm.cancel')"></button>

@@ -1,3 +1,4 @@
+import { buildSnapshot, buildForgetBody, interpretForgetResponse, applyForgetToList, mergeServerDirectories } from './forget-folder-logic.js';
 import { copyText } from '@/shared/clipboard.js';
 import { copyItemList } from '@/shared/drilldown-copy.js';
 import { strmMappingVisible } from '@/shared/strm-mapping-visible.js';
@@ -25,8 +26,11 @@ export function stateScan() {
         dirtyCheckModalOpen: false,
 
         // ===== TASK-90b-T1: Readonly Confirm Modal =====
-        readonlyConfirmModalOpen: false,
-        readonlyConfirmTargetIdx: null,
+        forgetConfirmModalOpen: false,
+        forgetConfirmKind: null,
+        forgetConfirmTargetPath: null,
+        forgetConfirmSnapshot: null,
+        forgetConfirmBusy: false,
 
         // ===== Drag-drop State =====
         showDragOverlay: false,
@@ -540,8 +544,7 @@ export function stateScan() {
         },
 
         removeDirectory(idx) {
-            this.directories.splice(idx, 1);
-            this.configDirty = true;
+            this.openForgetConfirm('remove', idx);
         },
 
         // ===== Drag-drop Methods =====
@@ -571,35 +574,76 @@ export function stateScan() {
             this.openBrowseDir('scanner', (path) => { this.addFolderPath(path); });
         },
 
-        // ===== TASK-90b-T1: Readonly Confirm Modal Actions =====
         onReadonlyToggleClick(idx) {
             const dir = this.directories[idx];
-            if (!dir) return;
-            if (dir.readonly) {
-                // 勾→未勾：不攔截，直接生效（Non-Goal 明定不加確認）
-                dir.readonly = false;
-                this.configDirty = true;
-            } else {
-                // 未勾→勾：不立即改 dir.readonly，開 modal
-                this.readonlyConfirmTargetIdx = idx;
-                this.readonlyConfirmModalOpen = true;
+            if (dir) this.openForgetConfirm(dir.readonly ? 'readonly_off' : 'readonly_on', idx);
+        },
+        async openForgetConfirm(kind, idx) {
+            const path = this.directories[idx]?.path;
+            if (!path || this.forgetConfirmBusy) return;
+            try {
+                const response = await fetch('/api/config');
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error('config');
+                this.forgetConfirmSnapshot = buildSnapshot(result.data);
+                this.forgetConfirmTargetPath = path;
+                this.forgetConfirmKind = kind;
+                this.forgetConfirmModalOpen = true;
+            } catch (e) {
+                console.error('forget snapshot failed', e);
+                this.showToast(window.t('scanner.forget_toast.failed'), 'error');
             }
         },
-
-        readonlyConfirmAccept() {
-            if (this.readonlyConfirmTargetIdx == null || !this.directories[this.readonlyConfirmTargetIdx]) {
-                this.readonlyConfirmModalOpen = false;
-                return;
+        async forgetConfirmAccept() {
+            if (this.forgetConfirmBusy || !this.forgetConfirmSnapshot) return;
+            this.forgetConfirmBusy = true;
+            const path = this.forgetConfirmTargetPath;
+            const action = this.forgetConfirmKind;
+            const snapshot = this.forgetConfirmSnapshot;
+            try {
+                const response = await fetch('/api/gallery/forget-source', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(buildForgetBody(path, action, snapshot))
+                });
+                const result = await response.json();
+                const interpreted = interpretForgetResponse(result, { path, action });
+                for (const toast of interpreted.toasts) this.showToast(window.t(toast.key, toast.params), toast.type);
+                if (interpreted.outcome === 'stale_scope') {
+                    const refreshed = await fetch('/api/config');
+                    const data = await refreshed.json();
+                    if (!refreshed.ok || !data.success) throw new Error('config');
+                    const merged = mergeServerDirectories(this.directories, this.folderSnapshot, data.data.gallery?.directories || []);
+                    this.directories = merged.directories;
+                    this.folderSnapshot = merged.snapshotStr;
+                    this.config = data.data;
+                    this._closeForgetConfirm();
+                } else if (interpreted.outcome === 'ok') {
+                    const updated = applyForgetToList(this.directories, this.folderSnapshot, { path, action, forgotten: interpreted.forgotten, serverDirectories: result.directories });
+                    this.directories = updated.directories;
+                    this.folderSnapshot = updated.snapshotStr;
+                    if (interpreted.forgotten) {
+                        if (this.config.gallery) this.config.gallery.directories = result.directories;
+                        await this.loadStats();
+                        await this.checkMissing();
+                    }
+                    this._closeForgetConfirm();
+                }
+            } catch (e) {
+                console.error('forget failed', e);
+                this.showToast(window.t('scanner.forget_toast.failed'), 'error');
+            } finally {
+                this.forgetConfirmBusy = false;
             }
-            this.directories[this.readonlyConfirmTargetIdx].readonly = true;
-            this.configDirty = true;
-            this.readonlyConfirmModalOpen = false;
-            this.readonlyConfirmTargetIdx = null;
         },
-
-        readonlyConfirmCancel() {
-            this.readonlyConfirmModalOpen = false;
-            this.readonlyConfirmTargetIdx = null;
+        forgetConfirmCancel() {
+            if (this.forgetConfirmBusy) return;
+            this._closeForgetConfirm();
+        },
+        _closeForgetConfirm() {
+            this.forgetConfirmModalOpen = false;
+            this.forgetConfirmTargetPath = null;
+            this.forgetConfirmKind = null;
+            this.forgetConfirmSnapshot = null;
         },
 
         // ===== Dirty Check Modal Actions =====

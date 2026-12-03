@@ -1103,6 +1103,14 @@ class VideoRepository:
         finally:
             conn.close()
 
+    def list_paths_and_output_dirs(self) -> List[Tuple[str, str]]:
+        """Read only fields required by folder removal."""
+        conn = self._get_connection()
+        try:
+            return conn.execute("SELECT path, output_dir FROM videos ORDER BY id").fetchall()
+        finally:
+            conn.close()
+
     def delete_by_paths(self, paths: List[str]) -> int:
         """批次刪除
 
@@ -1116,9 +1124,13 @@ class VideoRepository:
         cursor = conn.cursor()
 
         try:
-            placeholders = ', '.join(['?'] * len(paths))
-            cursor.execute(f"DELETE FROM videos WHERE path IN ({placeholders})", paths)
-            deleted_count = cursor.rowcount
+            deleted_count = 0
+            for offset in range(0, len(paths), 500):
+                batch = paths[offset:offset + 500]
+                placeholders = ', '.join(['?'] * len(batch))
+                # db-ns-ok: paths are parameterized canonical video keys.
+                cursor.execute(f"DELETE FROM videos WHERE path IN ({placeholders})", batch)
+                deleted_count += cursor.rowcount
             conn.commit()
 
             # invalidate ranker cache（寫成功才 invalidate；commit 失敗跳過）

@@ -1074,6 +1074,17 @@ def fetch_samples_endpoint(req: FetchSamplesRequest) -> dict:
         return {"success": False, "error": "fetch_samples 處理失敗，請查閱日誌"}
 
 
+def _emit_batch_enrich_done(success_count, failed_count, errors):
+    reasons = list(dict.fromkeys(error for error in errors if error and error.startswith("無法寫入")))[:2]
+    if failed_count > 0:
+        suffix = f"（{'；'.join(reasons)}）" if reasons else ""
+        _emit_notif("warn", "notif.batch_enrich_done_with_errors",
+                    message=f"補完 {success_count} 部，{failed_count} 部失敗{suffix}", task_type="batch_enrich")
+    else:
+        _emit_notif("success", "notif.batch_enrich_done",
+                    message=f"補完 {success_count} 部", task_type="batch_enrich")
+
+
 @router.post("/batch-enrich")
 async def batch_enrich_endpoint(request: BatchEnrichRequest):
     """批次 enrich — SSE streaming，最多 20 筆，按 file_path 去重"""
@@ -1101,6 +1112,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
     total = len(deduped_items)
 
     async def event_generator():
+        write_errors: list = []
         success_count = 0
         failed_count = 0
         # 53b-T3: 補完開始通知
@@ -1339,6 +1351,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                             )
                     else:
                         failed_count += 1
+                        write_errors.append(result.error)
                     yield f"data: {json.dumps({'type': 'result-item', 'number': item.number, 'file_path': item.file_path, **result_dict})}\n\n"
                 except Exception:
                     logger.exception("batch_enrich item %s 失敗", item.number)
@@ -1347,18 +1360,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
 
             yield f"data: {json.dumps({'type': 'done', 'summary': {'total': total, 'success': success_count, 'failed': failed_count}})}\n\n"
             # 53b-T3: 補完完成通知
-            if failed_count > 0:
-                _emit_notif(
-                    "warn", "notif.batch_enrich_done_with_errors",
-                    message=f"補完 {success_count} 部，{failed_count} 部失敗",
-                    task_type="batch_enrich",
-                )
-            else:
-                _emit_notif(
-                    "success", "notif.batch_enrich_done",
-                    message=f"補完 {success_count} 部",
-                    task_type="batch_enrich",
-                )
+            _emit_batch_enrich_done(success_count, failed_count, write_errors)
         except Exception:
             logger.exception("[notif] batch_enrich 失敗")
             _emit_notif(

@@ -470,7 +470,11 @@ class TestSwitchExternalManagerEndpoint:
         ])
 
         resp = client.post("/api/config/switch-external-manager",
-                           json={"external_manager": "jellyfin"})
+                           json={"external_manager": "jellyfin", "expect": {
+                               "sources_hash": __import__("core.folder_forget", fromlist=["compute_sources_hash"]).compute_sources_hash(
+                                   __import__("core.config", fromlist=["iter_gallery_sources"]).iter_gallery_sources(env.read_config()["gallery"]),
+                                   env.read_config()["gallery"].get("path_mappings", {}), env.read_config()["scraper"]["external_manager"]),
+                               "from_mode": "off", "readonly_sources": []}})
 
         assert resp.status_code == 200
         body = resp.json()
@@ -506,7 +510,11 @@ class TestSwitchExternalManagerEndpoint:
         ])
 
         resp = client.post("/api/config/switch-external-manager",
-                           json={"external_manager": "jellyfin"})
+                           json={"external_manager": "jellyfin", "expect": {
+                               "sources_hash": __import__("core.folder_forget", fromlist=["compute_sources_hash"]).compute_sources_hash(
+                                   __import__("core.config", fromlist=["iter_gallery_sources"]).iter_gallery_sources(env.read_config()["gallery"]),
+                                   env.read_config()["gallery"].get("path_mappings", {}), env.read_config()["scraper"]["external_manager"]),
+                               "from_mode": "off", "readonly_sources": []}})
 
         assert resp.status_code == 200
         body = resp.json()
@@ -536,7 +544,11 @@ class TestSwitchExternalManagerEndpoint:
         monkeypatch.setattr("web.routers.config.try_begin_switch", lambda: "generate_in_progress")
 
         resp = client.post("/api/config/switch-external-manager",
-                           json={"external_manager": "jellyfin"})
+                           json={"external_manager": "jellyfin", "expect": {
+                               "sources_hash": __import__("core.folder_forget", fromlist=["compute_sources_hash"]).compute_sources_hash(
+                                   __import__("core.config", fromlist=["iter_gallery_sources"]).iter_gallery_sources(env.read_config()["gallery"]),
+                                   env.read_config()["gallery"].get("path_mappings", {}), env.read_config()["scraper"]["external_manager"]),
+                               "from_mode": "off", "readonly_sources": []}})
 
         assert resp.status_code == 200
         body = resp.json()
@@ -559,7 +571,11 @@ class TestSwitchExternalManagerEndpoint:
         env.set_videos([card])
 
         resp = client.post("/api/config/switch-external-manager",
-                           json={"external_manager": "jellyfin"})
+                           json={"external_manager": "jellyfin", "expect": {
+                               "sources_hash": __import__("core.folder_forget", fromlist=["compute_sources_hash"]).compute_sources_hash(
+                                   __import__("core.config", fromlist=["iter_gallery_sources"]).iter_gallery_sources(env.read_config()["gallery"]),
+                                   env.read_config()["gallery"].get("path_mappings", {}), env.read_config()["scraper"]["external_manager"]),
+                               "from_mode": "off", "readonly_sources": []}})
 
         assert resp.status_code == 200  # 無 ValueError
         assert resp.json()["deleted_cards"] == 1
