@@ -65,13 +65,6 @@ IMAGE_HOSTS: tuple[ImageHost, ...] = (
         photo_source="graphis",
     ),
     ImageHost(
-        host="cdn.jsdelivr.net",
-        match="exact",
-        schemes=("http", "https"),
-        consumers=("download",),
-        photo_source="gfriends",
-    ),
-    ImageHost(
         host="upload.wikimedia.org",
         match="exact",
         schemes=("http", "https"),

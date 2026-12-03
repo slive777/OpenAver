@@ -73,10 +73,9 @@ _BROWSER_UA = {
 _PROBE_TIMEOUT = 10  # seconds, matches tests/smoke/_probe.py convention
 
 # gfriends probe target MUST be a repo file, not the Content/ directory root —
-# jsDelivr 403s directory listings unconditionally (site-liveness-independent),
-# so probing the dir root would misreport a healthy CDN as dead (research
+# probing the dir root would misreport a healthy source as dead (research
 # finding, TASK-118a-T12 §探測設計).
-_GFRIENDS_PROBE_URL = "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/README.md"
+_GFRIENDS_PROBE_URL = "https://raw.githubusercontent.com/gfriends/gfriends/master/README.md"
 
 
 # ========== Reachability probes (source-level, not per-name) ==========

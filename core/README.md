@@ -127,7 +127,7 @@ scrapers/
 
 ### `scrapers/actress/gfriends.py`
 **gfriends GitHub CDN 女優頭像查表**
-- 透過片商映射 + jsDelivr CDN HEAD request 定位女優圖片，不下載 Filetree.json、不 clone repo。
+- 透過片商映射 + GitHub raw HEAD request 定位女優圖片，不下載 Filetree.json、不 clone repo。
 - 維護 `MAKER_TO_GFRIENDS` 對照表，將 maker 名稱映射到 gfriends `Content/` 子資料夾。
 - `lookup_gfriends(name, makers)` — 依片商優先順序嘗試，最終以 `9-AVDBS` 兜底。
 

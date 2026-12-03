@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.10] - 2026-12-03
+
+> 修好兩個因站方改版而查不到資料的來源（AVSOX、HEYZO），收藏女優時的 gfriends 照片改走更穩的線路，也修正 Windows 版用 JavLibrary 整理的片，NFO（記著片名、女優、評分的資料檔）評分會超過 10 分的問題。
+
+### Changed
+
+- **AI 助理查片說明**：連線說明現在寫明所有來源的評分一律是 0–5 分，AI 不必再依來源猜滿分。
+
+### Fixed
+
+- **AVSOX 重新可用**：站方換了網域，之前查不到資料；現在無碼片、FC2 等 AVSOX 擅長的番號又能查到。
+- **HEYZO 重新查得到官方資料**：站方改版後 HEYZO 番號一直查不到；現在又能拿到標題、簡介、女優、劇照。標題與女優名改為日文（官方日文頁的寫法）；HEYZO 官網不再提供片長，影片實際的片長照樣讀得到。
+- **收藏女優時 gfriends 照片更穩定**：改走更穩的線路，gfriends 的照片比較不會偶爾抓不到。
+- **JavLibrary 評分不再超過 10 分**：Windows 版用 JavLibrary 整理的片，NFO 評分以前會多乘一次（站上 7.9 分的片，Jellyfin／Emby／Kodi 會顯示 15.8，依評分排序時全擠到最前面）；現在寫出的是 7.9。
+
+### 已知限制
+
+- 升級前用 JavLibrary 整理過的片，NFO 裡的舊分數（例如 15.8）不會自動修正。要修的話，在該片的燈箱按 ⚙ 進階重刮，並選 JavLibrary 來源。
+- 網路連不上 GitHub 時，收藏女優會抓不到 gfriends 的照片，只能靠其他來源；Proxy 的代理範圍選「所有來源」時，會經由 Proxy 連線。
+
 ## [0.19.9] - 2026-12-01
 
 > 女優牆可以分頁瀏覽，也能替收藏的女優標上金、銀、銅精選；從女優燈箱或影片牆找到她時都能看到等級。收藏人數多時，照片會在接近畫面時才載入，重新整理也能更快看到女優。女優牆新增隨機排序，燈箱片單也能直接查看影片詳情。用 Emby 或 Kodi 的人，可以開啟「抓取女優頭像」，讓整理過的影片旁自動附上女優照片。

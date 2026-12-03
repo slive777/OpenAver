@@ -21,15 +21,15 @@ from tests.integration._recording_proxy import (
 BUILTIN = ('dmm', 'javbus', 'jav321', 'javdb', 'd2pass', 'heyzo', 'fc2', 'avsox')
 QUERY_HOSTS = {
     'api.video.dmm.co.jp', 'www.javbus.com', 'www.jav321.com', 'jdforrepam.com', 'javdb.com',
-    'www.1pondo.tv', 'www.caribbeancom.com', 'www.10musume.com', 'en.heyzo.com',
-    'adult.contents.fc2.com', 'avsox.click', 'avsox.monster', 'avsox.website',
+    'www.1pondo.tv', 'www.caribbeancom.com', 'www.10musume.com', 'www.heyzo.com',
+    'adult.contents.fc2.com', 'avsox.shop',
 }
 HOSTS_OF = {
     'dmm': {'api.video.dmm.co.jp'}, 'javbus': {'www.javbus.com'}, 'jav321': {'www.jav321.com'},
     'javdb': {'jdforrepam.com', 'javdb.com'},
     'd2pass': {'www.1pondo.tv', 'www.caribbeancom.com', 'www.10musume.com'},
-    'heyzo': {'en.heyzo.com'}, 'fc2': {'adult.contents.fc2.com'},
-    'avsox': {'avsox.click', 'avsox.monster', 'avsox.website'},
+    'heyzo': {'www.heyzo.com'}, 'fc2': {'adult.contents.fc2.com'},
+    'avsox': {'avsox.shop'},
 }
 OK_ENVELOPE = json.dumps({'success': 1, 'data': {}}).encode()
 

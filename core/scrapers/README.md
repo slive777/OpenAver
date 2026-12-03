@@ -22,9 +22,9 @@
 | 來源 ID | 顯示名 | exact 番號 | keyword-fuzzy | prefix 範圍 | 可能需日本 IP | 桌面限定 CF | 封面浮水印 | 備註 |
 |---------|--------|-----------|---------------|------------|---------|------------|-----------|------|
 | `d2pass` | D2Pass | ✅ | ❌ | ❌ | ❌ | ❌ | [需確認] | 無碼；日期格式番號（caribbeancom / 1pondo 等） |
-| `heyzo` | HEYZO | ✅ | ❌ | ❌ | ❌ | ❌ | [需確認] | 無碼；HEYZO-XXXX 格式 |
+| `heyzo` | HEYZO | ✅ | ❌ | ❌ | ❌ | ❌ | [需確認] | 無碼；HEYZO-XXXX 格式；解析日文影片頁（標題／女優名為日文），無來源片長 |
 | `fc2` | FC2 | ✅ | ❌ | ❌ | ❌ | ❌ | [需確認] | 無碼；**官方站 `adult.contents.fc2.com`**（0.13.12 起，`fc2_official.py`；舊的 javten 鏡像已於 0.13.13 改名接管成獨立來源 `fc-javten`，見 `fc2_javten.py`）；**有發行日**（官方頁「販売日」）；連不上／非 200 一律靜默回 `None`，與其他來源同語意 |
-| `avsox` | AVSOX | ✅ | ❌ | ❌ | ❌ | ❌ | [需確認] | 無碼；模糊鏈永不呼叫（`search_by_keyword` 刻意不接線） |
+| `avsox` | AVSOX | ✅ | ❌ | ❌ | ❌ | ❌ | [需確認] | 無碼；模糊鏈永不呼叫（`search_by_keyword` 刻意不接線）；網域 `avsox.shop`，轉址到別站的網域一律視為不可用 |
 | `fc-javten` | FC2-javten | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | **manual_only**：不進 `SOURCE_ORDER` fan-out；javten.com 鏡像站；補得到官方已下架的番號；**無發售日期**（結構性沒有此欄位）；需 CF transport（桌面版限定） |
 
 ### 1.3 常數定義位置
@@ -49,7 +49,7 @@ core/scrapers/utils.py
 | `dmm` | ✅ | ✅ | 簡介＝主 `DETAIL_QUERY` 的 `description`；評分＝**獨立 root probe** `reviewSummary(contentId:){average}`（三態 cache、禁擴 `DETAIL_QUERY`、失敗降級不影響主 metadata）|
 | `jav321` | ✅ | ✅ | 同頁文字 `平均評価: N.N`（0–5，勿 ÷10）+ 描述 div |
 | `fc2` | ✅ | ❌ | **官方站版**（0.13.12 起）：評分＝頂層 JSON-LD `Product.aggregateRating`（`reviewCount == 0` → `None`，**不走 `@graph`**）；**簡介硬定空字串**（官方商品頁無等價欄位，`fc2_official.py` 的 `summary=""`）。~~舊 javten 版的 `@graph` ＋ `div.col.des` 簡介~~ 已不在 dispatch 路徑上 |
-| `heyzo` | ✅ | ✅ | 同一 JSON-LD `aggregateRating` + `description` |
+| `heyzo` | ✅ | ✅ | 日文影片頁（`www.heyzo.com/movie/{四位數番號}`）：評分＝頁面 5 星制（已是 0–5）、簡介＝`Movie_memo` 段；**無片長** |
 | `d2pass`（1pondo/10musume）| ✅ | ✅ | 同一 phpauto JSON `AvgRating`（`<=5` guard）+ `Desc` |
 | `d2pass`（caribbeancom）| ✅ | ✅ | **JSON API 已死→HTML fallback**：moviepage `itemprop=description` + `meta-rating` 星數 rune-count（0–5）|
 | `javdb` | ✅ | ❌ | `.panel-block` 文字 `評分: N.N分`（站上無簡介）|

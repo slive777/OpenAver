@@ -39,8 +39,8 @@ def _probe_reachable(source: str, number: str, scraper) -> bool:
             num = scraper._extract_heyzo_num(number)
             if not num:
                 return False
-            resp = requests.get(
-                f"https://en.heyzo.com/moviepages/{num}/index.html", timeout=10
+            resp = scraper._session.get(
+                scraper.BASE_URL.format(num=num.zfill(4)), timeout=10
             )
             return resp.status_code == 200
 

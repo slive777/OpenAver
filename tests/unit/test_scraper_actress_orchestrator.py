@@ -93,7 +93,7 @@ def _make_graphis(name_en="Akari Tsumugi", **kwargs):
 
 
 def _make_gfriends_url():
-    return "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Content/9-AVDBS/明里つむぎ.jpg"
+    return "https://raw.githubusercontent.com/gfriends/gfriends/master/Content/9-AVDBS/明里つむぎ.jpg"
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ class TestPhotoCascade:
         # Graphis 有資料但 prof_url 為空 → 退到 gfriends
         (_make_xcity(), None, _make_graphis(prof_url=""), _make_gfriends_url(),
          "gfriends",
-         "https://cdn.jsdelivr.net/gh/gfriends/gfriends@master/Content/9-AVDBS/明里つむぎ.jpg"),
+          "https://raw.githubusercontent.com/gfriends/gfriends/master/Content/9-AVDBS/明里つむぎ.jpg"),
         # graphis、gfriends 都沒有 → wiki
         # 只有 xcity 有照片 → xcity
     ], ids=["graphis_no_prof_url_gfriends_wins", ])

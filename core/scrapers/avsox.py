@@ -3,6 +3,7 @@ import re
 import json
 import requests
 from typing import Optional
+from urllib.parse import urlparse
 
 from core.logger import get_logger
 
@@ -34,9 +35,7 @@ class AVSOXScraper(BaseScraper):
 
     # 已知可用網域，可能需要更新
     BASE_DOMAINS = [
-        "https://avsox.click",
-        "https://avsox.monster",
-        "https://avsox.website",
+        "https://avsox.shop",
     ]
 
     def __init__(self, config: Optional[ScraperConfig] = None):
@@ -54,7 +53,7 @@ class AVSOXScraper(BaseScraper):
         return "avsox"
 
     def probe_plan(self, timeout):
-        """測試連線：三個鏡像各打 {domain}/cn（與取 token 同一條），任一通即可。"""
+        """測試連線：`BASE_DOMAINS` 每個網域各打 {domain}/cn（與取 token 同一條），任一通即可。"""
         targets = []
         for domain in self.BASE_DOMAINS:
             def send(domain=domain):
@@ -78,6 +77,9 @@ class AVSOXScraper(BaseScraper):
             try:
                 resp = self._session.get(f"{domain}/cn", timeout=self.config.timeout)
                 if resp.status_code != 200:
+                    continue
+                if urlparse(resp.url).netloc != urlparse(domain).netloc:
+                    logger.debug(f"AVSOX domain {domain} redirected to {resp.url}")
                     continue
                 match = re.search(r'<meta\s+name="csrf-token"\s+content="([^"]+)"', resp.text)
                 if not match:

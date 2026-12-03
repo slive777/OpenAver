@@ -30,7 +30,6 @@ def test_download_hosts_for_matches_reconciliation_table():
         "data.graphis.ne.jp",
     }
     assert download_hosts_for("gfriends") == {
-        "cdn.jsdelivr.net",
         "raw.githubusercontent.com",
         "github.com",
     }

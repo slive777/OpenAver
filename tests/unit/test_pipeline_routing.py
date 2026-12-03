@@ -266,7 +266,7 @@ class TestCascadeExactBranch:
 
         mock_result = {'number': 'HMN-706', 'title': 'T', '_source': 'javbus'}
 
-        def _single_source(number, source):
+        def _single_source(number, source, **kwargs):
             if source == 'javbus':
                 return mock_result
             return None  # dmm miss
@@ -291,7 +291,7 @@ class TestCascadeExactBranch:
 
         mock_result = {'number': 'HMN-706', 'title': 'T', '_source': 'javbus'}
 
-        def _single_source(number, source):
+        def _single_source(number, source, **kwargs):
             if source == 'dmm':
                 raise Exception('timeout')
             return mock_result
