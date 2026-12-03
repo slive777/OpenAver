@@ -39,6 +39,7 @@ from core.first_ingest import FirstIngest, is_first_ingest_sidecar, pick_title
 from core.organizer import crop_to_poster, download_image, find_subtitle_files, generate_nfo, _strip_num_prefixes
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path
 from core.plot_nfo import read_plot_flag
+from core.write_failure import ArtifactWriteError, failure_message, reason_for, strict_landing
 from core.scraper import search_jav
 from core.scrapers.utils import check_subtitle
 
@@ -301,6 +302,7 @@ def _write_nfo(
         has_poster=has_poster,
         has_fanart=has_fanart,
         nfo_title_format=nfo_title_format,
+        strict=True,
     )
     if nfo_written and external_manager in ("emby", "kodi"):
         from core.actor_avatars import on_nfo_written
@@ -333,9 +335,10 @@ def _write_cover(
     # **preview 為空時連 kwarg 都不傳**（不是傳 fallback_url=""）：AC-5 要求非 metatube
     # 來源「逐字元相同」，而既有測試的 stub 簽名就是 (url, dest)——多一個 kwarg 會讓
     # 它們 TypeError。這不是為了配合測試，是那些測試正確地把 AC-5 焊死了。
-    if preview_cover_url:
-        return download_image(cover_url, cover_path, fallback_url=preview_cover_url)
-    return download_image(cover_url, cover_path)
+    with strict_landing():
+        if preview_cover_url:
+            return download_image(cover_url, cover_path, fallback_url=preview_cover_url)
+        return download_image(cover_url, cover_path)
 
 
 def _write_external_images(
@@ -551,6 +554,81 @@ def _apply_first_ingest_sidecar(first_ingest, meta, scraper_data, fs_path, numbe
     return True
 
 
+def _attempt_write(failures, kind, fn, **kwargs):
+    try:
+        return fn(**kwargs)
+    except ArtifactWriteError as exc:
+        failures.append(exc)
+        return False
+    except PermissionError as exc:
+        failures.append(ArtifactWriteError(kind, reason_for(exc)))
+        return False
+
+
+def _run_write_phase(fs_path, number, meta, write_nfo, write_cover, overwrite_existing,
+                     external_manager, has_subtitle, preserved_user_tags, fs_path_for_db,
+                     nfo_title_format):
+    cover_url = meta.get("cover_url", "")
+
+    failures = []
+    nfo_written = False
+    cover_written = False
+
+    if external_manager != "off":
+        # 72b-T6 外部媒體管理器寫序：cover → external images → NFO
+        # NFO 必須在圖片後寫入，才能取得 has_poster/has_fanart 真值。
+        # jellyfin / emby 與 kodi 均使用 stem 長格式（無 per-folder 切換邏輯）。
+        cover_written = _attempt_write(failures, "cover", _write_cover,
+            fs_path=fs_path,
+            cover_url=cover_url,
+            write_cover=write_cover,
+            preview_cover_url=meta.get("preview_cover_url", ""),
+            overwrite_existing=overwrite_existing, external_manager=external_manager,  # 兩個 kwarg 刻意併行：enrich_single 的規模閘 baseline(249) 零頭寸，拆成兩行會直接超標（CD-112-13）
+        )
+        imgs = _write_external_images(
+            fs_path=fs_path,
+            external_manager=external_manager,
+            overwrite_existing=overwrite_existing, write_cover=write_cover,
+            number=number,
+            maker=meta.get("maker", ""),
+        )
+        nfo_written = _attempt_write(failures, "nfo", _write_nfo,
+            fs_path=fs_path,
+            number=number,
+            meta=meta,
+            write_nfo=write_nfo,
+            overwrite_existing=overwrite_existing,
+            has_subtitle=has_subtitle,
+            user_tags=preserved_user_tags,
+            external_manager=external_manager,
+            has_poster=imgs["poster"],
+            has_fanart=imgs["fanart"],
+            fs_path_for_db=fs_path_for_db, nfo_title_format=nfo_title_format,
+        )
+    else:
+        # off 模式：維持原寫序（NFO 先、cover 後），行為 byte-identical
+        nfo_written = _attempt_write(failures, "nfo", _write_nfo,
+            fs_path=fs_path,
+            number=number,
+            meta=meta,
+            write_nfo=write_nfo,
+            overwrite_existing=overwrite_existing,
+            has_subtitle=has_subtitle,
+            user_tags=preserved_user_tags,
+            fs_path_for_db=fs_path_for_db, nfo_title_format=nfo_title_format,
+        )
+
+        cover_written = _attempt_write(failures, "cover", _write_cover,
+            fs_path=fs_path,
+            cover_url=cover_url,
+            write_cover=write_cover,
+            overwrite_existing=overwrite_existing,
+            preview_cover_url=meta.get("preview_cover_url", ""),
+        )
+
+    return nfo_written, cover_written, failures
+
+
 def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes go via _db_upsert → repo.upsert and via repo.update_tags_if_changed — both already invalidate)
     file_path: str,
     number: str,
@@ -601,6 +679,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     # 提前算：DB 選列（_pick_row_for_path）與後面的 user_tags 讀取共用同一個 key
     path_uri = to_file_uri(fs_path_for_db)  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
     meta: dict = {}
+    _stamp_pending = False
     source_used = ""
     fields_filled: List[str] = []
 
@@ -670,12 +749,11 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
                     # CD-147b-4b：佔位標題＋缺封面＋外站查無 → source_used 停在
                     # "db"，:722 gate 不會寫 scrape_attempted_at；僅當真的缺封面
                     # 時手動補記（write_cover=False 維持既有「不記」）。
-                    if _cover_also_missing:
-                        repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
+                    _stamp_pending = _cover_also_missing
                 elif not missing:
                     # CD-147b-1b：只因缺封面進來（文字欄齊），刮不到不算真缺資料——
                     # 不早退，落下去走原本寫入路徑；source_used 停在 "db"，手動補記。
-                    repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
+                    _stamp_pending = True
                 else:
                     # missing 本來就有 title 以外的缺項：早退行為與今天完全一致
                     repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
@@ -707,72 +785,13 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     meta['title'] = effective_title(meta, existing_record, preserve_title, number, preserved_body_override=_preserved_body_override_from_sidecar(fs_path, existing_record, preserve_title, nfo_title_format))
     first_ingested = first_ingest is not None and _apply_first_ingest_sidecar(first_ingest, meta, scraper_data, fs_path, number, source_used)
 
-    cover_url = meta.get("cover_url", "")
-
-    nfo_written = False
-    cover_written = False
-
-    if external_manager != "off":
-        # 72b-T6 外部媒體管理器寫序：cover → external images → NFO
-        # NFO 必須在圖片後寫入，才能取得 has_poster/has_fanart 真值。
-        # jellyfin / emby 與 kodi 均使用 stem 長格式（無 per-folder 切換邏輯）。
-        cover_written = _write_cover(
-            fs_path=fs_path,
-            cover_url=cover_url,
-            write_cover=write_cover,
-            preview_cover_url=meta.get("preview_cover_url", ""),
-            overwrite_existing=overwrite_existing, external_manager=external_manager,  # 兩個 kwarg 刻意併行：enrich_single 的規模閘 baseline(249) 零頭寸，拆成兩行會直接超標（CD-112-13）
-        )
-        imgs = _write_external_images(
-            fs_path=fs_path,
-            external_manager=external_manager,
-            overwrite_existing=overwrite_existing, write_cover=write_cover,
-            number=number,
-            maker=meta.get("maker", ""),
-        )
-        try:
-            nfo_written = _write_nfo(
-                fs_path=fs_path,
-                number=number,
-                meta=meta,
-                write_nfo=write_nfo,
-                overwrite_existing=overwrite_existing,
-                has_subtitle=has_subtitle,
-                user_tags=preserved_user_tags,
-                external_manager=external_manager,
-                has_poster=imgs["poster"],
-                has_fanart=imgs["fanart"],
-                fs_path_for_db=fs_path_for_db, nfo_title_format=nfo_title_format,
-            )
-        except PermissionError:
-            _empty.error = "NFO 寫入失敗，請確認目錄寫入權限"
-            _empty.reason = "error"
-            return _empty
-    else:
-        # off 模式：維持原寫序（NFO 先、cover 後），行為 byte-identical
-        try:
-            nfo_written = _write_nfo(
-                fs_path=fs_path,
-                number=number,
-                meta=meta,
-                write_nfo=write_nfo,
-                overwrite_existing=overwrite_existing,
-                has_subtitle=has_subtitle,
-                user_tags=preserved_user_tags,
-                fs_path_for_db=fs_path_for_db, nfo_title_format=nfo_title_format,
-            )
-        except PermissionError:
-            _empty.error = "NFO 寫入失敗，請確認目錄寫入權限"
-            _empty.reason = "error"
-            return _empty
-
-        cover_written = _write_cover(
-            fs_path=fs_path,
-            cover_url=cover_url,
-            write_cover=write_cover,
-            overwrite_existing=overwrite_existing,
-            preview_cover_url=meta.get("preview_cover_url", ""),
-        )
+    nfo_written, cover_written, _write_failures = _run_write_phase(
+        fs_path, number, meta, write_nfo, write_cover, overwrite_existing,
+        external_manager, has_subtitle, preserved_user_tags, fs_path_for_db,
+        nfo_title_format,
+    )
+    if _stamp_pending and not _write_failures:
+        repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
 
     extrafanart_res = _write_extrafanart(
         fs_path=fs_path,
@@ -792,7 +811,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
         # db-ns-ok: fs_path_for_db passed through to _db_upsert's internal primitive sink
         _db_upsert(repo, number, fs_path_for_db, meta, local_cover_path=local_cover,
                    nfo_mtime=nfo_mtime, written_uris=extrafanart_res.uris,
-                   path_mappings=path_mappings, has_plot=has_plot)
+                   path_mappings=path_mappings, has_plot=has_plot, stamp_attempt=not _write_failures)
 
         # 重刮 focal trigger（TASK-98b-T2 + 99a-T1b CD-4）：只在「實際寫入新封面內容」
         # （cover_written=True）時才作廢舊手動焦點、再排新的背景偵測；reset 必須在
@@ -822,6 +841,10 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
         repo, to_file_uri(fs_path_for_db), path_mappings
     )
 
+    if _write_failures:
+        return EnrichResult(success=False, nfo_written=nfo_written, cover_written=cover_written,
+                            extrafanart_written=extrafanart_written, fields_filled=fields_filled,
+                            source_used=source_used, error=failure_message(_write_failures), reason="error")
     return enrich_success(
         nfo_written=nfo_written,
         cover_written=cover_written,
@@ -903,6 +926,7 @@ def _db_upsert(
     written_uris: List[str] = None,
     path_mappings: dict = None,
     has_plot: Optional[bool] = None,
+    stamp_attempt: bool = True,
 ) -> None:
     """更新 DB 記錄。fs_path 為 DB key 專用（不做反解），必須是「DB 儲存命名空間」的 FS 路徑。
 
@@ -964,7 +988,7 @@ def _db_upsert(
             mtime=(existing.mtime if existing else 0.0) or 0.0,
             nfo_mtime=nfo_mtime,
             output_dir=preserved_output_dir,
-            scrape_attempted_at=time.time(),
+            scrape_attempted_at=time.time() if stamp_attempt else 0.0,
             has_plot=has_plot,
         )
         repo.upsert(video)

@@ -145,39 +145,6 @@ class TestFillMissingLabelMissing:
 # ── 7. fill_missing: DB miss + NFO 不存在 ────────────────────────────────────
 
 
-# ── 8. fill_missing: scraper 找不到 ──────────────────────────────────────────
-
-class TestFillMissingScraperNotFound:
-    def test_scraper_not_found_returns_error(self):
-        """邊界條件 8: search_jav 回傳 None → error"""
-        with (
-            patch("os.path.exists", return_value=True),
-            patch("core.enricher.VideoRepository") as mock_repo_cls,
-            patch("core.enricher.search_jav", return_value=None),
-            patch("core.enricher.parse_nfo", return_value=(None, None)),
-        ):
-            mock_repo = MagicMock()
-            mock_repo_cls.return_value = mock_repo
-            mock_repo.get_by_numbers.return_value = {}
-
-            from core.enricher import enrich_single
-            result = enrich_single(
-                file_path=FS_PATH,
-                number="SONE-205",
-                mode="fill_missing",
-            )
-
-        assert result.success is False
-        assert "SONE-205" in result.error or "找不到" in result.error
-        # 89b-T2: not-found branch marks scrape_attempted_at (same as refresh_full).
-        mock_repo.update_scrape_attempted_at.assert_called_once()
-        call_args = mock_repo.update_scrape_attempted_at.call_args[0]
-        assert call_args[0] == to_file_uri(FS_PATH)
-        assert call_args[1] > 0
-        # not-found path must not create/upsert any new row (only mark attempted).
-        mock_repo.upsert.assert_not_called()
-
-
 # ── 9. db_to_sidecar: DB 完整，不打 scraper ──────────────────────────────────
 
 

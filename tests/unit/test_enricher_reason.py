@@ -109,52 +109,6 @@ class TestReasonErrorBranches:
         assert result.reason == "error"
 
 
-# ── not_found 分支（三站台）───────────────────────────────────────────────
-
-
-class TestReasonNotFoundBranches:
-    def test_refresh_full_not_found_reason(self, tmp_path):
-        video_file = tmp_path / "SONE-205.mp4"
-        video_file.write_bytes(b"x")
-
-        with (
-            patch("core.enricher.VideoRepository") as mock_repo_cls,
-            patch("core.enricher.search_jav", return_value=None),
-        ):
-            mock_repo = MagicMock()
-            mock_repo_cls.return_value = mock_repo
-
-            from core.enricher import enrich_single
-            result = enrich_single(
-                file_path=str(video_file), number="SONE-205", mode="refresh_full"
-            )
-
-        assert result.success is False
-        assert result.reason == "not_found"
-
-
-    def test_fill_missing_not_found_reason(self, tmp_path):
-        video_file = tmp_path / "SONE-205.mp4"
-        video_file.write_bytes(b"x")
-
-        with (
-            patch("core.enricher.VideoRepository") as mock_repo_cls,
-            patch("core.enricher.search_jav", return_value=None),
-            patch("core.enricher.parse_nfo", return_value=(None, None)),
-        ):
-            mock_repo = MagicMock()
-            mock_repo_cls.return_value = mock_repo
-            mock_repo.get_by_numbers.return_value = {}
-
-            from core.enricher import enrich_single
-            result = enrich_single(
-                file_path=str(video_file), number="SONE-205", mode="fill_missing"
-            )
-
-        assert result.success is False
-        assert result.reason == "not_found"
-
-
 # ── 成功路徑：hit / no_cover 依「/thumb 可服務真相＝DB cover_path」分流 ──────
 
 

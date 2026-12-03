@@ -18,6 +18,7 @@ from typing import Optional, Dict, Any, Callable, List, Tuple
 from urllib.parse import urlparse
 
 from core.atomic_write import atomic_move
+from core.write_failure import ArtifactWriteError, artifact_write, landing_is_strict
 from core.config import STEM_IMAGE_MODES
 from core.cover_attributes import effective_tags, existing_marker_kinds, filename_marker_kinds, filename_marker_spans, marker_kinds_in_text
 from core.nfo_read import nfo_merged_tags
@@ -758,6 +759,16 @@ def build_download_headers(url: str, referer: str = "") -> dict:
     return headers
 
 
+def _land_image(save_path, payload):
+    if landing_is_strict():
+        with artifact_write(save_path, "cover", mode="wb") as f:
+            f.write(payload)
+        return True
+    with open(save_path, "wb") as f:
+        f.write(payload)
+    return True
+
+
 def _attempt_download_image(
     url: str, save_path: str, referer: str = "", *, short_connect: bool = False
 ) -> bool:
@@ -798,9 +809,9 @@ def _attempt_download_image(
                 if not looks_like_image(payload):
                     logger.warning("[!] 下載圖片失敗：解碼後不是圖片 host=%s", url_host)
                     return False
-            with open(save_path, "wb") as f:
-                f.write(payload)
-            return True
+            return _land_image(save_path, payload)
+    except ArtifactWriteError:
+        raise
     except requests.exceptions.ConnectionError as e:
         # ConnectTimeout is a ConnectionError subclass; ReadTimeout is not.
         _record_host_failure(_host_key(url))
@@ -890,6 +901,7 @@ def generate_nfo(
     external_manager: str = 'off',
     nfo_title_format: str = '[{num}]{title}',
     original_summary: str = '',
+    strict: bool = False,
 ) -> bool:
     """
     生成 NFO 檔案
@@ -1057,6 +1069,15 @@ def generate_nfo(
 {external_block}  <uniqueid type="home" default="true">{html.escape(number)}</uniqueid>
 {title_record_block}</movie>'''
 
+    return _land_nfo(output_path, nfo_content, strict)
+
+
+def _land_nfo(path, content, strict):
+    if strict:
+        with artifact_write(path, "nfo", mode="w", encoding="utf-8") as f:
+            f.write(content)
+        return True
+    output_path, nfo_content = path, content
     try:
         with open(output_path, 'w', encoding='utf-8') as f:
             f.write(nfo_content)
