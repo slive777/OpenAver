@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.19.10] - 2026-12-03
 
-> 修好兩個因站方改版而查不到資料的來源（AVSOX、HEYZO），收藏女優時的 gfriends 照片改走更穩的線路，也修正 Windows 版用 JavLibrary 整理的片，NFO（記著片名、女優、評分的資料檔）評分會超過 10 分的問題。
+> 修好兩個因站方改版而查不到資料的來源（AVSOX、HEYZO），收藏女優時的 gfriends 照片改走更穩的線路，也修正 Windows 版用 JavLibrary 整理的片，NFO（記著片名、女優、評分的資料檔）評分會超過 10 分的問題；javdb 也可以在設定頁登入，封面無浮水印、FC2 片也查得到。
+
+### Added
+
+- **javdb 可以登入了**：在設定頁的 javdb 來源登入你的 javdb 帳號後，javdb 會回到官方 App 的資料通道：封面沒有浮水印、是完整的全框，FC2 片也查得到，搜尋也較不容易被擋。**建議用另外註冊的帳號**，不要用主帳號——javdb 公告自動化高頻擷取會永久封號，OpenAver 已限制查詢速度，但無法保證站方規則。密碼不保存，只保存登入後的憑證，並加密存放。
 
 ### Changed
 
 - **AI 助理查片說明**：連線說明現在寫明所有來源的評分一律是 0–5 分，AI 不必再依來源猜滿分。
+- **javdb 查詢統一限速**：官方 App 的資料通道與網頁備援共用同一個查詢速度上限，一次批次查大量 javdb 的片會變慢，但能降低 javdb 帳號被站方封鎖的風險。
 
 ### Fixed
 
@@ -24,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 升級前用 JavLibrary 整理過的片，NFO 裡的舊分數（例如 15.8）不會自動修正。要修的話，在該片的燈箱按 ⚙ 進階重刮，並選 JavLibrary 來源。
 - 網路連不上 GitHub 時，收藏女優會抓不到 gfriends 的照片，只能靠其他來源；Proxy 的代理範圍選「所有來源」時，會經由 Proxy 連線。
+- javdb 登入被登出或被站方拒絕時，設定頁 javdb 旁的點會變琥珀色，該次查詢改走網頁版（封面會帶浮水印）；重新登入即可恢復。
 
 ## [0.19.9] - 2026-12-01
 
