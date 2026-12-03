@@ -27,3 +27,9 @@ class CustomSourceRefused(RuntimeError):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
+
+
+class JavdbLoginRejected(SourceUnreachable):
+    """javdb 站方拒絕了我們帶的登入憑證（token 失效）。
+    User-visible meaning: 「javdb 登入已失效」——使用者的下一步是重新登入；查片仍走網頁版。
+    """
