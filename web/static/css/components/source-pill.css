@@ -392,3 +392,30 @@
     border-color: color-mix(in oklch, var(--accent) 55%, transparent);
     border-top-color: var(--accent);
 }
+
+.source-pill-jdblogin {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    margin: 0;
+    background: none;
+    border: 0;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.source-pill-jdblogin:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-pill);
+}
+
+.source-pill-jdblogin[data-state="ok"],
+.source-pill-jdblogin[data-state="rejected"] {
+    font-size: 0.45rem;
+}
+
+.source-pill-jdblogin[data-state="ok"] { opacity: 0.6; }
+.source-pill-jdblogin[data-state="rejected"] { color: var(--color-warning); }

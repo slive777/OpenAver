@@ -54,3 +54,16 @@ def test_traceback_userinfo_redacted(log_file, bad):
     assert "ret@" not in text
 
 
+
+
+@pytest.mark.parametrize('token', [
+    'eyJhbGciOiJIUzI1NiJ9.aaa_bbb.ccc-ddd',
+    'Bearer eyJhb.eyJpZCI6.abc_-',
+])
+def test_jwt_redacted(log_file, token):
+    core_logger.get_logger('t').info('token %s', token)
+    assert token not in _read(log_file)
+    assert '***' in _read(log_file)
+    assert 'abc' not in _read(log_file)
+    assert '_-' not in _read(log_file)
+    assert _read(log_file).splitlines()[-1].endswith('***')

@@ -29,6 +29,8 @@ def _block_all_network(monkeypatch):
         raise AssertionError("Network access attempted in pure unit test!")
 
     import requests
+    from core.scrapers import javdb_auth
+    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
     monkeypatch.setattr(requests, "get", _raise_network)
     monkeypatch.setattr(requests, "post", _raise_network)
     if javdb.CURL_CFFI_AVAILABLE and hasattr(javdb, "curl_requests"):
@@ -137,3 +139,17 @@ class TestJavdbSearchRouting:
 # review 第 1 輪補強（grok P2-2）：rate_limit 只有一個 call site
 # ============================================================
 
+
+
+@pytest.mark.parametrize('credential,expected_calls', [(None, 0), (('aaa.bbb.ccc', 'user'), 1)])
+def test_unlogged_skips_app_channel(scraper, monkeypatch, credential, expected_calls):
+    from core.scrapers import javdb_api, javdb_auth
+
+    monkeypatch.setattr(javdb_auth, 'get_credential', lambda: credential)
+    get = MagicMock(side_effect=__import__('requests').ConnectionError())
+    monkeypatch.setattr(javdb_api.requests, 'get', get)
+    html = MagicMock(return_value=None)
+    monkeypatch.setattr(scraper, 'search_via_html', html)
+    scraper.search('SSIS-001')
+    assert bool(get.call_count) == bool(expected_calls)
+    html.assert_called_once()

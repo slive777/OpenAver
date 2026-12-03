@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import requests
 
 from core.image_host_policy import proxy_verdict
 from core.logger import get_logger
-from core.scrapers.errors import SourceBlocked, SourceUnreachable
+from core.scrapers import javdb_auth, javdb_gate
+from core.scrapers.errors import JavdbLoginFailed, JavdbLoginRejected, SourceBlocked, SourceUnreachable
 from core.scrapers.models import Actress, Video
 from core.scrapers.utils import strip_number_prefix
 
@@ -76,7 +78,36 @@ def _success_truthy(value: Any) -> bool:
     return bool(value) and value not in (0, "0", "false", "False")
 
 
-def _signed_get(host: str, path: str, params: dict, *, timeout, stream: bool = False, **proxy_kw):
+def _safe_action(value: Any) -> str:
+    return value if isinstance(value, str) and len(value) <= 64 and re.fullmatch(r"[A-Za-z0-9_.-]+", value) else "-"
+
+
+_TOKEN_UNSET = object()
+LOGIN_INVALID_ACTIONS = frozenset({"JWTVerificationError", "LoginRequired"})
+
+
+class LoginResult(NamedTuple):
+    token: str
+    username: str
+
+
+def auth_verdict(sent_token, success, action):
+    if not sent_token:
+        return None
+    if _success_truthy(success):
+        return "ok"
+    return "rejected" if isinstance(action, str) and action in LOGIN_INVALID_ACTIONS else None
+
+
+def _apply_auth_verdict(sent_token, verdict):
+    if verdict == "rejected":
+        javdb_auth.mark_rejected(sent_token)
+        raise JavdbLoginRejected("javdb login rejected")
+    if verdict == "ok":
+        javdb_auth.mark_ok(sent_token)
+
+
+def _signed_get(host: str, path: str, params: dict, *, timeout, stream: bool = False, token=_TOKEN_UNSET, **proxy_kw):
     """對單一 host 發一次簽章 GET（真搜尋與「測試連線」共用同一條請求形狀）。"""
     # 每次嘗試重新簽名：簽名帶時間戳且有效期有限，主網域吃滿逾時後
     # 沿用同一份簽名，鏡像那一趟可能拿到一個已經過期的簽名。
@@ -86,15 +117,21 @@ def _signed_get(host: str, path: str, params: dict, *, timeout, stream: bool = F
         "accept-language": "zh-TW",
         "connection": "keep-alive",
     }
+    if token is _TOKEN_UNSET:
+        credential = javdb_auth.get_credential()
+        token = credential[0] if credential else None
+    if token:
+        headers["authorization"] = f"Bearer {token}"
     # proxy_kw 為空時不傳 proxies（傳了會把系統代理靜默關掉）
-    return requests.get(
-        host + path,
-        params=params,
-        headers=headers,
-        timeout=timeout,
-        stream=stream,
-        **proxy_kw,
-    )
+    with javdb_gate.slot():
+        return requests.get(
+            host + path,
+            params=params,
+            headers=headers,
+            timeout=timeout,
+            stream=stream,
+            **proxy_kw,
+        )
 
 
 def probe_query(number: str) -> dict:
@@ -124,13 +161,15 @@ def api_get(path: str, params: Optional[dict] = None, proxies: Optional[dict] = 
         query.update(params)
 
     last_error: Optional[BaseException] = None
+    credential = javdb_auth.get_credential()
+    sent_token = credential[0] if credential else None
 
     for host in _API_HOSTS:
         url = host + path
         try:
             # 未被 proxy policy 選中時不傳 proxies kwarg；選中才帶。
             resp = _signed_get(
-                host, path, query, timeout=_TIMEOUT,
+                host, path, query, timeout=_TIMEOUT, token=sent_token,
                 **({"proxies": proxies} if proxies else {}),
             )
         except requests.exceptions.RequestException as e:
@@ -154,12 +193,17 @@ def api_get(path: str, params: Optional[dict] = None, proxies: Optional[dict] = 
             last_error = SourceUnreachable(f"non-json for {url}")
             continue
 
+        verdict = auth_verdict(sent_token, envelope.get("success"), envelope.get("action")) if isinstance(envelope, dict) else None
+        if verdict == "rejected":
+            _apply_auth_verdict(sent_token, verdict)
         if not isinstance(envelope, dict) or not _success_truthy(envelope.get("success")):
             action = envelope.get("action") if isinstance(envelope, dict) else None
             logger.warning("JavDB API rejected (%s) for %s", action, url)
             last_error = SourceUnreachable(f"rejected {action} for {url}")
             continue
 
+        if verdict == "ok":
+            _apply_auth_verdict(sent_token, verdict)
         data = envelope.get("data")
         if not isinstance(data, dict):
             last_error = SourceUnreachable(f"data not dict for {url}")
@@ -170,6 +214,49 @@ def api_get(path: str, params: Optional[dict] = None, proxies: Optional[dict] = 
     if last_error is not None:
         raise last_error
     raise SourceUnreachable("JavDB API unreachable")
+
+
+def api_login(username: str, password: str, proxies: Optional[dict] = None) -> LoginResult:
+    """登入請求不跟隨轉址，且不記錄帳密或傳輸例外。"""
+    data = {**_PUBLIC_PARAMS, "device_uuid": _DEVICE_UUID, "username": username, "password": password}
+    last_error = SourceUnreachable("javdb login unavailable")
+    for host in _API_HOSTS:
+        headers = {"jdsignature": sign(), "user-agent": _USER_AGENT, "accept-language": "zh-TW"}
+        try:
+            with javdb_gate.slot():
+                resp = requests.post(
+                    host + "/api/v1/sessions", data=data, headers=headers,
+                    allow_redirects=False,
+                    timeout=_TIMEOUT, **({"proxies": proxies} if proxies else {}),
+                )
+        except requests.exceptions.RequestException:
+            logger.warning("javdb login failed reason=transport action=-")
+            last_error = SourceUnreachable("javdb login unavailable")
+            continue
+        if resp.status_code in (403, 429, 503):
+            logger.warning("javdb login failed reason=blocked action=-")
+            last_error = SourceBlocked("javdb login blocked")
+            continue
+        if resp.status_code != 200:
+            last_error = SourceUnreachable("javdb login unavailable")
+            continue
+        try:
+            envelope = resp.json()
+        except ValueError:
+            last_error = SourceUnreachable("javdb login unavailable")
+            continue
+        if not isinstance(envelope, dict):
+            last_error = SourceUnreachable("javdb login unavailable")
+            continue
+        if not _success_truthy(envelope.get("success")):
+            logger.warning("javdb login failed reason=rejected action=%s", _safe_action(envelope.get("action")))
+            raise JavdbLoginFailed("javdb login failed") from None
+        result = envelope.get("data")
+        token = result.get("token") if isinstance(result, dict) else None
+        if javdb_auth.is_valid_token(token):
+            return LoginResult(token, username.strip())
+        last_error = SourceUnreachable("javdb login unavailable")
+    raise last_error from None
 
 
 def api_search(keyword: str, proxies: Optional[dict] = None) -> list[dict]:

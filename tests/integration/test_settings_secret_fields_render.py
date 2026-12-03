@@ -10,9 +10,12 @@ class SecretFieldsParser(HTMLParser):
         self.depth = 0
         self.current = None
         self.fields = []
+        self.javdb_password_count = 0
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "input" and attrs.get("type") == "password" and attrs.get("x-model") == "jlPassword":
+            self.javdb_password_count += 1
         if tag == "div":
             if self.current is not None:
                 self.depth += 1
@@ -45,7 +48,8 @@ def test_settings_renders_seven_secret_fields_without_warning(client):
         ["gemini", "claude", "openaiOfficial", "openai"] * 2
         + ["aiSimilar", "aiFaces", "metatube", "g.id", "g.id"]
     )
-    assert len(re.findall(r'(?<![\w:-])type="password"', html)) == 13
+    assert parser.javdb_password_count == 1
+    assert len(re.findall(r'(?<![\w:-])type="password"', html)) == 13 + parser.javdb_password_count
     assert all(count == 1 and not eye for _, count, eye, _ in parser.fields)
     for field, _, _, texts in parser.fields:
         text = " ".join(texts)

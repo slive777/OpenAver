@@ -13,6 +13,12 @@ from core.scrapers.javdb import JavDBScraper
 pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
 
 
+@pytest.fixture(autouse=True)
+def _javdb_logged_in(monkeypatch):
+    from core.scrapers import javdb_auth
+    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
+
+
 def test_search_jav_skip_format_check_gates_by_source(monkeypatch):
     api_calls = []  # (number, scraper 實際收到的旗標)
     monkeypatch.setattr(

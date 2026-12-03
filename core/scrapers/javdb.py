@@ -14,7 +14,7 @@ from .base import BaseScraper
 from .errors import SourceBlocked, SourceUnreachable
 from .models import Video, Actress
 from .utils import rate_limit, strip_number_prefix
-from . import javdb_api
+from . import javdb_api, javdb_auth, javdb_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 # 嘗試載入 curl_cffi
@@ -258,19 +258,20 @@ class JavDBScraper(BaseScraper):
         _proxies = _pk.get('proxies') or _resolve_proxies(url)
 
         try:
-            response = curl_requests.get(
-                url,
-                impersonate="chrome120",
-                headers={
-                    "User-Agent": self.config.user_agent,
-                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                    "Accept-Language": "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7",
-                    "Referer": "https://javdb.com/",
-                },
-                timeout=30,
-                **extra,
-                **({"proxies": _proxies} if _proxies else {}),
-            )
+            with javdb_gate.slot():
+                response = curl_requests.get(
+                    url,
+                    impersonate="chrome120",
+                    headers={
+                        "User-Agent": self.config.user_agent,
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7",
+                        "Referer": "https://javdb.com/",
+                    },
+                    timeout=30,
+                    **extra,
+                    **({"proxies": _proxies} if _proxies else {}),
+                )
 
             if response.status_code == 200:
                 text = str(response.text)
@@ -437,6 +438,9 @@ class JavDBScraper(BaseScraper):
         if self.skip_format_check and not _is_sane_free_text(number):
             raise ValueError(f"Invalid number format: {number}")
 
+        if javdb_auth.get_credential() is None:
+            return self._search_number_html(number)
+
         try:
             video = self.search_via_api(number)
         except Exception as api_err:
@@ -450,6 +454,9 @@ class JavDBScraper(BaseScraper):
                 return video
             logger.info("javdb: API 查無 %s，改試 HTML", number)
 
+        return self._search_number_html(number)
+
+    def _search_number_html(self, number: str) -> Optional[Video]:
         video = self.search_via_html(number)
         if video is not None:
             rate_limit(self.config.delay)
