@@ -19,6 +19,12 @@ from core.scrapers.models import Video
 
 
 @pytest.fixture(autouse=True)
+def _javdb_logged_in(monkeypatch):
+    from core.scrapers import javdb_auth
+    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
+
+
+@pytest.fixture(autouse=True)
 def _block_network(monkeypatch):
     def _raise(*_a, **_k):
         raise AssertionError("Network access attempted in pure unit test!")

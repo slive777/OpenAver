@@ -54,3 +54,10 @@ def test_traceback_userinfo_redacted(log_file, bad):
     assert "ret@" not in text
 
 
+
+
+def test_jwt_redacted(log_file):
+    token = 'eyJhbGciOiJIUzI1NiJ9.aaa_bbb.ccc-ddd'
+    core_logger.get_logger('t').info('token %s', token)
+    assert token not in _read(log_file)
+    assert 'token ***' in _read(log_file)

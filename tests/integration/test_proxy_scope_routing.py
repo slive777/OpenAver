@@ -32,6 +32,12 @@ _NUMBER_OF = {
 # ── fixture ───────────────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
+def _javdb_logged_in(monkeypatch):
+    from core.scrapers import javdb_auth
+    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
+
+
+@pytest.fixture(autouse=True)
 def _public_dns(public_resolver):
     """167 公網規則會解析 host；預設回公網（不放寬外連防線，只假 DNS）。"""
     return public_resolver()

@@ -14,7 +14,7 @@ from .base import BaseScraper
 from .errors import SourceBlocked, SourceUnreachable
 from .models import Video, Actress
 from .utils import rate_limit, strip_number_prefix
-from . import javdb_api, javdb_gate
+from . import javdb_api, javdb_auth, javdb_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 # 嘗試載入 curl_cffi
@@ -438,6 +438,9 @@ class JavDBScraper(BaseScraper):
         if self.skip_format_check and not _is_sane_free_text(number):
             raise ValueError(f"Invalid number format: {number}")
 
+        if javdb_auth.get_credential() is None:
+            return self._search_number_html(number)
+
         try:
             video = self.search_via_api(number)
         except Exception as api_err:
@@ -451,6 +454,9 @@ class JavDBScraper(BaseScraper):
                 return video
             logger.info("javdb: API 查無 %s，改試 HTML", number)
 
+        return self._search_number_html(number)
+
+    def _search_number_html(self, number: str) -> Optional[Video]:
         video = self.search_via_html(number)
         if video is not None:
             rate_limit(self.config.delay)

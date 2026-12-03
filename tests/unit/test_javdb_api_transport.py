@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import requests
+import pytest
 
 
 
@@ -245,3 +246,94 @@ class TestSearchPage:
         assert mock_get.call_args.args[0].endswith("/api/v2/search")
 
 
+
+
+def test_authorization_header_only_when_logged_in(monkeypatch):
+    from core.scrapers import javdb_api, javdb_auth
+
+    get = _patch_get(monkeypatch, return_value=_make_resp(404))
+    for credential, expected in [(('aaa.bbb.ccc', 'user'), 'Bearer aaa.bbb.ccc'), (None, None)]:
+        monkeypatch.setattr(javdb_auth, 'get_credential', lambda credential=credential: credential)
+        javdb_api._signed_get('https://example.com', '/x', {}, timeout=1)
+        assert get.call_args.kwargs['headers'].get('authorization') == expected
+
+
+def test_auth_verdict():
+    from core.scrapers import javdb_api
+
+    assert javdb_api.auth_verdict('aaa.bbb.ccc', False, 'LoginRequired') == 'rejected'
+    assert javdb_api.auth_verdict('aaa.bbb.ccc', True, None) == 'ok'
+    assert javdb_api.auth_verdict('aaa.bbb.ccc', False, 'other') is None
+    assert javdb_api.auth_verdict(None, False, 'LoginRequired') is None
+
+
+def test_sent_token_used_for_state_and_rejection_precedes_raise(monkeypatch):
+    from core.scrapers import javdb_api, javdb_auth
+    from core.scrapers.errors import JavdbLoginRejected
+    import pytest
+
+    marked = MagicMock()
+    monkeypatch.setattr(javdb_auth, 'mark_rejected', marked)
+    with pytest.raises(JavdbLoginRejected):
+        try:
+            javdb_api._apply_auth_verdict('aaa.bbb.ccc', 'rejected')
+        finally:
+            marked.assert_called_once_with('aaa.bbb.ccc')
+    monkeypatch.setattr(javdb_auth, 'mark_ok', marked)
+    marked.reset_mock()
+    javdb_api._apply_auth_verdict('aaa.bbb.ccc', 'ok')
+    marked.assert_called_once_with('aaa.bbb.ccc')
+    marked.reset_mock()
+    javdb_api._apply_auth_verdict(None, None)
+    marked.assert_not_called()
+
+
+def test_sent_token_is_stable_on_retry_and_network_failure_does_not_mark(monkeypatch):
+    from core.scrapers import javdb_api, javdb_auth
+    from core.scrapers.errors import SourceUnreachable
+    import pytest
+
+    credential = [('aaa.bbb.ccc', 'user')]
+    marked = MagicMock()
+    monkeypatch.setattr(javdb_auth, 'get_credential', lambda: credential[0])
+    monkeypatch.setattr(javdb_auth, 'mark_ok', marked)
+    monkeypatch.setattr(javdb_auth, 'mark_rejected', marked)
+    sent = []
+    def send(*args, **kwargs):
+        sent.append(kwargs['token'])
+        credential[0] = ('new.fake.token', 'user')
+        raise requests.ConnectionError()
+    monkeypatch.setattr(javdb_api, '_signed_get', send)
+    with pytest.raises(SourceUnreachable):
+        javdb_api.api_get('/x')
+    assert sent == ['aaa.bbb.ccc'] * len(javdb_api._API_HOSTS)
+    marked.assert_not_called()
+
+
+@pytest.mark.parametrize('rejected', [False, True])
+def test_api_get_marks_the_sent_token_after_credential_changes(monkeypatch, rejected):
+    from core.scrapers import javdb_api, javdb_auth
+    from core.scrapers.errors import JavdbLoginRejected
+
+    credential = [('aaa.bbb.ccc', 'user')]
+    monkeypatch.setattr(javdb_auth, 'get_credential', lambda: credential[0])
+    mark_ok, mark_rejected = MagicMock(), MagicMock()
+    monkeypatch.setattr(javdb_auth, 'mark_ok', mark_ok)
+    monkeypatch.setattr(javdb_auth, 'mark_rejected', mark_rejected)
+    def send(*args, **kwargs):
+        assert kwargs['token'] == 'aaa.bbb.ccc'
+        credential[0] = ('new.fake.token', 'user')
+        payload = {'success': False, 'action': 'LoginRequired'} if rejected else _ok_envelope({})
+        return _make_resp(200, payload)
+    monkeypatch.setattr(javdb_api, '_signed_get', send)
+    if rejected:
+        with pytest.raises(JavdbLoginRejected):
+            try:
+                javdb_api.api_get('/x')
+            finally:
+                mark_rejected.assert_called_once_with('aaa.bbb.ccc')
+        mark_ok.assert_not_called()
+    else:
+        assert javdb_api.api_get('/x') == {}
+        mark_ok.assert_called_once_with('aaa.bbb.ccc')
+        mark_rejected.assert_not_called()

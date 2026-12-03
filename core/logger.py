@@ -22,6 +22,8 @@ _log_dir = None
 # 代價：路徑/query 含 `@` 的 URL 會被多遮，只影響 log 可讀性
 _URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)\S*@")
 
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
+
 
 class RedactingFormatter(logging.Formatter):
     """遮蔽 log 輸出中的 URL 帳密。
@@ -30,7 +32,7 @@ class RedactingFormatter(logging.Formatter):
     """
 
     def format(self, record):
-        return _URL_USERINFO.sub(r"\1***@", super().format(record))
+        return _JWT.sub("***", _URL_USERINFO.sub(r"\1***@", super().format(record)))
 
 
 def setup_logging(log_dir: Path = None, console_level: int = logging.INFO):

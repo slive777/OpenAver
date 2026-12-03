@@ -41,7 +41,7 @@ def test_gate_released_after_exception():
         assert javdb_gate._now() - before >= 0.045
 
 
-@pytest.mark.parametrize('sink', ['signed_get', 'get_html'])
+@pytest.mark.parametrize('sink', ['signed_get', 'get_html', 'api_login'])
 def test_sinks_hold_gate(monkeypatch, sink):
     javdb_gate.configure(0.05)
     calls = []
@@ -54,6 +54,11 @@ def test_sinks_hold_gate(monkeypatch, sink):
     if sink == 'signed_get':
         monkeypatch.setattr(javdb_api.requests, 'get', transport)
         invoke = lambda: javdb_api._signed_get('https://example.com', '/x', {}, timeout=1)
+    elif sink == 'api_login':
+        monkeypatch.setattr(javdb_api.requests, 'post', transport)
+        def invoke():
+            with pytest.raises(javdb_api.SourceUnreachable):
+                javdb_api.api_login('user', 'pw-SECRET-123')
     else:
         monkeypatch.setattr(javdb, 'CURL_CFFI_AVAILABLE', True)
         monkeypatch.setattr(javdb.curl_requests, 'get', transport)
