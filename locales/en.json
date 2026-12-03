@@ -595,7 +595,6 @@
     },
     "switch_mode_confirm": {
       "title": "Switch media server mode",
-      "body": "Switching to \"{mode}\" removes the current {count} read-only source(s) and the media cards they generated (files in your output folder are not deleted). Re-add them afterward to rebuild under the new mode. Reload any other open tabs before continuing.",
       "cancel": "Cancel",
       "confirm": "Switch and remove",
       "failed": "Failed to switch mode. Please try again later.",

@@ -862,6 +862,7 @@
             <h3 class="fluent-modal-title">
                 <i class="bi bi-exclamation-triangle"></i> <span x-show="forgetConfirmKind === 'readonly_on'">{{ t('scanner.readonly_confirm_modal.title') }}</span><span x-show="forgetConfirmKind !== 'readonly_on'" x-text="window.t(forgetConfirmKind === 'remove' ? 'scanner.forget_confirm_modal.remove_title' : 'scanner.forget_confirm_modal.readonly_off_title')"></span>
             </h3>
+            <p class="fluent-modal-body" x-text="forgetConfirmTargetPath"></p>
             <p class="fluent-modal-body" x-show="forgetConfirmKind === 'readonly_on'">
                 {{ t('scanner.forget_confirm_modal.readonly_on_body') }}
             </p>
@@ -886,7 +887,7 @@
                 <button type="button" class="btn btn-ghost" @click="forgetConfirmCancel()">
                     {{ t('scanner.readonly_confirm_modal.cancel') }}
                 </button>
-                <button type="button" class="btn btn-primary" @click="forgetConfirmAccept()">
+                <button type="button" class="btn btn-primary" @click="forgetConfirmAccept()" :disabled="forgetConfirmBusy">
                     <span x-show="forgetConfirmKind === 'readonly_on'">{{ t('scanner.readonly_confirm_modal.confirm') }}</span><span x-show="forgetConfirmKind !== 'readonly_on'">{{ t('scanner.forget_confirm_modal.confirm') }}</span>
                 </button>
             </div>

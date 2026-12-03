@@ -1415,8 +1415,8 @@
       "kept_is_link_or_outside": "{folder} 的輸出夾已保留（位置不在 OpenAver 內部）",
       "kept_incomplete": "{folder} 的輸出夾沒有清乾淨",
       "stale_scope": "清單或模式已變更，請重新確認",
-      "generate_in_progress": "正在產生，請等完成後再試",
-      "busy": "正在處理其他設定，請稍後再試",
+      "generate_in_progress": "這個資料夾正在處理中，請等完成後再試",
+      "busy": "這個資料夾正在處理中，請等完成後再試",
       "failed": "操作失敗，請稍後再試"
     }
   },

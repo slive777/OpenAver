@@ -616,7 +616,7 @@ export function stateScan() {
                     this.directories = merged.directories;
                     this.folderSnapshot = merged.snapshotStr;
                     this.config = data.data;
-                    this.forgetConfirmCancel();
+                    this._closeForgetConfirm();
                 } else if (interpreted.outcome === 'ok') {
                     const updated = applyForgetToList(this.directories, this.folderSnapshot, { path, action, forgotten: interpreted.forgotten, serverDirectories: result.directories });
                     this.directories = updated.directories;
@@ -626,7 +626,7 @@ export function stateScan() {
                         await this.loadStats();
                         await this.checkMissing();
                     }
-                    this.forgetConfirmCancel();
+                    this._closeForgetConfirm();
                 }
             } catch (e) {
                 console.error('forget failed', e);
@@ -636,6 +636,10 @@ export function stateScan() {
             }
         },
         forgetConfirmCancel() {
+            if (this.forgetConfirmBusy) return;
+            this._closeForgetConfirm();
+        },
+        _closeForgetConfirm() {
             this.forgetConfirmModalOpen = false;
             this.forgetConfirmTargetPath = null;
             this.forgetConfirmKind = null;
