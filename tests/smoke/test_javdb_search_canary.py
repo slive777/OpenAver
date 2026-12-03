@@ -12,7 +12,7 @@ including SourceBlocked / SourceUnreachable (BE-PY-03). No retries.
 Request budget (pressure on JavDB): an autouse fixture gates `HTTPAdapter.send`
 for the JavDB API hosts, so EVERY request really sent counts (mirror-host
 fallback and redirects included; it calls the real send, never mocks a
-response): >= 2.0 s between two requests, hard cap 26 requests per run. Detail
+response): >= 2.0 s between two requests, hard cap 27 requests per run. Detail
 workers are thereby serialized. Every request goes through the proxy
 http://192.168.1.177:8888/ (owner 2026-10-22): the provider is built on a
 JavDBScraper whose ProxySettings(url=_PROXY, scope="all") makes `_proxies()` return
@@ -29,12 +29,14 @@ import time
 
 import pytest
 
+import tests.smoke._javdb_creds as javdb_creds
+
 pytestmark = pytest.mark.smoke
 
 _PROXY = "http://192.168.1.177:8888/"
 _PROXIES = {"http": _PROXY, "https": _PROXY}
 _MIN_GAP = 2.0  # seconds between two JavDB requests (end of previous -> start of next)
-_MAX_CALLS = 26
+_MAX_CALLS = 27
 _MIN_ITEMS = 20
 
 _STATE = {"calls": 0, "last_end": None, "min_gap": None, "max_gap": None, "stopped": None, "proxies": "n/a"}
@@ -146,7 +148,7 @@ def _report():
 
 
 @pytest.fixture(scope="module")
-def provider():
+def provider(tmp_path_factory):
     """One provider for the whole module; probes once with check (1)'s resolve."""
     from core.scrapers.errors import SourceBlocked, SourceUnreachable
     from core.search_providers.javdb import JavDBProvider
@@ -157,8 +159,11 @@ def provider():
     from core.scrapers.models import ScraperConfig
 
     mp = pytest.MonkeyPatch()
+    store = javdb_creds.isolated_module_secret_store(tmp_path_factory)
     try:  # whatever is raised below (even an unlisted exception), the global patches must be undone
+        store.__enter__()
         _install_counter(mp)
+        javdb_creds.use_test_login(mp, proxies=_PROXIES)
         scraper = JavDBScraper(ScraperConfig(proxy_settings=ProxySettings(url=_PROXY, scope="all")))
         p = JavDBProvider(scraper=scraper)
         assert p._proxies() == _PROXIES, p._proxies()  # fail-closed: not the proxy -> never reach the probe
@@ -168,11 +173,12 @@ def provider():
         except (SourceBlocked, SourceUnreachable, ConnectionError, TimeoutError, OSError) as exc:
             _STATE["stopped"] = None  # blocked/unreachable at the probe is the UNVERIFIED skip (nothing was verified), not a mid-run block
             pytest.skip(f"UNVERIFIED: JavDB unreachable, probe resolve raised {type(exc).__name__}: {exc}")
+        _ERRORS.clear()  # only post-probe errors count
+        assert ref is not None, "探針 resolve(ACTOR,'三上悠亞') 查無（站可達但實體查詢失效）"
+        yield p
     finally:
         mp.undo()
-    _ERRORS.clear()  # only post-probe errors count
-    assert ref is not None, "探針 resolve(ACTOR,'三上悠亞') 查無（站可達但實體查詢失效）"
-    return p
+        store.__exit__(None, None, None)
 
 
 @pytest.fixture(scope="module")

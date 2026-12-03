@@ -84,7 +84,7 @@ def _probe_reachable(source: str, number: str, scraper) -> bool:
             # 所以這裡自己送一次請求，只在**連線層**失敗時回 False。
             # 沿用 javdb_api 的網域／路徑／簽名（同 javbus 分支重用 scraper 的 URL 與 session
             # 的理由）——網域知識不做第二份拷貝。
-            from core.scrapers import javdb_api
+            from core.scrapers import javdb_api, javdb_gate
 
             # 網域備援與參數名都跟著正式路徑走（`api_get()`）：
             # ① 只打第一個網域的話，「主網域死、鏡像活」會被判成 unreachable ⇒ skip，
@@ -96,15 +96,16 @@ def _probe_reachable(source: str, number: str, scraper) -> bool:
                 query["device_uuid"] = javdb_api._DEVICE_UUID
                 query["q"] = number
                 try:
-                    requests.get(
-                        _host + javdb_api._SEARCH_PATH,
-                        params=query,
-                        headers={
-                            "jdsignature": javdb_api.sign(),
-                            "user-agent": javdb_api._USER_AGENT,
-                        },
-                        timeout=10,
-                    )
+                    with javdb_gate.slot():
+                        requests.get(
+                            _host + javdb_api._SEARCH_PATH,
+                            params=query,
+                            headers={
+                                "jdsignature": javdb_api.sign(),
+                                "user-agent": javdb_api._USER_AGENT,
+                            },
+                            timeout=10,
+                        )
                 except requests.exceptions.RequestException:
                     continue
                 return True

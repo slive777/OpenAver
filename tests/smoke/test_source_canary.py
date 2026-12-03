@@ -22,6 +22,7 @@ from tests.smoke._canary_core import classify_one, quorum_verdict, GROUP_A, numb
 from core.scrapers.errors import SourceBlocked, SourceUnreachable
 from tests.smoke._canary_numbers import CANARY_NUMBERS, D2PASS_ACTRESS_CANARY
 from tests.smoke._probe import _probe_reachable
+import tests.smoke._javdb_creds as javdb_creds
 from core.scrapers import (
     JavBusScraper,
     JAV321Scraper,
@@ -235,7 +236,8 @@ def test_javdb_canary():
     )
 
 
-def test_javdb_api_canary():
+def test_javdb_api_canary(monkeypatch, isolate_secret_store):
+    javdb_creds.use_test_login(monkeypatch)
     # Group A: never touches Cloudflare, so all-skip means the API path is dead.
     # 拿回**真的通過 quorum 的那一部**——不可以再自己抓 `[0]`：第一個番號被下架、
     # 但後面某個過了的時候，quorum 是綠（pass-wins），重抓 `[0]` 卻會回 None ⇒
@@ -276,6 +278,37 @@ def test_javdb_api_canary():
             f"javdb-api: 封面解不開（host={host}, raw={len(raw)}B, payload={len(payload)}B）"
             " — host→codec 對應或解碼規則可能失效"
         )
+
+def test_javdb_bad_token_rejected_and_degrades(isolate_secret_store):
+    from core.scrapers import javdb_auth
+
+    token, username = javdb_creds.session_login()
+    bad_token = token[:-1] + ("A" if token[-1] != "A" else "B")
+    javdb_auth.save_login(username, bad_token)
+    blocked = False
+    try:
+        video = JavDBScraper().search(CANARY_NUMBERS["javdb-api"][0])
+    except (SourceBlocked, SourceUnreachable):
+        blocked = True
+    assert javdb_auth.status()["state"] == "rejected"
+    if blocked:
+        pytest.skip("javdb-api: 網頁版被擋，降級資料面未驗（被拒判定已驗）")
+    assert video is not None
+
+
+def test_javdb_rejected_recovers_after_ok_query(isolate_secret_store):
+    from core.scrapers import javdb_auth
+
+    token, username = javdb_creds.session_login()
+    javdb_auth.save_login(username, token)
+    javdb_auth.mark_rejected(token)
+    assert javdb_auth.status()["state"] == "rejected"
+    try:
+        JavDBScraper().search(CANARY_NUMBERS["javdb-api"][0])
+    except (SourceBlocked, SourceUnreachable):
+        pytest.skip("javdb-api: 搜尋無法連線，恢復狀態未驗")
+    assert javdb_auth.status()["state"] == "ok"
+
 
 
 # ========== dmm (4-way) ==========
