@@ -11166,6 +11166,9 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'forbidden-string', scope: /\n        lbxActorCard\(\) \{([\s\S]*?)\n        \},/, pattern: 'avatar', stripLineComments: true, id: '207c-T8-pop-card-no-avatar', note: '[lint-guard:207c-T8-pop-card-no-avatar] 使用者滑過頭像看到 128px 糊圖而不是完整人像' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'forbidden-string', scope: /\n        lbxActorEntity\(name\) \{([\s\S]*?)\n        \},/, pattern: 'avatar', stripLineComments: true, id: '207c-T8-entity-no-avatar-showcase', note: '[lint-guard:207c-T8-entity-no-avatar-showcase] 使用者滑過頭像看到 128px 糊圖而不是完整人像' },
   { file: 'web/static/js/pages/search/state/lbx-favs.js', kind: 'forbidden-string', scope: /\n        lbxActorEntity\(name\) \{([\s\S]*?)\n        \},/, pattern: 'avatar', stripLineComments: true, id: '207c-T8-entity-no-avatar-search', note: '[lint-guard:207c-T8-entity-no-avatar-search] 使用者滑過頭像看到 128px 糊圖而不是完整人像' },
+  { file: 'core/scrapers/javdb_api.py', kind: 'structure-count', pattern: /requests\.(get|post)\(/g, count: 1, id: '210b-T1-api-count', note: '[lint-guard 210b-T1-api-count] 新增繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
+  { file: 'core/scrapers/javdb.py', kind: 'structure-count', pattern: /curl_requests\.get\(/g, count: 1, id: '210b-T1-html-count', note: '[lint-guard 210b-T1-html-count] 新增繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
+  { file: 'core/search_providers/javdb.py', kind: 'forbidden-string', pattern: /requests\.(get|post|request)\(|\.Session\(/, id: '210b-T1-provider-no-request', note: '[lint-guard 210b-T1-provider-no-request] 繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
 ];
 
 // ---- helpers ----

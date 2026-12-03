@@ -12,6 +12,7 @@ import requests
 
 from core.image_host_policy import proxy_verdict
 from core.logger import get_logger
+from core.scrapers import javdb_gate
 from core.scrapers.errors import SourceBlocked, SourceUnreachable
 from core.scrapers.models import Actress, Video
 from core.scrapers.utils import strip_number_prefix
@@ -87,14 +88,15 @@ def _signed_get(host: str, path: str, params: dict, *, timeout, stream: bool = F
         "connection": "keep-alive",
     }
     # proxy_kw 為空時不傳 proxies（傳了會把系統代理靜默關掉）
-    return requests.get(
-        host + path,
-        params=params,
-        headers=headers,
-        timeout=timeout,
-        stream=stream,
-        **proxy_kw,
-    )
+    with javdb_gate.slot():
+        return requests.get(
+            host + path,
+            params=params,
+            headers=headers,
+            timeout=timeout,
+            stream=stream,
+            **proxy_kw,
+        )
 
 
 def probe_query(number: str) -> dict:

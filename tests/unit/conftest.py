@@ -63,3 +63,10 @@ def make_populated_db(temp_db):
         return temp_db
     return _make
 
+
+@pytest.fixture(autouse=True)
+def _disable_javdb_gate_delay():
+    from core.scrapers import javdb_gate
+    javdb_gate.configure(0)
+    yield
+    javdb_gate.configure(javdb_gate.MIN_INTERVAL_S)
