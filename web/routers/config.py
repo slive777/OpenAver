@@ -34,7 +34,6 @@ from core.config import (
     load_config,
     mutate_config,
     reset_config_file,
-    iter_gallery_sources,
 )
 from core.nfo_title_format import validate_nfo_title_format
 from core.openai_groups import coerce_dangling_providers, validate_custom_groups
@@ -57,7 +56,7 @@ from core.generate_state import (
     end_config_save,
     is_generate_in_progress,
 )
-from core.readonly_source import is_path_readonly, _canonical_source_prefix  # noqa: PLC2701 — purge 端點（_switch_external_manager_locked）需要跟 readonly_source 內部判斷唯讀來源用同一套路徑正規化，避免重複實作對同一髒路徑判定漂移（呼叫點 config.py:362 的既有行內註解已寫明「杜絕重複實作漂移」）
+from core.folder_forget import switch_mode
 from core.readonly_assets import _write_strm  # noqa: PLC2701 — .strm 重寫端點直接呼叫 producer 內部的單片寫入 primitive，比對 _produce_one 已收斂的單片/批次雙呼叫點模式（109），避免在 router 層重寫一份 .strm 寫入邏輯
 from core.source_config import MAX_ENABLED_SOURCES
 from core.translate_service import OllamaTranslateService
@@ -492,12 +491,19 @@ def get_lan_port(request: Request) -> dict:
     }
 
 
+class SwitchExpect(BaseModel):
+    sources_hash: str
+    from_mode: str
+    readonly_sources: list[str]
+
+
 class SwitchExternalManagerRequest(BaseModel):
     # 值域必須與 core.config.ScraperConfig.external_manager 完全一致（四值）。
     # 用 Literal-typed model（不收裸 str）：mutator 直接把 body 值寫進 raw dict
     # （不經 AppConfig model_validate），若收裸 str 非法值會靜默落盤。FastAPI 對
     # 非法 Literal 值自動回 422（gotchas-backend「Literal 守不到純 str 入口」72d）。
     external_manager: Literal["off", "jellyfin", "emby", "kodi"]
+    expect: SwitchExpect
 
 
 @router.post("/config/switch-external-manager")
@@ -505,7 +511,7 @@ def switch_external_manager(request: SwitchExternalManagerRequest) -> dict:
     """切換全域 external_manager，並破壞性重設離線（唯讀）來源（spec §90b(iv) 真理來源）。
 
     server-side 原子完成：枚舉離線來源的 DB 卡 → delete_by_paths 刪除 + 縮圖失效 →
-    mutate_config 原子移除離線 config 條目 + 設新 external_manager。零檔案系統刪除。
+    清理符合條件的內部輸出夾，並原子移除離線 config 條目 + 設新 external_manager。
 
     ⚠️ 破壞性、不可逆：永久刪除離線來源的 DB video row（連同 user_tags）。DB 刪除與
     config 寫入無分散式交易，刻意採「先 DB 刪、後 config 落盤」的可自癒失敗序（非假
@@ -541,83 +547,34 @@ def switch_external_manager(request: SwitchExternalManagerRequest) -> dict:
         end_switch()
 
 
+class _SwitchRepository:
+    """Lazily open the repository after the confirmation snapshot is checked."""
+    def __init__(self):
+        self.repo = None
+
+    def _get(self):
+        if self.repo is None:
+            db = get_db_path()
+            init_db(db)
+            self.repo = VideoRepository(db)
+        return self.repo
+
+    def list_paths_and_output_dirs(self):
+        repo = self._get()
+        if hasattr(repo, "list_paths_and_output_dirs"):
+            return repo.list_paths_and_output_dirs()
+        return [(v.path, getattr(v, "output_dir", "")) for v in repo.get_all()]
+
+    def delete_by_paths(self, paths):
+        return self._get().delete_by_paths(paths)
+
+    def invalidate_thumbnail(self, path):
+        thumbnail_cache.invalidate(path)
+
+
 def _switch_external_manager_locked(request: SwitchExternalManagerRequest) -> dict:
-    """switch_external_manager 的 purge 主體（已持 _switch_active 窗口，見呼叫端）。"""
-    # Step 1：讀 config 枚舉 offline_sources（唯讀，config 鎖外）
-    gallery = load_config().get("gallery", {})
-    mappings = gallery.get("path_mappings", {})
-    offline_sources = [s for s in iter_gallery_sources(gallery) if s.readonly and s.path]
-
-    # _canonical_source_prefix 對「髒來源路徑」會拋 ValueError（共用 readonly_source 的同名
-    # helper，杜絕重複實作漂移 + PR #93 P2-f：file:/// URI 型來源也套 path_mappings 對齊 DB
-    # 命名空間，否則 purge miss 該唯讀卡）。破壞性端點絕不可因單一髒路徑 500 卡死使用者切換 →
-    # 髒來源 skip（無法比對其卡 → 保守不刪）。同時前綴預算一次，免 deleted_paths 每片重算。
-    def _safe_prefixes(sources) -> list:
-        out = []
-        for s in sources:
-            try:
-                out.append(_canonical_source_prefix(s.path, mappings))
-            except ValueError:
-                continue
-        return out
-
-    offline_prefixes = _safe_prefixes(offline_sources)
-    # 可寫（非唯讀）來源前綴：巢狀/重疊時由可寫來源「主張」其卡，從刪除集扣除。
-    # spec §90b(iv)-1 保證「可寫來源與其 DB 卡不受影響」；可寫夾若巢狀在唯讀夾之下
-    # （如唯讀 D:/media + 可寫 D:/media/local），可寫卡同落唯讀前綴，若不扣除會被誤刪
-    # （連同 user_tags 永久流失）。破壞性操作保守偏向「不刪」。
-    writable_prefixes = _safe_prefixes(
-        [s for s in iter_gallery_sources(gallery) if s.path and not s.readonly]
-    )
-
-    # Step 2：枚舉待刪 DB 卡（無 `not in current_paths` gate —— 無條件清該離線來源全部卡）
-    db_path = get_db_path()
-    init_db(db_path)
-    repo = VideoRepository(db_path)
-    # 最具體來源勝（PR #93 Codex P2-b）：與 showcase/scraper 的 is_readonly_source 判定
-    # 共用同一個 is_path_readonly，不再內聯抄「任一可寫壓任一唯讀」壞規則——否則可寫父
-    # 底下的唯讀子夾卡會被誤豁免不刪、config 條目卻被移除 → 切模式後留殭屍唯讀卡。
-    # v.path 為 DB canonical file:/// URI，前綴集已 coerce，直接比對（比照原內聯）。
-    deleted_paths = [
-        v.path
-        for v in repo.get_all()
-        if is_path_readonly(v.path, offline_prefixes, writable_prefixes)
-    ]
-
-    # Step 3：DB 刪除（單 DELETE IN + commit，原子；空 list 回 0 安全）+ 縮圖失效
-    deleted_cards = repo.delete_by_paths(deleted_paths)
-    for p in deleted_paths:
-        try:
-            thumbnail_cache.invalidate(p)
-        except Exception:  # noqa: BLE001 — best-effort：縮圖失效失敗不阻斷主流程
-            logger.exception("thumbnail_cache.invalidate failed (non-fatal): %s", p)
-
-    # Step 4：mutate_config 原子改 config（移除離線條目 + 設 external_manager）
-    # 先 DB 後 config：若此步拋錯 → 卡已刪、離線來源仍在 config → 回 success:False
-    # （可自癒殘留，重觸發收斂）。不照抄 server_mode 的 rollback（DB 刪除不可逆）。
-    def _mutator(cfg: dict) -> None:
-        gal = cfg.setdefault("gallery", {})
-        dirs = gal.get("directories", []) or []
-        # 保留非 readonly 條目：dict 看 readonly 旗標；bare str 永遠非 readonly（保留）
-        gal["directories"] = [
-            d for d in dirs
-            if not (isinstance(d, dict) and d.get("readonly") is True)
-        ]
-        cfg.setdefault("scraper", {})["external_manager"] = request.external_manager
-
-    try:
-        mutate_config(_mutator)
-    except Exception as e:  # noqa: BLE001
-        logger.error("switch_external_manager config 落盤失敗（卡已刪、離線仍在 config，可自癒）: %s", e)
-        return {"success": False, "error": "無法儲存媒體伺服器模式設定"}
-
-    # Step 6：回傳（Step 5 = 零檔案系統刪除，全程未 rmtree/unlink/os.remove）
-    return {
-        "success": True,
-        "removed_sources": len(offline_sources),
-        "deleted_cards": deleted_cards,
-        "external_manager": request.external_manager,
-    }
+    """Check and apply the switch while the exclusion window is held."""
+    return switch_mode(request.external_manager, request.expect.model_dump(), repo=_SwitchRepository())
 
 
 def _collect_strm_targets(repo, path_mappings: dict) -> list:

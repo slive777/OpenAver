@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Optional
 
 from core.config import STEM_IMAGE_MODES, iter_gallery_sources
-from core.database import get_db_path
+from core.data_root import get_data_root
 from core.organizer import (
     _detect_suffixes,
     _detect_vr_cluster,
@@ -75,6 +75,11 @@ def _derive_source_name(source_path: str) -> str:
     return f"{basename}-{shortcode}"
 
 
+def internal_output_root() -> Path:
+    """Root for OpenAver-managed readonly output."""
+    return get_data_root() / "lib"
+
+
 def resolve_output_root(source, config: dict) -> str:
     """Resolve the effective output root for a readonly source (CD-89a-7).
 
@@ -94,7 +99,7 @@ def resolve_output_root(source, config: dict) -> str:
     external_manager = config.get("scraper", {}).get("external_manager", "off")
     if external_manager not in STEM_IMAGE_MODES:
         name = _derive_source_name(source.path)
-        return str(get_db_path().parent / "lib" / name)
+        return str(internal_output_root() / name)
     return source.output_path
 
 
