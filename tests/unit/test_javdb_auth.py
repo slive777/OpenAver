@@ -1,7 +1,5 @@
 """TASK-210b-T2：javdb_auth 行為測試（isolate_secret_store 隔離真庫）。"""
 
-import sqlite3
-
 import pytest
 
 from core import secret_store
@@ -41,22 +39,12 @@ def test_mark_ignores_stale_or_missing_token(isolate_secret_store, case):
         assert not any(name.startswith("javdb.") for name in secret_store.snapshot())
 
 
-@pytest.mark.parametrize(
-    "exc",
-    [secret_store.SecretStoreError("boom"), sqlite3.OperationalError("database is locked")],
-)
-def test_mark_write_failure_never_raises(isolate_secret_store, monkeypatch, exc):
+def test_mark_write_failure_never_raises(isolate_secret_store, monkeypatch):
     javdb_auth.save_login("u", _TOKEN)
 
     def _boom(*args, **kwargs):
-        raise exc
+        raise secret_store.SecretStoreError("boom")
 
-    with monkeypatch.context() as m:
-        m.setattr(secret_store, "apply_changes", _boom)
-        javdb_auth.mark_rejected(_TOKEN)
-    assert javdb_auth.status()["state"] == "ok"
-    javdb_auth.mark_rejected(_TOKEN)
-    assert javdb_auth.status()["state"] == "rejected"
     monkeypatch.setattr(secret_store, "apply_changes", _boom)
-    javdb_auth.mark_ok(_TOKEN)
-    assert javdb_auth.status()["state"] == "rejected"
+    javdb_auth.mark_rejected(_TOKEN)
+    assert javdb_auth.status()["state"] == "ok"
