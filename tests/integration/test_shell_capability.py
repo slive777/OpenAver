@@ -187,8 +187,9 @@ def test_connect_page_200_with_shell(monkeypatch):
 # ── TASK-168c-T4: 設定頁 data-shell-mode 與「這台電腦」標籤 ─────────────────
 LOCAL_TAG = "local-machine-tag"
 SETTINGS_SHELL_MARKS = [
-    ("windows_client", "/settings?oa_shell=windows&oa_mode=client", "client", 2),
-    ("mac_client", "/settings?oa_shell=mac&oa_mode=client", "client", 1),
+    # 新增的 launcher_entry 列也帶有這台電腦標籤。
+    ("windows_client", "/settings?oa_shell=windows&oa_mode=client", "client", 3),
+    ("mac_client", "/settings?oa_shell=mac&oa_mode=client", "client", 2),
 ]
 
 

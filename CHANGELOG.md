@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.19.14] - 2026-12-04
 
-> Mac 現在雙擊 `OpenAver.app` 就能啟動，不再跳出終端機視窗。
+> Mac 現在雙擊 `OpenAver.app` 就能啟動，不再跳出終端機視窗；設定頁也多了一顆按鈕，一鍵把 OpenAver 加進 Windows 的開始功能表／Mac 的「應用程式」，之後從那裡就能打開。
+
+### Added
+
+- **設定頁新增『加入開始功能表』（Windows）／『加入「應用程式」』（Mac）**：到設定 → 系統按一下，OpenAver 就會出現在 Windows 的開始功能表（按 Win 鍵直接搜尋）／Mac 的「應用程式」（Finder、啟動台、Spotlight 都找得到），之後從那裡就能打開，效果與雙擊桌面捷徑或 `OpenAver.app` 相同。按了才會加，安裝、升級、第一次開啟都不會自動加；加入後同一顆按鈕會變成「移除」，只拿掉 OpenAver 自己加的那一項，不會動到你的 OpenAver 資料夾和資料。單機版與連線到伺服器的桌面 App 都有這顆按鈕（連線模式加的是這台電腦的入口，開啟後照原本的設定連回伺服器）；用瀏覽器開設定頁則不會顯示。
 
 ### Changed
 
@@ -18,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mac 從 `OpenAver.command` 換成 `OpenAver.app` 後第一次開啟，系統可能會重新詢問存取文件、桌面、下載或外接／網路磁碟的權限，允許一次即可。
 - Mac 之前把 `OpenAver.command` 拖到 Dock 的，請改拖 `OpenAver.app`。
 - Mac 手動下載 ZIP、自己解壓覆蓋升級的：舊的 `OpenAver.command` 不會被自動刪掉（請改用 `OpenAver.app`，舊檔可自行刪除）；而且覆蓋時 `OpenAver.app` 會被換成新的，系統可能再問一次權限。用一行指令或說明頁「更新」升級沒有這兩個問題。
+- 加入開始功能表／「應用程式」之後，如果搬動或刪除了 OpenAver 資料夾，清單裡的項目會打不開；到新位置的設定頁再按一次「加入」即可，或自行刪除該項目。
+- 開始功能表／「應用程式」清單上的項目無法直接在清單裡刪除（Windows 右鍵「解除安裝」只會開啟控制台；Mac 的啟動台也不能刪），請回設定頁按「移除」，或用檔案總管／Finder 刪掉。
 
 ## [0.19.12] - 2026-12-04
 

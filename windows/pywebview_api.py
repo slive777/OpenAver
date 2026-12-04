@@ -20,7 +20,7 @@ from core.path_utils import file_uri_to_server_path, uri_to_fs_path
 from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS
 from core.logger import get_logger
 from webview.dom import DOMEventHandler
-from windows import clipboard
+from windows import clipboard, launcher_entry
 
 logger = get_logger(__name__)
 
@@ -72,6 +72,9 @@ _SCOPE = {
     "offline_switch_local_restart": "offline",
     "local_settings_get": "server",
     "local_settings_save": "server",
+    "launcher_entry_state": "server",
+    "launcher_entry_add": "server",
+    "launcher_entry_remove": "server",
     "update_check": "server",
     "update_context": "server",
     "update_run": "server",
@@ -1027,6 +1030,21 @@ class Api:
             return _failed("write_failed")
         return _done() if reply["ok"] else _failed(reply["reason"])
 
+    def launcher_entry_state(self):
+        if self._denied("launcher_entry_state"):
+            return _untrusted()
+        return launcher_entry.state()
+
+    def launcher_entry_add(self):
+        if self._denied("launcher_entry_add"):
+            return _untrusted()
+        return launcher_entry.add()
+
+    def launcher_entry_remove(self):
+        if self._denied("launcher_entry_remove"):
+            return _untrusted()
+        return launcher_entry.remove()
+
     def update_check(self):
         """查 GitHub 最新版；current_version 是這台電腦的版本"""
         if self._denied("update_check"):
@@ -1393,6 +1411,18 @@ def local_settings_save(patch):
     return api.local_settings_save(patch)
 
 
+def launcher_entry_state():
+    return api.launcher_entry_state()
+
+
+def launcher_entry_add():
+    return api.launcher_entry_add()
+
+
+def launcher_entry_remove():
+    return api.launcher_entry_remove()
+
+
 def update_check():
     return api.update_check()
 
@@ -1413,4 +1443,5 @@ def exposed_functions():
             connect_show_offline, copy_text, offline_get_state, offline_retry, offline_save_url,
             offline_login, offline_switch_local_restart,
             startup_get_state, startup_open_log_folder, startup_quit,
-            local_settings_get, local_settings_save, update_check, update_context, update_run]
+            local_settings_get, local_settings_save, update_check, update_context, update_run,
+            launcher_entry_state, launcher_entry_add, launcher_entry_remove]
