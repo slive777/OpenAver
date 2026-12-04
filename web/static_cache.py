@@ -61,13 +61,21 @@ def static_fingerprint(root) -> str:
         for name in filenames:
             path = Path(dirpath) / name
             rel = path.relative_to(base).as_posix()
-            st = path.stat()
+            try:
+                st = path.stat()
+            except OSError:
+                continue
             digest.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}".encode())
     return digest.hexdigest()[:8]
 
 
 def static_mode(argv, version, fingerprint_fn):
-    """回傳 (prefix, cache_control)。argv 含 --reload 時為 -dev／no-cache，且不呼叫 fingerprint_fn。"""
+    """回傳 (prefix, cache_control)。argv 含 --reload 時為 -dev／no-cache，且不呼叫 fingerprint_fn。
+
+    dev 判斷只看 argv 的 --reload；以 UVICORN_RELOAD 環境變數或程式內
+    uvicorn.run(reload=True) 開自動重載不會被認出，會走正式長快取——開發請用
+    --reload 旗標（run.sh 即是）。
+    """
     if "--reload" in argv:
         return f"/static/v{version}-dev", "no-cache"
     return (

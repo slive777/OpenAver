@@ -1,4 +1,15 @@
 """純函式：指紋隨內容變、dev 判斷不呼叫指紋。"""
+import os
+import re
+
+
+def test_fingerprint_skips_broken_symlink(tmp_path):
+    from web.static_cache import static_fingerprint
+
+    (tmp_path / "ok.js").write_text("ok", encoding="utf-8")
+    os.symlink(tmp_path / "missing.js", tmp_path / "broken.js")
+    fp = static_fingerprint(tmp_path)
+    assert re.fullmatch(r"[0-9a-f]{8}", fp)
 
 
 def test_fingerprint_changes_when_file_changes(tmp_path):
