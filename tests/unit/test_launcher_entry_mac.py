@@ -85,7 +85,7 @@ def test_readd_and_same_site_never_break_entry(tmp_path, monkeypatch, case):
         assert mac.add(other, apps)["added"]
     elif case == "add_failure_cleanup":
         assert mac.add(root, apps)["added"]
-        for obj, attr in ((mac.shutil, "copytree"), (mac.os, "rename"), (mac.os, "replace")):
+        for obj, attr in ((mac.shutil, "copytree"), (mac.os, "rename"), (mac, "atomic_write")):
             with monkeypatch.context() as patch:
                 def fail(*args, **kwargs):
                     raise OSError("injected")

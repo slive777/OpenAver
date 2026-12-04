@@ -6,6 +6,7 @@ import shlex
 import shutil
 from pathlib import Path
 
+from core.atomic_write import atomic_write
 from core.logger import get_logger
 
 logger = get_logger(__name__)
@@ -68,9 +69,8 @@ def _clean_tmp(apps):
 
 
 def _write_script(root, apps):
-    tmp = apps / ".openaver-launch.sh.oa-tmp"
-    tmp.write_text(_script(root))
-    os.replace(tmp, apps / ".openaver-launch.sh")
+    with atomic_write(apps / ".openaver-launch.sh", mode="w", encoding="utf-8") as stream:
+        stream.write(_script(root))
 
 
 def add(root, apps_dir=None):
