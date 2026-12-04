@@ -53,7 +53,10 @@ def test_rendered_pages_use_versioned_prefix(client, _access_auth_tmp, path):
     resp = client.get(path)
     assert resp.status_code == 200
     body = resp.text
+    # [lint-guard: pytest-justified] 渲染後 HTTP 回應：版本前綴由 Jinja loader 在執行期注入，lint 讀原始碼驗不到。
     assert f'"{STATIC_PREFIX}/' in body
     stripped = body.replace(f'"{STATIC_PREFIX}/', '"').replace(f"'{STATIC_PREFIX}/", "'")
+    # [lint-guard: pytest-justified] 剝掉版本前綴後不得殘留裸 /static/（執行期渲染結果，lint 驗不到）。
     assert '"/static/' not in stripped
+    # [lint-guard: pytest-justified] 剝掉版本前綴後不得殘留裸 /static/（執行期渲染結果，lint 驗不到）。
     assert "'/static/" not in stripped
