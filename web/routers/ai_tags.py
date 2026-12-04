@@ -303,7 +303,7 @@ def _backfill_refusal(*, rebuild: bool) -> dict | None:
         if exc.reason == "not_configured":
             return {"ok": False, "status": "not_configured"}
         raise
-    total, pending = VideoRepository().count_ai_tag_progress()
+    total, pending = tags_backfill.progress()
     if rebuild:
         if total == 0:
             return {"ok": False, "status": "nothing_to_do"}

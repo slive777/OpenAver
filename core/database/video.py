@@ -1435,21 +1435,26 @@ class VideoRepository:
         finally:
             conn.close()
 
-    def count_ai_tag_progress(self) -> Tuple[int, int]:
+    def count_ai_tag_progress(self, scope_uris: Optional[set] = None) -> Tuple[int, int]:
         """(total, pending)：total＝有封面的片數；pending＝其中 ai_tagged_at 為 NULL 的片數（188c-T1）"""
         conn = self._get_connection()
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "SELECT COUNT(*), COALESCE(SUM(ai_tagged_at IS NULL), 0) "
+                "SELECT path, ai_tagged_at IS NULL "
                 "FROM videos WHERE cover_path <> ''"
             )
-            row = cursor.fetchone()
-            return (int(row[0]), int(row[1]))
+            rows = cursor.fetchall()
+            if scope_uris is not None:
+                from core.path_utils import is_path_under_dir
+                rows = [r for r in rows if any(is_path_under_dir(r[0], u) for u in scope_uris)]
+            total = len(rows)
+            pending = sum(1 for r in rows if r[1])
+            return (total, pending)
         finally:
             conn.close()
 
-    def list_ai_pending_paths(self) -> List[str]:
+    def list_ai_pending_paths(self, scope_uris: Optional[set] = None) -> List[str]:
         """待 AI 標籤的片 path（有封面且從未跑過），依 id 順序；條件與 count_ai_tag_progress 的 pending 同一個"""
         conn = self._get_connection()
         cursor = conn.cursor()
@@ -1459,18 +1464,32 @@ class VideoRepository:
                 "WHERE cover_path <> '' AND ai_tagged_at IS NULL "
                 "ORDER BY id"
             )
-            return [r[0] for r in cursor.fetchall()]
+            paths = [r[0] for r in cursor.fetchall()]
+            if scope_uris is not None:
+                from core.path_utils import is_path_under_dir
+                paths = [p for p in paths if any(is_path_under_dir(p, u) for u in scope_uris)]
+            return paths
         finally:
             conn.close()
 
-    def reset_all_ai_tagged(self) -> int:
+    def reset_all_ai_tagged(self, scope_uris: Optional[set] = None) -> int:
         """全部重建用：只清「跑過」記號，不動使用者標籤與 updated_at；回被清掉的列數"""
         conn = self._get_connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("UPDATE videos SET ai_tagged_at = NULL WHERE ai_tagged_at IS NOT NULL")
+            if scope_uris is None:
+                cursor.execute("UPDATE videos SET ai_tagged_at = NULL WHERE ai_tagged_at IS NOT NULL")
+                conn.commit()
+                return cursor.rowcount
+            cursor.execute(
+                "SELECT path FROM videos WHERE ai_tagged_at IS NOT NULL AND cover_path <> ''")
+            in_scope = [r[0] for r in cursor]
+            from core.path_utils import is_path_under_dir
+            paths = [p for p in in_scope if any(is_path_under_dir(p, u) for u in scope_uris)]
+            for p in paths:
+                cursor.execute("UPDATE videos SET ai_tagged_at = NULL WHERE path = ?", (p,))
             conn.commit()
-            return cursor.rowcount
+            return len(paths)
         finally:
             conn.close()
 

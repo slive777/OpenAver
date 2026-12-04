@@ -11,7 +11,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Optional
 
+from core.config import get_configured_gallery_dirs
 from core.logger import get_logger
+from core.path_utils import is_path_under_dir
 from core.plot_nfo import read_plot_flag
 from core.video_nfo_locate import locate_video_nfo
 
@@ -30,7 +32,11 @@ def run_plot_flag_backfill_pass(
     """
     if path_mappings is None:
         path_mappings = {}
-    candidates = repo.get_plot_unknown_rows()
+    scope, _ = get_configured_gallery_dirs(config)
+    candidates = [
+        v for v in repo.get_plot_unknown_rows()
+        if any(is_path_under_dir(v.path, u) for u in scope)
+    ]
     confirmed = []
     for video in candidates:
         if should_abort is not None and should_abort():

@@ -32,7 +32,8 @@ class Env:
         self.db = tmp_path / "lib.db"
         init_db(self.db)
         monkeypatch.setattr(db_connection, "get_db_path", lambda: self.db)
-        self.cfg = {"ai_services": {"tags": {"enabled": True}}}
+        self.cfg = {"ai_services": {"tags": {"enabled": True}},
+                    "gallery": {"directories": [str(tmp_path)]}}
         monkeypatch.setattr(tags_backfill, "load_config", lambda: self.cfg)
         self.vrepo = VideoRepository(self.db)
         self.n = 0
