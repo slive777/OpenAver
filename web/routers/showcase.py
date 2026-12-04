@@ -7,9 +7,10 @@ Showcase API 路由 - 影片展示資料端點
 """
 
 import os
+import re
 import threading
 import uuid
-from typing import Optional
+from typing import Callable, Optional
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
@@ -53,6 +54,14 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/showcase", tags=["showcase"])
 
 
+def _default_encode(s: str) -> str:
+    return quote(s, safe='')
+
+
+def _query_value(s: str) -> str:
+    return re.sub(r'[\x00-\x7f]+', lambda m: quote(m.group(), safe=''), s)
+
+
 class DetectFocalRequest(BaseModel):
     """POST /video/detect-focal body：path（DB key，Codex P0 絕不當檔案路徑開啟）。"""
     path: str
@@ -76,7 +85,7 @@ class TitleWritebackRequest(BaseModel):
     original_title: Optional[str] = None
 
 
-def _serialize_video(v, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None) -> dict:
+def _serialize_video(v, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None, encode: Callable[[str], str] = _default_encode) -> dict:
     """將 Video ORM 物件序列化為前端 JSON dict（列表端點與單筆端點共用）。
 
     feature/71 T4：thumbnail_cache_enabled 開關決定 cover_url 走 thumb / image 分支。
@@ -89,17 +98,17 @@ def _serialize_video(v, path_mappings: dict, enabled: bool = False, probe=None, 
     cover_url = ""
     cover_full_url = ""
     if v.cover_path:
-        original_url = f"/api/gallery/image?path={quote(uri_to_local_fs_path(v.cover_path, path_mappings), safe='')}"
+        original_url = f"/api/gallery/image?path={encode(uri_to_local_fs_path(v.cover_path, path_mappings))}"
         cover_full_url = original_url + cover_version_suffix(cover_sig)
         if enabled:
-            cover_url = f"/api/gallery/thumb?path={quote(v.path, safe='')}"
+            cover_url = f"/api/gallery/thumb?path={encode(v.path)}"
         else:
             cover_url = cover_full_url
 
     sample_urls = []
     for img_uri in (v.sample_images or []):
         local_path = uri_to_local_fs_path(img_uri, path_mappings)
-        sample_urls.append(f"/api/gallery/image?path={quote(local_path, safe='')}")
+        sample_urls.append(f"/api/gallery/image?path={encode(local_path)}")
 
     resolution_tier_val = None
     media_width = None
@@ -153,7 +162,7 @@ def _serialize_video(v, path_mappings: dict, enabled: bool = False, probe=None, 
     }
 
 
-def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None) -> dict:
+def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None, encode: Callable[[str], str] = _default_encode) -> dict:
     """將 VideoGroup 序列化為前端 JSON dict（feature/122，CD-122-4）。
 
     以 `group.members[0]`（part-1，group_rows 已依 part_number 升冪排序）的
@@ -165,7 +174,7 @@ def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=No
     逐鍵逐值相同，只多 `part_tokens: []` 一個新鍵（AC-4）。
     probe 對應 members[0].path（與序列化基底同一段）。
     """
-    base = _serialize_video(group.members[0], path_mappings, enabled, probe=probe, cover_sig=cover_sig)
+    base = _serialize_video(group.members[0], path_mappings, enabled, probe=probe, cover_sig=cover_sig, encode=encode)
     # 單檔片不碰 size：`_serialize_video()` 原樣傳 `v.size_bytes`（DB NULL → None），
     # 套 `or 0` 會把 None 變 0，違反 AC-4「單檔片逐位元組不變」的字面契約。
     # 只有真的多段時才加總，`or 0` 的 NULL 防禦留在那條路上（T2 review P3）。
@@ -183,7 +192,7 @@ _BORROWED_FIELDS = (
 )
 
 
-def _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=None, sig_of=None):
+def _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=None, sig_of=None, encode: Callable[[str], str] = _default_encode):
     """各版本 dict（CD-198b-6／7）：以 `_serialize_group()` 為底，不含 `versions` 鍵。
 
     自己沒 NFO 且別版有資料（`work.data_source is not None`）→ 沿用來源版本的
@@ -199,10 +208,10 @@ def _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=No
     work_tags = work_user_tags(work)
     if len(work.versions) == 1:
         first_path = work.versions[0].members[0].path
-        item = _serialize_group(work.versions[0], path_mappings, enabled, probe=probe_of(first_path), cover_sig=sig_of(first_path) if sig_of else None)
+        item = _serialize_group(work.versions[0], path_mappings, enabled, probe=probe_of(first_path), cover_sig=sig_of(first_path) if sig_of else None, encode=encode)
         item["borrowed_from"] = ""
         return [item]
-    bases = [_serialize_group(g, path_mappings, enabled, probe=probe_of(g.members[0].path), cover_sig=sig_of(g.members[0].path) if sig_of else None) for g in work.versions]
+    bases = [_serialize_group(g, path_mappings, enabled, probe=probe_of(g.members[0].path), cover_sig=sig_of(g.members[0].path) if sig_of else None, encode=encode) for g in work.versions]
     source = bases[work.data_source] if work.data_source is not None else None
     items = []
     for index, base in enumerate(bases):
@@ -228,13 +237,13 @@ def _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=No
     return items
 
 
-def _serialize_work(work, top_index, path_mappings, enabled, probe_of, prefixes=None, sig_of=None):
+def _serialize_work(work, top_index, path_mappings, enabled, probe_of, prefixes=None, sig_of=None, encode: Callable[[str], str] = _default_encode):
     """一部作品的頂層 dict：某版本 dict 的淺拷貝 ＋ `versions`（CD-198b-7）。
 
     多版本：`versions` 為全部版本 dict（不含 `versions` 鍵）；`size`／`mtime`／
     `part_tokens` 都是各版本自己的，不加總。單版本：`versions: []`。
     """
-    version_dicts = _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=prefixes, sig_of=sig_of)
+    version_dicts = _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=prefixes, sig_of=sig_of, encode=encode)
     top = dict(version_dicts[top_index])
     top["versions"] = version_dicts if len(work.versions) > 1 else []
     return top
@@ -290,6 +299,9 @@ def get_videos(request: Request):
             "path_mappings": path_mappings,
             "thumbnail_cache_enabled": thumb_enabled,
         }
+        encode = _query_value if request.query_params.get("for") == "web" else _default_encode
+        if encode is _query_value:
+            projection["url_form"] = "web"
         etag = compute_etag(get_showcase_revision(), compute_db_fingerprint(db_path), projection)
 
         if _etag_matches(request.headers.get("if-none-match"), etag):
@@ -314,7 +326,7 @@ def get_videos(request: Request):
         sig_of = sig_map.get
         videos_json = []
         for work in group_works(all_videos, fs_path_of, tier_of):
-            item = _serialize_work(work, 0, path_mappings, thumb_enabled, probe_of, prefixes=prefixes, sig_of=sig_of)
+            item = _serialize_work(work, 0, path_mappings, thumb_enabled, probe_of, prefixes=prefixes, sig_of=sig_of, encode=encode)
             attach_tags_display(item, ctx)
             if len(work.versions) == 1:
                 idx = owning_source_index(item["path"], prefixes)

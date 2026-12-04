@@ -55,7 +55,7 @@ export function stateVideos() {
             this.loading = true;
             this.error = '';
             try {
-                const resp = await fetch('/api/showcase/videos');
+                const resp = await fetch('/api/showcase/videos?for=web');
                 if (!resp.ok) {
                     _videos.length = 0;
                     _allVideos.length = 0;      // 195b-T4：全庫與被藏片數同步歸零
