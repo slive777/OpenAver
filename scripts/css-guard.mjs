@@ -3317,6 +3317,21 @@ const RULES = [
     },
   },
 
+  // 213a-T1 CD-1／CD-5：tailwind.css 不得殘留 :root:has(（整頁重算元兇）
+  // 整檔字串比對、不走 block 解析（FE-GUARD-14）。
+  {
+    id: 'CG-213A-NO-ROOT-HAS',
+    file: 'tailwind.css',
+    kind: 'fn',
+    check(ctx) {
+      if (ctx.raw.includes(':root:has(')) {
+        ctx.fail(
+          'CG-213A-NO-ROOT-HAS: tailwind.css 含 :root:has( — 會讓片庫翻頁／燈箱連按整頁重算變卡；重編後須跑 build-css.sh prod 的 CD-1 後處理',
+        );
+      }
+    },
+  },
+
 ];
 
 // 解析 _showcase_css.html 的 <link href> 出現順序——單一來源＝ CD-148a-3 的 template，

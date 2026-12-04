@@ -32,6 +32,12 @@ case "$MODE" in
         # 真要 minify 在部署 pipeline 做（GitHub Actions 等），不進版控。
         echo "Building CSS (readable multi-line, no minify)..."
         "$TAILWIND_CLI" -i "$INPUT_CSS" -o "$OUTPUT_CSS"
+        # 213a-T1 CD-1: strip daisyUI :root:has(...) (整頁重算元兇)；殘留則 fail-closed。
+        perl -0pi -e 's/\n[ \t]*:root:has\(&\)\s*\{[^{}]*\}//g; s/:root:has\(input\.theme-controller\[value=[a-z]+\]:checked\),\s*//g' "$OUTPUT_CSS"
+        if grep -q ':root:has(' "$OUTPUT_CSS"; then
+            echo "Error: :root:has( still present in $OUTPUT_CSS after CD-1 post-process" >&2
+            exit 1
+        fi
         ;;
     *)
         echo "Usage: $0 [dev|prod]"
