@@ -10,7 +10,7 @@ from core.logger import get_logger
 logger = get_logger(__name__)
 from .base import BaseScraper
 from .models import Video, Actress, ScraperConfig
-from .utils import rate_limit
+from . import site_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 
@@ -199,6 +199,7 @@ class AVSOXScraper(BaseScraper):
             TimeoutError: 請求超時
         """
         number = self.normalize_number(raw)
+        site_gate.wait_turn(self.source_name, self.config.delay)
         try:
             base, _ = self._ensure_session()
             if not base:
@@ -218,7 +219,7 @@ class AVSOXScraper(BaseScraper):
             logger.debug(f"AVSOX search failed for {number}: {e}")
             return None  # 韌性 #4：任何解析/網路爆掉 → None，不崩
         finally:
-            rate_limit(self.config.delay)  # 節流照舊
+            site_gate.mark_done(self.source_name)  # 節流照舊
 
     def search_by_keyword(self, keyword: str, limit: int = 20) -> list[Video]:
         """

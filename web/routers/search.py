@@ -33,6 +33,7 @@ from core.video_extensions import ZERO_SIZE_EXTENSIONS, get_video_extensions
 logger = get_logger(__name__)
 
 from core.database import VideoRepository, get_db_path as get_db_path, init_db
+from core.database.version_tracker import compute_db_fingerprint, get_showcase_revision
 from core.image_codec import (
     decode_image_payload,
     image_media_type,
@@ -90,14 +91,28 @@ def _since_twelve_months_ago(today: datetime.date) -> str:
     return datetime.date(year, today.month, day).isoformat()
 
 
+_titles_cache = None
+
+
 def _library_titles(db_path):
     """邏輯片單（設定片庫目錄內、分集合併取 part-1）。"""
+    global _titles_cache
     configured_dir_uris, path_mappings = get_configured_gallery_dirs(load_config())
+    key = (
+        str(db_path),
+        get_showcase_revision(),
+        compute_db_fingerprint(db_path),
+        frozenset(configured_dir_uris),
+        json.dumps(path_mappings, sort_keys=True),
+    )
+    if _titles_cache is not None and _titles_cache[0] == key:
+        return _titles_cache[1]
     repo = VideoRepository(db_path)
-    titles = logical_title_firsts(
+    titles = tuple(logical_title_firsts(
         repo.get_library_title_rows(), configured_dir_uris, path_mappings,
         tier_of=tier_of_from_probe(repo.get_media_probe_map().get),
-    )
+    ))
+    _titles_cache = (key, titles)
     return titles
 
 

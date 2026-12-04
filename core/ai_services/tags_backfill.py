@@ -27,8 +27,8 @@ from typing import Optional
 
 from core.ai_services import tags_backfill_policy, tags_state
 from core.ai_services.job_shell import JobShell
-from core.ai_services.tagging import tag_video_sync
-from core.config import load_config
+from core.ai_services.tagging import TaggingFailure, tag_video_sync
+from core.config import get_configured_gallery_dirs, load_config
 from core.database import VideoRepository
 from core.logger import get_logger
 
@@ -111,6 +111,17 @@ def start_rebuild() -> dict:
     return _start(rebuild=True)
 
 
+def _scope_uris() -> set:
+    """目前設定資料夾的 URI 集合（範圍看設定不看存在；離線資料夾仍在內）。"""
+    scope, _ = get_configured_gallery_dirs(load_config())
+    return scope
+
+
+def progress() -> tuple[int, int]:
+    """(total, pending)：與 status() 同一個 scope 的計數。"""
+    return VideoRepository().count_ai_tag_progress(scope_uris=_scope_uris())
+
+
 def _start(rebuild: bool) -> dict:
     kind = "rebuild" if rebuild else "build"
     with _SHELL.state_lock:
@@ -119,7 +130,8 @@ def _start(rebuild: bool) -> dict:
         try:
             repo = VideoRepository()
             if rebuild:
-                repo.reset_all_ai_tagged()
+                scope = _scope_uris()
+                repo.reset_all_ai_tagged(scope_uris=scope)
             _begin_job_locked(kind)
         except BaseException:
             _SHELL.abort_acquire()  # 取得鎖之後任何例外都必須放掉，否則卡在「執行中」
@@ -177,7 +189,7 @@ def _last_success_at(memory: Optional[float]) -> Optional[float]:
 
 def status() -> dict:
     """進度與狀態：SQL 現算＋記憶體觀察值；不起 thread、不打網路、不寫 DB（I-STATUS）。"""
-    total, pending = VideoRepository().count_ai_tag_progress()
+    total, pending = progress()
     snap = tags_state.snapshot()
     job = snap["job"]
     running = _SHELL.is_running()
@@ -216,7 +228,7 @@ def _worker_main(ctx: _Ctx) -> None:
 
 def _fetch_pending(ctx: _Ctx) -> list:
     """待處理清單（扣掉本次已放棄的，J4）；測試靠這個名字插 barrier。"""
-    return [p for p in ctx.repo.list_ai_pending_paths() if p not in ctx.abandoned]
+    return [p for p in ctx.repo.list_ai_pending_paths(scope_uris=_scope_uris()) if p not in ctx.abandoned]
 
 
 def _work_loop(ctx: _Ctx) -> str:
@@ -446,8 +458,11 @@ def _process_one(ctx: _Ctx, path: str, started_degraded: bool) -> None:
                 if ctx.halt_reason is not None or _SHELL.stop.is_set():
                     return  # 已 halt／停止：不 skip、不重試
                 if decision.action == "skip":
-                    logger.exception(
-                        "[tags_backfill] tag failed, skipping: %s", path)
+                    if isinstance(exc, TaggingFailure) and exc.reason == "no_cover":
+                        logger.info("[tags_backfill] tag skipped (no_cover): %s", path)
+                    else:
+                        logger.exception(
+                            "[tags_backfill] tag failed, skipping: %s", path)
                     ctx.abandoned.add(path)
                     tags_state.job_skip()
                     return

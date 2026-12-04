@@ -10,7 +10,8 @@ from bs4 import BeautifulSoup
 from .base import BaseScraper
 from .models import Video, Actress
 import requests
-from .utils import DEFAULT_HEADERS, get_html, post_html, rate_limit
+from .utils import DEFAULT_HEADERS, get_html, post_html
+from . import site_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 
@@ -69,6 +70,7 @@ class JAV321Scraper(BaseScraper):
         if not self.validate_number(number):
             raise ValueError(f"Invalid number format: {number}")
 
+        site_gate.wait_turn(self.source_name, self.config.delay)
         try:
             # POST 搜尋
             search_url = self.SEARCH_URL
@@ -217,7 +219,7 @@ class JAV321Scraper(BaseScraper):
                 summary=summary,
             )
 
-            rate_limit(self.config.delay)
+            site_gate.mark_done(self.source_name)
 
             return video
 

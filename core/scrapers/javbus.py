@@ -11,6 +11,7 @@ from .base import BaseScraper
 from .errors import SourceBlocked, SourceUnreachable
 from .models import Video, Actress
 from .utils import rate_limit, strip_number_prefix
+from . import site_gate
 from core.logger import get_logger
 from core.name_match import fold
 from core.source_probe import ProbePlan, ProbeTarget
@@ -183,6 +184,7 @@ class JavBusScraper(BaseScraper):
         if not self.validate_number(number):
             raise ValueError(f"Invalid number format: {number}")
 
+        site_gate.wait_turn(self.source_name, self.config.delay)
         prefix = self._get_lang_prefix()
         url = f"{self.BASE_URL}{prefix}/{number}"
 
@@ -276,7 +278,7 @@ class JavBusScraper(BaseScraper):
             entity_ids=self._parse_entity_ids(info),
         )
 
-        rate_limit(self.config.delay)
+        site_gate.mark_done(self.source_name)
         return video
 
     def _parse_info_paragraphs(self, paragraphs, labels: dict) -> dict:
