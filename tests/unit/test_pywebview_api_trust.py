@@ -222,6 +222,7 @@ WHITELIST = {"open_file", "open_folder", "open_url",
              "offline_switch_local_restart",
              "local_settings_get", "local_settings_save", "update_check", "update_context",
              "update_run", "cf_retry",
+             "launcher_entry_state", "launcher_entry_add", "launcher_entry_remove",
              "startup_get_state", "startup_open_log_folder", "startup_quit"}
 
 
@@ -379,6 +380,7 @@ SCOPE_LITERAL = {
     "update_context": "server", "update_run": "server", "cf_retry": "server",
     "startup_get_state": "startup", "startup_open_log_folder": "startup",
     "startup_quit": "startup",
+    "launcher_entry_state": "server", "launcher_entry_add": "server", "launcher_entry_remove": "server",
 }
 NEW_ARGS = {
     "connect_get_state": (), "connect_probe": (SERVER_LAN,), "connect_login": (SERVER_LAN, "1234"),
@@ -390,6 +392,7 @@ NEW_ARGS = {
     "local_settings_get": (), "local_settings_save": ({},), "update_check": (),
     "update_context": (), "update_run": (), "cf_retry": (),
     "startup_get_state": (), "startup_open_log_folder": (), "startup_quit": (),
+    "launcher_entry_state": (), "launcher_entry_add": (), "launcher_entry_remove": (),
 }
 OFFLINE_METHODS = sorted(m for m, k in SCOPE_LITERAL.items() if k == "offline")
 STARTUP_LITERAL_METHODS = sorted(m for m, k in SCOPE_LITERAL.items() if k == "startup")
@@ -476,13 +479,14 @@ def _assert_zero_effects(fx):
 
 
 def test_scope_matrix_literal_covers_exactly_the_scope_table(api_module):
-    assert len(SCOPE_LITERAL) == 31
+    assert len(SCOPE_LITERAL) == 34
     assert set(SCOPE_LITERAL) == set(api_module._SCOPE)
     assert {m: api_module._SCOPE[m] for m in SCOPE_LITERAL} == SCOPE_LITERAL
 
 
 @pytest.mark.parametrize("method", ["offline_get_state", "open_file",
-                                    "startup_get_state", "startup_open_log_folder", "startup_quit"])
+                                    "startup_get_state", "startup_open_log_folder", "startup_quit",
+                                    "launcher_entry_state", "launcher_entry_add", "launcher_entry_remove"])
 def test_scope_matrix_method_passes_on_its_own_page_kind(mx, method):
     _land(mx, SCOPE_LITERAL[method])
     result = _matrix_call(mx, method)
@@ -505,6 +509,12 @@ def test_scope_matrix_method_passes_on_its_own_page_kind(mx, method):
     ("connect_switch_local_restart", "none"),
     ("connect_test_row", "none"),
     ("copy_text", "none"),
+    ("launcher_entry_state", "none"),
+    ("launcher_entry_state", "offline"),
+    ("launcher_entry_add", "none"),
+    ("launcher_entry_add", "offline"),
+    ("launcher_entry_remove", "none"),
+    ("launcher_entry_remove", "offline"),
     ("local_settings_get", "none"),
     ("local_settings_save", "none"),
     ("offline_get_state", "none"),
