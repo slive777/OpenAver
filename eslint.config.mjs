@@ -325,6 +325,9 @@ export default [
         patterns: [{
           group: ["*sortablejs*", "*Sortable*"],
           message: "CD-61-4：禁引入 Sortable / sortablejs。",
+        }, {
+          regex: "^/static/",
+          message: "靜態檔請用相對路徑或 @/ importmap 別名，禁止 /static/ 絕對匯入（會載出第二份模組實例）。",
         }],
       }],
     },

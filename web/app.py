@@ -22,7 +22,13 @@ mimetypes.add_type("image/svg+xml", ".svg")
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
-from web.static_cache import NoCacheStaticFiles
+from web.static_cache import (
+    STATIC_CACHE_CONTROL,
+    STATIC_PREFIX,
+    NoCacheStaticFiles,
+    VersionedStaticFiles,
+    VersionedStaticLoader,
+)
 from starlette.middleware.gzip import GZipMiddleware
 from web.compression import GZIP_COMPRESS_LEVEL, GZIP_EXCLUDED_CONTENT_TYPES
 from web.auto_organize_scheduler import auto_organize_loop
@@ -307,12 +313,15 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# 靜態檔案
+# 靜態檔案（版本前綴必須先於 /static，否則 /static 會吃掉帶版本路徑）
+_VersionedMount = NoCacheStaticFiles if STATIC_CACHE_CONTROL == "no-cache" else VersionedStaticFiles
+app.mount(STATIC_PREFIX, _VersionedMount(directory=STATIC_DIR), name="static_versioned")
 app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
 app.add_middleware(GZipMiddleware, compresslevel=GZIP_COMPRESS_LEVEL, exclude_content_types=GZIP_EXCLUDED_CONTENT_TYPES)
 
 # 模板引擎
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+templates.env.loader = VersionedStaticLoader(str(TEMPLATES_DIR))
 
 # ============ 註冊 API 路由 ============
 from web.routers import search as search_router
