@@ -1347,6 +1347,7 @@
                                  x-ref="lightboxCoverFull"
                                  :src="currentLightboxVideo?.cover_full_url"
                                  @load="_lbFullLoaded=true; _setCoverAspect($event)"
+                                 x-on:load="_lbPrefetchSchedule()"
                                  :class="{'lb-full-shown':_lbFullLoaded}"
                                  @error="_handleLbFullError($event)"
                                  alt=""

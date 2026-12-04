@@ -22,7 +22,7 @@ import { shouldShowEnrichButton } from '@/shared/enrich-gate.js';
 import { computeActorAgesMap } from '@/shared/actress-release-age.js';
 import { versionsOf, sameWork, refreshRoute, applyWorkUpdate, writeWorkFields } from './work-versions.js';
 import { nextPickValue, pickTierName } from '@/shared/pick-tier.js';
-import { actorFavsOf } from './lbx-logic.js';
+import { actorFavsOf, lbPrefetchTarget } from './lbx-logic.js';
 
 
 // 120a-T1：.lb-full @error 的遲到事件判定。比較對象是 Alpine :src 寫入的相對路徑
@@ -32,6 +32,11 @@ export function isStaleLbFullError(actualSrc, expectedSrc) {
     if (!expectedSrc || !actualSrc) return false;
     return actualSrc !== expectedSrc;
 }
+
+// 燈箱預抓：模組層狀態（不進 Alpine 反應式、不新增 mergeState 鍵；任一時刻至多一張）。
+let _lbPrefetchImg = null;
+let _lbPrefetchTimer = null;
+let _lbPrefetchDir = 'next';
 
 // 排除清單容器（橫向捲動列表/表格）：命中即整條 wheel handler 提早 return，
 // 讓原生橫向捲動不受影響（見 TASK-102d-T1.md「技術要點」排除清單段）。
@@ -135,12 +140,79 @@ export function stateLightbox() {
             }
         },
 
+        // 清預抓計時器與在途 Image（關燈箱／點片商／發出前先取消舊的）。
+        _lbPrefetchCancel() {
+            if (_lbPrefetchTimer) {
+                clearTimeout(_lbPrefetchTimer);
+                _lbPrefetchTimer = null;
+            }
+            if (_lbPrefetchImg) {
+                _lbPrefetchImg.removeAttribute('src');
+                _lbPrefetchImg = null;
+            }
+        },
+
+        // 換片時條件式取消：計時器一律清；在途若已是目前這部原圖就留著（同一資源）。
+        // 獨立方法，避免撐破 sameurl complete-check 守衛的 600 字元窗。
+        _lbPrefetchCancelUnlessCurrent() {
+            if (_lbPrefetchTimer) {
+                clearTimeout(_lbPrefetchTimer);
+                _lbPrefetchTimer = null;
+            }
+            if (!_lbPrefetchImg) return;
+            var inFlight = _lbPrefetchImg.getAttribute('src');
+            var want = this.currentLightboxVideo && this.currentLightboxVideo.cover_full_url;
+            // new Image().src=相對路徑時 getAttribute 常變成絕對 URL；同一資源用 indexOf 相容。
+            if (!want || (inFlight !== want && (_lbPrefetchImg.src || '').indexOf(want) === -1)) {
+                _lbPrefetchImg.removeAttribute('src');
+                _lbPrefetchImg = null;
+            }
+        },
+
+        // 記最後一次換片方向（須在寫入 lightboxIndex 之前呼叫）。
+        // idx<0 不改；舊索引<0（剛打開）→ next；否則依新舊大小判 next／prev；相等不改。
+        _lbPrefetchNoteDir(idx) {
+            if (idx < 0) return;
+            var oldIdx = this.lightboxIndex;
+            if (oldIdx < 0) {
+                _lbPrefetchDir = 'next';
+            } else if (idx !== oldIdx) {
+                _lbPrefetchDir = idx > oldIdx ? 'next' : 'prev';
+            }
+        },
+
+        // 原圖到位後排 300 ms；到點用最新 index／方向現算網址（不在排程時先存），再確認後才 new Image()。
+        _lbPrefetchSchedule() {
+            if (_lbPrefetchTimer) {
+                clearTimeout(_lbPrefetchTimer);
+                _lbPrefetchTimer = null;
+            }
+            var pathAtSchedule = this.currentLightboxVideo && this.currentLightboxVideo.path;
+            var self = this;
+            _lbPrefetchTimer = setTimeout(function () {
+                _lbPrefetchTimer = null;
+                if (!self.lightboxOpen) return;
+                if (self.currentLightboxActress) return;
+                if (self.similarExitVideo) return;
+                if (!self.currentLightboxVideo || self.currentLightboxVideo.path !== pathAtSchedule) return;
+                var url = lbPrefetchTarget(_filteredVideos, self.lightboxIndex, _lbPrefetchDir);
+                if (!url) return;
+                if (_lbPrefetchImg) {
+                    _lbPrefetchImg.removeAttribute('src');
+                    _lbPrefetchImg = null;
+                }
+                _lbPrefetchImg = new Image();
+                _lbPrefetchImg.src = url;
+            }, 300);
+        },
+
         // 71c-P2: helper — blur-up state reset + same-URL complete-check（DRY；供 _setLightboxIndex 與
         // slip-through 路徑（state-similar.js closeSimilarMode）共用，避免兩處邏輯漂移）。
         // 呼叫時機：currentLightboxVideo 已更新、Alpine reactive patch 尚未跑完（$nextTick 前）。
         // $nextTick 後 lightboxCoverFull img.complete && naturalWidth > 0 → 瀏覽器已快取 → 直接翻 true，
         // 跳過 @load 等待；否則等 @load 觸發翻 true。快取命中時 @load 不會再 fire，所以這裡同步用原圖重設比例。
         _refreshLbFullBlurUp() {
+            this._lbPrefetchCancelUnlessCurrent();
             this._lbFullLoaded = false;
             this._lbFullErrorPill = false;
             var self = this;
@@ -149,6 +221,7 @@ export function stateLightbox() {
                 if (fullImg && fullImg.complete && fullImg.naturalWidth > 0) {
                     self._lbFullLoaded = true;
                     self._setCoverAspect({ target: fullImg });
+                    self._lbPrefetchSchedule();
                 }
             });
         },
@@ -198,6 +271,7 @@ export function stateLightbox() {
             // 123-T4b：GSAP 呼叫收斂進 animations.js（TestMotionInfra 守衛，見該檔
             // killPickStarTweens 註解）。不清 --pick-fill（沿用搬移前行為）。
             window.ShowcaseAnimations?.killPickStarTweens?.({ clearTransform: true });
+            this._lbPrefetchNoteDir(idx);
             this.lightboxIndex = idx;
             this.currentLightboxVideo = (idx >= 0 && idx < _filteredVideos.length)
                 ? _filteredVideos[idx] : null;
@@ -337,6 +411,7 @@ export function stateLightbox() {
         },
 
         closeLightbox() {
+            this._lbPrefetchCancel();
             // F2: cancel pending delayed clear from previous close / searchFromMetadata
             if (this.lightboxCloseTimer) {
                 clearTimeout(this.lightboxCloseTimer);
@@ -478,6 +553,7 @@ export function stateLightbox() {
             this._lightboxAnimating = false;
             this._lightboxGeneration++;  // B19: invalidate pending $nextTick lightbox callbacks
             this.lightboxOpen = false;
+            this._lbPrefetchCancel(); // 本路徑不走 closeLightbox，同步關時一併清預抓
             this.lbxPopClose?.({ immediate: true });        // 199a-T5：從浮層（另有 N 位／ⓘ）點篩選也要收浮層，不然 250ms 內重開同一片還看得到舊浮層
             // 123-T3 / CD-123-14a：這條路徑本來就會經 addPill 重篩一次，述詞式不需要事先清任何東西。
             document.body.classList.remove('overflow-hidden');
