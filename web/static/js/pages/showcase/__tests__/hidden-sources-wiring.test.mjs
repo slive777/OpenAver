@@ -281,7 +281,7 @@ async function runInit({ onVideosServed, gate, status = OFFLINE_D, drive, setup 
         init: base.stateBase.call({ $persist: (o) => ({ as: () => o }) }).init,
     });
     const fx = stubFetch(async (url) => {
-        if (url === '/api/showcase/videos') {
+        if (url === '/api/showcase/videos?for=web') {
             if (onVideosServed) onVideosServed();
             return jsonResp({ success: true, videos: fixture(), sources: SOURCES });
         }
@@ -617,7 +617,7 @@ test('cleanup 後切回視窗不再送請求；bfcache 還原後重新生效', a
 
     const statusGates = [];
     const fx = stubFetch(async (url) => {
-        if (url === '/api/showcase/videos') {
+        if (url === '/api/showcase/videos?for=web') {
             return jsonResp({ success: true, videos: fixture(), sources: SOURCES });
         }
         if (isStatusUrl(url)) {
