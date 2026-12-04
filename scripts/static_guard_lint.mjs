@@ -793,6 +793,12 @@ const RULES = [
     note: '[lint-guard:200a-T3-full-ar] 影片燈箱原圖 .lb-full @load 少了 _setCoverAspect → 外部換封面後盒子仍被舊縮圖比例撐住，亮窗與看得到的圖對不上，存下的裁切位置偏離使用者拖的位置',
   },
   {
+    file: 'web/templates/showcase.html', kind: 'required-string',
+    pattern: /(?<![\w:-])x-on:load="_lbPrefetchSchedule\(\)"/,
+    scope: /<img\b[^>]*\bx-ref="lightboxCoverFull"[^>]*>/,
+    note: '[213a-PM] 燈箱原圖少了 x-on:load="_lbPrefetchSchedule()" → 停穩後不會預抓下一張原圖，翻頁變慢且沒有測試會紅',
+  },
+  {
     file: 'web/templates/showcase.html', kind: 'required-string', pattern: '<div class="lbx-menu">',
     scope: { anchor: /<div class="lbx-pop-host"/, window: 2300 }, // 實測 anchor 到 <div class="lbx-menu"> 1713 字元（隔著 verTip／title／otitle 三個 template），加約 34% 餘裕
     note: '[lint-guard:199a-T4-menu-in-host] ⋯ 選單必須畫在浮層宿主 .lbx-pop-host 內 → 被畫進卡片內會被 overflow:hidden 裁掉，使用者點 ⋯ 看不到選單',
@@ -6622,6 +6628,8 @@ const RULES = [
   // ---- [168c-T5] 殼的「這台電腦有新版」提醒：base.html 載入 hook、hook 掛上 window ----
   { file: 'web/templates/base.html', kind: 'required-string', pattern: 'shell-notice.js', note: "[168c-T5] base.html 必須載入 shell-notice.js：少了它，殼查到新版後頁面永遠不顯示提醒，且因「顯示成功才記帳」每次重開殼都再查一次" },
   { file: 'web/static/js/shared/shell-notice.js', kind: 'required-string', pattern: 'window.handleShellNotice =', note: "[168c-T5] shell-notice.js 必須把 handleShellNotice 掛上 window：少了它，殼呼叫不到、新版提醒永遠不顯示，且每次重開殼都再查一次" },
+  // ---- [213a-T1] 全站對話框捲動鎖：base.html 必須載入 modal-scroll-lock.js ----
+  { file: 'web/templates/base.html', kind: 'required-string', pattern: 'modal-scroll-lock.js', note: "[213a-T1] base.html 必須載入 modal-scroll-lock.js：少了它，開任何對話框背後頁面都能被滾輪／鍵盤捲動，且開關時頁面左右跳" },
   { file: 'web/templates/base.html', kind: 'required-string', pattern: /(?<![\w:-])data-shell-update/, count: 2, note: "[168e-T12] base.html 兩份「說明」連結（側欄與抽屜）各一顆 data-shell-update 小圓點：少一顆，App 有新版時該處永遠看不到標記，使用者錯過 10 秒提醒後不知道有新版" },
   // ---- [TestInsightsSidebarGuard] 側欄「片庫分析」連結與頒獎台 icon (156a-T4, CD-156-7) ----
   { file: 'web/templates/base.html', kind: 'required-string', pattern: 'href="/insights"', count: 2, note: '[TestInsightsSidebarGuard] test_sidebar_insights_link_present — offcanvas 與 desktop sidebar 各一處' },
@@ -7569,13 +7577,13 @@ const RULES = [
       'fetchpriority="high"',
       'loading="eager"',
     ],
-    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| null"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_has_load_and_heroloaded_fade] hero 女優照片須綁 _heroCardImageLoaded 淡入與 eager+high — 遷自 test_frontend_lint.py',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="_matchedActress\?\.photo_url && !_heroCardImageError"/,
-    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| null"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_xshow_gated_on_photo_url] hero <img> x-show 須 gate by photo_url（防空 url 空白框） — 遷自 test_frontend_lint.py',
   },
   {

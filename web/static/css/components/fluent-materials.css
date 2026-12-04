@@ -1045,3 +1045,14 @@
 html {
     scrollbar-gutter: stable;
 }
+
+/* 213a-T1 CD-2：對話框捲動鎖改由 class 觸發（取代 daisyUI :root:has(&)）
+ * 五個變數逐字照抄原條；不抄 animation: set-page-has-scroll 兩行。
+ * modal-scroll-lock.js 以 MutationObserver 維護此 class。 */
+:root.modal-scroll-lock {
+    --page-has-backdrop: 1;
+    --page-overflow: hidden;
+    --page-scroll-bg: var(--page-scroll-bg-on);
+    --page-scroll-gutter: stable;
+    --page-scroll-transition: var(--page-scroll-transition-on);
+}

@@ -398,3 +398,10 @@ export function isSameWork(nv, ov) {
     if (nv.path && ov.path) return sameWork(ov, nv) || sameWork(nv, ov);
     return sameNumber(nv.number, ov.number);
 }
+
+// 預抓目標：同方向鄰片的 cover_full_url；越界或無網址回 null（純函式；零 Alpine／零 window）。
+export function lbPrefetchTarget(videos, idx, dir) {
+    const j = idx + (dir === 'prev' ? -1 : 1);
+    if (idx < 0 || idx >= videos.length || j < 0 || j >= videos.length) return null;
+    return videos[j].cover_full_url || null;
+}

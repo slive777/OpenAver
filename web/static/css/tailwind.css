@@ -286,15 +286,6 @@
           scale: 1;
           opacity: 1;
         }
-        :root:has(&) {
-          --page-has-backdrop: 1;
-          --page-overflow: hidden;
-          --page-scroll-bg: var(--page-scroll-bg-on);
-          --page-scroll-gutter: stable;
-          --page-scroll-transition: var(--page-scroll-transition-on);
-          animation: set-page-has-scroll forwards;
-          animation-timeline: scroll();
-        }
       }
       @starting-style {
         &.modal-open, &[open], &:target, .modal-toggle:checked + & {
@@ -4229,7 +4220,7 @@
     }
   }
 }
-:root:has(input.theme-controller[value=light]:checked), [data-theme="light"] {
+[data-theme="light"] {
   --color-primary: oklch(32% 0.02 250);
   --color-secondary: oklch(38% 0.02 250);
   --color-accent: oklch(34% 0.04 230);
@@ -6365,7 +6356,7 @@ html.theme-transition-active #sidebar, html.theme-transition-active #main-conten
   align-items: center;
 }
 @layer base {
-  :root:has(input.theme-controller[value=light]:checked),[data-theme=light] {
+  [data-theme=light] {
     color-scheme: light;
     --color-base-100: oklch(100% 0 0);
     --color-base-200: oklch(98% 0 0);
@@ -6398,7 +6389,7 @@ html.theme-transition-active #sidebar, html.theme-transition-active #main-conten
   }
 }
 @layer base {
-  :root:has(input.theme-controller[value=dim]:checked),[data-theme=dim] {
+  [data-theme=dim] {
     color-scheme: dark;
     --color-base-100: oklch(30.857% 0.023 264.149);
     --color-base-200: oklch(28.036% 0.019 264.182);
