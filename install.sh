@@ -286,15 +286,15 @@ t() {
         ja:launch_instructions_header) echo "   起動方法：" ;;
         en:launch_instructions_header) echo "   How to launch:" ;;
 
-        zh-TW:launch_instruction_1) echo "   1. 雙擊 ~/OpenAver/OpenAver.command" ;;
-        zh-CN:launch_instruction_1) echo "   1. 双击 ~/OpenAver/OpenAver.command" ;;
-        ja:launch_instruction_1) echo "   1. ~/OpenAver/OpenAver.command をダブルクリック" ;;
-        en:launch_instruction_1) echo "   1. Double-click ~/OpenAver/OpenAver.command" ;;
+        zh-TW:launch_instruction_1) echo "   1. 雙擊 ~/OpenAver/OpenAver.app" ;;
+        zh-CN:launch_instruction_1) echo "   1. 双击 ~/OpenAver/OpenAver.app" ;;
+        ja:launch_instruction_1) echo "   1. ~/OpenAver/OpenAver.app をダブルクリック" ;;
+        en:launch_instruction_1) echo "   1. Double-click ~/OpenAver/OpenAver.app" ;;
 
-        zh-TW:launch_instruction_2) echo "   2. 或在 Terminal 執行: ~/OpenAver/OpenAver.command" ;;
-        zh-CN:launch_instruction_2) echo "   2. 或在 Terminal 中运行: ~/OpenAver/OpenAver.command" ;;
-        ja:launch_instruction_2) echo "   2. または Terminal で実行: ~/OpenAver/OpenAver.command" ;;
-        en:launch_instruction_2) echo "   2. Or run it from Terminal: ~/OpenAver/OpenAver.command" ;;
+        zh-TW:launch_instruction_2) echo "   2. 遇到問題可雙擊 ~/OpenAver/OpenAver_Debug.command 查看記錄" ;;
+        zh-CN:launch_instruction_2) echo "   2. 遇到问题可双击 ~/OpenAver/OpenAver_Debug.command 查看记录" ;;
+        ja:launch_instruction_2) echo "   2. 問題が発生した場合は ~/OpenAver/OpenAver_Debug.command をダブルクリックしてログを確認" ;;
+        en:launch_instruction_2) echo "   2. If you encounter a problem, double-click ~/OpenAver/OpenAver_Debug.command to view the log" ;;
 
         *) echo "[missing:$1]" ;;
     esac
@@ -967,7 +967,7 @@ fi
 # macOS rm 對 advisory lock 不會 fail，故 rm 成敗不是權威信號，pgrep 才是。
 is_openaver_running() {
     # 權威信號：app 一律以 python3 -c "...from windows.standalone import main..." 啟動。
-    # 不能靠 OpenAver.command（wrapper 用 nohup & 後即 exit、不在 process list），
+    # app 入口的 applet 啟動後即退出、不在 process list，
     # 也不能靠絕對路徑 python（argv[0] 是相對的 ./python/bin/python3 → false negative）。
     # 改抓 -c 內這串 OpenAver 獨有、與安裝位置無關的字串。
     pgrep -f "from windows.standalone import main" > /dev/null 2>&1 || \
@@ -1039,12 +1039,22 @@ fi
 
 # --- 解壓安裝（覆蓋程式檔案，保留用戶資料）---
 printf "$(t installing_to_fmt)\n" "$INSTALL_DIR"
-unzip -o -q "$TMP_ZIP" -d "$HOME"
+APP_BUNDLE="$INSTALL_DIR/OpenAver.app"
+if [[ -x "$APP_BUNDLE/Contents/MacOS/applet" ]]; then
+    unzip -o -q "$TMP_ZIP" -d "$HOME" -x "OpenAver/OpenAver.app/*"   # 既存 app 原樣保留
+else
+    rm -rf "$APP_BUNDLE"                                              # 沒有或殘缺：整個換成 ZIP 裡的
+    unzip -o -q "$TMP_ZIP" -d "$HOME"
+fi
 
 # --- 移除 macOS 安全限制 ---
 echo "$(t removing_security_restrictions)"
-xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
-chmod +x "$INSTALL_DIR/OpenAver.command"
+xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true     # 照舊，已涵蓋 app
+if [[ -x "$APP_BUNDLE/Contents/MacOS/applet" ]]; then
+    chmod +x "$APP_BUNDLE/Contents/MacOS/applet"
+    rm -f "$INSTALL_DIR/OpenAver.command"                             # 只有 app 確實就位才刪舊入口
+fi
+chmod +x "$INSTALL_DIR/OpenAver_Debug.command"
 
 # --- 清理暫存 ---
 rm -rf "$TMP_DIR"
