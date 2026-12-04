@@ -1040,7 +1040,10 @@ fi
 # --- 解壓安裝（覆蓋程式檔案，保留用戶資料）---
 printf "$(t installing_to_fmt)\n" "$INSTALL_DIR"
 APP_BUNDLE="$INSTALL_DIR/OpenAver.app"
-if [[ -x "$APP_BUNDLE/Contents/MacOS/applet" ]]; then
+app_bundle_ok() {
+    [[ -x "$1/Contents/MacOS/applet" ]] && codesign --verify --strict --deep "$1" >/dev/null 2>&1
+}
+if app_bundle_ok "$APP_BUNDLE"; then
     unzip -o -q "$TMP_ZIP" -d "$HOME" -x "OpenAver/OpenAver.app/*"   # 既存 app 原樣保留
 else
     rm -rf "$APP_BUNDLE"                                              # 沒有或殘缺：整個換成 ZIP 裡的
@@ -1050,7 +1053,7 @@ fi
 # --- 移除 macOS 安全限制 ---
 echo "$(t removing_security_restrictions)"
 xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true     # 照舊，已涵蓋 app
-if [[ -x "$APP_BUNDLE/Contents/MacOS/applet" ]]; then
+if app_bundle_ok "$APP_BUNDLE"; then
     chmod +x "$APP_BUNDLE/Contents/MacOS/applet"
     rm -f "$INSTALL_DIR/OpenAver.command"                             # 只有 app 確實就位才刪舊入口
 fi
