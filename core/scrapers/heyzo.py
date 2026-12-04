@@ -10,7 +10,7 @@ from core.logger import get_logger
 from core.source_probe import ProbePlan, ProbeTarget
 from .base import BaseScraper
 from .models import Video, Actress, ScraperConfig
-from .utils import rate_limit
+from . import site_gate
 
 logger = get_logger(__name__)
 
@@ -120,6 +120,7 @@ class HEYZOScraper(BaseScraper):
             return None
         heyzo_num = heyzo_num.zfill(4)
         url = self.BASE_URL.format(num=heyzo_num)
+        site_gate.wait_turn(self.source_name, self.config.delay)
         try:
             resp = self._session.get(url, timeout=self.config.timeout)
             if resp.status_code == 404:
@@ -129,7 +130,7 @@ class HEYZOScraper(BaseScraper):
                 return None
             video = _parse_page(resp.content, heyzo_num, url, self.source_name)
             if video:
-                rate_limit(self.config.delay)
+                site_gate.mark_done(self.source_name)
             return video
         except requests.Timeout as e:
             raise TimeoutError(f'HEYZO request timeout for {number}') from e

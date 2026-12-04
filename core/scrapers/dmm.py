@@ -13,6 +13,7 @@ from .base import BaseScraper
 from .errors import SourceBlocked, SourceUnreachable
 from .models import Video, Actress, ScraperConfig
 from .utils import rate_limit
+from . import site_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 
@@ -737,6 +738,7 @@ class DMMScraper(BaseScraper):
         if 'FC2' in number_upper:
             return None
 
+        site_gate.wait_turn(self.source_name, self.config.delay)
         # 1. 用前綴映射轉換（快）
         converted_cid = self._convert_with_hints(number)
         if converted_cid:
@@ -745,7 +747,7 @@ class DMMScraper(BaseScraper):
                 # 不對稱守衛（2026-08-29 branch review P3）：只擋「解析得出來且不符」，
                 # 解析不出來照舊接受。CD-134-11 的 320 命中是**離線算式**、不經過
                 # 這條路，所以不受影響；實測 24 筆真連線裡 0 筆會被這條擋掉。
-                rate_limit(self.config.delay)
+                site_gate.mark_done(self.source_name)
                 return result
 
             # 第一試失敗才試不補零第二試；兩式相同就不重複發請求
@@ -753,7 +755,7 @@ class DMMScraper(BaseScraper):
             if unpadded_cid and unpadded_cid != converted_cid:
                 second_result = self._fetch_by_id(unpadded_cid)
                 if second_result and self._number_matches(second_result.number, number):
-                    rate_limit(self.config.delay)
+                    site_gate.mark_done(self.source_name)
                     return second_result
                 # 驗證失敗或未命中 → 不回傳、不加 log，靜靜落到步驟 2
 
@@ -762,7 +764,7 @@ class DMMScraper(BaseScraper):
         if discovered_cid:
             result = self._fetch_by_id(discovered_cid)
             if result and self._number_matches(result.number, number):
-                rate_limit(self.config.delay)
+                site_gate.mark_done(self.source_name)
                 return result
             # 驗證失敗仍屬 discovered_cid 有值分支，不會落到 elif，F5 不會被誤觸
         elif self._parse_number(number)[0]:
@@ -784,7 +786,7 @@ class DMMScraper(BaseScraper):
         if not prefix:
             result = self._fetch_by_id(raw_input.lower())
             if result:
-                rate_limit(self.config.delay)
+                site_gate.mark_done(self.source_name)
                 return result
 
         # 4. 完全失敗

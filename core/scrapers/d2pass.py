@@ -9,7 +9,7 @@ from core.logger import get_logger
 logger = get_logger(__name__)
 from .base import BaseScraper
 from .models import Video, Actress, ScraperConfig
-from .utils import rate_limit
+from . import site_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 
@@ -384,6 +384,7 @@ class D2PassScraper(BaseScraper):
             return None
         site_order = self._detect_site_order(movie_id)
 
+        site_gate.wait_turn(self.source_name, self.config.delay)
         for site in site_order:
             try:
                 data = self._fetch_json(site, movie_id)
@@ -392,7 +393,7 @@ class D2PassScraper(BaseScraper):
                     if site == 'caribbeancom':
                         video = self._parse_caribbeancom_html(movie_id)
                         if video is not None:
-                            rate_limit(self.config.delay)
+                            site_gate.mark_done(self.source_name)
                             return video
                     continue
 
@@ -403,7 +404,7 @@ class D2PassScraper(BaseScraper):
                         gallery = self._fetch_gallery_from_html(site, movie_id)
                         if gallery:
                             video = video.model_copy(update={'sample_images': gallery})
-                    rate_limit(self.config.delay)
+                    site_gate.mark_done(self.source_name)
                     return video
 
             except requests.Timeout as e:

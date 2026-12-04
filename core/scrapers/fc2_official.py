@@ -17,7 +17,7 @@ from core.logger import get_logger
 
 from .base import BaseScraper
 from .models import Actress, ScraperConfig, Video
-from .utils import rate_limit
+from . import site_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
 logger = get_logger(__name__)
@@ -223,6 +223,7 @@ class FC2OfficialScraper(BaseScraper):
         fc2_number = self._normalize_fc2_number(number)
         url = f"{self.BASE_URL}/article/{fc2_number}/?lang=ja"
 
+        site_gate.wait_turn(self.source_name, self.config.delay)
         try:
             resp = self._session.get(url, timeout=self.config.timeout)
         except requests.RequestException as e:
@@ -269,7 +270,7 @@ class FC2OfficialScraper(BaseScraper):
                 rating=rating,
             )
 
-            rate_limit(self.config.delay)
+            site_gate.mark_done(self.source_name)
 
             return video
 

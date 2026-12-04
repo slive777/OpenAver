@@ -52,3 +52,10 @@ def _disable_javdb_gate_delay():
     javdb_gate.configure(0)
     yield
     javdb_gate.configure(javdb_gate.MIN_INTERVAL_S)
+
+
+@pytest.fixture(autouse=True)
+def _disable_site_gate_delay(monkeypatch):
+    from core.scrapers import site_gate
+    monkeypatch.setattr(site_gate, "_sleep", lambda s: None)
+    monkeypatch.setattr(site_gate, "_last_end", {})
