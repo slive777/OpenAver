@@ -1343,6 +1343,7 @@
                                  用 CSS opacity 切換（非 x-show — display:none 的 img 不載入、@load 永不 fire）；
                                  pointer-events:none 確保不擋 cover-actions/sparkle 點擊。
                                  71c: x-ref="lightboxCoverFull" 供 _setLightboxIndex same-URL complete-check 用。 -->
+                            {# @load 被守衛逐字鎖住；預抓排程另掛 x-on:load；兩者都要留。 #}
                             <img class="lb-full"
                                  x-ref="lightboxCoverFull"
                                  :src="currentLightboxVideo?.cover_full_url"

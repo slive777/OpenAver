@@ -162,7 +162,8 @@ export function stateLightbox() {
             if (!_lbPrefetchImg) return;
             var inFlight = _lbPrefetchImg.getAttribute('src');
             var want = this.currentLightboxVideo && this.currentLightboxVideo.cover_full_url;
-            // new Image().src=相對路徑時 getAttribute 常變成絕對 URL；同一資源用 indexOf 相容。
+            // .src 是瀏覽器解析後的絕對網址；getAttribute('src') 是設定時的原字串。
+            // indexOf 比對保留為相對／絕對網址的保險（同一資源兩種寫法都能對上）。
             if (!want || (inFlight !== want && (_lbPrefetchImg.src || '').indexOf(want) === -1)) {
                 _lbPrefetchImg.removeAttribute('src');
                 _lbPrefetchImg = null;
