@@ -170,11 +170,11 @@ export function stateLightbox() {
         },
 
         // 記最後一次換片方向（須在寫入 lightboxIndex 之前呼叫）。
-        // idx<0 不改；舊索引<0（剛打開）→ next；否則依新舊大小判 next／prev；相等不改。
+        // idx<0 不改；舊索引<0 或燈箱尚未開啟（含關閉動畫中重開，索引殘留）→ next；否則依新舊大小判 next／prev；相等不改。
         _lbPrefetchNoteDir(idx) {
             if (idx < 0) return;
             var oldIdx = this.lightboxIndex;
-            if (oldIdx < 0) {
+            if (oldIdx < 0 || !this.lightboxOpen) {
                 _lbPrefetchDir = 'next';
             } else if (idx !== oldIdx) {
                 _lbPrefetchDir = idx > oldIdx ? 'next' : 'prev';
