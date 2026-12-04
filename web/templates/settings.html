@@ -1918,8 +1918,8 @@
                     {% if is_desktop %}
                     <div class="settings-form-row" x-data="launcherEntry" x-show="leVisible" x-cloak>
                         <label class="row-label">{% if is_mac_desktop %}{{ t('settings.system.launcher_entry_label_mac') }}{% else %}{{ t('settings.system.launcher_entry_label_win') }}{% endif %}{{ local_machine_tag() }}</label>
-                        <div class="flex-1 flex flex-col gap-1">
-                            <button type="button" class="btn btn-sm" :disabled="leBusy || leUnavailable" @click="leToggle()" x-text="window.t(leAdded ? 'settings.system.launcher_entry_btn_remove' : 'settings.system.launcher_entry_btn_add')"></button>
+                        <div class="flex-1 flex flex-col items-start gap-1">
+                            <button type="button" class="btn btn-sm btn-outline" :disabled="leBusy || leUnavailable" @click="leToggle()" x-text="window.t(leAdded ? 'settings.system.launcher_entry_btn_remove' : 'settings.system.launcher_entry_btn_add')"></button>
                             <small class="settings-hint">{% if is_mac_desktop %}{{ t('settings.system.launcher_entry_hint_mac') }}{% else %}{{ t('settings.system.launcher_entry_hint_win') }}{% endif %}</small>
                             <small class="settings-hint" x-show="leUnavailable" x-text="window.t('settings.system.launcher_entry_unavailable')"></small>
                             <small class="settings-hint" x-show="leError" x-text="leError ? window.t(leError) : ''"></small>
