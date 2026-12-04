@@ -291,6 +291,11 @@ t() {
         ja:launch_instruction_1) echo "   1. ~/OpenAver/OpenAver.app をダブルクリック" ;;
         en:launch_instruction_1) echo "   1. Double-click ~/OpenAver/OpenAver.app" ;;
 
+        zh-TW:launch_instruction_1_legacy) echo "   1. 雙擊 ~/OpenAver/OpenAver.command" ;;
+        zh-CN:launch_instruction_1_legacy) echo "   1. 双击 ~/OpenAver/OpenAver.command" ;;
+        ja:launch_instruction_1_legacy) echo "   1. ~/OpenAver/OpenAver.command をダブルクリック" ;;
+        en:launch_instruction_1_legacy) echo "   1. Double-click ~/OpenAver/OpenAver.command" ;;
+
         zh-TW:launch_instruction_2) echo "   2. 遇到問題可雙擊 ~/OpenAver/OpenAver_Debug.command 查看記錄" ;;
         zh-CN:launch_instruction_2) echo "   2. 遇到问题可双击 ~/OpenAver/OpenAver_Debug.command 查看记录" ;;
         ja:launch_instruction_2) echo "   2. 問題が発生した場合は ~/OpenAver/OpenAver_Debug.command をダブルクリックしてログを確認" ;;
@@ -1067,6 +1072,10 @@ echo ""
 echo "$(t install_complete)"
 echo ""
 echo "$(t launch_instructions_header)"
-echo "$(t launch_instruction_1)"
+if app_bundle_ok "$APP_BUNDLE"; then
+    echo "$(t launch_instruction_1)"
+else
+    echo "$(t launch_instruction_1_legacy)"
+fi
 echo "$(t launch_instruction_2)"
 echo ""
