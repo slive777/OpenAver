@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **設定頁新增「加入開始功能表」（Windows）／「加入「應用程式」」（Mac）**：到設定 → 系統按一下，OpenAver 就會出現在 Windows 的開始功能表（按 Win 鍵直接搜尋）／Mac 的「應用程式」（Finder、啟動台、Spotlight 都找得到），之後從那裡就能打開，效果與雙擊桌面捷徑或 `OpenAver.app` 相同。按了才會加，安裝、升級、第一次開啟都不會自動加；加入後同一顆按鈕會變成「移除」，只拿掉 OpenAver 自己加的那一項，不會動到你的 OpenAver 資料夾和資料。單機版與連線到伺服器的桌面 App 都有這顆按鈕（連線模式加的是這台電腦的入口，開啟後照原本的設定連回伺服器）；用瀏覽器開設定頁則不會顯示。
+- **設定頁新增『加入開始功能表』（Windows）／『加入「應用程式」』（Mac）**：到設定 → 系統按一下，OpenAver 就會出現在 Windows 的開始功能表（按 Win 鍵直接搜尋）／Mac 的「應用程式」（Finder、啟動台、Spotlight 都找得到），之後從那裡就能打開，效果與雙擊桌面捷徑或 `OpenAver.app` 相同。按了才會加，安裝、升級、第一次開啟都不會自動加；加入後同一顆按鈕會變成「移除」，只拿掉 OpenAver 自己加的那一項，不會動到你的 OpenAver 資料夾和資料。單機版與連線到伺服器的桌面 App 都有這顆按鈕（連線模式加的是這台電腦的入口，開啟後照原本的設定連回伺服器）；用瀏覽器開設定頁則不會顯示。
 
 ### Changed
 
