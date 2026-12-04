@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.14] - 2026-12-04
+
+> Mac 現在雙擊 `OpenAver.app` 就能啟動，不再跳出終端機視窗。
+
+### Changed
+
+- **Mac 雙擊 `OpenAver.app` 啟動，不再跳出終端機視窗**：原本的 `OpenAver.command` 換成 `OpenAver.app`，雙擊就開，畫面上不會多出終端機視窗。要看除錯訊息時，照舊用 `OpenAver_Debug.command`。
+
+### 已知限制
+
+- Mac 從 `OpenAver.command` 換成 `OpenAver.app` 後第一次開啟，系統可能會重新詢問存取文件、桌面、下載或外接／網路磁碟的權限，允許一次即可。
+- Mac 之前把 `OpenAver.command` 拖到 Dock 的，請改拖 `OpenAver.app`。
+- Mac 手動下載 ZIP、自己解壓覆蓋升級的：舊的 `OpenAver.command` 不會被自動刪掉（請改用 `OpenAver.app`，舊檔可自行刪除）；而且覆蓋時 `OpenAver.app` 會被換成新的，系統可能再問一次權限。用一行指令或說明頁「更新」升級沒有這兩個問題。
+
 ## [0.19.12] - 2026-12-04
 
 > 片庫換片、翻頁、展開資訊列、等封面進來時不再一卡一卡（省電筆電上最明顯）；燈箱停在一部片上時，會先把同方向下一部的清晰原圖準備好；打開片庫不再在背景送出一排多餘的圖片錯誤回報；在片庫、搜尋、設定等頁面之間切換更快，第一次打開片庫要下載的資料也變小；搜尋番號找到結果就立刻顯示，搜尋頁的 AV廠商最新作品更快，背景不再重試已不在片庫的舊紀錄。

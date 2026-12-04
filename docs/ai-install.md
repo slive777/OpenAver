@@ -38,7 +38,7 @@ Synology has no installer and no desktop window. Follow [`synology.md`](synology
 The installer does not start OpenAver. Start it yourself:
 
 - Windows: run `%USERPROFILE%\OpenAver\OpenAver.bat`
-- macOS: run `~/OpenAver/OpenAver.command`
+- macOS: run `open ~/OpenAver/OpenAver.app` (versions before 0.19.14: `~/OpenAver/OpenAver.command`)
 
 A desktop window opens. Leave it open.
 
