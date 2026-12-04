@@ -7571,13 +7571,13 @@ const RULES = [
       'fetchpriority="high"',
       'loading="eager"',
     ],
-    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| null"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_has_load_and_heroloaded_fade] hero 女優照片須綁 _heroCardImageLoaded 淡入與 eager+high — 遷自 test_frontend_lint.py',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="_matchedActress\?\.photo_url && !_heroCardImageError"/,
-    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| ''"[\s\S]*?>)/,
+    scope: /(<img :src="_matchedActress\?\.photo_thumb_url \|\| _matchedActress\?\.photo_url \|\| null"[\s\S]*?>)/,
     note: '[lint-guard 162c-test_hero_img_xshow_gated_on_photo_url] hero <img> x-show 須 gate by photo_url（防空 url 空白框） — 遷自 test_frontend_lint.py',
   },
   {

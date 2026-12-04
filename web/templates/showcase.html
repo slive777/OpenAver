@@ -597,7 +597,7 @@
                      --actress-crop-ratio（抄錯不會報錯，只會裁得不一致）。
                      $watch 路徑一律用 ?.——_matchedActress 在沒有精準命中時是 null，
                      影片卡／女優卡 watch 的是 x-for 迴圈變數（永遠存在），那個形狀不能照抄。 -->
-                <img :src="_matchedActress?.photo_thumb_url || _matchedActress?.photo_url || ''"
+                <img :src="_matchedActress?.photo_thumb_url || _matchedActress?.photo_url || null"
                      :alt="_matchedActress?.name"
                      loading="eager"
                      fetchpriority="high"
@@ -2164,7 +2164,7 @@
                      @mouseenter="onSimilarCardHoverEnter(anchor.id)"
                      @mouseleave="onSimilarCardHoverLeave(anchor.id)">
                     <img class="similar-slot-img"
-                         :src="(_getSlotItem && _getSlotItem(anchor.id))?.cover_url"
+                         :src="(_getSlotItem && _getSlotItem(anchor.id))?.cover_url || null"
                          :alt="(_getSlotItem && _getSlotItem(anchor.id))?.title"
                          loading="lazy"
                          @load="applyCellFocal($el, _getSlotItem(anchor.id))">
