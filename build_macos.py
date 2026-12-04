@@ -19,6 +19,8 @@ import tarfile
 import urllib.request
 import subprocess
 import platform
+import plistlib
+import zipfile
 import tempfile
 from pathlib import Path
 
@@ -79,6 +81,139 @@ MACHO_MAGICS = (
     b"\xce\xfa\xed\xfe",  # thin 32-bit
 )
 MACHO_MIN_COUNT = 50
+
+
+LAUNCH_SCRIPT_NAME = ".openaver-launch.sh"
+LAUNCHER_APPLESCRIPT = r'''set appPath to POSIX path of (path to me)
+do shell script "d=$(/usr/bin/dirname " & quoted form of appPath & "); /bin/bash \"$d/.openaver-launch.sh\" >/dev/null 2>&1 &"
+'''
+
+
+README_EN = '''===============================================
+  OpenAver macOS Setup Guide
+===============================================
+
+Option 1: One-Line Install (Recommended)
+
+  Open Terminal (Cmd + Space -> type "Terminal" -> Enter), paste:
+
+  curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh | bash
+
+  After install, run open ~/OpenAver/OpenAver.app to launch.
+
+===============================================
+
+Option 2: Manual Install
+
+[Step 1] Download ZIP
+  - Safari auto-extracts it to your Downloads folder
+
+[Step 2] Open Terminal
+  - Press Cmd + Space to open Spotlight
+  - Type "Terminal" and press Enter
+
+[Step 3] Navigate to the folder (copy & paste)
+  cd ~/Downloads/OpenAver
+
+[Step 4] Remove security quarantine (required)
+  xattr -dr com.apple.quarantine .
+
+[Step 5] Launch
+  open OpenAver.app
+
+===============================================
+
+After initial setup, you can double-click OpenAver.app directly.
+
+[Startup Scripts]
+
+OpenAver.app           — Normal launch (runs in background)
+OpenAver_Debug.command — Debug mode, logs to Terminal and ~/OpenAver/logs/debug.log
+
+[Troubleshooting]
+
+If the app won't start, use OpenAver_Debug.command:
+  1. Double-click OpenAver_Debug.command (or run in Terminal)
+  2. Terminal shows live logs, also saved to ~/OpenAver/logs/debug.log
+  3. Attach the log content to your GitHub Issue
+
+[Upgrading]
+- Extracting over an existing installation replaces OpenAver.app and may prompt for permissions again; one-line upgrades do not.
+- Delete ~/OpenAver/python/ before extracting a new version
+- Your settings and logs are preserved automatically
+
+[Requirements]
+- macOS 13+ (Ventura or later)
+- Apple Silicon (M1/M2/M3/M4) only
+- Internet connection (required on first run to fetch metadata)
+
+[Report Issues]
+GitHub: https://github.com/slive777/OpenAver/issues
+Telegram: https://t.me/+J-U2l96gv0FjZTBl
+'''
+
+README_ZH = '''===============================================
+  OpenAver macOS 安裝指南
+===============================================
+
+方法一：一行指令安裝（推薦）
+
+  打開 Terminal（⌘ + 空白鍵 → 輸入 Terminal → Enter），貼上：
+
+  curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh | bash
+
+  安裝完成後執行 open ~/OpenAver/OpenAver.app 啟動。
+
+===============================================
+
+方法二：手動安裝
+
+[步驟 1] 下載 ZIP
+  - Safari 會自動解壓縮，檔案在「下載項目」資料夾
+
+[步驟 2] 開啟終端機
+  - 按 ⌘ + 空白鍵 開啟 Spotlight
+  - 輸入 Terminal 並按 Enter
+
+[步驟 3] 進入資料夾（複製貼上以下指令）
+  cd ~/Downloads/OpenAver
+
+[步驟 4] 解除安全封鎖（必做）
+  xattr -dr com.apple.quarantine .
+
+[步驟 5] 啟動程式
+  open OpenAver.app
+
+===============================================
+
+設定完成後，之後可直接雙擊 OpenAver.app 執行。
+
+[啟動腳本說明]
+
+OpenAver.app           — 正常啟動，無日誌輸出（程式在背景運行）
+OpenAver_Debug.command — 調試模式，Terminal 顯示完整日誌，同時輸出到 ~/OpenAver/logs/debug.log
+
+[故障排除]
+
+如果程式無法啟動，請使用 OpenAver_Debug.command 查看詳細日誌：
+  1. 雙擊 OpenAver_Debug.command（或在 Terminal 執行）
+  2. Terminal 會即時顯示日誌，同時寫入 ~/OpenAver/logs/debug.log
+  3. 將日誌內容附加到 GitHub Issue
+
+[升級注意]
+- 解壓覆蓋會替換 OpenAver.app，系統可能再次詢問權限；一行指令升級則不會。
+- 升級前請先刪除 ~/OpenAver/python/ 資料夾
+- 設定檔和記錄檔會自動保留
+
+[注意事項]
+- 未經 Apple 簽名（首次執行會有安全警告）
+- 僅支援 Apple Silicon (M1/M2/M3/M4)
+- 網路連線（首次執行需連線外部服務取得資料）
+
+[回報問題]
+GitHub: https://github.com/slive777/OpenAver/issues
+Telegram: https://t.me/+J-U2l96gv0FjZTBl
+'''
 
 
 # ============ 工具函數 ============
@@ -218,7 +353,7 @@ def create_launcher_scripts():
 
     root_dir = BUILD_DIR / "OpenAver"
 
-    # OpenAver.command - 正常啟動（無日誌輸出）
+    # 隱藏啟動腳本（無日誌輸出）
     command_content = '''#!/bin/bash
 cd "$(dirname "$0")"
 
@@ -266,143 +401,85 @@ main()
 " 2>&1 | tee "$LOG_FILE"
 '''
 
-    readme_en = '''===============================================
-  OpenAver macOS Setup Guide
-===============================================
-
-Option 1: One-Line Install (Recommended)
-
-  Open Terminal (Cmd + Space -> type "Terminal" -> Enter), paste:
-
-  curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh | bash
-
-  After install, run ~/OpenAver/OpenAver.command to launch.
-
-===============================================
-
-Option 2: Manual Install
-
-[Step 1] Download ZIP
-  - Safari auto-extracts it to your Downloads folder
-
-[Step 2] Open Terminal
-  - Press Cmd + Space to open Spotlight
-  - Type "Terminal" and press Enter
-
-[Step 3] Navigate to the folder (copy & paste)
-  cd ~/Downloads/OpenAver
-
-[Step 4] Remove security quarantine (required)
-  xattr -dr com.apple.quarantine .
-
-[Step 5] Launch
-  ./OpenAver.command
-
-===============================================
-
-After initial setup, you can double-click OpenAver.command directly.
-
-[Startup Scripts]
-
-OpenAver.command       — Normal launch (runs in background, Terminal can be closed)
-OpenAver_Debug.command — Debug mode, logs to Terminal and ~/OpenAver/logs/debug.log
-
-[Troubleshooting]
-
-If the app won't start, use OpenAver_Debug.command:
-  1. Double-click OpenAver_Debug.command (or run in Terminal)
-  2. Terminal shows live logs, also saved to ~/OpenAver/logs/debug.log
-  3. Attach the log content to your GitHub Issue
-
-[Upgrading]
-- Delete ~/OpenAver/python/ before extracting a new version
-- Your settings and logs are preserved automatically
-
-[Requirements]
-- macOS 13+ (Ventura or later)
-- Apple Silicon (M1/M2/M3/M4) only
-- Internet connection (required on first run to fetch metadata)
-
-[Report Issues]
-GitHub: https://github.com/slive777/OpenAver/issues
-Telegram: https://t.me/+J-U2l96gv0FjZTBl
-'''
-
-    readme_zh = '''===============================================
-  OpenAver macOS 安裝指南
-===============================================
-
-方法一：一行指令安裝（推薦）
-
-  打開 Terminal（⌘ + 空白鍵 → 輸入 Terminal → Enter），貼上：
-
-  curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh | bash
-
-  安裝完成後執行 ~/OpenAver/OpenAver.command 啟動。
-
-===============================================
-
-方法二：手動安裝
-
-[步驟 1] 下載 ZIP
-  - Safari 會自動解壓縮，檔案在「下載項目」資料夾
-
-[步驟 2] 開啟終端機
-  - 按 ⌘ + 空白鍵 開啟 Spotlight
-  - 輸入 Terminal 並按 Enter
-
-[步驟 3] 進入資料夾（複製貼上以下指令）
-  cd ~/Downloads/OpenAver
-
-[步驟 4] 解除安全封鎖（必做）
-  xattr -dr com.apple.quarantine .
-
-[步驟 5] 啟動程式
-  ./OpenAver.command
-
-===============================================
-
-設定完成後，之後可直接雙擊 OpenAver.command 執行。
-
-[啟動腳本說明]
-
-OpenAver.command       — 正常啟動，無日誌輸出（程式在背景運行，Terminal 視窗可關閉）
-OpenAver_Debug.command — 調試模式，Terminal 顯示完整日誌，同時輸出到 ~/OpenAver/logs/debug.log
-
-[故障排除]
-
-如果程式無法啟動，請使用 OpenAver_Debug.command 查看詳細日誌：
-  1. 雙擊 OpenAver_Debug.command（或在 Terminal 執行）
-  2. Terminal 會即時顯示日誌，同時寫入 ~/OpenAver/logs/debug.log
-  3. 將日誌內容附加到 GitHub Issue
-
-[升級注意]
-- 升級前請先刪除 ~/OpenAver/python/ 資料夾
-- 設定檔和記錄檔會自動保留
-
-[注意事項]
-- 未經 Apple 簽名（首次執行會有安全警告）
-- 僅支援 Apple Silicon (M1/M2/M3/M4)
-- 網路連線（首次執行需連線外部服務取得資料）
-
-[回報問題]
-GitHub: https://github.com/slive777/OpenAver/issues
-Telegram: https://t.me/+J-U2l96gv0FjZTBl
-'''
-
     # 寫入檔案
-    command_file = root_dir / "OpenAver.command"
-    command_file.write_text(command_content, encoding='utf-8')
-    os.chmod(command_file, 0o755)
+    launch_file = root_dir / LAUNCH_SCRIPT_NAME
+    launch_file.write_text(command_content, encoding='utf-8')
+    os.chmod(launch_file, 0o755)
 
     debug_command_file = root_dir / "OpenAver_Debug.command"
     debug_command_file.write_text(debug_command_content, encoding='utf-8')
     os.chmod(debug_command_file, 0o755)
 
-    (root_dir / "README.txt").write_text(readme_en, encoding='utf-8')
-    (root_dir / "README_zh.txt").write_text(readme_zh, encoding='utf-8')
+    (root_dir / "README.txt").write_text(README_EN, encoding='utf-8')
+    (root_dir / "README_zh.txt").write_text(README_ZH, encoding='utf-8')
 
-    print("  Created: OpenAver.command, OpenAver_Debug.command, README.txt, README_zh.txt")
+    print("  Created: .openaver-launch.sh, OpenAver_Debug.command, README.txt, README_zh.txt")
+
+
+def create_launcher_app():
+    """編譯、準備並簽署 macOS 啟動 applet。"""
+    app = BUILD_DIR / "OpenAver" / "OpenAver.app"
+    with tempfile.TemporaryDirectory() as temp_dir:
+        source = Path(temp_dir) / "launcher.applescript"
+        source.write_text(LAUNCHER_APPLESCRIPT, encoding="utf-8")
+        subprocess.run(["osacompile", "-o", str(app), str(source)], check=True)
+        binary = app / "Contents/MacOS/applet"
+        thin = Path(temp_dir) / "applet"
+        subprocess.run(["lipo", "-thin", "arm64", "-output", str(thin), str(binary)], check=True)
+        shutil.copymode(binary, thin)
+        shutil.copyfile(thin, binary)
+    resources = app / "Contents/Resources"
+    shutil.copyfile(PROJECT_ROOT / "web/static/openaver.icns", resources / "applet.icns")
+    (resources / "Assets.car").unlink(missing_ok=True)
+    plist = app / "Contents/Info.plist"
+    with plist.open("rb") as source:
+        info = plistlib.load(source)
+    info.pop("CFBundleIconName", None)
+    info["CFBundleIdentifier"] = "io.github.slive777.openaver"
+    with plist.open("wb") as dest:
+        plistlib.dump(info, dest)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
+
+
+def verify_launcher_app():
+    """驗證 applet 與啟動檔案的打包契約。"""
+    root = BUILD_DIR / "OpenAver"
+    app = root / "OpenAver.app"
+    binary = app / "Contents/MacOS/applet"
+    failures = []
+    result = subprocess.run(
+        ["codesign", "--verify", "--strict", "--deep", str(app)], capture_output=True, text=True
+    )
+    if result.returncode:
+        failures.append(f"簽章驗證失敗: {result.stderr.strip()}")
+    try:
+        archs = macho_archs(binary)
+        if archs != ["arm64"]:
+            failures.append(f"applet 架構為 {archs}")
+    except RuntimeError as error:
+        failures.append(str(error))
+    if not binary.is_file() or not binary.stat().st_mode & 0o111:
+        failures.append("applet 缺少執行權限")
+    try:
+        with (app / "Contents/Info.plist").open("rb") as source:
+            info = plistlib.load(source)
+        if info.get("CFBundleIdentifier") != "io.github.slive777.openaver":
+            failures.append("CFBundleIdentifier 不正確")
+        if "CFBundleIconName" in info:
+            failures.append("CFBundleIconName 未移除")
+    except (OSError, plistlib.InvalidFileException) as error:
+        failures.append(f"Info.plist 讀取失敗: {error}")
+    try:
+        if (app / "Contents/Resources/applet.icns").read_bytes() != (PROJECT_ROOT / "web/static/openaver.icns").read_bytes():
+            failures.append("applet 圖示不符")
+    except OSError as error:
+        failures.append(f"applet 圖示讀取失敗: {error}")
+    if not (root / LAUNCH_SCRIPT_NAME).is_file():
+        failures.append("啟動腳本不存在")
+    if (root / "OpenAver.command").exists():
+        failures.append("舊啟動腳本仍存在")
+    if failures:
+        raise RuntimeError(f"啟動 applet 驗證失敗 {len(failures)} 項:\n" + "\n".join(failures))
 
 
 def optimize_package():
@@ -545,6 +622,14 @@ def create_zip_package():
         "OpenAver"
     )
 
+    with zipfile.ZipFile(zip_path) as archive:
+        try:
+            applet = archive.getinfo("OpenAver/OpenAver.app/Contents/MacOS/applet")
+        except KeyError as error:
+            raise RuntimeError("ZIP 缺少 applet") from error
+        if not (applet.external_attr >> 16) & 0o111:
+            raise RuntimeError("ZIP 中的 applet 缺少執行權限")
+
     # 計算檔案大小
     size_mb = zip_path.stat().st_size / (1024 * 1024)
     print(f"  完成: {zip_path.name} ({size_mb:.1f} MB)")
@@ -574,6 +659,8 @@ def main():
         install_packages(python_dir)
         copy_project_files()
         create_launcher_scripts()
+        create_launcher_app()
+        verify_launcher_app()
         optimize_package()
         remove_dsym_directories(python_dir)
         thin_macho_to_arm64(python_dir)
