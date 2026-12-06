@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.15] - 未定
+
+> 補完、重刮、補劇照都和搜尋一樣，照你排的來源順序問、找到就停，少打各站；片庫管理頁拿掉「NFO 需要更新」。
+
+### Changed
+
+- **補資料改成照你排的來源順序、找到就停**：片庫管理頁的『NFO 需要更新』拿掉了；補完、進階重刮選自動、補劇照都改成照你排的來源順序、找到就停（更快、少打各站）；欄位不齊的片，在燈箱按 ⚙ 進階重刮換一個來源，或用進階編輯。
+
+### Removed
+
+- 舊的「更新功能開發中」空白頁 `/updater` 拿掉了（本來就沒有連結進得去）。
+
 ## [0.19.14] - 2026-12-04
 
 > Mac 現在雙擊 `OpenAver.app` 就能啟動，不再跳出終端機視窗；設定頁也多了一顆按鈕，一鍵把 OpenAver 加進 Windows 的開始功能表／Mac 的「應用程式」，之後從那裡就能打開。
