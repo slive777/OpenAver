@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.19.15] - 未定
+## [0.19.15] - 2026-12-07
 
 > 補完、重刮、補劇照都和搜尋一樣，照你排的來源順序問、找到就停，少打各站；片庫管理頁拿掉「NFO 需要更新」。
 
