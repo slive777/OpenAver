@@ -11,7 +11,7 @@ from collections import deque
 
 from core.config import iter_gallery_sources
 from core.path_utils import file_uri_to_server_path
-from core.video_extensions import get_video_extensions
+from core.video_extensions import get_video_extensions, is_apple_double
 
 _MAX_ENTRIES = 200
 _MAX_DEPTH = 3
@@ -19,7 +19,7 @@ _MAX_SECONDS = 1.5
 
 
 def _is_video_file(entry, exts: set) -> bool:
-    if os.path.splitext(entry.name)[1].lower() not in exts:
+    if os.path.splitext(entry.name)[1].lower() not in exts or is_apple_double(entry.name):
         return False
     return entry.is_file()
 

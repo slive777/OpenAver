@@ -36,7 +36,7 @@ from core.nfo_utils import sanitize_nfo_bytes
 from core.path_utils import normalize_path, to_file_uri, uri_to_fs_path, uri_to_local_fs_path
 from core.plot_nfo import plot_present
 from core.scrapers.utils import FC2_TOKEN_PATTERN, normalize_number_impl
-from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS, ZERO_SIZE_EXTENSIONS
+from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS, ZERO_SIZE_EXTENSIONS, is_apple_double
 
 logger = get_logger(__name__)
 
@@ -213,7 +213,7 @@ def fast_scan_directory(
                                 )
                                 if mt is not None:
                                     dir_nfos[stem] = mt
-                            elif ext in extensions:
+                            elif ext in extensions and not is_apple_double(entry.name):
                                 stat = entry.stat()
                                 if is_scannable_video(ext, stat.st_size, extensions, min_size_bytes):
                                     dir_files.append({
@@ -431,7 +431,7 @@ class VideoScanner:
         try:
             with os.scandir(video_dir) as entries:
                 for entry in entries:
-                    if not entry.is_file(follow_symlinks=False):
+                    if not entry.is_file(follow_symlinks=False) or is_apple_double(entry.name):
                         continue
                     ext = os.path.splitext(entry.name)[1].lower()
                     if ext in VIDEO_EXTENSIONS:

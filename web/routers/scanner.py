@@ -34,7 +34,7 @@ from starlette.background import BackgroundTask
 
 from core.gallery_scanner import VideoScanner, fast_scan_directory, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
 from core.cover_layout import cover_base_stem
-from core.video_extensions import get_video_extensions
+from core.video_extensions import get_video_extensions, is_apple_double
 from core.gallery_generator import HTMLGenerator
 from core.scan_continuity import continue_renamed_videos, clear_user_tags_for_continued
 from core.path_utils import to_file_uri, is_path_under_dir, uri_to_fs_path, coerce_to_file_uri, uri_to_local_fs_path
@@ -1818,7 +1818,7 @@ def browse_dir(path: Optional[str] = Query(None), expand: Optional[str] = Query(
                         if is_nas_system_dir_name(entry.name):
                             continue
                         entries.append({"name": entry.name, "path": entry.path})
-                    elif expand == "videos" and entry.is_file():
+                    elif expand == "videos" and entry.is_file() and not is_apple_double(entry.name):
                         ext = os.path.splitext(entry.name)[1].lower()
                         if ext in video_exts:
                             video_files.append(entry.path)

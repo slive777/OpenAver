@@ -28,6 +28,16 @@ def test_fast_scan_directory_skips_nas_system_dirs(tmp_path):
     assert all(not is_nas_system_dir_name(name) for name in ('normal', 'AVtest'))
 
 
+def test_fast_scan_directory_skips_mac_apple_double(tmp_path):
+    """Mac 複製到外接碟／NAS 留下的 `._SSIS-001.mp4` → 更新片庫不會多出一部讀不出來的假片。"""
+    from core.gallery_scanner import fast_scan_directory
+
+    (tmp_path / "SSIS-001.mp4").write_bytes(b"x")
+    (tmp_path / "._SSIS-001.mp4").write_bytes(b"x")
+    paths = [item['path'] for item in fast_scan_directory(str(tmp_path), {'.mp4'}, 0)]
+    assert paths == [str(tmp_path / "SSIS-001.mp4")]
+
+
 class TestGalleryScanner:
     @pytest.fixture
     def scanner(self):

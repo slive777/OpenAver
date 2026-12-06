@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 from core.path_utils import expand_env_vars, get_environment
-from core.video_extensions import ZERO_SIZE_EXTENSIONS, get_video_extensions
+from core.video_extensions import ZERO_SIZE_EXTENSIONS, get_video_extensions, is_apple_double
 
 
 def resolve_favorite_folder(config: dict) -> str:
@@ -51,7 +51,7 @@ def list_favorite_video_files(folder: str, config: dict) -> list:
         try:
             if not f.is_file():
                 continue
-            if f.suffix.lower() not in video_exts:
+            if f.suffix.lower() not in video_exts or is_apple_double(f.name):
                 continue
             suffix = f.suffix.lower()
             if min_size_bytes > 0 and suffix not in ZERO_SIZE_EXTENSIONS and f.stat().st_size < min_size_bytes:

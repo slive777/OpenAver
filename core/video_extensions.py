@@ -25,6 +25,19 @@ SAFE_PROXY_EXTENSIONS = frozenset({
 ZERO_SIZE_EXTENSIONS = frozenset({'.strm'})
 
 
+def is_apple_double(name: str) -> bool:
+    """macOS 附屬檔（AppleDouble）：`._<原檔名>`，例如 `._SSIS-001.mp4`。
+
+    Mac 把檔案複製到 exFAT／FAT32 隨身碟或部分 NAS 共享時，會把 Finder 標籤、
+    「從網路下載」標記等附屬資料另存成這個約 4 KB 的檔。它和本體同副檔名、
+    檔名裡也抽得出番號，但內容不是影片——所有「列出資料夾裡的影片」的入口都要跳過它。
+
+    Args:
+        name: 檔名（basename，不是完整路徑）
+    """
+    return name.startswith('._')
+
+
 def normalize_extensions(exts):
     """Normalize a list of extension strings.
 

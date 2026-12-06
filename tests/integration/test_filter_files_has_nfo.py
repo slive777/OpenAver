@@ -59,4 +59,11 @@ class TestFilterFilesHasNfo:
         assert files[str(mp4_with)] is True
         assert files[str(mp4_without)] is False
 
+    def test_mac_apple_double_is_not_listed(self, client, tmp_path):
+        """搜尋頁拖進 `._SSIS-001.mp4`（Mac 附屬檔）→ 不出現在待整理清單，按「整理全部」不會拿它去刮。"""
+        real = self._make_mp4(tmp_path, "SSIS-001.mp4")
+        sidecar = self._make_mp4(tmp_path, "._SSIS-001.mp4")
+        data = client.post("/api/search/filter-files", json={"paths": [str(real), str(sidecar)]}).json()
+        assert [f["path"] for f in data["files"]] == [str(real)]
+
 

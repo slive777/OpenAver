@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel
 
 from core.logger import get_logger
-from core.video_extensions import ZERO_SIZE_EXTENSIONS, get_video_extensions
+from core.video_extensions import ZERO_SIZE_EXTENSIONS, get_video_extensions, is_apple_double
 logger = get_logger(__name__)
 
 from core.database import VideoRepository, get_db_path as get_db_path, init_db
@@ -1136,7 +1136,7 @@ def _filter_files_sync(paths: list) -> dict:
             continue
 
         suffix = p.suffix.lower()
-        if suffix not in video_exts:
+        if suffix not in video_exts or is_apple_double(p.name):
             rejected["extension"] += 1
             continue
 

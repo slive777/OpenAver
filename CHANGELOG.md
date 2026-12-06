@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Mac 雙擊 `OpenAver.app` 啟動，不再跳出終端機視窗**：原本的 `OpenAver.command` 換成 `OpenAver.app`，雙擊就開，畫面上不會多出終端機視窗。要看除錯訊息時，照舊用 `OpenAver_Debug.command`。
 
+### Fixed
+
+- **Mac 留下的 `._` 附屬檔不再被當成影片**：用 Mac 把片複製到外接硬碟或 NAS 時，每部片旁邊可能多一個 `._` 開頭、約 4 KB 的檔（例如 `._SSIS-001.mp4`，裡面是 Mac 的標籤等附屬資料，不是影片）。以前它會被當成一部讀不出來的片收進片庫，搜尋頁和定時整理也會把它當成新片拿去整理，可能讓真正的那部被判成「重複」而沒整理到。現在這種檔一律跳過，不會刪除也不會搬動它；已經收進片庫的，下次按「更新片庫」就會自動消失。
+
 ### 已知限制
 
 - Mac 從 `OpenAver.command` 換成 `OpenAver.app` 後第一次開啟，系統可能會重新詢問存取文件、桌面、下載或外接／網路磁碟的權限，允許一次即可。

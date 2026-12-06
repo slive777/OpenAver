@@ -15,7 +15,7 @@ from core.media_probe_trigger import maybe_submit_media_probe
 from core.nfo_stat import nfo_mtime_or_none
 from core.path_utils import coerce_to_file_uri, is_path_under_dir, uri_to_local_fs_path
 from core.readonly_source import is_path_readonly, readonly_source_prefixes, writable_source_prefixes
-from core.video_extensions import get_video_extensions
+from core.video_extensions import get_video_extensions, is_apple_double
 
 logger = get_logger(__name__)
 
@@ -71,6 +71,8 @@ def _listdir(uri, mappings):
 
 def _scannable(uri, root, mappings, file_stat, extensions, min_size):
     ext = posixpath.splitext(uri)[1].lower()
+    if is_apple_double(posixpath.basename(uri)):
+        return False
     if not is_scannable_video(ext, file_stat.st_size, extensions, min_size):
         return False
     parts = uri.split('/')

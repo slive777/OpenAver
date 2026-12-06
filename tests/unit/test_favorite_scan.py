@@ -73,6 +73,14 @@ class TestListFavoriteVideoFiles:
         config = {"scraper": {"video_extensions": [".mp4"]}}
         assert list_favorite_video_files(str(tmp_path), config) == []
 
+    def test_skips_mac_apple_double(self, tmp_path):
+        """定時整理不會把 `._SSIS-001.mp4` 當新片搬走，害真正的 SSIS-001.mp4 被判成重複。"""
+        (tmp_path / "SSIS-001.mp4").write_bytes(b"x")
+        (tmp_path / "._SSIS-001.mp4").write_bytes(b"x")
+        config = {"scraper": {"video_extensions": [".mp4"]}}
+        files = list_favorite_video_files(str(tmp_path), config)
+        assert [Path(f).name for f in files] == ["SSIS-001.mp4"]
+
 
 class TestDetectNfo:
     """detect_nfo(paths)：對應原 880-885 nfo_stem_cache。"""
