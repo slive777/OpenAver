@@ -113,8 +113,8 @@ def test_first_hit_not_found_does_not_fall_back():
         #     expect_smart_max=None：實作前後 smart 呼叫次數不同（實作前 0、後 1），
         #     鑑別力靠「不回 partial card」＋ recorder ≥1（_mode 守衛不佔 mutation）
         ("ABC-123", "partial", None, None),
-        # (c) javbus_lang 有值 → 不進首擊，走 fan-out
-        ("ABC-123", None, "ja", 0),
+        # (c) 格式不明且非無碼，即使帶語系仍走 fan-out
+        ("MKD-S85", None, "ja", 0),
     ],
     ids=["non_number_format", "partial_first_result", "javbus_lang_given"],
 )
