@@ -400,6 +400,39 @@ def _from_zero_shell(path_uri: str, number: str, *, stem: str, cover_path: str =
     )
 
 
+def setup_source_boundary(mocker, number, *, first_cover=True):
+    """Keep both the first-hit and legacy fan-out paths offline."""
+    from types import SimpleNamespace
+    from core.scraper import search_jav as real_search_jav
+
+    cards = {sid: {**_first_hit_card(number), "source": sid,
+                   "title": "來源不同標題", "actors": ["來源女優"],
+                   "cover": f"https://example.com/{sid}.jpg"}
+             for sid in ("dmm", "javbus")}
+    if not first_cover:
+        cards["dmm"]["cover"] = ""
+    mocker.patch("core.enricher.search_jav", new=real_search_jav)
+    mocker.patch("core.scraper.get_enabled_source_ids", side_effect=lambda availability_map=None: ["dmm", "javbus"])
+    mocker.patch("core.scraper.metatube_state.routing_availability_map", return_value={})
+    mocker.patch("core.scraper.is_uncensored_mode_effective", return_value=False)
+    mocker.patch("core.scraper.load_config", return_value={})
+    source = mocker.patch("core.scraper.search_jav_single_source",
+                          side_effect=lambda term, sid, *a, **kw: cards.get(sid))
+    # Legacy fan-out uses scraper classes directly; intercept it too so RED cannot hit a site.
+    for sid, cls in (("dmm", "DMMScraper"), ("javbus", "JavBusScraper")):
+        def factory(*args, _sid=sid, **kwargs):
+            def search(term):
+                source(term, _sid)
+                return None
+            return SimpleNamespace(search=search)
+        mocker.patch(f"core.scraper.{cls}", side_effect=factory)
+    return source
+
+
+def asked_sources(source):
+    return [call.args[1] for call in source.call_args_list]
+
+
 class TestBatchEnrichFirstHit:
     """CD-197-1／2／11：router → enricher → search_jav(first_hit) 接線。"""
 
@@ -408,8 +441,6 @@ class TestBatchEnrichFirstHit:
     ):
         """(a) category=nfo → 整包採用；真的跑 search_jav(first_hit=True) 補鍵。"""
         import xml.etree.ElementTree as ET
-
-        from core.scraper import search_jav as real_search_jav
 
         number = "ABC-123"
         stem = "ABC-123-C"  # 檔名帶 -C；DB number 不含 -C
@@ -421,24 +452,8 @@ class TestBatchEnrichFirstHit:
         card = _first_hit_card(number)
         assert "original_title" not in card
 
-        search_kwargs: list = []
-
-        def _spy_search_jav(*args, **kwargs):
-            search_kwargs.append(kwargs)
-            return real_search_jav(*args, **kwargs)
-
-        def _smart(*_a, **_kw):
-            # 每次現造，避免 pop/_setdefault 污染
-            c = _first_hit_card(number)
-            c["_mode"] = "exact"
-            return [c]
-
-        mocker.patch("core.enricher.search_jav", side_effect=_spy_search_jav)
-        mocker.patch("core.scraper.smart_search", side_effect=_smart)
-        mocker.patch("core.scraper.is_uncensored_mode_effective", return_value=False)
-        mocker.patch("core.scraper.load_config", return_value={})
-        # 實作前 first_hit 被忽略會落到 fan-out；隔離外站，讓 RED 落在值斷言
-        mocker.patch("core.scraper.get_enabled_source_ids", return_value=[])
+        source = setup_source_boundary(mocker, number)
+        source.side_effect = lambda term, sid, *a, **kw: _first_hit_card(number)
 
         with patch_dual_get_db_path(db_path):
             resp = client.post("/api/batch-enrich", json={
@@ -452,13 +467,11 @@ class TestBatchEnrichFirstHit:
                 "write_cover": False,
             })
 
+        assert asked_sources(source) == ["dmm"]
         assert resp.status_code == 200
         items = result_items(resp.text)
         assert len(items) == 1
         assert items[0]["success"] is True
-
-        assert search_kwargs, "enricher.search_jav 應被呼叫"
-        assert search_kwargs[0].get("first_hit") is True
 
         nfo_path = video_path.with_suffix(".nfo")
         assert nfo_path.exists()
@@ -474,13 +487,13 @@ class TestBatchEnrichFirstHit:
         assert "中文字幕" in all_labels
 
     @pytest.mark.parametrize(
-        "mode,category,expect_first_hit",
+        "mode,category,expect_upgrade,expect_asked",
         [
-            ("fill_missing", "both", True),
-            ("fill_missing", "cover", False),
-            ("fill_missing", None, False),
-            ("fill_missing", "garbage", False),
-            ("refresh_full", "both", False),
+            ("fill_missing", "both", True, ["dmm"]),
+            ("fill_missing", "cover", False, []),
+            ("fill_missing", None, False, []),
+            ("fill_missing", "garbage", False, []),
+            ("refresh_full", "both", False, ["dmm"]),
         ],
         ids=[
             "fill_missing_both",
@@ -491,7 +504,7 @@ class TestBatchEnrichFirstHit:
         ],
     )
     def test_dispatch_only_for_no_nfo_categories(
-        self, client, tmp_path, mocker, mode, category, expect_first_hit,
+        self, client, tmp_path, mocker, mode, category, expect_upgrade, expect_asked,
     ):
         """(b) 只有 fill_missing＋{both,nfo} 才改寫 mode／first_hit。"""
         import xml.etree.ElementTree as ET
@@ -524,7 +537,7 @@ class TestBatchEnrichFirstHit:
         )
         db_path = make_tmp_db(tmp_path, [video])
 
-        card = _first_hit_card(number)
+        source = setup_source_boundary(mocker, number)
         enrich_calls: list = []
 
         def _spy_enrich(*args, **kwargs):
@@ -532,8 +545,6 @@ class TestBatchEnrichFirstHit:
             return real_enrich_single(*args, **kwargs)
 
         mocker.patch("web.routers.scraper.enrich_single", side_effect=_spy_enrich)
-        mocker.patch("web.routers.scraper.search_jav", return_value=card)
-        mocker.patch("core.enricher.search_jav", return_value=card)
 
         item = {"file_path": path_uri, "number": number}
         if category is not None:
@@ -547,18 +558,14 @@ class TestBatchEnrichFirstHit:
                 "write_cover": False,
             })
 
+        assert asked_sources(source) == expect_asked
         assert resp.status_code == 200
         assert enrich_calls, "enrich_single 應被呼叫"
-        # 實作前未傳 first_hit → None；bool(None) is False，讓「預期 False」的 row 先綠
-        got_first_hit = bool(enrich_calls[0].get("first_hit"))
-        assert got_first_hit is expect_first_hit
-        if expect_first_hit:
-            assert enrich_calls[0].get("mode") == "refresh_full"
-        else:
-            assert enrich_calls[0].get("mode") == mode
+        assert "first_hit" not in enrich_calls[0]
+        assert enrich_calls[0]["mode"] == ("refresh_full" if expect_upgrade else mode)
 
         nfo_path = video_path.with_suffix(".nfo")
-        if mode == "fill_missing" and not expect_first_hit and nfo_path.exists():
+        if mode == "fill_missing" and not expect_upgrade and nfo_path.exists():
             root = ET.parse(nfo_path).getroot()
             runtime = root.findtext("runtime")
             assert runtime in (None, ""), (
@@ -602,3 +609,74 @@ class TestBatchEnrichFirstHit:
 
         assert path_uri not in missing_check_paths(client, db_path)
 
+
+
+@pytest.mark.parametrize("sink", ["batch_cover", "enrich_single_lightbox"])
+def test_cover_category_and_lightbox_enrich_ask_first_source_only(client, tmp_path, mocker, sink):
+    number = "ABC-123"
+    video_path = write_video_file(tmp_path, number)
+    uri = to_file_uri(str(video_path))
+    video_path.with_suffix(".nfo").write_text("<movie><title>既有標題</title></movie>")
+    db = make_tmp_db(tmp_path, [make_text_complete_video(uri, number)])
+    source = setup_source_boundary(mocker, number)
+    def download(url, dest, **kwargs):
+        Path(dest).write_text(url)
+        return True
+    mocker.patch("core.enricher.download_image", side_effect=download)
+    with patch_dual_get_db_path(db):
+        if sink == "batch_cover":
+            response = client.post("/api/batch-enrich", json={
+                "items": [{"file_path": uri, "number": number, "category": "cover"}],
+                "mode": "fill_missing", "write_cover": True, "write_nfo": True})
+        else:
+            response = client.post("/api/enrich-single", json={
+                "file_path": str(video_path), "number": number, "mode": "refresh_full",
+                "overwrite_existing": False, "write_nfo": True, "write_cover": True})
+    assert asked_sources(source) == ["dmm"]
+    assert response.status_code == 200
+    assert video_path.with_suffix(".jpg").read_text() == "https://example.com/dmm.jpg"
+
+
+def test_first_source_without_cover_does_not_ask_next(client, tmp_path, mocker):
+    number = "ABC-123"
+    video_path = write_video_file(tmp_path, number)
+    uri = to_file_uri(str(video_path))
+    video_path.with_suffix(".nfo").write_text("<movie><title>既有標題</title></movie>")
+    db = make_tmp_db(tmp_path, [make_text_complete_video(uri, number)])
+    source = setup_source_boundary(mocker, number, first_cover=False)
+    with patch_dual_get_db_path(db):
+        response = client.post("/api/batch-enrich", json={
+            "items": [{"file_path": uri, "number": number, "category": "cover"}],
+            "mode": "fill_missing", "write_cover": True})
+    assert asked_sources(source) == ["dmm"]
+    assert response.status_code == 200
+    assert read_scrape_attempted_at(db, uri) > 0
+    assert not video_path.with_suffix(".jpg").exists()
+
+
+def test_cover_enrich_keeps_existing_title_and_actresses(client, tmp_path, mocker):
+    import xml.etree.ElementTree as ET
+
+    number = "ABC-123"
+    video_path = write_video_file(tmp_path, number)
+    uri = to_file_uri(str(video_path))
+    nfo = video_path.with_suffix(".nfo")
+    nfo.write_text("<movie><title>使用者自己改過的標題</title><actor><name>女優A</name></actor></movie>")
+    db = make_tmp_db(tmp_path, [make_text_complete_video(uri, number)])
+    repo = VideoRepository(db)
+    before = repo.get_by_path(uri)
+    before_db = (before.title, before.actresses)
+    root = ET.parse(nfo).getroot()
+    before_nfo = (root.findtext("title"), [e.findtext("name") for e in root.findall("actor")])
+    source = setup_source_boundary(mocker, number)
+    with patch_dual_get_db_path(db):
+        response = client.post("/api/batch-enrich", json={
+            "items": [{"file_path": uri, "number": number, "category": "cover"}],
+            "mode": "fill_missing", "write_cover": True, "write_nfo": True,
+            "overwrite_existing": False})
+    assert asked_sources(source) == ["dmm"]
+    assert response.status_code == 200
+    root = ET.parse(nfo).getroot()
+    assert (root.findtext("title"), [e.findtext("name") for e in root.findall("actor")]) == before_nfo
+    after = repo.get_by_path(uri)
+    assert (after.title, after.actresses) == before_db

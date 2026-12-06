@@ -451,15 +451,15 @@ class BatchEnrichItem(BaseModel):
 
 
 # 產出 category 的地方：web/routers/scanner.py::check_missing
-# both＝沒 NFO 也沒封面、nfo＝沒 NFO 有封面；cover＝有 NFO 只缺封面（不進首擊）
-FIRST_HIT_CATEGORIES = frozenset({"both", "nfo"})
+# both＝沒 NFO 也沒封面、nfo＝沒 NFO 有封面；cover＝有 NFO 只缺封面（保留補缺模式）
+FROM_ZERO_CATEGORIES = frozenset({"both", "nfo"})
 
 
-def _enrich_dispatch(request_mode: str, category: Optional[str]) -> tuple[str, bool]:
-    """fill_missing ＋ 從 0 → refresh_full＋first_hit；其餘原樣（CD-197-1）。"""
-    if request_mode == "fill_missing" and category in FIRST_HIT_CATEGORIES:
-        return "refresh_full", True
-    return request_mode, False
+def _enrich_dispatch(request_mode: str, category: Optional[str]) -> str:
+    """fill_missing 從 0 開始時升級為 refresh_full；其餘原樣。"""
+    if request_mode == "fill_missing" and category in FROM_ZERO_CATEGORIES:
+        return "refresh_full"
+    return request_mode
 
 
 class BatchEnrichRequest(BaseModel):
@@ -1293,7 +1293,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
 
                 try:
                     loop = asyncio.get_running_loop()
-                    _mode, _first_hit = _enrich_dispatch(request.mode, item.category)
+                    _mode = _enrich_dispatch(request.mode, item.category)
 
                     # scraper cache（只對 refresh_full pre-fetch）
                     cached_data = None
@@ -1302,7 +1302,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                         if cache_key not in scraper_cache:
                             _pf_ctx = contextvars.copy_context()
                             _prefetch = functools.partial(
-                                search_jav, item.number, source=effective_source, javbus_lang=effective_lang,
+                                search_jav, item.number, source=effective_source, javbus_lang=effective_lang, first_hit=True,
                             )
                             fetched = await loop.run_in_executor(None, _pf_ctx.run, _prefetch)
                             # 負向 cache：search_jav 回 None → 存 {}（空 dict falsy）
@@ -1325,7 +1325,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                         source=effective_source if effective_source != "auto" else None,
                         javbus_lang=effective_lang,
                         scraper_data=cached_data,
-                        path_mappings=_ro_mappings, first_hit=_first_hit, first_ingest=_first_ingest_policy(config),
+                        path_mappings=_ro_mappings, first_ingest=_first_ingest_policy(config),
                     )
                     result = await loop.run_in_executor(None, _en_ctx.run, _enrich)
                     result_dict = asdict(result)
