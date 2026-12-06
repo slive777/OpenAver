@@ -127,3 +127,6 @@ class TestHelpBaseUrlServerAware:
         assert "192.168.1.50:8001/api/capabilities" not in resp.text
 
 
+def test_removed_updater_page_returns_404(client):
+    resp = client.get("/updater")
+    assert resp.status_code == 404, "已移除的更新器頁不應再回 200"

@@ -136,7 +136,7 @@ def fast_scan_directory(
     """快速掃描目錄，一次取得所有檔案資訊
 
     使用 os.scandir() 替代 glob() + stat()，大幅減少系統呼叫次數
-    同時收集 NFO 檔案的 mtime，用於偵測 NFO 更新
+    同時收集 NFO 檔案的 mtime，用於偵測 NFO 檔案變動
 
     Args:
         directory: 要掃描的根目錄

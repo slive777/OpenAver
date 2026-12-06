@@ -1034,7 +1034,6 @@
       "folder_already_added": "このフォルダはすでにリストにあります",
       "copy_path_failed": "コピーに失敗しました：{path}",
       "generate_error": "更新に失敗しました。ログを確認してください",
-      "nfo_update_error": "NFO 補完に失敗しました。ログを確認してください",
       "jellyfin_update_error": "Jellyfin 画像補完に失敗しました。ログを確認してください",
       "config_saved": "設定を保存しました",
       "save_failed": "保存に失敗しました: {error}",
@@ -1053,8 +1052,6 @@
       "done_with_warnings": "{count} 本完了、ただし {parts}。詳細はログを参照",
       "generate_success": "ライブラリを更新しました：{count} 本",
       "long_paths_warning": "今回のスキャンで 260 文字を超えるパスが {count} 件見つかりました。読み取れない可能性があります。詳細は debug.log を参照",
-      "no_nfo_update_needed": "更新が必要な動画はありません",
-      "nfo_update_done": "補完が完了しました。「ライブラリを更新」を押して反映してください",
       "no_jellyfin_update_needed": "補完が必要な動画はありません",
       "jellyfin_update_done": "補完が完了しました！",
       "path_copied": "コピーしました: {path}",
@@ -1105,7 +1102,6 @@
         "missing_nfo": "NFO 欠落",
         "missing_cover": "カバー欠落",
         "missing_both": "NFO とカバーが両方欠落",
-        "nfo_fields": "NFO の欠落項目：{fields}",
         "jellyfin_poster": "Jellyfin ポスターが不足",
         "jellyfin_fanart": "Jellyfin 背景画像が不足",
         "jellyfin_both": "Jellyfin ポスター・背景画像が不足"
@@ -1113,9 +1109,6 @@
       "cached_prefix": "スキャン済み:",
       "cached_suffix": "本",
       "clear_cache_title": "キャッシュをクリア",
-      "nfo_prefix": "NFO項目不完全:",
-      "nfo_suffix": "本",
-      "nfo_update_title": "NFO項目を補完",
       "jellyfin_prefix": "Jellyfin 専用カバー形式が不足:",
       "jellyfin_suffix": "本",
       "jellyfin_update_title": "Jellyfin poster + fanart を補完",
@@ -1123,8 +1116,6 @@
       "last_added": "({count}本追加)",
       "generate_idle": "ライブラリを更新",
       "generate_loading": "更新中...",
-      "nfo_idle": "項目補完",
-      "nfo_loading": "補完中...",
       "jellyfin_help_line1": "Jellyfin / Emby などのメディアサーバーには追加のカバー形式が必要です：",
       "jellyfin_help_line2": "<code>{stem}-poster.jpg</code> — カバー画像の<strong>右側を切り取り</strong>生成（縦型ポスター）",
       "jellyfin_help_line3": "<code>{stem}-fanart.jpg</code> — カバー画像をそのままコピー（横型背景）",
@@ -1144,7 +1135,6 @@
       "missing_both_tag": "両方欠落",
       "missing_nfo_tag": "NFO 欠落",
       "missing_cover_tag": "カバー欠落",
-      "nfo_field_note_prefix": "欠落：",
       "missing_suffix": "本",
       "missing_enrich_idle": "一括補完",
       "missing_enrich_loading": "補完中...",
@@ -1180,14 +1170,7 @@
       "missing_enrich_connection_failed": "接続に失敗しました: {message}",
       "missing_enrich_item_failed": "失敗: {number} — {error}",
       "missing_enrich_error_prefix": "エラー: {message}",
-      "missing_list_footnote": "補完を試みたが見つからなかった作品、および品番を判別できない作品は含みません。再試行するにはライトボックスの ⚙ から高度な再スクレイプを行ってください。",
-      "nfo_field_title": "タイトル",
-      "nfo_field_date": "日付",
-      "nfo_field_actor": "出演者",
-      "nfo_field_genre": "ジャンル",
-      "nfo_field_maker": "メーカー",
-      "nfo_field_director": "監督",
-      "nfo_field_duration": "収録時間"
+      "missing_list_footnote": "補完を試みたが見つからなかった作品、および品番を判別できない作品は含みません。再試行するにはライトボックスの ⚙ から高度な再スクレイプを行ってください。"
     },
     "media_probe": {
       "reminder": "{n} 本の作品でまだ動画情報（解像度、収録時間）を読み取っていません",
@@ -2365,11 +2348,6 @@
       "s4_more": "命名やソースをカスタマイズしたい場合は？",
       "s4_more_link": "「{page}」ページの「{tab}」を見る"
     }
-  },
-  "updater": {
-    "page_title": "アップデーター",
-    "heading": "NFO アップデーター",
-    "body": "更新機能は開発中です..."
   },
   "insights": {
     "page_title": "ライブラリ分析",

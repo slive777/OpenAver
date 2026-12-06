@@ -9,16 +9,8 @@ a single owner. Each function takes an already-parsed `xml.etree.ElementTree`
 about `VideoInfo`, producer-meta, or enricher-meta output shapes (CD-113a-1);
 shaping/joining/post-processing stays in each caller.
 
-Declared coupling (§1.4, NOT part of this task's replacement scope):
-`core.nfo_updater.add_actor`
-(`core/nfo_updater.py:199-209`) independently relies on the same "any-depth
-`.//actor/name`" rule to do its pre-write duplicate check. It does NOT call
-`nfo_actor_names` here (different responsibility — write-time dedup vs.
-read-time extraction) but if the any-depth rule in `nfo_actor_names` ever
-changes, `add_actor` must be reviewed for drift.
-
-`core.nfo_field_edit`（T2a）寫入集合須與這三個常數與本檔讀取鏈同步（照
-`add_actor` 先例的寫法）：`MAKER_TAGS`／`DATE_TAGS`／`MANUAL_MAKER_TAG`。
+`core.nfo_field_edit`（T2a）寫入集合須與本檔讀取鏈的常數同步：
+`MAKER_TAGS`／`DATE_TAGS`／`MANUAL_MAKER_TAG`。
 
 Companion module: `core.nfo_stat` (F-5, filesystem `.nfo` mtime) is named
 symmetrically but deliberately not merged — orthogonal failure domains

@@ -488,7 +488,7 @@ def _is_cross_site_api_request(request: Request) -> bool:
     Codex PR#129 round-2 P3 指出 `SameSite=Lax` 會在**跨站頂層 GET 導覽**時照送
     `sid`，而閘門後有真的會寫檔的 GET 端點——`/api/gallery/jellyfin-update` 覆寫
     poster/fanart（某些外部庫佈局下甚至就地裁切原始封面，本專案 0.13.x 已被這個
-    bug 咬過一次，原圖裁壞回不來）、`/api/gallery/update` 覆寫 NFO、
+    bug 咬過一次，原圖裁壞回不來）、
     `/api/gallery/generate` 重建 DB。使用者只要開到一個知道你 LAN 位址的惡意頁，
     那頁就能把瀏覽器導去這些路徑，用受害者的票發動批次寫入。
 
@@ -912,14 +912,6 @@ async def scraper_page(request: Request):
     context = get_common_context(request)
     context["page"] = "scraper"
     return templates.TemplateResponse(request, "scraper.html", context)
-
-
-@app.get("/updater")
-async def updater_page(request: Request):
-    """更新器頁面"""
-    context = get_common_context(request)
-    context["page"] = "updater"
-    return templates.TemplateResponse(request, "updater.html", context)
 
 
 @app.get("/scanner")

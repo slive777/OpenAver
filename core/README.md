@@ -143,14 +143,10 @@ scrapers/
 - `_parse_graphis_profile(html)` — 解析 `model.php` 詳情頁 HTML，提取結構化 profile 欄位。
 
 ### `nfo_updater.py`
-**NFO 批次更新器**（Scanner 頁面「補全」按鈕）
-- 檢查現有影片的 NFO 檔案是否缺少關鍵欄位（如片商、演員、日期、系列等）。
-- 自動調用 `scraper` 補全缺失的元數據並回寫 NFO（XML patch，僅填空欄位不覆蓋）。
-- 支援 SSE (Server-Sent Events) 進度串流回報。
-- `parse_nfo()` 也被 `enricher.py` 共用，能正確解析 NFO 的 `<user_tag>` 元素（與 scraper `<tag>` 完全獨立）。
-- `update_nfo_user_tags(nfo_path, add, remove)` — surgical update：只增刪 `<user_tag>` 元素，其他欄位完全不動。NFO 不存在時**回傳 False，不建空殼**（避免污染未刮削的影片目錄）。
-- `<user_tag>` 與 `<tag>` 在 NFO 中完全分離：scraper 標籤寫 `<tag>`，用戶標籤寫 `<user_tag>`，互不混淆。
-- 不寫封面、不寫 extrafanart、不更新 DB。
+**NFO 寫入原語**
+- `update_nfo_user_tags(nfo_path, user_tags)` 精準取代使用者標籤；NFO 不存在時回傳 False，不建立空殼。
+- `parse_nfo()` 解析 NFO，供其他模組共用。
+- `set_element_text()` 設定或新增 XML 元素文字。
 
 ### `title_writeback.py`
 **NFO 標題精準改寫**（`POST /api/showcase/video/title`，燈箱翻譯與 agent 用）

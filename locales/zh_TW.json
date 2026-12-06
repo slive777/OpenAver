@@ -1103,7 +1103,6 @@
       "folder_already_added": "此資料夾已在列表中",
       "copy_path_failed": "複製失敗，路徑：{path}",
       "generate_error": "更新失敗，請查看日誌",
-      "nfo_update_error": "NFO 補齊失敗，請查看日誌",
       "jellyfin_update_error": "圖片補齊失敗，請查看日誌",
       "config_saved": "設定已儲存",
       "save_failed": "儲存失敗: {error}",
@@ -1122,8 +1121,6 @@
       "done_with_warnings": "完成 {count} 部，但 {parts}，詳細見日誌",
       "generate_success": "片庫已更新：{count} 部",
       "long_paths_warning": "本次掃描發現 {count} 個路徑超過 260 字元，可能無法讀取，詳細清單見 debug.log",
-      "no_nfo_update_needed": "沒有需要更新的影片",
-      "nfo_update_done": "補全完成！請按「更新片庫」重新整理",
       "no_jellyfin_update_needed": "沒有需要補齊的影片",
       "jellyfin_update_done": "補齊完成！",
       "path_copied": "已複製: {path}",
@@ -1174,7 +1171,6 @@
         "missing_nfo": "缺 NFO",
         "missing_cover": "缺封面",
         "missing_both": "NFO 與封面都缺",
-        "nfo_fields": "NFO 缺：{fields}",
         "jellyfin_poster": "缺 Jellyfin 海報",
         "jellyfin_fanart": "缺 Jellyfin 背景圖",
         "jellyfin_both": "缺 Jellyfin 海報、背景圖"
@@ -1182,9 +1178,6 @@
       "cached_prefix": "已掃描:",
       "cached_suffix": "部",
       "clear_cache_title": "清除快取",
-      "nfo_prefix": "NFO 欄位不全:",
-      "nfo_suffix": "部",
-      "nfo_update_title": "補齊 NFO 欄位",
       "jellyfin_prefix": "外部媒體管理器封面缺失:",
       "jellyfin_suffix": "部",
       "jellyfin_update_title": "補齊 poster + fanart",
@@ -1192,8 +1185,6 @@
       "last_added": "(新增 {count} 部)",
       "generate_idle": "更新片庫",
       "generate_loading": "更新中...",
-      "nfo_idle": "補齊欄位",
-      "nfo_loading": "補齊中...",
       "jellyfin_help_line1": "Jellyfin / Emby / Kodi 等媒體伺服器需要額外封面格式：",
       "jellyfin_help_line2": "<code>{stem}-poster.jpg</code> — 從封面圖<strong>右側裁切</strong>產生（直式海報）",
       "jellyfin_help_line3": "<code>{stem}-fanart.jpg</code> — 封面圖原尺寸複製（橫式背景）",
@@ -1213,7 +1204,6 @@
       "missing_both_tag": "都缺",
       "missing_nfo_tag": "缺 NFO",
       "missing_cover_tag": "缺封面",
-      "nfo_field_note_prefix": "缺：",
       "missing_suffix": "部",
       "missing_enrich_idle": "一鍵補完",
       "missing_enrich_loading": "補完中...",
@@ -1249,14 +1239,7 @@
       "missing_enrich_connection_failed": "連線失敗: {message}",
       "missing_enrich_item_failed": "失敗: {number} — {error}",
       "missing_enrich_error_prefix": "錯誤: {message}",
-      "missing_list_footnote": "不含已補過但查無結果的片，也不含看不出番號的片；要重試請開燈箱 ⚙ 進階重刮。",
-      "nfo_field_title": "標題",
-      "nfo_field_date": "日期",
-      "nfo_field_actor": "演員",
-      "nfo_field_genre": "類別",
-      "nfo_field_maker": "片商",
-      "nfo_field_director": "導演",
-      "nfo_field_duration": "片長"
+      "missing_list_footnote": "不含已補過但查無結果的片，也不含看不出番號的片；要重試請開燈箱 ⚙ 進階重刮。"
     },
     "media_probe": {
       "reminder": "有 {n} 部片還沒讀取影片資訊（解析度、片長）",
@@ -2451,11 +2434,6 @@
       "s4_more": "想自訂命名和來源？",
       "s4_more_link": "到「{page}」頁看「{tab}」"
     }
-  },
-  "updater": {
-    "page_title": "更新器",
-    "heading": "NFO 更新器",
-    "body": "更新功能開發中..."
   },
   "insights": {
     "page_title": "片庫分析",

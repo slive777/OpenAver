@@ -1784,8 +1784,6 @@ class TestGenerateAvlistFocalTrigger:
             patch("web.routers.scanner.fast_scan_directory", return_value=fast_scan_files),
             patch("web.routers.scanner.HTMLGenerator"),
             patch("web.routers.scanner._run_sample_images_cleanup_pass", return_value=0),
-            patch("web.routers.scanner.check_cache_needs_update",
-                  return_value={"need_update": 0, "paths": []}),
             patch("web.routers.scanner._emit_notif"),
             patch("core.similar.ranker_cache.SimilarRankerCache"),
             patch("web.routers.scanner.maybe_submit_video_focal") as mock_submit,

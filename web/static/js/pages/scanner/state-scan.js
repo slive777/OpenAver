@@ -51,7 +51,7 @@ export function stateScan() {
         copyFailDump: '',
 
         // ===== T7b: State Machine =====
-        state: 'idle',  // 'idle' | 'generating' | 'nfoUpdating' | 'done' | 'error'
+        state: 'idle',  // 'idle' | 'generating' | 'done' | 'error'
 
         // ===== T7b: Progress =====
         progressStatus: '',
@@ -71,10 +71,6 @@ export function stateScan() {
         outputPath: '',        // 輸出路徑（供複製）
 
         // ===== T7b: NFO Update =====
-        nfoNeedUpdateCount: 0,
-        nfoUpdatePaths: [],
-        nfoUpdateItems: [],
-        nfoUpdateVisible: false,
 
         // ===== T6d: Jellyfin Image Update =====
         jellyfinImageCount: 0,
@@ -113,12 +109,12 @@ export function stateScan() {
         },
 
         get isGenerating() {
-            return this.state === 'generating' || this.state === 'nfoUpdating'
+            return this.state === 'generating'
                 || this.state === 'jellyfinUpdating' || this.state === 'enriching';
         },
 
         get isBusy() {
-            // 用於按鈕 disabled：generating/nfoUpdating 時鎖定
+            // 用於按鈕 disabled：generating 時鎖定
             return this.isGenerating;
         },
 
@@ -138,21 +134,6 @@ export function stateScan() {
             return '<i class="bi bi-play-fill"></i> ' + window.t('scanner.stats.generate_idle');
         },
 
-        get nfoUpdateButtonText() {
-            if (this.state === 'nfoUpdating') {
-                return '<span class="loading loading-spinner loading-sm"></span> ' + window.t('scanner.stats.nfo_loading');
-            }
-            if (this.nfoNeedUpdateCount > 0) {
-                return '<i class="bi bi-magic"></i> ' + window.t('scanner.stats.nfo_idle');
-            }
-            return '<i class="bi bi-check-lg"></i> ' + window.t('scanner.stats.btn_done');
-        },
-
-        get nfoUpdateButtonDisabled() {
-            // generating/nfoUpdating 時鎖定；idle/done/error 時看 nfoNeedUpdateCount
-            return this.isGenerating || this.nfoNeedUpdateCount === 0;
-        },
-
         get jellyfinImageButtonText() {
             if (this.state === 'jellyfinUpdating') {
                 return '<span class="loading loading-spinner loading-sm"></span> ' + window.t('scanner.stats.jellyfin_loading');
@@ -163,18 +144,7 @@ export function stateScan() {
             return '<i class="bi bi-check-lg"></i> ' + window.t('scanner.stats.btn_done');
         },
 
-        // TASK-155b-T4: numberDrilldown items／payload（NFO 欄位不全／jellyfin）
-        get nfoUpdateDrilldownItems() {
-            return this.nfoUpdateItems.map(i => ({
-                    number: i.number,
-                    path: i.path,
-                    note: window.t('scanner.stats.nfo_field_note_prefix') + i.missing.map(f => window.t('scanner.stats.nfo_field_' + f)).join('、'),
-                    reason: window.t('scanner.stats.reason.nfo_fields', { fields: i.missing.map(f => window.t('scanner.stats.nfo_field_' + f)).join('、') }),
-                }));
-        },
-        get nfoUpdateDrilldownPayload() {
-            return { title: window.t('scanner.stats.nfo_prefix'), items: this.nfoUpdateDrilldownItems, footnote: '' };
-        },
+        // TASK-155b-T4: numberDrilldown items／payload（jellyfin）
         get jellyfinDrilldownItems() {
             return this.jellyfinItems.map(i => ({
                 number: i.number, path: i.path,
@@ -419,7 +389,6 @@ export function stateScan() {
                     this.showToast(window.t('scanner.toast.cache_cleared', { count: result.deleted }), 'success');
                     this.statTotal = 0;
                     this.statsVisible = false;
-                    this.nfoUpdateVisible = false;
                     this.jellyfinImageVisible = false;
                     this.jellyfinCheckState = 'idle';
                     this.clearCacheModalOpen = false;
@@ -846,7 +815,7 @@ export function stateScan() {
 
         // ===== T7b: Generate Flow =====
         async generate() {
-            // 互斥鎖定：generating/nfoUpdating 時不可再次執行
+            // 互斥鎖定：generating 時不可再次執行
             if (this.isGenerating) return;
 
             if (this.directories.length === 0) {
@@ -869,7 +838,6 @@ export function stateScan() {
             this.progressCurrent = 0;
             this.progressTotal = 0;
             this.outputPath = '';
-            this.nfoUpdateVisible = false;
             this.clearLogs();
 
             // 設置 localStorage 標記
@@ -899,19 +867,6 @@ export function stateScan() {
                         localStorage.setItem('avlist_generating', 'false');
                         localStorage.setItem('avlist_last_status', window.t('scanner.stats.status_done'));
                         localStorage.removeItem('avlist_state');  // 清除 viewer 狀態
-
-                        // 處理 NFO 更新提示
-                        if (data.session_update && data.session_update.count > 0) {
-                            this.nfoNeedUpdateCount = data.session_update.count;
-                            this.nfoUpdatePaths = data.session_update.paths;
-                            this.nfoUpdateItems = data.session_update.items ?? [];
-                            this.nfoUpdateVisible = true;
-                        } else {
-                            this.nfoNeedUpdateCount = 0;
-                            this.nfoUpdatePaths = [];
-                            this.nfoUpdateItems = [];
-                            this.nfoUpdateVisible = false;
-                        }
 
                         // 88c-P2: 唯讀來源整源失敗（source_errors）或個別影片失敗（failed）時
                         // 完成 toast 走 warn，不可純 success（後端完成通知已同步納入兩者）。
@@ -985,84 +940,6 @@ export function stateScan() {
                 localStorage.setItem('avlist_generating', 'false');
                 console.error('[Scanner] generate error:', e);
                 this.showToast(window.t('scanner.toast.generate_error'), 'error', 4000);
-            }
-        },
-
-        // ===== T7b: NFO Update Flow =====
-        async runNfoUpdate() {
-            // 互斥鎖定
-            if (this.isGenerating) return;
-
-            if (this.nfoNeedUpdateCount === 0) {
-                this.showToast(window.t('scanner.toast.no_nfo_update_needed'), 'info');
-                return;
-            }
-
-            // 重置狀態
-            this.state = 'nfoUpdating';
-            this.progressStatus = window.t('scanner.stats.status_preparing');
-            this.progressCurrent = 0;
-            this.progressTotal = 0;
-            this.clearLogs();
-
-            localStorage.setItem('avlist_generating', 'true');
-
-            try {
-                this.eventSource = new EventSource('/api/gallery/update');
-
-                this.eventSource.onmessage = (event) => {
-                    const data = JSON.parse(event.data);
-
-                    if (data.type === 'progress') {
-                        this.progressStatus = data.status;
-                        this.progressCurrent = data.current;
-                        this.progressTotal = data.total;
-                        localStorage.setItem('avlist_last_status', data.status);
-                    } else if (data.type === 'log') {
-                        this.addLog(data.level, data.message);
-                    } else if (data.type === 'done') {
-                        this.eventSource.close();
-                        this.eventSource = null;
-                        this.state = 'done';
-                        this.progressStatus = data.message || window.t('scanner.stats.status_done');
-                        this.progressCurrent = this.progressTotal;
-
-                        localStorage.setItem('avlist_generating', 'false');
-                        localStorage.setItem('avlist_last_status', data.message || window.t('scanner.stats.status_done'));
-
-                        this.showToast(window.t('scanner.toast.nfo_update_done'), 'success');
-                        if (data.message) {
-                            this.addLog('info', data.message);
-                        }
-                        this.flushLogs();
-
-                        // 隱藏 NFO 更新按鈕（已完成）
-                        this.nfoNeedUpdateCount = 0;
-                        this.nfoUpdateVisible = false;
-                    } else if (data.type === 'error') {
-                        this.eventSource.close();
-                        this.eventSource = null;
-                        this.state = 'error';
-                        this.addLog('error', window.t('scanner.stats.log_error_prefix', { message: data.message }));
-                        this.flushLogs();
-                        localStorage.setItem('avlist_generating', 'false');
-                    }
-                };
-
-                this.eventSource.onerror = () => {
-                    if (this.state === 'done') return;
-                    this.eventSource.close();
-                    this.eventSource = null;
-                    this.state = 'error';
-                    this.addLog('error', window.t('scanner.stats.log_disconnected'));
-                    this.flushLogs();
-                    localStorage.setItem('avlist_generating', 'false');
-                };
-            } catch (e) {
-                this.state = 'error';
-                localStorage.setItem('avlist_generating', 'false');
-                console.error('[Scanner] runNfoUpdate error:', e);
-                this.showToast(window.t('scanner.toast.nfo_update_error'), 'error', 4000);
             }
         },
 

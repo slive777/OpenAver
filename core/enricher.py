@@ -40,7 +40,7 @@ from core.organizer import crop_to_poster, download_image, find_subtitle_files, 
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path
 from core.plot_nfo import read_plot_flag
 from core.write_failure import ArtifactWriteError, failure_message, reason_for, strict_landing
-from core.scraper import search_jav
+from core.scraper import search_jav, search_jav_first_with
 from core.scrapers.utils import check_subtitle
 
 logger = get_logger(__name__)
@@ -648,7 +648,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     javbus_lang: Optional[str] = None,
     scraper_data: Optional[dict] = None,
     path_mappings: dict = None,
-    preserve_title: bool = False, nfo_title_format: str = '[{num}]{title}', skip_format_check: bool = False, first_hit: bool = False, first_ingest: Optional[FirstIngest] = None,
+    preserve_title: bool = False, nfo_title_format: str = '[{num}]{title}', skip_format_check: bool = False, first_ingest: Optional[FirstIngest] = None,
 ) -> EnrichResult:
     _empty = EnrichResult(
         success=False,
@@ -692,7 +692,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     if mode == "refresh_full":
         if scraper_data is None:
             scraper_data = search_jav(number,
-                                      source=source or 'auto', javbus_lang=javbus_lang, skip_format_check=skip_format_check, first_hit=first_hit)
+                                      source=source or 'auto', javbus_lang=javbus_lang, skip_format_check=skip_format_check, first_hit=True)
         if not scraper_data:
             repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
             _empty.error = f"找不到 {number} 的資料"
@@ -744,7 +744,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
         if missing or _cover_also_missing:
             if scraper_data is None:
                 scraper_data = search_jav(number,
-                                          source=source or 'auto', javbus_lang=javbus_lang)
+                                          source=source or 'auto', javbus_lang=javbus_lang, first_hit=True)
             if not scraper_data:
                 if _title_only_synthetic_missing:
                     # CD-145a-9：八欄本來就齊，只差我們自己清空的合成 title 缺項——
@@ -1039,8 +1039,7 @@ def fetch_samples_only(
         _empty.error = "檔案不存在"
         return _empty
 
-    meta = search_jav(number,
-                      source="auto", javbus_lang=None)
+    meta = search_jav_first_with(number, lambda c: bool(c.get("sample_images")))
     if not meta:
         logger.warning("[fetch_samples_only] 找不到資料: %s", number)
         _empty.error = f"找不到 {number} 的資料"

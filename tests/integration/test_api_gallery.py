@@ -1,7 +1,7 @@
 """
 test_api_gallery.py - 畫廊 API 整合測試
 
-測試圖片代理、NFO 更新等 Gallery API 端點。
+測試圖片代理等 Gallery API 端點。
 """
 
 import base64

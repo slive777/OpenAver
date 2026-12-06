@@ -1034,7 +1034,6 @@
       "folder_already_added": "This folder is already in the list",
       "copy_path_failed": "Copy failed: {path}",
       "generate_error": "Update failed. Check the log for details.",
-      "nfo_update_error": "NFO update failed. Check the log for details.",
       "jellyfin_update_error": "Jellyfin image update failed. Check the log for details.",
       "config_saved": "Settings saved",
       "save_failed": "Save failed: {error}",
@@ -1053,8 +1052,6 @@
       "done_with_warnings": "Completed {count}, but {parts}; see log for details",
       "generate_success": "Library updated: {count} videos",
       "long_paths_warning": "This scan found {count} paths over 260 characters that may be unreadable; see debug.log for the full list",
-      "no_nfo_update_needed": "No videos need updating",
-      "nfo_update_done": "Update complete! Click \"Update Library\" to refresh",
       "no_jellyfin_update_needed": "No videos need updating",
       "jellyfin_update_done": "Update complete!",
       "path_copied": "Copied: {path}",
@@ -1105,7 +1102,6 @@
         "missing_nfo": "Missing NFO",
         "missing_cover": "Missing cover",
         "missing_both": "Missing NFO and cover",
-        "nfo_fields": "NFO missing: {fields}",
         "jellyfin_poster": "Missing Jellyfin poster",
         "jellyfin_fanart": "Missing Jellyfin fanart",
         "jellyfin_both": "Missing Jellyfin poster and fanart"
@@ -1113,9 +1109,6 @@
       "cached_prefix": "Scanned:",
       "cached_suffix": " videos",
       "clear_cache_title": "Clear cache",
-      "nfo_prefix": "Incomplete NFO fields:",
-      "nfo_suffix": " videos",
-      "nfo_update_title": "Fill incomplete NFO fields",
       "jellyfin_prefix": "Jellyfin cover format missing:",
       "jellyfin_suffix": " videos",
       "jellyfin_update_title": "Generate Jellyfin poster + fanart",
@@ -1123,8 +1116,6 @@
       "last_added": "({count} added)",
       "generate_idle": "Update Library",
       "generate_loading": "Updating...",
-      "nfo_idle": "Fill Fields",
-      "nfo_loading": "Filling...",
       "jellyfin_help_line1": "Jellyfin / Emby media servers require additional cover formats:",
       "jellyfin_help_line2": "<code>{stem}-poster.jpg</code> — cropped from the <strong>right side</strong> of the cover (portrait poster)",
       "jellyfin_help_line3": "<code>{stem}-fanart.jpg</code> — full-size copy of the cover (landscape background)",
@@ -1144,7 +1135,6 @@
       "missing_both_tag": "Both Missing",
       "missing_nfo_tag": "Missing NFO",
       "missing_cover_tag": "Missing Cover",
-      "nfo_field_note_prefix": "Missing: ",
       "missing_suffix": " videos",
       "missing_enrich_idle": "Enrich All",
       "missing_enrich_loading": "Enriching...",
@@ -1180,14 +1170,7 @@
       "missing_enrich_connection_failed": "Connection failed: {message}",
       "missing_enrich_item_failed": "Failed: {number} — {error}",
       "missing_enrich_error_prefix": "Error: {message}",
-      "missing_list_footnote": "Excludes titles already retried with no result found, and titles whose ID can't be identified; to retry, open the lightbox ⚙ for an advanced re-scrape.",
-      "nfo_field_title": "Title",
-      "nfo_field_date": "Date",
-      "nfo_field_actor": "Actress",
-      "nfo_field_genre": "Genre",
-      "nfo_field_maker": "Maker",
-      "nfo_field_director": "Director",
-      "nfo_field_duration": "Duration"
+      "missing_list_footnote": "Excludes titles already retried with no result found, and titles whose ID can't be identified; to retry, open the lightbox ⚙ for an advanced re-scrape."
     },
     "media_probe": {
       "reminder": "{n} videos haven't had their video info (resolution, duration) read yet",
@@ -2365,11 +2348,6 @@
       "s4_more": "Want to customize naming and sources? ",
       "s4_more_link": "See \"{tab}\" on the \"{page}\" page"
     }
-  },
-  "updater": {
-    "page_title": "Updater",
-    "heading": "NFO Updater",
-    "body": "Update feature under development..."
   },
   "insights": {
     "page_title": "Library Insights",

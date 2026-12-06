@@ -177,7 +177,7 @@ class TestFetchSamplesOnly:
         ]
         with patch("os.path.exists", return_value=file_exists), \
              patch("core.enricher.VideoRepository") as mock_repo_cls, \
-             patch("core.enricher.search_jav", return_value=search_result) as mock_search, \
+             patch("core.enricher.search_jav_first_with", return_value=search_result) as mock_search, \
              patch("core.enricher._write_extrafanart",
                    return_value=ExtrafanartResult(mock_written_uris, write_count, skipped_count)) as mock_write:
             mock_repo = MagicMock()

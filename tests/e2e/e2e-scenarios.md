@@ -1157,7 +1157,7 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
     - **驗**：卡片底下女優那一行同樣出現 ` (NNy)`（多人片）或單人片卡片底部女優名後出現
       年齡（規則見 CHANGELOG 0.16.7）
 11. **[MCP] 掃描頁數字點得開**：`/scanner` 找「NFO 與封面都缺」／「缺 NFO」／「缺封面」／
-    「NFO 欄位不全」／「外部媒體管理器封面缺失」任一顯示中的數字（`.number-drilldown-number-btn`）
+    「外部媒體管理器封面缺失」任一顯示中的數字（`.number-drilldown-number-btn`）
     → 點擊
     - **驗**：跳出 `.number-drilldown-popover`，內含標題、共幾部（`countLabel`）、清單列
       （番號或檔名）、複製按鈕（`.number-drilldown-copy-btn`）

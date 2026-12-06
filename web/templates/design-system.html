@@ -2730,16 +2730,6 @@ this.showToast('已翻譯', 'success', 6000, { label: '復原', onClick() {} }) 
                     <div class="number-drilldown-stat-line"
                          x-data="numberDrilldown"
                          @click.outside="close()">
-                        NFO 欄位不全:
-                        <button type="button" class="number-drilldown-number-btn"
-                                :aria-expanded="open"
-                                @click="toggle({ title: 'NFO 欄位不全', items: ndDemo('nfoIncomplete') })">[6]</button> 部
-                        {{ number_drilldown_panel() }}
-                        <button type="button" class="number-drilldown-copy-btn" :title="t('common.number_drilldown.copy_button')" :aria-label="t('common.number_drilldown.copy_button')" @click="ndCopy(ndDemo('nfoIncomplete'))"><i class="bi bi-clipboard" aria-hidden="true"></i></button>
-                    </div>
-                    <div class="number-drilldown-stat-line"
-                         x-data="numberDrilldown"
-                         @click.outside="close()">
                         外部媒體管理器封面缺失:
                         <button type="button" class="number-drilldown-number-btn"
                                 :aria-expanded="open"
@@ -4318,14 +4308,6 @@ const ND_DEMO = (() => {
         both,
         nfo,
         cover,
-        nfoIncomplete: [
-            { number: 'ABP-201', path: 'file:///C:/AVtest/ABP-201.mp4', note: '缺：導演、片長' },
-            { number: 'SSIS-333', path: 'file:///C:/AVtest/SSIS-333.mp4', note: '缺：發行日期' },
-            { number: 'MIDE-601', path: 'file:///C:/AVtest/MIDE-601.mp4', note: '缺：導演' },
-            { number: 'STARS-402', path: 'file:///C:/AVtest/STARS-402.mp4', note: '缺：類別、標籤' },
-            { number: 'IPX-777', path: 'file:///C:/AVtest/IPX-777.mp4', note: '缺：片長' },
-            { number: 'PRED-333', path: 'file:///C:/AVtest/PRED-333.mp4', note: '缺：導演、類別' },
-        ].map(item => ({ ...item, reason: 'NFO ' + item.note })),
         jellyfin: [
             { number: 'WAAA-158', path: 'file:///C:/AVtest/WAAA-158.mp4', note: '' },
             { number: 'JUL-888', path: 'file:///C:/AVtest/JUL-888.mp4', note: '' },

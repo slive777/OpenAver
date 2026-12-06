@@ -301,10 +301,15 @@ def search_jav(
     _javbus_lang = javbus_lang if javbus_lang is not None else get_javbus_lang()
 
     # CD-197-2：首擊早退（接縫在 javbus_lang 驗證之後、auto fan-out 之前）
-    if first_hit and source == "auto" and javbus_lang is None:
-        _fh = _try_first_hit(number)
-        if _fh is not _FH_SKIP:
-            return _fh
+    if first_hit and source == "auto":
+        if javbus_lang is None:
+            _fh = _try_first_hit(number)
+            if _fh is not _FH_SKIP:
+                return _fh
+        else:
+            _fh = _try_first_hit_with_lang(number, javbus_lang)
+            if _fh is not _FH_SKIP:
+                return _fh
 
     # 來源 id → scraper factory（無參數 callable，回 scraper instance list）。
     # DMM 與 JavBus 是攜帶 closure 參數的特例：
@@ -453,9 +458,11 @@ def search_jav_single_source(
     surface_access_errors: bool = False, *, skip_format_check: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """指定單一來源搜尋"""
+    kwargs = {"first_hit": True} if source == 'auto' else {}
     return search_jav(
         number, source=source, javbus_lang=javbus_lang,
         surface_access_errors=surface_access_errors, skip_format_check=skip_format_check,
+        **kwargs,
     )
 
 
@@ -653,10 +660,56 @@ def _search_maker_intent(query, maker_key, limit, offset, status_callback, resul
 _FH_SKIP = object()
 
 
+def _first_hit_order(query: str, uncensored_mode: bool):
+    """回傳首擊搜尋詞與來源順序。"""
+    if uncensored_mode:
+        search_term = _new_extract_number(query) or query
+        return search_term, _get_uncensored_sources(search_term)
+    target = resolve_route_target(query)
+    if is_uncensored_route(target) is True:
+        return target, _get_uncensored_sources(target)
+    return normalize_number(target), get_enabled_source_ids(
+        availability_map=metatube_state.routing_availability_map()
+    )
+
+
+def search_jav_first_with(number: str, accept: Callable, *, javbus_lang: Optional[str] = None):
+    """依來源順序找到第一個符合條件的 card，否則回第一個已找到的 card。"""
+    uncensored_mode = is_uncensored_mode_effective(load_config())
+    search_term, sources = _first_hit_order(number, uncensored_mode)
+    first_found = None
+    for sid in sources:
+        try:
+            card = search_jav_single_source(search_term, sid, javbus_lang, surface_access_errors=True)
+            if not card:
+                continue
+            if accept(card):
+                return card
+        except Exception as e:
+            logger.debug('first-with %s miss/error: %s', sid, e)
+            continue
+        first_found = first_found or card
+    return first_found
+
+
+def _first_hit_applicable(number: str, uncensored_mode: bool) -> bool:
+    return is_number_format(number) or uncensored_mode
+
+
+def _try_first_hit_with_lang(number: str, javbus_lang: str):
+    uncensored_mode = is_uncensored_mode_effective(load_config())
+    if not _first_hit_applicable(number, uncensored_mode):
+        return _FH_SKIP
+    card = search_jav_first_with(number, lambda _: True, javbus_lang=javbus_lang)
+    if card:
+        card.setdefault("original_title", card.get("title", ""))
+    return card
+
+
 def _try_first_hit(number: str):
     """委派 smart_search 的首擊（CD-197-2）。回 card／None／_FH_SKIP 三態。"""
     uncensored_mode = is_uncensored_mode_effective(load_config())
-    if not (is_number_format(number) or uncensored_mode):
+    if not _first_hit_applicable(number, uncensored_mode):
         return _FH_SKIP
     results = smart_search(number, uncensored_mode=uncensored_mode)
     if not results:
@@ -700,11 +753,9 @@ def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: 
         if status_callback:
             status_callback('mode', 'uncensored')
 
-        extracted = _new_extract_number(query)
-        search_term = extracted if extracted else query
+        search_term, unc_sources = _first_hit_order(query, uncensored_mode)
 
         result = None
-        unc_sources = _get_uncensored_sources(search_term)
         for unc_source in unc_sources:
             if status_callback:
                 status_callback(unc_source, 'searching')
@@ -727,9 +778,8 @@ def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: 
     if is_uncensored:
         if status_callback:
             status_callback('mode', 'uncensored')
-        search_term = target
+        search_term, unc_sources = _first_hit_order(query, uncensored_mode)
         result = None
-        unc_sources = _get_uncensored_sources(search_term)
         for unc_source in unc_sources:
             if status_callback:
                 status_callback(unc_source, 'searching')
@@ -753,12 +803,10 @@ def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: 
 
     # 1. 精確搜尋 — 依優先序串接直打，命中即回（spec-85 B1，CD-85-1）
     if intent.mode == 'exact':
-        query = normalize_number(target)
         if offset > 0:
             return []
 
-        avail_map = metatube_state.routing_availability_map()
-        enabled_sids = get_enabled_source_ids(availability_map=avail_map)
+        query, enabled_sids = _first_hit_order(query, uncensored_mode)
         unreachable: List[str] = []
         for sid in enabled_sids:
             if status_callback:

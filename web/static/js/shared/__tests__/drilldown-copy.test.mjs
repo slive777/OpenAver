@@ -86,13 +86,11 @@ test('test_copy_failure_dumps_full_text', async () => {
     await dd.copy(); assert.equal(toasts[0][0], 'common.number_drilldown.copy_failed');
 });
 
-test('test_copy_reason_present_for_three_row_kinds', () => {
+test('test_copy_reason_present_for_two_row_kinds', () => {
     setup(true);
     const scan = harness(stateScan), batch = harness(stateBatch);
-    scan.nfoUpdateItems = [{ number: 'A', path: 'a', missing: ['title'] }];
     scan.jellyfinItems = [ { missing: ['poster'] }, { missing: ['fanart'] }, { missing: ['poster', 'fanart'] }, {} ];
     batch.missingItems = ['both', 'nfo', 'cover'].map(category => ({ category }));
-    assert.equal(scan.nfoUpdateDrilldownItems[0].reason, 'scanner.stats.reason.nfo_fields');
     assert.deepEqual(scan.jellyfinDrilldownItems.map(i => i.reason), ['poster', 'fanart', 'both', 'both'].map(k => `scanner.stats.reason.jellyfin_${k}`));
     assert.deepEqual(batch.missingAllDrilldownItems.map(i => i.reason), ['both', 'nfo', 'cover'].map(k => `scanner.stats.reason.missing_${k}`));
 });
