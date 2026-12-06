@@ -271,29 +271,6 @@
             </div>
             <div class="stat-item" x-text="statLastRun"></div>
         </div>
-        <!-- NFO Update Section (separate row) -->
-        <div class="nfo-update-row" id="statNeedUpdate" x-show="nfoUpdateVisible">
-            <span class="nfo-badge" x-data="numberDrilldown" @click.outside="close()">
-                <i class="bi bi-exclamation-circle"></i>
-                {{ t('scanner.stats.nfo_prefix') }}
-                <button type="button" class="number-drilldown-number-btn" id="updateCount"
-                        :aria-expanded="open"
-                        @click="toggle(nfoUpdateDrilldownPayload)"
-                        x-text="nfoNeedUpdateCount"></button>
-                {{ t('scanner.stats.nfo_suffix') }}
-                {{ number_drilldown_panel() }}
-            </span>
-            <span class="number-drilldown-action-group">
-            <button class="btn-nfo-update" @click="runNfoUpdate()" id="btnUpdate"
-                    x-bind:disabled="nfoUpdateButtonDisabled"
-                    x-html="nfoUpdateButtonText"
-                    title="{{ t('scanner.stats.nfo_update_title') }}">
-            </button>
-            <button type="button" class="number-drilldown-copy-btn" :title="t('common.number_drilldown.copy_button')" :aria-label="t('common.number_drilldown.copy_button')"
-                            @click="copyRowList(nfoUpdateDrilldownItems)"
-            ><i class="bi bi-clipboard" aria-hidden="true"></i></button>
-            </span>
-        </div>
         <!-- T10: Missing NFO/Cover Pill -->
         <div class="nfo-update-row" x-show="missingPillVisible">
             <span class="nfo-badge">
