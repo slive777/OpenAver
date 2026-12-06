@@ -502,7 +502,7 @@ def rescrape_preview_endpoint(request: RescrapePreviewRequest) -> dict:
         elif request.source == "auto":
             result = search_jav(
                 request.number,
-                source="auto", skip_format_check=request.skip_format_check,
+                source="auto", skip_format_check=request.skip_format_check, first_hit=True,
             )
         else:
             result = search_jav_single_source(

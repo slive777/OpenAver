@@ -3803,8 +3803,8 @@ class TestResolveIngestPlan:
         assert cover_strategy == ('download', 'http://x/new.jpg')
         assert meta['sample_images'] == []
 
-    def test_rescrape_auto_source_does_not_use_first_hit(self, tmp_path):
-        """R1: 燈箱 ⚙ 進階重刮不可被誤改成只問第一家，否則拿不到現況真相。"""
+    def test_rescrape_auto_source_uses_first_hit(self, tmp_path):
+        """R2b: 燈箱進階重刮選「自動」只問第一家就停（首擊早退），拿現況真相。"""
         from core.readonly_producer import resolve_ingest_plan
 
         video = self._touch_video(tmp_path)
@@ -3817,7 +3817,7 @@ class TestResolveIngestPlan:
             resolve_ingest_plan(str(video), 'SRC-001', {}, action='rescrape')
 
         assert mock_search.call_count == 1
-        assert mock_search.call_args.kwargs.get('first_hit') is not True
+        assert mock_search.call_args.kwargs.get('first_hit') is True
 
 
     # -- TASK-104-T3: rescrape scraper_data / source candidate widening ------

@@ -556,7 +556,7 @@ def resolve_ingest_plan(
         elif source and source not in (None, 'auto'):
             meta = search_jav_single_source(number, source, javbus_lang=javbus_lang, skip_format_check=skip_format_check) if number else None
         else:
-            meta = search_jav(number, source="auto", javbus_lang=javbus_lang) if number else None
+            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True) if number else None
         cover_strategy = ('download', meta['cover']) if meta and meta.get('cover') else ('none',)
 
     if meta is None:

@@ -501,7 +501,7 @@ def search(
             results = [data] if data else []
         else:
             # 精確搜索（使用 smart_search 的 exact 模式）
-            data = search_jav(q)
+            data = search_jav(q, first_hit=True)
             results = [data] if data else []
     elif mode == "partial":
         results = search_partial(q, discovery_only=use_discovery, cursor=cursor, meta=meta)

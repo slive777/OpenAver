@@ -71,5 +71,6 @@ class TestRescrapePreviewEndpoint:
         assert mock_auto.called
         kwargs = mock_auto.call_args.kwargs
         assert kwargs.get("source") == "auto"
+        assert kwargs.get("first_hit") is True
 
 
