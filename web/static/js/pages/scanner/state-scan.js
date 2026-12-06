@@ -144,7 +144,7 @@ export function stateScan() {
             return '<i class="bi bi-check-lg"></i> ' + window.t('scanner.stats.btn_done');
         },
 
-        // TASK-155b-T4: numberDrilldown items／payload（NFO 欄位不全／jellyfin）
+        // TASK-155b-T4: numberDrilldown items／payload（jellyfin）
         get jellyfinDrilldownItems() {
             return this.jellyfinItems.map(i => ({
                 number: i.number, path: i.path,

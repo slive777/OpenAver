@@ -43,7 +43,7 @@ _TOOLS: list[dict] = [
                     "type": "string",
                     "enum": ["auto", "exact", "partial", "prefix", "actress", "keyword", "uncensored"],
                     "default": "auto",
-                    "description": "搜尋模式；source 只在 exact 時有效",
+                    "description": "搜尋模式；source 只在 exact 時有效。mode=exact 省略 source（或 source=auto）時，照使用者排的來源順序，第一家查得到的就停、整包回傳，不跨來源拼欄位；番號格式認不出來時才每家都問。",
                 },
                 "source": {
                     "type": "string",
@@ -261,7 +261,7 @@ _TOOLS: list[dict] = [
                     "type": "string",
                     "enum": get_source_enum(include_auto=True),
                     "default": "auto",
-                    "description": "刮削來源（**預設值就是 auto**——不指定就會自動把每個欄位各自取第一個有值的來源、拼成一份，不是「整包用第一家的資料」；指定單一來源時才是整包用那家的；部分地區 dmm 需要日本 IP（設定頁 Proxy 欄或日本 VPN））" + _CUSTOM_SOURCE_ID_NOTE,
+                    "description": "刮削來源（**預設值就是 auto**——不指定就照使用者在設定頁排的來源順序問，第一家查得到這片的來源就停、整包採用那家的資料，不會跨來源拼欄位；番號格式認不出來時才例外，會每家都問並合併欄位；指定單一來源時只問那一家；部分地區 dmm 需要日本 IP（設定頁 Proxy 欄或日本 VPN））" + _CUSTOM_SOURCE_ID_NOTE,
                 },
                 "javbus_lang": {
                     "type": "string",
@@ -312,7 +312,7 @@ _TOOLS: list[dict] = [
                     "type": "string",
                     "enum": get_source_enum(include_auto=True),
                     "default": "auto",
-                    "description": "重刮來源（明確選源整包贏；可為停用來源 / metatube:{provider}；auto=多源合併）" + _CUSTOM_SOURCE_ID_NOTE,
+                    "description": "重刮來源（明確選源整包贏；可為停用來源 / metatube:{provider}；auto=照使用者排的來源順序，第一家查得到的整包採用，番號格式認不出來時才每家都問並合併欄位）" + _CUSTOM_SOURCE_ID_NOTE,
                 },
                 "mode": {
                     "type": "string",
@@ -357,7 +357,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "fetch_samples",
-        "description": "自動下載影片對應番號的劇照（sample images）到本機 extrafanart 資料夾，並更新 DB sample_images 欄位。僅下載劇照，不改 NFO / 封面 / 其他欄位。既有的劇照不會被取代——只補缺的那幾張；要整組換掉請由用戶自行刪除 extrafanart 資料夾後再執行。若影片所在資料夾有多於 1 個影片會拒絕執行（避免污染）。",
+        "description": "自動下載影片對應番號的劇照（sample images）到本機 extrafanart 資料夾，並更新 DB sample_images 欄位。僅下載劇照，不改 NFO / 封面 / 其他欄位。既有的劇照不會被取代——只補缺的那幾張；要整組換掉請由用戶自行刪除 extrafanart 資料夾後再執行。若影片所在資料夾有多於 1 個影片會拒絕執行（避免污染）。劇照來源：照使用者排的來源順序，用第一家有劇照的；每一家都沒有劇照時不算失敗，extrafanart_written 為 0；全部查無這個番號才回找不到資料。",
         "method": "POST",
         "path": "/api/scraper/fetch-samples",
         "input_schema": {
@@ -426,7 +426,7 @@ _TOOLS: list[dict] = [
                     "type": "string",
                     "enum": get_source_enum(include_auto=True),
                     "default": "auto",
-                    "description": "batch 預設刮削來源（item.source 未指定時使用）",
+                    "description": "batch 預設刮削來源（item.source 未指定時使用；auto=照使用者排的來源順序，第一家查得到的整包採用，番號格式認不出來時才每家都問並合併欄位）",
                 },
                 "javbus_lang": {
                     "type": "string",
@@ -2164,7 +2164,7 @@ _TOOLS: list[dict] = [
     {
         "name": "scraper_sources_list",
         "description": (
-            "查詢使用者目前啟用、會用於自動搜尋（auto 模式實際 fan-out）的來源清單，"
+            "查詢使用者目前啟用、會用於自動搜尋（auto 模式照這個順序依序詢問）的來源清單，"
             "協助 AI 判斷目前哪些來源 active。total_enabled 為已揭露的來源數。"
             "不揭露：停用（enabled=false）、Parts Bin（未 promote 的 metatube）、"
             "Manual-Only、BETA 來源都不會出現；也不揭露 metatube URL / token。"
