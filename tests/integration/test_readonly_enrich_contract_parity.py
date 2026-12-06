@@ -210,7 +210,7 @@ def _run_nonreadonly_samples(*, search_meta, sample_uris):
     with ExitStack() as es:
         es.enter_context(patch("os.path.exists", return_value=True))
         es.enter_context(patch("core.enricher.VideoRepository"))
-        es.enter_context(patch("core.enricher.search_jav", return_value=search_meta))
+        es.enter_context(patch("core.enricher.search_jav_first_with", return_value=search_meta))
         es.enter_context(patch("core.enricher._write_extrafanart",
                                return_value=ExtrafanartResult(sample_uris, len(sample_uris), 0)))
         es.enter_context(patch("core.enricher._db_upsert_samples_only"))
@@ -280,7 +280,7 @@ def _run_readonly_samples(client, mocker, *, search_meta, produce_sample_fs):
     """D：POST /api/scraper/fetch-samples 唯讀分支。"""
     mocker.patch("web.routers.scraper.load_config", return_value=_readonly_gallery_config(RO_DIR))
     mocker.patch("web.routers.scraper.resolve_owning_output_root", return_value=_owning_stub(RO_DIR))
-    mocker.patch("web.routers.scraper.search_jav", return_value=search_meta)
+    mocker.patch("web.routers.scraper.search_jav_first_with", return_value=search_meta)
     mocker.patch("web.routers.scraper._produce_one",
                  return_value=(Path("/out/ro/ABC-001"),
                                {"cover_fs": "", "sample_fs": produce_sample_fs, "nfo_mtime": 1.0}))

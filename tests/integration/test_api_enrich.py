@@ -1500,9 +1500,9 @@ class TestReadonlyRoutingE2E:
         movie_dir = Path(uri_to_local_fs_path(row.output_dir, {}))
         nfo_snapshot_before = _e2e_snapshot(movie_dir)
 
-        # fetch-samples 走 web.routers.scraper.search_jav（獨立呼叫點，非 resolve_ingest_plan）
+        # fetch-samples 走 web.routers.scraper.search_jav_first_with（獨立呼叫點，非 resolve_ingest_plan）
         mocker.patch(
-            "web.routers.scraper.search_jav",
+            "web.routers.scraper.search_jav_first_with",
             return_value={
                 "number": "SM-001",
                 "sample_images": ["http://x/s1.jpg", "http://x/s2.jpg"],
@@ -1563,7 +1563,7 @@ class TestReadonlyRoutingE2E:
 
         # Step 2: 補劇照 — DB sample_images + 磁碟 extrafanart/ 都落地 2 張。
         mocker.patch(
-            "web.routers.scraper.search_jav",
+            "web.routers.scraper.search_jav_first_with",
             return_value={
                 "number": "PR-001",
                 "sample_images": ["http://x/s1.jpg", "http://x/s2.jpg"],
@@ -1836,7 +1836,7 @@ class TestExistingExtrafanartPreserved:
             "source": "javbus",
         }
 
-        with patch("core.enricher.search_jav", return_value=search_meta), \
+        with patch("core.enricher.search_jav_first_with", return_value=search_meta), \
              patch("core.enricher.download_image", side_effect=self._fake_download), \
              patch("core.enricher.VideoRepository"), \
              patch("core.enricher._db_upsert_samples_only"):

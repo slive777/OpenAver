@@ -31,7 +31,7 @@ from core.enrich_contract import did_enrich_something, enrich_success, should_pr
 from core.organizer import organize_file
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
 from core.scraper import (
-    search_jav, search_jav_single_source, access_error_info,
+    search_jav, search_jav_single_source, access_error_info, search_jav_first_with,
     search_javlib_versions, fetch_javlib_by_detail_url, internal_nfo_carriers,
     smart_search, is_number_format,
 )
@@ -998,7 +998,7 @@ def fetch_samples_endpoint(req: FetchSamplesRequest) -> dict:
         if not output_root:
             return asdict(_readonly_enrich_failure("未設定媒體庫輸出路徑", "error"))
         try:
-            meta = search_jav(req.number, source="auto")
+            meta = search_jav_first_with(req.number, lambda c: bool(c.get("sample_images")))
             # P2 review round 3 (FIX#2/FIX#3): mirror core.enricher.fetch_samples_only
             # field-for-field. That function NEVER sets `reason` (EnrichResult's
             # dataclass default, None, on every path — success, file-not-found,

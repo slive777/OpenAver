@@ -40,7 +40,7 @@ from core.organizer import crop_to_poster, download_image, find_subtitle_files, 
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path
 from core.plot_nfo import read_plot_flag
 from core.write_failure import ArtifactWriteError, failure_message, reason_for, strict_landing
-from core.scraper import search_jav
+from core.scraper import search_jav, search_jav_first_with
 from core.scrapers.utils import check_subtitle
 
 logger = get_logger(__name__)
@@ -1039,8 +1039,7 @@ def fetch_samples_only(
         _empty.error = "檔案不存在"
         return _empty
 
-    meta = search_jav(number,
-                      source="auto", javbus_lang=None)
+    meta = search_jav_first_with(number, lambda c: bool(c.get("sample_images")))
     if not meta:
         logger.warning("[fetch_samples_only] 找不到資料: %s", number)
         _empty.error = f"找不到 {number} 的資料"

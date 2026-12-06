@@ -831,7 +831,7 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
         with (
             patch("os.path.exists", return_value=True),
             patch("core.enricher.VideoRepository") as mock_repo_cls,
-            patch("core.enricher.search_jav", return_value=meta),
+            patch("core.enricher.search_jav_first_with", return_value=meta),
             patch("core.enricher.download_image", return_value=True),
             patch("os.makedirs"),
         ):
@@ -1842,7 +1842,7 @@ class TestT4bFetchSamplesOnlyFallback(_T4bFailedHostsMixin):
             raise _rq.exceptions.ConnectTimeout("blocked")
 
         with (
-            patch("core.enricher.search_jav", return_value=meta),
+            patch("core.enricher.search_jav_first_with", return_value=meta),
             patch("core.organizer.requests.get", side_effect=_side),
             patch("core.enricher.VideoRepository") as mock_repo_cls,
             patch("core.enricher._db_upsert_samples_only"),
