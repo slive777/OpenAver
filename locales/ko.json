@@ -2349,11 +2349,6 @@
       "s4_more_link": "\"{page}\" 페이지의 \"{tab}\" 보기"
     }
   },
-  "updater": {
-    "page_title": "업데이트기",
-    "heading": "NFO 업데이트기",
-    "body": "업데이트 기능 개발 중..."
-  },
   "insights": {
     "page_title": "라이브러리 분석",
     "snapshot_error": "읽기 실패, 페이지를 새로고침해 주세요",

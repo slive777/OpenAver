@@ -2435,11 +2435,6 @@
       "s4_more_link": "到「{page}」頁看「{tab}」"
     }
   },
-  "updater": {
-    "page_title": "更新器",
-    "heading": "NFO 更新器",
-    "body": "更新功能開發中..."
-  },
   "insights": {
     "page_title": "片庫分析",
     "snapshot_error": "讀取失敗，請重新整理頁面",

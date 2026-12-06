@@ -2349,11 +2349,6 @@
       "s4_more_link": "「{page}」ページの「{tab}」を見る"
     }
   },
-  "updater": {
-    "page_title": "アップデーター",
-    "heading": "NFO アップデーター",
-    "body": "更新機能は開発中です..."
-  },
   "insights": {
     "page_title": "ライブラリ分析",
     "snapshot_error": "読み込みに失敗しました。ページを再読み込みしてください",

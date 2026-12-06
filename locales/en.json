@@ -2349,11 +2349,6 @@
       "s4_more_link": "See \"{tab}\" on the \"{page}\" page"
     }
   },
-  "updater": {
-    "page_title": "Updater",
-    "heading": "NFO Updater",
-    "body": "Update feature under development..."
-  },
   "insights": {
     "page_title": "Library Insights",
     "snapshot_error": "Failed to load. Please refresh the page.",

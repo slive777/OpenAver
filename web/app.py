@@ -914,14 +914,6 @@ async def scraper_page(request: Request):
     return templates.TemplateResponse(request, "scraper.html", context)
 
 
-@app.get("/updater")
-async def updater_page(request: Request):
-    """更新器頁面"""
-    context = get_common_context(request)
-    context["page"] = "updater"
-    return templates.TemplateResponse(request, "updater.html", context)
-
-
 @app.get("/scanner")
 async def scanner_page(request: Request):
     """Scanner 頁面"""
