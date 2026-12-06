@@ -5,8 +5,6 @@ Scanner API 路由 - 影片列表生成
 - GET  /api/gallery/generate              — 掃描資料夾並產生影片列表（SSE 串流）
 - GET  /api/gallery/stats                 — 取得 Scanner 統計資訊（影片總數）
 - DELETE /api/gallery/cache               — 清除所有影片快取（清空 SQLite）
-- GET  /api/gallery/update-check          — 檢查需要補全 NFO 的影片數量
-- GET  /api/gallery/update                — 執行 NFO 補全更新（SSE 串流）
 - GET  /api/gallery/view                  — 取得產生的 HTML 列表頁面
 - GET  /api/gallery/actress-stats         — 查詢指定女優名稱的片數
 - GET  /api/gallery/jellyfin-check        — 檢查多少影片缺少 Jellyfin poster/fanart
@@ -38,7 +36,6 @@ from core.video_extensions import get_video_extensions, is_apple_double
 from core.gallery_generator import HTMLGenerator
 from core.scan_continuity import continue_renamed_videos, clear_user_tags_for_continued
 from core.path_utils import to_file_uri, is_path_under_dir, uri_to_fs_path, coerce_to_file_uri, uri_to_local_fs_path
-from core.nfo_updater import check_cache_needs_update, update_videos_generator
 from core.database import VideoRepository, Video, init_db, get_db_path, migrate_json_to_sqlite
 from core.focal import requires_face_detection
 from core.focal_trigger import maybe_submit_video_focal
@@ -48,7 +45,7 @@ from core.config import load_config, iter_gallery_sources, get_gallery_source_pa
 from core.data_root import resolve_gallery_output_path
 from core.readonly_producer import produce_source
 from web.routers.gallery_media import safe_realpath
-from core.readonly_source import is_path_readonly, readonly_source_prefixes, writable_source_prefixes
+from core.readonly_source import readonly_source_prefixes, writable_source_prefixes
 from core.cover_attributes import is_source_4k_tag
 from core.tag_display import display_tags, load_context
 from core.generate_state import try_mark_generate_active, mark_generate_done
@@ -413,7 +410,6 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
         total_updated = 0
         total_deleted = 0
         scan_error_count = 0
-        session_added_paths = []  # 追蹤本次新增/變更的影片路徑
         long_paths: list[str] = []  # a5: Windows 長路徑收集（只在 win32 填充）
 
         # TASK-88c-T2: readonly 來源生成摘要（跨來源累計，迴圈前初始化避免清零）
@@ -565,7 +561,6 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                         video.mtime = file_info['mtime']
                         video.nfo_mtime = file_info.get('nfo_mtime', 0)
                         videos_to_upsert.append(video)
-                        session_added_paths.append(video.path)
                         cache_misses += 1
                     except Exception:
                         logger.exception("掃描檔案失敗: %s", file_info.get('path', ''))
@@ -659,43 +654,6 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                 img=v.cover_path
             )
             all_videos.append(info)
-
-        # 檢查本次新增影片是否需要 NFO 補全（建構相容的 cache 格式）
-        session_update = {"count": 0, "paths": []}
-        if session_added_paths:
-            # 建立只包含本次新增影片的 session_cache（相容 check_cache_needs_update 格式）
-            session_cache = {}
-            for path in session_added_paths:
-                video = repo.get_by_path(path)
-                if video:
-                    session_cache[path] = {
-                        'nfo_mtime': video.nfo_mtime,
-                        'info': {
-                            'title': video.title,
-                            'date': video.release_date,
-                            'actor': ','.join(video.actresses) if video.actresses else '',
-                            'genre': ','.join(video.tags) if video.tags else '',
-                            'maker': video.maker,
-                            'num': video.number or '',
-                            'director': video.director or '',
-                            'duration': video.duration,
-                            'series': video.series or '',
-                            'label': video.label or '',
-                        }
-                    }
-            if session_cache:
-                session_stats = check_cache_needs_update(session_cache)
-                session_update = {
-                    "count": session_stats['need_update'],
-                    "paths": session_stats['paths'],
-                    "items": session_stats['items'],
-                }
-                if session_update['count'] > 0:
-                    yield _sse_event({
-                        "type": "log",
-                        "level": "warn",
-                        "message": f"發現 {session_update['count']} 部新增影片資訊不全"
-                    })
 
         yield _sse_event({"type": "log", "level": "info", "message": f"資料庫總筆數: {repo.count()}"})
 
@@ -839,7 +797,6 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                 "type": "done",
                 "video_count": len(all_videos),
                 "output_path": str(html_path),
-                "session_update": session_update,
                 "long_paths": long_paths,  # a5
                 "stats": {
                     "inserted": total_inserted,
@@ -999,87 +956,6 @@ def clear_cache():  # ranker-invalidate-ok: (DELETE FROM videos only in docstrin
         return {"success": False, "error": "清除快取失敗"}
 
 
-def _build_nfo_update_cache(all_videos, config) -> tuple:
-    """建構 `check_cache_needs_update` 相容的 cache，**並濾掉唯讀來源的列**。
-
-    唯讀零寫入（spec-143 不變式：唯讀 ＝ 一般掃描 ＋ 產物落輸出夾）：
-    `update_videos_generator` 寫的是**來源影片旁**的 sidecar NFO
-    （`core/nfo_updater.py` 的 `get_nfo_path_from_video` ＝ 影片路徑 `.with_suffix('.nfo')`），
-    對唯讀來源就是寫回使用者叫我們別碰的那個資料夾——而唯讀列的 `nfo_mtime` 指的是
-    **輸出夾**那份的 mtime、恆 > 0，不濾掉一定會入選。
-
-    判準與 `web/routers/scraper.py` 的批次入口同一套：config 算一次前綴集、逐項純比對、零 I/O。
-    **`/update-check` 與 `/update` 共用本 helper**——兩邊各抄一份唯讀判定必然漂移，
-    而漂移的形狀是「按鈕說要更新 N 部、實際只更新 M 部」。
-
-    回傳 ``(cache, skipped_readonly, path_mappings)``。
-    """
-    gallery_config = config.get('gallery', {})
-    path_mappings = gallery_config.get('path_mappings', {})
-    ro_prefixes = readonly_source_prefixes(gallery_config, path_mappings)
-    writable_prefixes = writable_source_prefixes(gallery_config, path_mappings)
-
-    cache = {}
-    skipped_readonly = 0
-    for v in all_videos:
-        if ro_prefixes and is_path_readonly(
-            coerce_to_file_uri(v.path, path_mappings), ro_prefixes, writable_prefixes
-        ):
-            skipped_readonly += 1
-            continue
-        cache[v.path] = {
-            'nfo_mtime': v.nfo_mtime,
-            'info': {
-                'title': v.title,
-                'date': v.release_date,
-                'actor': ','.join(v.actresses) if v.actresses else '',
-                'genre': ','.join(v.tags) if v.tags else '',
-                'maker': v.maker,
-                'num': v.number or '',
-                'director': v.director or '',
-                'duration': v.duration,
-                'series': v.series or '',
-                'label': v.label or '',
-            }
-        }
-    return cache, skipped_readonly, path_mappings
-
-
-@router.get("/update-check")
-def check_update():
-    """檢查需要更新的影片數量（從 SQLite 讀取）"""
-    try:
-        db_path = get_db_path()
-
-        if not db_path.exists():
-            return {"success": True, "data": {"need_update": 0}}
-
-        repo = VideoRepository(db_path)
-        all_videos = repo.get_all()
-
-        cache, _skipped_readonly, _path_mappings = _build_nfo_update_cache(all_videos, load_config())
-
-        stats = check_cache_needs_update(cache)
-
-        # 不要返回 paths 列表（太大）
-        return {
-            "success": True,
-            "data": {
-                "need_update": stats['need_update'],
-                "details": {
-                    "no_title": stats['no_title'],
-                    "no_date": stats['no_date'],
-                    "no_actor": stats['no_actor'],
-                    "no_genre": stats['no_genre'],
-                    "no_maker": stats['no_maker'],
-                }
-            }
-        }
-    except Exception as e:
-        logger.error("檢查更新數量失敗: %s", e)
-        return {"success": False, "error": "檢查更新數量失敗"}
-
-
 def _missing_category(has_nfo: bool, has_cover: bool):
     """缺資料分類（與既有迴圈同一判準）。"""
     if not has_nfo and not has_cover:
@@ -1178,71 +1054,6 @@ def check_missing():
     except Exception as e:
         logger.error("檢查缺失 NFO/封面失敗: %s", e)
         return {"success": False, "error": "檢查缺失 NFO/封面失敗"}
-
-
-def generate_nfo_update() -> Generator[str, None, None]:
-    """NFO 更新生成器（SSE 串流）- 使用 SQLite"""
-
-    try:
-        db_path = get_db_path()
-
-        if not db_path.exists():
-            yield _sse_event({"type": "error", "message": "資料庫不存在，請先按「更新片庫」"})
-            return
-
-        repo = VideoRepository(db_path)
-        all_videos = repo.get_all()
-
-        if not all_videos:
-            yield _sse_event({"type": "done", "message": "沒有影片資料", "updated": 0})
-            return
-
-        cache, skipped_readonly, path_mappings = _build_nfo_update_cache(all_videos, load_config())
-        if skipped_readonly:
-            yield _sse_event({
-                "type": "log",
-                "level": "info",
-                "message": f"略過 {skipped_readonly} 部唯讀來源影片（不寫回來源資料夾）"
-            })
-
-        # 檢查需要更新的影片
-        stats = check_cache_needs_update(cache)
-        if stats['need_update'] == 0:
-            yield _sse_event({"type": "done", "message": "沒有需要更新的影片", "updated": 0})
-            return
-
-        paths_to_update = stats['paths']
-        yield _sse_event({
-            "type": "log",
-            "level": "info",
-            "message": f"執行 NFO 檢查 ({len(paths_to_update)} 部)..."
-        })
-
-        # 執行更新（path_mappings 沿用 _build_nfo_update_cache 算好的那份，不重讀 config）
-        for msg in update_videos_generator(cache, paths_to_update, path_mappings):
-            yield _sse_event(msg)
-
-        yield _sse_event({
-            "type": "done",
-            "message": "更新完成，建議再按一次「更新片庫」以更新資料庫",
-        })
-
-    except Exception as e:
-        logger.error("NFO 更新失敗: %s", e)
-        yield _sse_event({"type": "error", "message": "NFO 更新失敗"})
-
-
-@router.get("/update")
-async def run_update():
-    """執行 NFO 更新（SSE 串流回傳進度）"""
-    return StreamingResponse(
-        generate_nfo_update(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        }
-    )
 
 
 @router.get("/view")

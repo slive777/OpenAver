@@ -329,7 +329,7 @@ class TestColdCache:
 # ── Codex PR#129 round-2 P3：跨站打 /api/ 不得使用持有的票 ────────────────────
 #
 # SameSite=Lax 會在跨站頂層 GET 導覽時照送 sid，而閘門後有真的會寫檔的 GET 端點
-# （jellyfin-update 覆寫 poster/fanart 甚至就地裁原圖、gallery/update 覆寫 NFO、
+# （jellyfin-update 覆寫 poster/fanart 甚至就地裁原圖、
 # gallery/generate 重建 DB）。沒有改用 SameSite=Strict——那會讓 LINE/QR 分享連結
 # 的第一次導覽掉票（CD-114a-6 已拍板的體驗決定）；改為只擋「跨站 → /api/」。
 

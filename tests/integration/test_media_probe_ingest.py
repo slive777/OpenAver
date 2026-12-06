@@ -139,10 +139,6 @@ def _run_generate(tmp_db, config, *, patch_iter=True):
         patch("web.routers.scanner.get_db_path", return_value=tmp_db),
         patch("web.routers.scanner.HTMLGenerator"),
         patch("web.routers.scanner._run_sample_images_cleanup_pass", return_value=0),
-        patch(
-            "web.routers.scanner.check_cache_needs_update",
-            return_value={"need_update": 0, "paths": [], "items": []},
-        ),
         patch("web.routers.scanner._emit_notif"),
         patch("core.similar.ranker_cache.SimilarRankerCache"),
         patch("web.routers.scanner._schedule_ai_incremental"),

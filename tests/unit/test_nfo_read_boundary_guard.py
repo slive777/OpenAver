@@ -56,7 +56,6 @@ REPO_ROOT = pathlib.Path(__file__).parents[2]
 ENRICHER_PY = REPO_ROOT / "core" / "enricher.py"
 GALLERY_SCANNER_PY = REPO_ROOT / "core" / "gallery_scanner.py"
 READONLY_PRODUCER_PY = REPO_ROOT / "core" / "readonly_producer.py"
-NFO_UPDATER_PY = REPO_ROOT / "core" / "nfo_updater.py"
 
 
 # ============================================================
