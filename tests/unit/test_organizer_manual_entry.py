@@ -30,5 +30,5 @@ def test_manual_entry_title_beats_filename_extraction(tmp_path):
 
     r = _run(tmp_path, "plain", {})
     assert r["success"]
-    assert "複製" in r["new_filename"]
-    assert r["title_source"] == "extracted"
+    assert "複製" not in r["new_filename"]
+    assert r["title_source"] != "extracted"

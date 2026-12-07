@@ -14,6 +14,7 @@ from core.organizer import (
     _extracted_has_organize_junk,
     _strip_num_prefixes,
     organize_file,
+    pick_filename_title,
 )
 
 
@@ -108,33 +109,33 @@ class TestOrganizeFileTitleDecision:
     """organize_file() FIX A 標題決定流程決定性 case"""
 
     def test_case10_decisive_raw_download_survives(self, tmp_path):
-        """Case 10: 決定性 (1) — ABC-123 中文標題.mp4（番號前置，無 junk）
+        """Case 10: 決定性 (1) — ABC-123 中文標題內容測試.mp4（番號前置，無 junk）
         → extracted_title 搶救存活，title_source == 'extracted'"""
         config = _make_config(tmp_path)
         metadata = _make_metadata(number="ABC-123", title="原始日文標題", maker="")
-        result = _run_organize(tmp_path, "ABC-123 中文標題.mp4", metadata, config)
+        result = _run_organize(tmp_path, "ABC-123 中文標題內容測試.mp4", metadata, config)
 
         assert result["success"] is True, f"organize 失敗: {result.get('error')}"
         assert result.get("title_source") == "extracted", (
             f"預期 'extracted'，實際 {result.get('title_source')!r}"
         )
-        # 新檔名必須含中文標題
+        # 新檔名必須含中文標題內容測試
         new_name = Path(result["new_filename"]).name
-        assert "中文標題" in new_name, f"中文標題未出現在檔名: {new_name}"
+        assert "中文標題內容測試" in new_name, f"中文標題內容測試未出現在檔名: {new_name}"
 
     def test_case11_standalone_4k_raw_download_survives(self, tmp_path):
-        """Case 11: 決定性 (1b) (B-1) — ABC-123 中文標題 4K.mp4（含 standalone 4K，非 '-4k' suffix）
+        """Case 11: 決定性 (1b) (B-1) — ABC-123 中文標題內容測試 4K.mp4（含 standalone 4K，非 '-4k' suffix）
         → junk-validation 不命中，title_source == 'extracted'，搶救存活"""
         config = _make_config(tmp_path, suffix_keywords=["-4k", "-uc"])
         metadata = _make_metadata(number="ABC-123", title="原始日文標題", maker="")
-        result = _run_organize(tmp_path, "ABC-123 中文標題 4K.mp4", metadata, config)
+        result = _run_organize(tmp_path, "ABC-123 中文標題內容測試 4K.mp4", metadata, config)
 
         assert result["success"] is True, f"organize 失敗: {result.get('error')}"
         assert result.get("title_source") == "extracted", (
             f"預期 'extracted'（4K standalone 不應被誤殺），實際 {result.get('title_source')!r}"
         )
         new_name = Path(result["new_filename"]).name
-        assert "中文標題" in new_name, f"中文標題未出現在檔名: {new_name}"
+        assert "中文標題內容測試" in new_name, f"中文標題內容測試未出現在檔名: {new_name}"
 
     def test_case12_de_stack_spec_shape(self, tmp_path):
         """Case 12: 決定性 (2) — spec 回報形狀：日期-廠商-番號-中文標題-4k.mp4
@@ -222,3 +223,7 @@ class TestOrganizeFileFIXB:
 # Case 23
 # ===========================================================================
 
+
+
+def test_pick_filename_title_actor_only():
+    assert pick_filename_title("三上悠亜-SSIS-001.mp4", "SSIS-001", ["三上悠亜"], {}, {}) is None

@@ -126,6 +126,30 @@ def clean_source_suffix(text: str) -> str:
     return text.strip()
 
 
+_SHORT_HAN_NAME_RE = re.compile(r'^[\u4e00-\u9fff]{2,5}$')
+_TITLE_TOKEN_RE = re.compile(r'[^\s\-_,，、&＆·・+\[\]【】()（）「」]+')
+
+
+def _is_known_actor_run(text, actors):
+    reachable = {0}
+    for start in range(len(text)):
+        if start in reachable:
+            reachable.update(start + len(actor) for actor in actors if actor and text.startswith(actor, start))
+    rest = text if len(text) not in reachable else ''
+    return not rest
+
+
+def _strip_title_actor_tokens(name, actors):
+    tokens = list(_TITLE_TOKEN_RE.finditer(name))
+    while tokens and _is_known_actor_run(tokens[0].group(), actors):
+        tokens.pop(0)
+    while tokens and _is_known_actor_run(tokens[-1].group(), actors):
+        tokens.pop()
+    if not tokens or all(_SHORT_HAN_NAME_RE.fullmatch(token.group()) for token in tokens):
+        return ''
+    return name[tokens[0].start():tokens[-1].end()]
+
+
 def extract_chinese_title(filename: str, number: str, actors: List[str] = None) -> Optional[str]:
     """
     從檔名提取原始中文片名
@@ -146,8 +170,8 @@ def extract_chinese_title(filename: str, number: str, actors: List[str] = None) 
 
     # 移除番號（各種格式）
     if number:
-        name = re.sub(rf'\[?{re.escape(number)}\]?\s*', '', name, flags=re.IGNORECASE)
-    name = re.sub(r'\[?[A-Za-z]{2,7}-?\d{3,5}\]?\s*', '', name)
+        name = re.sub(rf'\[?{re.escape(number)}\]?', '', name, flags=re.IGNORECASE)
+    name = re.sub(r'\[?[A-Za-z]{2,7}-?\d{3,5}\]?', '', name)
 
     # 清除來源後綴
     name = clean_source_suffix(name)
@@ -157,6 +181,8 @@ def extract_chinese_title(filename: str, number: str, actors: List[str] = None) 
 
     # 剝除字幕標記（bracket / 純文字 / -C 後綴）
     name = strip_subtitle_markers(name)
+
+    name = _strip_title_actor_tokens(name, actors or [])
 
     # 移除開頭和結尾的演員名
     if actors:

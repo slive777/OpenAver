@@ -1,5 +1,5 @@
 {
- "_comment": "extract_chinese_title（Python）與 extractChineseTitle（JS）共用向量。預期值由 node 實跑 file.js 產出；前端為權威。pytest 與 node --test 各讀一次。",
+ "_comment": "extract_chinese_title（Python）與 extractChineseTitle（JS）共用向量。權威＝spec-216a §3 A 表，前端與後端各自對齊；預期值人工填寫，不由程式實跑產出。pytest 與 node --test 各讀一次。",
  "vectors": [
   {
    "filename": "ABF-343 中文字幕 我沉迷於的最棒女人-以男性為中心的無避孕內射性行為 八掛海 - Hayav AV Streaming.mp4",
@@ -126,6 +126,189 @@
    "number": "ABC-123",
    "actors": [],
    "expected": "半形片假名保留測試長片名ｱｲｳ"
+  },
+  {
+   "filename": "三上悠亜-SSIS-001.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001-三上悠亜.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 三上悠亜.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "[SSIS-001]-[三上悠亜].mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "[三上悠亜][SSIS-001].mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001【三上悠亜】.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 (三上悠亜).mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 三上悠亜、河北彩伽.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜",
+    "河北彩伽"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "三上悠亜&河北彩伽-SSIS-001.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜",
+    "河北彩伽"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 三上悠亜河北彩伽.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜",
+    "河北彩伽"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001-三上悠亜-三上悠亜.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 深田咏美.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "深田えいみ"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 深田咏美 桥本有菜.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "深田えいみ",
+    "橋本ありな"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 三上悠亜,河北彩伽,深田咏美.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜",
+    "河北彩伽",
+    "深田えいみ"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 人妻温泉.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 三上悠亜 新人NO.1STYLE出道.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "新人NO.1STYLE出道"
+  },
+  {
+   "filename": "SSIS-001 新人NO.1 三上悠亜.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "新人NO.1"
+  },
+  {
+   "filename": "SSIS-001 如果能忍受三上悠亜和河北彩伽的技巧.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜",
+    "河北彩伽"
+   ],
+   "expected": "如果能忍受三上悠亜和河北彩伽的技巧"
+  },
+  {
+   "filename": "WAAA-630 中文字幕 如果能忍受北岡果林的厲害技巧就能獲得無套中出SEX - Hayav AV Streaming Fre(1).mp4",
+   "number": "WAAA-630",
+   "actors": [
+    "北岡果林"
+   ],
+   "expected": "如果能忍受北岡果林的厲害技巧就能獲得無套中出SEX"
+  },
+  {
+   "filename": "SSIS-001 中文片名在這裡.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "中文片名在這裡"
+  },
+  {
+   "filename": "SSIS-001.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "葵つかさ-SSIS-001.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "葵つかさ"
+   ],
+   "expected": null
   }
  ]
 }
