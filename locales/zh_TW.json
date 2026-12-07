@@ -962,18 +962,18 @@
     "system": {
       "default_page_label": "啟動時開啟頁面",
       "player_label": "影片播放器",
-      "this_computer": "這台電腦",
-      "this_computer_hint": "這個設定存在這台電腦，不是伺服器",
+      "this_computer": "只影響這台電腦",
+      "this_computer_hint": "以下幾項只改你現在這台電腦，不會動到伺服器。",
       "this_computer_unavailable": "暫時讀不到這台電腦的設定，這兩項先不能改",
       "player_placeholder": "留空使用系統預設",
       "player_hint_prefix": "例如:",
       "reset_hint": "刪除所有自訂設定，恢復預設值",
-      "launcher_entry_label_win": "加入開始功能表",
-      "launcher_entry_label_mac": "加入「應用程式」",
+      "launcher_entry_label_win": "加入 Windows 開始功能表",
+      "launcher_entry_label_mac": "加入 Mac 應用程式資料夾",
       "launcher_entry_btn_add": "加入",
       "launcher_entry_btn_remove": "移除",
-      "launcher_entry_hint_win": "從開始功能表開啟 OpenAver。",
-      "launcher_entry_hint_mac": "從「應用程式」開啟 OpenAver。",
+      "launcher_entry_hint_win": "加入後，按開始就找得到 OpenAver，不用再找桌面捷徑。",
+      "launcher_entry_hint_mac": "加入後，用 Spotlight 或 Finder 的「應用程式」就找得到 OpenAver。",
       "launcher_entry_unavailable": "暫時讀不到這台電腦的設定。",
       "launcher_entry_err_foreign": "已有同名但不是 OpenAver 的項目，沒有更動它。",
       "launcher_entry_err_write": "無法寫入，請確認資料夾沒有被鎖住或設為唯讀。",
@@ -1093,7 +1093,7 @@
       "scraping": "整理影片時怎麼放、怎麼命名，以及要不要搭配其他媒體庫軟體。",
       "gallery": "瀏覽頁打開時的預設、封面處理，以及哪些檔案會進片庫。",
       "ai": "翻譯、圖片相似、人臉、AI 標籤的連線與補跑設定。",
-      "system": "預設頁、關閉視窗行為、播放器、加入開始功能表／應用程式。"
+      "system": "預設頁、關閉視窗行為、播放器、加入開始功能表／應用程式資料夾。"
     },
     "save": {
       "unsaved": "有未儲存變更"

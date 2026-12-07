@@ -1903,10 +1903,10 @@
                             <option value="showcase">{{ t('nav.showcase') }}</option>
                         </select>
                     </div>
-                    {% macro local_machine_tag() %}{% if shell_mode == 'client' %}<span class="badge badge-ghost badge-sm local-machine-tag">{{ t('settings.system.this_computer') }}</span><small class="settings-hint">{{ t('settings.system.this_computer_hint') }}</small>{% endif %}{% endmacro %}
+                    {% if shell_mode == 'client' %}<div class="settings-group local-machine-group"><p class="settings-tier-label">{{ t('settings.system.this_computer') }}</p><small class="settings-hint">{{ t('settings.system.this_computer_hint') }}</small>{% endif %}
                     {% if is_windows_desktop %}
                     <div class="settings-form-row">
-                        <label class="row-label">{{ t('settings.system.close_action_label') }}{{ local_machine_tag() }}</label>
+                        <label class="row-label">{{ t('settings.system.close_action_label') }}</label>
                         <select class="select select-bordered select-sm" id="closeAction" x-model="form.closeAction" :disabled="localMachineState === 'unavailable'">
                             <option value="ask">{{ t('settings.system.close_action_ask') }}</option>
                             <option value="tray">{{ t('settings.system.close_action_tray') }}</option>
@@ -1917,7 +1917,7 @@
                     {% endif %}
                     {% if is_desktop %}
                     <div class="settings-form-row" x-data="launcherEntry" x-show="leVisible" x-cloak>
-                        <label class="row-label">{% if is_mac_desktop %}{{ t('settings.system.launcher_entry_label_mac') }}{% else %}{{ t('settings.system.launcher_entry_label_win') }}{% endif %}{{ local_machine_tag() }}</label>
+                        <label class="row-label">{% if is_mac_desktop %}{{ t('settings.system.launcher_entry_label_mac') }}{% else %}{{ t('settings.system.launcher_entry_label_win') }}{% endif %}</label>
                         <div class="flex-1 flex flex-col items-start gap-1">
                             <button type="button" class="btn btn-sm btn-outline" :disabled="leBusy || leUnavailable" @click="leToggle()" x-text="window.t(leAdded ? 'settings.system.launcher_entry_btn_remove' : 'settings.system.launcher_entry_btn_add')"></button>
                             <small class="settings-hint">{% if is_mac_desktop %}{{ t('settings.system.launcher_entry_hint_mac') }}{% else %}{{ t('settings.system.launcher_entry_hint_win') }}{% endif %}</small>
@@ -1927,7 +1927,7 @@
                     </div>
                     {% endif %}
                     <div class="settings-form-row">
-                        <label class="row-label">{{ t('settings.system.player_label') }}{{ local_machine_tag() }}</label>
+                        <label class="row-label">{{ t('settings.system.player_label') }}</label>
                         <div class="flex-1 flex flex-col gap-1">
                             <input type="text" class="input input-bordered input-sm" id="viewerPlayer"
                                 x-model="form.viewerPlayer" :disabled="localMachineState === 'unavailable'" placeholder="{{ t('settings.system.player_placeholder') }}">
@@ -1935,6 +1935,7 @@
                             <small class="settings-hint">{{ t('settings.system.player_hint_prefix') }} C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe</small>
                         </div>
                     </div>
+                    {% if shell_mode == 'client' %}</div>{% endif %}
             </div>
           </div>
         </section><!-- /sec-system -->

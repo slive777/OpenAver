@@ -185,11 +185,10 @@ def test_connect_page_200_with_shell(monkeypatch):
 
 
 # ── TASK-168c-T4: 設定頁 data-shell-mode 與「這台電腦」標籤 ─────────────────
-LOCAL_TAG = "local-machine-tag"
 SETTINGS_SHELL_MARKS = [
-    # 新增的 launcher_entry 列也帶有這台電腦標籤。
-    ("windows_client", "/settings?oa_shell=windows&oa_mode=client", "client", 3),
-    ("mac_client", "/settings?oa_shell=mac&oa_mode=client", "client", 2),
+    ("windows_client", "/settings?oa_shell=windows&oa_mode=client", "client", 1),
+    ("mac_client", "/settings?oa_shell=mac&oa_mode=client", "client", 1),
+    ("windows_local", "/settings?oa_shell=windows&oa_mode=local", "local", 0),
 ]
 
 
@@ -204,7 +203,7 @@ def test_settings_shell_mode_attr_and_local_tags(monkeypatch, mark_id, url, attr
     assert resp.status_code == 200
     # [lint-guard: pytest-justified] SSR 依 oa_mode query／cookie 渲染四格（client／local／空／壞值轉義），lint 只掃模板原始碼看不到渲染結果
     assert f'data-shell-mode="{attr}"' in resp.text
-    assert resp.text.count(f'class="badge badge-ghost badge-sm {LOCAL_TAG}"') == tags
+    assert resp.text.count('class="settings-group local-machine-group"') == tags
 
 
 # ── TASK-168e-T5: 掃描頁 data-shell-mode SSR 屬性 ────────────────────────
