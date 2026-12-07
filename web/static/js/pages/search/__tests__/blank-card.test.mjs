@@ -141,6 +141,7 @@ const bf = (path, number, blankCard, extra = {}) => ({
 function makeBatchState(fileList, { onScrape, translate, enabled = false } = {}) {
     const calls = { scraped: [], toasts: [], metas: [], translated: 0 };
     window.SearchFile = {
+        fileChineseTitle: (file) => file?.chineseTitle ?? null,
         scrapeFile: async (file, metadata) => {
             calls.scraped.push(file.path); calls.metas.push(metadata);
             await onScrape?.(file, metadata);

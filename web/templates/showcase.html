@@ -723,7 +723,7 @@
                                     x-show="shouldShowEnrichButton(video)"
                                     :disabled="_enriching"
                                     @click.stop="enrichVideo(video)"
-                                    title="{{ t('showcase.action.enrich') }}">
+                                    title="{{ t('showcase.frame_search.enrich_hint') }}">
                                 <i class="bi" :class="_enriching ? 'bi-arrow-clockwise spin' : 'bi-search'"></i>
                             </button>
                         </div>
@@ -1406,7 +1406,7 @@
                                                     x-show="shouldShowEnrichButton(currentLightboxVideo)"
                                                     :disabled="_enriching"
                                                     @click.stop="enrichVideo(currentLightboxVideo)"
-                                                    data-tooltip="{{ t('showcase.action.enrich') }}"
+                                                    data-tooltip="{{ t('showcase.frame_search.enrich_hint') }}"
                                                     aria-label="{{ t('showcase.action.enrich') }}">
                                                 <i class="bi" :class="_enriching ? 'bi-arrow-clockwise spin' : 'bi-search'"></i>
                                             </button>

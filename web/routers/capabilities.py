@@ -293,7 +293,7 @@ _TOOLS: list[dict] = [
     {
         "name": "video_rescrape_with_source",
         "description": (
-            "進階重刮：以指定來源覆蓋既有封面 / NFO，不可逆。"
+            "重新刮削：以指定來源覆蓋既有封面 / NFO，不可逆。"
             "mode=refresh_full 重刮覆蓋（rescrape 主用）/ fill_missing 補缺。"
             "重刮覆蓋請設 overwrite_existing=true（refresh_full 配 overwrite_existing=false "
             "在不會寫出任何 sidecar 的設定下後端會擋下，只更新 DB 會造成磁碟分裂）。"
@@ -342,6 +342,7 @@ _TOOLS: list[dict] = [
             "fields_filled": "[string] — fill_missing 模式下本次補上的欄位名（無缺漏則為空）；refresh_full 不回報覆蓋欄位，固定為空陣列",
             "source_used": "string — 實際使用的來源",
             "reason": "string — hit|no_cover|not_found|error",
+            "lookup": "string|null — empty=實際問過至少一個來源、查無結果且沒有來源回報錯誤；有些來源連線失敗時會回報成查無，empty 不保證每一家都確認過。只缺封面時 success=true 也可能帶 empty / unreachable=有來源連不上或被拒 / unknown=無法判斷；其他情況為 null",
         },
         "side_effect": True,
         "confirmation_required": True,
@@ -1010,7 +1011,7 @@ _TOOLS: list[dict] = [
             "tags（NFO 標籤）改用 add／remove 兩個陣列，只增刪列出的標籤，沒列的（含畫面上隱藏的）不會動，同一個標籤兩邊都列時 remove 優先。"
             "value 傳空字串＝把那一格從 NFO 清掉（title 不可清空），清空後之後的補完會把它補回來。番號不能改（field=number 一律拒絕）。"
             "片商手動設定後，更新片庫與「更新」都不會被番號前綴對照表改回去（NFO 內會多一個 OpenAver 內部標記）；"
-            "進階重新刮削（video_rescrape_with_source）會整份換回來源資料，手動改的值與用 tags 加進 NFO 的標籤都會不見——要長期留的分類請用 user_tags。"
+            "重新刮削（video_rescrape_with_source）會整份換回來源資料，手動改的值與用 tags 加進 NFO 的標籤都會不見——要長期留的分類請用 user_tags。"
             "唯讀來源的片寫的是輸出資料夾那份 NFO，來源資料夾零寫入。沒有 NFO、有兩份以上 NFO、沿用別的版本的資料、硬碟離線、NFO 是連到別處的捷徑時回 success:false、什麼都不寫（沒有 NFO 的片請先用 enrich_single 補完）。"
             "寫入是原子的：失敗時 NFO 與資料庫都維持原樣。建議先用 video_edit_data 讀目前的值（簡介內文、哪些標籤來自檔名都只有它讀得到）再寫。"
             "回應不明（逾時、斷線）時不要直接重送同一個請求，先用 video_edit_data 讀目前的值再決定："

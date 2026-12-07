@@ -271,9 +271,26 @@ def build_card(video: Video, number: str) -> Dict[str, Any]:
     return result
 
 
+def _dispatch_first_hit(number, javbus_lang, trace):
+    if javbus_lang is None:
+        result = _try_first_hit(number, trace) if trace is not None else _try_first_hit(number)
+    else:
+        result = _try_first_hit_with_lang(number, javbus_lang)
+        if result is not _FH_SKIP and trace is not None:
+            trace['lookup'] = None if result else 'unknown'
+    if result is _FH_SKIP and trace is not None:
+        trace['lookup'] = 'unknown'
+    return result
+
+
+def _clear_lookup_on_hit(first_hit, source, trace):
+    if first_hit and source == 'auto' and trace is not None:
+        trace['lookup'] = None
+
+
 def search_jav(
     number: str, source: str = 'auto', javbus_lang: Optional[str] = None,
-    surface_access_errors: bool = False, *, skip_format_check: bool = False, first_hit: bool = False,
+    surface_access_errors: bool = False, *, skip_format_check: bool = False, first_hit: bool = False, trace: Optional[dict] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     搜尋 JAV 資訊（向後相容函數）
@@ -302,14 +319,9 @@ def search_jav(
 
     # CD-197-2：首擊早退（接縫在 javbus_lang 驗證之後、auto fan-out 之前）
     if first_hit and source == "auto":
-        if javbus_lang is None:
-            _fh = _try_first_hit(number)
-            if _fh is not _FH_SKIP:
-                return _fh
-        else:
-            _fh = _try_first_hit_with_lang(number, javbus_lang)
-            if _fh is not _FH_SKIP:
-                return _fh
+        _fh = _dispatch_first_hit(number, javbus_lang, trace)
+        if _fh is not _FH_SKIP:
+            return _fh
 
     # 來源 id → scraper factory（無參數 callable，回 scraper instance list）。
     # DMM 與 JavBus 是攜帶 closure 參數的特例：
@@ -418,6 +430,8 @@ def search_jav(
             try:
                 scraper_name = scraper.__class__.__name__
                 logger.debug(f"[Search] 嘗試 {scraper_name}...")
+                if trace is not None:
+                    trace['asked'] = trace.get('asked', 0) + 1
                 video = scraper.search(number)
                 if video:
                     all_data[video.source] = video
@@ -432,11 +446,15 @@ def search_jav(
                 # （manual_only）。型別讓 40 分鐘重現能分辨 WebViewException（死窗）
                 # vs TimeoutError（靜默死亡）vs 其他——之前藏在 DEBUG 看不到。
                 logger.info("[Search] %s 例外 %s: %s", scraper_name, type(e).__name__, e)
+                if trace is not None:
+                    trace['swallowed'] = True
                 continue
 
     if not all_data:
         logger.info(f"[Search] {number} 無結果")
         return None
+
+    _clear_lookup_on_hit(first_hit, source, trace)
 
     # 合併邏輯（TASK-61a-6 / CD-61-9）：
     # - explicit 單一來源（source != 'auto'）：整包贏，不走 merger（語意顯式化）。
@@ -455,10 +473,12 @@ def search_jav(
 
 def search_jav_single_source(
     number: str, source: str, javbus_lang: Optional[str] = None,
-    surface_access_errors: bool = False, *, skip_format_check: bool = False,
+    surface_access_errors: bool = False, *, skip_format_check: bool = False, trace: Optional[dict] = None,
 ) -> Optional[Dict[str, Any]]:
     """指定單一來源搜尋"""
     kwargs = {"first_hit": True} if source == 'auto' else {}
+    if trace is not None:
+        kwargs["trace"] = trace
     return search_jav(
         number, source=source, javbus_lang=javbus_lang,
         surface_access_errors=surface_access_errors, skip_format_check=skip_format_check,
@@ -706,12 +726,23 @@ def _try_first_hit_with_lang(number: str, javbus_lang: str):
     return card
 
 
-def _try_first_hit(number: str):
+def _first_hit_lookup_verdict(meta):
+    if meta.get('unreachable_sources'):
+        return 'unreachable'
+    if meta.get('exact_empty'):
+        return 'empty'
+    return 'unknown'
+
+
+def _try_first_hit(number: str, trace: Optional[dict] = None):
     """委派 smart_search 的首擊（CD-197-2）。回 card／None／_FH_SKIP 三態。"""
     uncensored_mode = is_uncensored_mode_effective(load_config())
     if not _first_hit_applicable(number, uncensored_mode):
         return _FH_SKIP
-    results = smart_search(number, uncensored_mode=uncensored_mode)
+    meta = {}
+    results = smart_search(number, uncensored_mode=uncensored_mode, meta=meta, trace=trace) if trace is not None else smart_search(number, uncensored_mode=uncensored_mode)
+    if trace is not None:
+        trace['lookup'] = None if results else _first_hit_lookup_verdict(meta)
     if not results:
         return None
     card = results[0]
@@ -722,7 +753,7 @@ def _try_first_hit(number: str):
     return card
 
 
-def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: Optional[Callable[[str, str], None]] = None, uncensored_mode: bool = False, result_callback: Optional[Callable[[int, Any], None]] = None, discovery_only: bool = False, resolve_makers: bool = False, *, meta: Optional[dict] = None, cursor: Optional[str] = None) -> List[Dict[str, Any]]:  # noqa: C901 — 無碼/有碼兩條搜尋鏈並存於同一函式；CD-65-7 已明文交代無碼模式模糊搜尋「預期回空」的設計語意，拆分會把這段語意說明從呼叫點剝離、增加誤讀風險
+def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: Optional[Callable[[str, str], None]] = None, uncensored_mode: bool = False, result_callback: Optional[Callable[[int, Any], None]] = None, discovery_only: bool = False, resolve_makers: bool = False, *, meta: Optional[dict] = None, cursor: Optional[str] = None, trace: Optional[dict] = None) -> List[Dict[str, Any]]:  # noqa: C901 — 無碼/有碼兩條搜尋鏈並存於同一函式；CD-65-7 已明文交代無碼模式模糊搜尋「預期回空」的設計語意，拆分會把這段語意說明從呼叫點剝離、增加誤讀風險
     """
     智慧搜尋：自動判斷搜尋類型並執行
 
@@ -814,7 +845,7 @@ def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: 
             try:
                 # surface_access_errors=True：讓「連不到／被拒」浮上來與「查無」分流
                 # （分類沿用 access_error_info 的 SourceBlocked／SourceUnreachable）
-                res = search_jav_single_source(query, sid, surface_access_errors=True)
+                res = search_jav_single_source(query, sid, surface_access_errors=True, **({"trace": trace} if trace is not None else {}))
                 if res:
                     res['_mode'] = 'exact'
                     if status_callback:
@@ -825,10 +856,14 @@ def smart_search(query: str, limit: int = 20, offset: int = 0, status_callback: 
                 logger.debug('fast-path %s unreachable: %s', sid, e)
             except Exception as e:
                 logger.debug('fast-path %s miss/error: %s', sid, e)
+                if trace is not None:
+                    trace['loop_error'] = True
 
         # 全部 miss（極冷門番號/打錯字）；有來源連不上時讓呼叫端分得出「查無」與「連不上」
         if unreachable and meta is not None:
             meta['unreachable_sources'] = unreachable
+        if meta is not None and trace is not None:
+            meta['exact_empty'] = not unreachable and trace.get('asked', 0) > 0 and not trace.get('swallowed') and not trace.get('loop_error')
         if status_callback:
             status_callback('done', 'found:0')
         return []

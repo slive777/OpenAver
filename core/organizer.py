@@ -126,6 +126,69 @@ def clean_source_suffix(text: str) -> str:
     return text.strip()
 
 
+_TITLE_TOKEN_RE = re.compile(r'[^\s\-_,，、&＆·・+\[\]【】()（）「」]+')
+
+
+def _is_known_actor_run(text, actors):
+    reachable = {0}
+    for start in range(len(text)):
+        if start in reachable:
+            reachable.update(start + len(actor) for actor in actors if actor and text.startswith(actor, start))
+    rest = text if len(text) not in reachable else ''
+    return not rest
+
+
+def _title_bracket_pairs(name):
+    opens, closes = '[【(（「', ']】)）」'
+    stack, pairs = [], []
+    for index, char in enumerate(name):
+        if char in opens:
+            stack.append(index)
+        elif char in closes and stack and opens.index(name[stack[-1]]) == closes.index(char):
+            pairs.append((stack.pop(), index))
+    return pairs
+
+
+def _title_render_indices(tokens, lo, hi, pairs):
+    keep = set(range(tokens[lo][0], tokens[hi][1]))
+    for start, end in pairs:
+        if any(start < tokens[k][0] < end for k in range(lo, hi + 1)):
+            keep.update((start, end))
+    return sorted(keep)
+
+
+def _strip_title_actor_tokens(name, actors):
+    tokens = [match.span() for match in _TITLE_TOKEN_RE.finditer(name)]
+    actors = [actor for actor in actors if actor]
+
+    def text(start, end):
+        return name[tokens[start][0]:tokens[end][1]]
+
+    lo, hi = 0, len(tokens) - 1
+    while lo <= hi:
+        match = next((j for j in range(lo, hi + 1) if _is_known_actor_run(text(lo, j), actors)), None)
+        if match is None:
+            break
+        lo = match + 1
+    while hi >= lo:
+        match = next((j for j in range(hi, lo - 1, -1) if _is_known_actor_run(text(j, hi), actors)), None)
+        if match is None:
+            break
+        hi = match - 1
+    if lo > hi:
+        return ''
+    kept = [text(k, k) for k in range(lo, hi + 1)]
+    if not any(has_chinese(t) and not re.fullmatch(r'[\u4e00-\u9fff]{1,5}', t) and not _is_known_actor_run(t, actors) for t in kept):
+        return ''
+    pairs = _title_bracket_pairs(name)
+    indices = _title_render_indices(tokens, lo, hi, pairs)
+    if (hi > lo and re.fullmatch(r'[\u4e00-\u9fff]{2,4}', kept[-1]) and indices[-1] == tokens[hi][1] - 1
+            and name[tokens[hi][0] - 1].isspace()):
+        hi -= 1
+        indices = _title_render_indices(tokens, lo, hi, pairs)
+    return ''.join(name[i] for i in indices).strip()
+
+
 def extract_chinese_title(filename: str, number: str, actors: List[str] = None) -> Optional[str]:
     """
     從檔名提取原始中文片名
@@ -143,11 +206,12 @@ def extract_chinese_title(filename: str, number: str, actors: List[str] = None) 
 
     # 移除副檔名
     name = os.path.splitext(filename)[0]
+    name = re.sub(r'[\ufeff\u0085\x1c-\x1f]', ' ', name)
 
     # 移除番號（各種格式）
     if number:
-        name = re.sub(rf'\[?{re.escape(number)}\]?\s*', '', name, flags=re.IGNORECASE)
-    name = re.sub(r'\[?[A-Za-z]{2,7}-?\d{3,5}\]?\s*', '', name)
+        name = re.sub(rf'\[?{re.escape(number)}\]?', '', name, flags=re.IGNORECASE)
+    name = re.sub(r'\[?[A-Za-z]{2,7}-?\d{3,5}\]?', '', name)
 
     # 清除來源後綴
     name = clean_source_suffix(name)
@@ -158,16 +222,7 @@ def extract_chinese_title(filename: str, number: str, actors: List[str] = None) 
     # 剝除字幕標記（bracket / 純文字 / -C 後綴）
     name = strip_subtitle_markers(name)
 
-    # 移除開頭和結尾的演員名
-    if actors:
-        for actor in actors:
-            name = re.sub(rf'^{re.escape(actor)}\s*-\s*', '', name)
-            name = re.sub(rf'\s+{re.escape(actor)}$', '', name)
-
-    # 移除結尾可能的 2-4 字中文名（演員名）
-    name = re.sub(r'\s+[\u4e00-\u9fff]{2,4}$', '', name)
-
-    name = name.strip()
+    name = _strip_title_actor_tokens(name, actors or [])
 
     # 只有包含中文且不含假名才返回
     if name and has_chinese(name) and not re.search(r'[\u3040-\u309F\u30A0-\u30FF]', name):

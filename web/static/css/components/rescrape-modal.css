@@ -393,3 +393,25 @@
 [data-theme="dim"] .rescrape-num-input:focus {
     box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 40%, transparent);
 }
+
+.rescrape-num-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.rescrape-num-row .rescrape-num-input { flex: 1 1 9rem; width: auto; min-width: 0; }
+.rescrape-frame-btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem; border: 0; border-radius: var(--fluent-radius-md); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.rescrape-frame-btn:hover, .rescrape-frame-btn:focus-visible { background: color-mix(in oklch, var(--color-base-content) 8%, transparent); color: var(--text-primary); }
+.rescrape-frame-label { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; }
+.rescrape-preview .pv-media { flex-shrink: 0; display: flex; flex-direction: column; gap: 0.55rem; width: 168px; max-width: 38vw; }
+.rescrape-preview .pv-media .pv-cover { width: 100%; }
+.rescrape-preview .pv-media .pv-cover img { width: 100%; max-width: 100%; }
+.pv-frame { margin: 0; }
+.pv-frame img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--fluent-radius-md); border: 1px solid var(--stroke-default); }
+.pv-frame figcaption { margin-top: 0.25rem; font-size: 0.68rem; color: var(--text-muted); }
+.pv-recognized { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; font-size: 0.76rem; color: var(--text-muted); }
+.pv-recognized code { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+.rescrape-target { margin-top: 1rem; font-size: 0.74rem; color: var(--text-muted); }
+.rescrape-target code { display: block; color: var(--text-secondary); word-break: break-all; }
+.rescrape-unsure { margin-top: 0.75rem; display: flex; gap: 0.45rem; font-size: 0.76rem; color: var(--color-warning); }
+@media (max-width: 480px) {
+    .rescrape-preview .pv-media { flex-direction: row; width: 100%; max-width: none; align-items: flex-start; }
+    .rescrape-preview .pv-media .pv-cover { width: 46%; }
+    .rescrape-preview .pv-media .pv-frame { flex: 1; min-width: 0; }
+}

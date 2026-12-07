@@ -27,8 +27,17 @@
            62c-3 US7（2026-05-31 修訂）：switch-source 入口番號改為可編輯。原拍板#1 鎖唯讀，
            但實測「拖入檔名解析錯 → 搜尋無結果 → 想在當前卡改正番號重抓」是真實工作流，
            故放開唯讀，讓 🔄 長壓 = 改番號 + 挑來源、只替換當前卡（仍不重設結果列，與 US5 區隔）。 #}
-        <input class="rescrape-num-input" type="text" x-model="rescrapeNumber"
-               @input="onRescrapeNumberInput()">
+        <div class="rescrape-num-row">
+          <input class="rescrape-num-input" type="text" x-model="rescrapeNumber" @input="onRescrapeNumberInput()">
+          <template x-if="rescrapeEntryPoint === 'lightbox' && _rescrapeVideo?.path && typeof frameSearchRun === 'function'">
+            <button type="button" class="rescrape-frame-btn" :title="t('showcase.frame_search.icon_hint')"
+                    :disabled="rescrapeLoadingSource !== null || (typeof frameSearchBusy !== 'undefined' && frameSearchBusy)" @click="typeof frameSearchRun === 'function' && frameSearchRun(_rescrapeVideo, { origin: 'modal' })">
+              <span class="pill-spin" x-show="typeof frameSearchBusy !== 'undefined' && frameSearchBusy"></span>
+              <i class="bi bi-image" x-show="typeof frameSearchBusy === 'undefined' || !frameSearchBusy" aria-hidden="true"></i>
+              <span class="rescrape-frame-label">{{ t('showcase.frame_search.icon_label') }}</span>
+            </button>
+          </template>
+        </div>
         <div class="rescrape-hint">{{ t('showcase.rescrape.filename_hint') }}：<code x-text="rescrapeOriginalFilename"></code></div>
       </div>
 
@@ -38,7 +47,7 @@
           {# auto pill：自動選來源 #}
           <button type="button" class="source-pill source-pill--action" data-enabled="true"
                   :class="{ 'is-loading': rescrapeLoadingSource === 'auto' }"
-                  :disabled="rescrapeLoadingSource !== null && rescrapeLoadingSource !== 'auto'"
+                  :disabled="(rescrapeLoadingSource !== null && rescrapeLoadingSource !== 'auto') || (typeof frameSearchBusy !== 'undefined' && frameSearchBusy)"
                   @click="rescrapeWithSource('auto')">
             <span class="pill-spin" x-show="rescrapeLoadingSource === 'auto'"></span>
             <i class="bi bi-stars" x-show="rescrapeLoadingSource !== 'auto'" aria-hidden="true"></i>
@@ -57,7 +66,7 @@
                     data-enabled="true"
                     :aria-disabled="isJlUnavailable(s) ? 'true' : 'false'"
                     :title="isJlUnavailable(s) ? window.t(cfUnavailableMessageKey(s.id)) : ''"
-                    :disabled="rescrapeLoadingSource !== null && rescrapeLoadingSource !== s.id"
+                    :disabled="(rescrapeLoadingSource !== null && rescrapeLoadingSource !== s.id) || (typeof frameSearchBusy !== 'undefined' && frameSearchBusy)"
                     @click="onCfPillClick(s)">
               <span class="pill-spin" x-show="rescrapeLoadingSource === s.id"></span>
               <i class="bi bi-slash-circle slash-icn" x-show="rescrapeLoadingSource !== s.id && !isJlUnavailable(s)" aria-hidden="true"></i>
@@ -81,7 +90,7 @@
                     :data-enabled="s.available ? 'true' : 'false'"
                     :aria-disabled="s.available ? 'false' : 'true'"
                     :title="!s.available ? t('showcase.rescrape.offline_tooltip') : ''"
-                    :disabled="rescrapeLoadingSource !== null && rescrapeLoadingSource !== s.id"
+                    :disabled="(rescrapeLoadingSource !== null && rescrapeLoadingSource !== s.id) || (typeof frameSearchBusy !== 'undefined' && frameSearchBusy)"
                     @click="s.available ? rescrapeWithSource(s.id) : null">
               <span class="pill-spin" x-show="rescrapeLoadingSource === s.id"></span>
               <i class="bi bi-slash-circle slash-icn" x-show="rescrapeLoadingSource !== s.id" aria-hidden="true"></i>
@@ -107,7 +116,7 @@
                         data-enabled="true"
                         :aria-disabled="rescrapeCustomApplicable[s.id] === false ? 'true' : 'false'"
                         :title="rescrapeCustomApplicable[s.id] === false ? t('showcase.rescrape.custom_pattern_mismatch') : ''"
-                        :disabled="rescrapeLoadingSource !== null && rescrapeLoadingSource !== s.id"
+                        :disabled="(rescrapeLoadingSource !== null && rescrapeLoadingSource !== s.id) || (typeof frameSearchBusy !== 'undefined' && frameSearchBusy)"
                         @click="rescrapeWithSource(s.id)">
                   <span class="pill-spin" x-show="rescrapeLoadingSource === s.id"></span>
                   <i class="bi bi-slash-circle slash-icn" x-show="rescrapeLoadingSource !== s.id" aria-hidden="true"></i>
@@ -167,6 +176,7 @@
       {# §7.3：scraper 倒回的欄位全放（user tag 不放）。metadata 復用 lightbox class，
          綁 rescrapePreview transient（CD-62-2，絕不碰 currentLightboxVideo）。 #}
       <div class="rescrape-preview" x-show="rescrapePreview">
+        <div class="pv-media">
         <div class="pv-cover">
           {# CD-62-14 #8：cover 必走 /api/proxy-image?url=encodeURIComponent(...)，
              禁直連遠端 URL、禁 DB-only gallery image 端點。內聯建構。 #}
@@ -189,7 +199,12 @@
             <i class="bi bi-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
+        <template x-if="rescrapeFrame">
+          <figure class="pv-frame"><img :src="rescrapeFrame.imageUrl" :alt="t('showcase.frame_search.preview_shot_alt')"><figcaption>{{ t('showcase.frame_search.preview_shot_alt') }}</figcaption></figure>
+        </template>
+        </div>
         <div class="lightbox-metadata">
+          <template x-if="rescrapeFrame"><div class="pv-recognized">{{ t('showcase.frame_search.preview_number') }} <code x-text="rescrapeFrame.number"></code></div></template>
           {# 86-T4: versions_found + N/M 指示（CD-86-7 D5；多版本才顯示） #}
           <div class="rescrape-version-status" x-show="rescrapeHasVersions()">
             <span x-text="t('showcase.rescrape.versions_found', { count: rescrapeCandidates.length })"></span>
@@ -229,6 +244,9 @@
         </div>
       </div>
 
+      <div class="rescrape-target" x-show="rescrapeEntryPoint === 'lightbox' && rescrapeTargetFilename()">{{ t('showcase.rescrape.preview_target_file') }}：<code x-text="rescrapeTargetFilename()"></code></div>
+      <template x-if="rescrapeFrame && rescrapeFrame.clearHit === false"><div class="rescrape-unsure"><i class="bi bi-question-circle" aria-hidden="true"></i> {{ t('showcase.frame_search.unsure') }}</div></template>
+
       {# 86-T4 CD-86-9: lightbox 入口顯示不可逆警告 + ✗/✓；search 入口顯示「採用此版本」單鈕 #}
       {# lightbox 入口：不可逆提示（僅 lightbox 入口顯示） #}
       <div class="rescrape-caption" x-show="rescrapeEntryPoint === 'lightbox'">
@@ -242,7 +260,7 @@
       </div>
       {# lightbox 入口：✗/✓ 兩圓鈕 #}
       <div class="rescrape-confirm-row" x-show="rescrapeEntryPoint === 'lightbox'">
-        <button type="button" class="rescrape-confirm-btn cancel" @click="rescrapeBackToPick()"
+        <button type="button" class="rescrape-confirm-btn cancel" @click="rescrapeCancelPreview()"
                 :aria-label="t('showcase.rescrape.back_to_pick')"><i class="bi bi-x-lg"></i></button>
         <button type="button" class="rescrape-confirm-btn confirm" @click="rescrapeConfirm()"
                 :aria-label="t('showcase.rescrape.confirm')"><i class="bi bi-check-lg"></i></button>

@@ -44,9 +44,9 @@ ALL_ENRICHRESULT_FIELDS = {f.name for f in dataclasses.fields(EnrichResult)}
 #   reason                hit/no_cover/not_found/None，派生自共用 enrich_success / 共用失敗形狀（parity 核心）
 #   cover_written         本次是否實際寫出封面（共用 apply_cover_preserve/should_preserve_cover 結果）
 #   extrafanart_written   本次實際寫出劇照數（int）
-COMPARED_FIELDS = {"success", "reason", "cover_written", "extrafanart_written"}
+COMPARED_FIELDS = {"success", "reason", "cover_written", "extrafanart_written", "lookup"}
 
-# 豁免欄位（4，明列理由、刻意不比）：
+# 豁免欄位（5，明列理由、刻意不比）：
 EXEMPT_FIELDS = {
     # nfo_written：唯讀恆 True（write_nfo=false 已在 router 上游拒絕、holistic produce 一律寫 NFO，
     #   spec §2.3）；非唯讀反映 _write_nfo 實際結果。結構性刻意差異。

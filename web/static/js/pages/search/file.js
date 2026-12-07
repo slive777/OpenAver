@@ -75,6 +75,78 @@ function stripSubtitleMarkers(name) {
     return name.trim();
 }
 
+const _TITLE_TOKEN_RE = /[^\s\-_,\uFF0C\u3001&\uFF06\u00B7\u30FB+\[\]\u3010\u3011()\uFF08\uFF09\u300C\u300D]+/g;
+
+function _isActorRun(text, actors) {
+    const reachable = new Set([0]);
+    for (let i = 0; i < text.length; i++) {
+        if (reachable.has(i)) {
+            for (const actor of actors) {
+                if (text.startsWith(actor, i)) reachable.add(i + actor.length);
+            }
+        }
+    }
+    return reachable.has(text.length);
+}
+
+function _titleBracketPairs(name) {
+    const opens = '[\u3010(\uFF08\u300C', closes = ']\u3011)\uFF09\u300D';
+    const stack = [], pairs = [];
+    for (let i = 0; i < name.length; i++) {
+        if (opens.includes(name[i])) stack.push(i);
+        else if (closes.includes(name[i]) && stack.length && opens.indexOf(name[stack.at(-1)]) === closes.indexOf(name[i])) {
+            pairs.push([stack.pop(), i]);
+        }
+    }
+    return pairs;
+}
+
+function _titleRenderIndices(tokens, lo, hi, pairs) {
+    const keep = new Set();
+    for (let i = tokens[lo][0]; i < tokens[hi][1]; i++) keep.add(i);
+    for (const [start, end] of pairs) {
+        if (tokens.slice(lo, hi + 1).some(token => start < token[0] && token[0] < end)) {
+            keep.add(start);
+            keep.add(end);
+        }
+    }
+    return [...keep].sort((a, b) => a - b);
+}
+
+function _stripTitleActorTokens(name, actors) {
+    const tokens = [...name.matchAll(_TITLE_TOKEN_RE)].map(match => [match.index, match.index + match[0].length]);
+    const text = (start, end) => name.slice(tokens[start][0], tokens[end][1]);
+    actors = (actors || []).filter(Boolean);
+    let lo = 0, hi = tokens.length - 1;
+    for (;;) {
+        let match = -1;
+        for (let k = lo; k <= hi; k++) {
+            if (_isActorRun(text(lo, k), actors)) { match = k; break; }
+        }
+        if (match < 0) break;
+        lo = match + 1;
+    }
+    for (;;) {
+        let match = -1;
+        for (let k = hi; k >= lo; k--) {
+            if (_isActorRun(text(k, hi), actors)) { match = k; break; }
+        }
+        if (match < 0) break;
+        hi = match - 1;
+    }
+    if (lo > hi) return '';
+    const kept = [];
+    for (let k = lo; k <= hi; k++) kept.push(text(k, k));
+    if (!kept.some(t => hasChinese(t) && !/^[\u4e00-\u9fff]{1,5}$/.test(t) && !_isActorRun(t, actors))) return '';
+    const pairs = _titleBracketPairs(name);
+    let indices = _titleRenderIndices(tokens, lo, hi, pairs);
+    if (hi > lo && /^[\u4e00-\u9fff]{2,4}$/.test(kept.at(-1)) && indices.at(-1) === tokens[hi][1] - 1 && /\s/.test(name[tokens[hi][0] - 1])) {
+        hi -= 1;
+        indices = _titleRenderIndices(tokens, lo, hi, pairs);
+    }
+    return indices.map(i => name[i]).join('').trim();
+}
+
 /**
  * 從檔名提取中文片名
  */
@@ -82,32 +154,27 @@ function extractChineseTitle(filename, number, actors = []) {
     if (!filename) return null;
 
     let name = filename.replace(/\.[^.]+$/, '');
+    name = name.replace(/[\ufeff\u0085\x1c-\x1f]/g, ' ');
 
     if (number) {
         const escapedNum = number.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-        name = name.replace(new RegExp(`\\[?${escapedNum}\\]?\\s*`, 'gi'), '');
+        name = name.replace(new RegExp(`\\[?${escapedNum}\\]?`, 'gi'), '');
     }
-    name = name.replace(/\[?[A-Za-z]{2,7}-?\d{3,5}\]?\s*/g, '');
+    name = name.replace(/\[?[A-Za-z]{2,7}-?\d{3,5}\]?/g, '');
 
     name = cleanSourceSuffix(name);
     name = name.replace(/\s+/g, ' ').trim();
     name = stripSubtitleMarkers(name);
-
-    if (actors && actors.length > 0) {
-        for (const actor of actors) {
-            const escapedActor = actor.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-            name = name.replace(new RegExp(`^${escapedActor}\\s*-\\s*`, ''), '');
-            name = name.replace(new RegExp(`\\s+${escapedActor}$`, ''), '');
-        }
-    }
-
-    name = name.replace(/\s+[\u4e00-\u9fff]{2,4}$/, '');
-    name = name.trim();
+    name = _stripTitleActorTokens(name, actors);
 
     if (name && hasChinese(name) && !/[\u3040-\u309F\u30A0-\u30FF]/.test(name)) {
         return name;
     }
     return null;
+}
+
+function fileChineseTitle(file, candidate) {
+    return extractChineseTitle(file.filename, file.number, candidate?.actors || []);
 }
 
 /**
@@ -174,6 +241,7 @@ window.SearchFile = {
     cleanSourceSuffix,
     stripSubtitleMarkers,
     extractChineseTitle,
+    fileChineseTitle,
     parseFilenames,
     scrapeFile,
     detectSuffixes,

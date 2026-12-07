@@ -3723,7 +3723,7 @@ class TestResolveIngestPlan:
             MockVS.return_value.find_cover_image.return_value = cover_path
             meta, cover_strategy = resolve_ingest_plan(str(video), 'SRC-001', {}, action='ingest')
 
-        mock_search.assert_called_once_with('SRC-001', source='auto', javbus_lang=None, first_hit=True)
+        mock_search.assert_called_once_with('SRC-001', source='auto', javbus_lang=None, first_hit=True, trace=None)
         assert cover_strategy == ('copy', cover_path, {'poster': None, 'fanart': None})
 
     # -- P2 fix (round-3 review 2026-07-21): ingest scrape-fallback honors the

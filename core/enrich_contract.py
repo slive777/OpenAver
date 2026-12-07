@@ -27,6 +27,7 @@ class EnrichResult:
     source_used: str
     error: Optional[str]
     reason: Optional[str] = None
+    lookup: Optional[str] = None
 
 
 def did_enrich_something(result: EnrichResult) -> bool:
@@ -41,7 +42,7 @@ def did_enrich_something(result: EnrichResult) -> bool:
 
 def enrich_success(*, nfo_written, cover_written, extrafanart_written,
                    fields_filled, source_used,
-                   has_servable_cover=None, reason=None) -> EnrichResult:
+                   has_servable_cover=None, reason=None, lookup=None) -> EnrichResult:
     """成功 EnrichResult 建構器（feature/105，CD-105-7）。
 
     六個成功構造（enricher tail / fetch_samples_only / 唯讀 enrich-single /
@@ -64,6 +65,7 @@ def enrich_success(*, nfo_written, cover_written, extrafanart_written,
         fields_filled=fields_filled,
         source_used=source_used,
         reason=reason,
+        lookup=lookup,
     )
 
 

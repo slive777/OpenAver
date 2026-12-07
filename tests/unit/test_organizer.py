@@ -1960,14 +1960,14 @@ class TestVrEndToEnd:
     # ---- Codex P2 修正（Finding 1）：中文標題 VR token 雙寫 ----
 
     def test_chinese_title_vr_no_double_write(self, tmp_path):
-        """ABC-123 中文標題_180_LR.mp4 + create_nfo=True + extracted_title 路徑
+        """ABC-123 中文標題內容測試_180_LR.mp4 + create_nfo=True + extracted_title 路徑
         → 檔名 stem 僅有單一 _180_LR（不雙寫 _180_LR_180_LR）
         且 NFO sidecar stem 也單一 tail、<tag>VR</tag> count==1。
 
         Codex P2（Finding 1）：extract_chinese_title 保留 VR token 在 title，
         之後 vr_tail 再接一次 → _180_LR_180_LR 雙寫。
         """
-        src = tmp_path / "ABC-123 中文標題_180_LR.mp4"
+        src = tmp_path / "ABC-123 中文標題內容測試_180_LR.mp4"
         src.write_bytes(b"zh title vr content")
 
         config = {

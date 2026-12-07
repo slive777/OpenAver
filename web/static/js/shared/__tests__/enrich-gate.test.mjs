@@ -13,9 +13,10 @@ test('邊界條件 1：有封面有NFO，有番號與無番號皆不顯示', () 
 });
 
 
-test('邊界條件 3：有封面無NFO，有番號顯示，無番號不顯示', () => {
+test('邊界條件 3：有封面無NFO，有無番號皆顯示', () => {
     assert.strictEqual(shouldShowEnrichButton({ number: 'ABC-123', has_cover: true, has_nfo: false }), true);
-    assert.strictEqual(shouldShowEnrichButton({ number: null, has_cover: true, has_nfo: false }), false);
+    assert.strictEqual(shouldShowEnrichButton({ number: null, has_cover: true, has_nfo: false }), true);
+    assert.strictEqual(shouldShowEnrichButton({ number: null, has_cover: false, has_nfo: true }), true);
 });
 
 

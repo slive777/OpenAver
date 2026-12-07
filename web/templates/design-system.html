@@ -795,7 +795,7 @@
                         </div>
                         <div class="ds-pill-card-meta">
                             <span class="ds-pill-card-class">類 3 · <code>.lb-tag</code> / <code>.lbx-utag</code> / <code>.lbx-vcap</code> / <code>.adv-edit-tag</code></span>
-                            <p class="ds-pill-card-desc">Lightbox 元資料 tag chips；搜尋頁空狀態片商膠囊（可點變體）；燈箱你的標籤（<code>.lbx-utag</code>，中性色）；燈箱版本膠囊（<code>.lbx-vcap.is-active</code> 為目前版本）。進階編輯「資料」段也使用標籤膠囊。</p>
+                            <p class="ds-pill-card-desc">Lightbox 元資料 tag chips；搜尋頁空狀態片商膠囊（可點變體）；燈箱你的標籤（<code>.lbx-utag</code>，中性色）；燈箱版本膠囊（<code>.lbx-vcap.is-active</code> 為目前版本）。編輯 NFO 與路徑「資料」段也使用標籤膠囊。</p>
                             <code class="ds-pill-card-token">--radius-pill: 999px</code>
                         </div>
                     </div>
@@ -1035,7 +1035,7 @@
                                 <div class="lbx-menu" style="min-width: 0;">
                                     <button type="button" class="lbx-menu-item lbx-menu-item--samples" style="pointer-events: none;" tabindex="-1"><i class="bi bi-cloud-download" aria-hidden="true"></i><span>補劇照</span></button>
                                     <button type="button" class="lbx-menu-item lbx-menu-item--translate" style="pointer-events: none;" tabindex="-1"><i class="bi bi-translate" aria-hidden="true"></i><span>翻譯標題</span></button>
-                                    <button type="button" class="lbx-menu-item lbx-menu-item--rescrape" style="pointer-events: none;" tabindex="-1"><i class="bi bi-gear" aria-hidden="true"></i><span>進階重新刮削</span></button>
+                                    <button type="button" class="lbx-menu-item lbx-menu-item--rescrape" style="pointer-events: none;" tabindex="-1"><i class="bi bi-gear" aria-hidden="true"></i><span>重新刮削</span></button>
                                     <button type="button" class="lbx-menu-item lbx-menu-item--delete" style="pointer-events: none;" tabindex="-1"><i class="bi bi-trash" aria-hidden="true"></i><span>從收藏移除</span></button>
                                 </div>
                             </div>
@@ -1045,6 +1045,14 @@
                             <p class="ds-pill-card-desc">片名右邊「⋯」收納的四個動作；項目是 <code>.lbx-menu</code> 的直接子節點，hover 只做中性 tint</p>
                             <code class="ds-pill-card-token">--text-primary 8% tint · --text-secondary · --radius-sm</code>
                         </div>
+                    </div>
+
+                    <div class="ds-pill-card">
+                        <div class="ds-pill-card-demo">
+                            <div class="rescrape-num-row"><input class="rescrape-num-input" value="ABC-123" aria-label="番號"><button type="button" class="rescrape-frame-btn"><i class="bi bi-image"></i><span class="rescrape-frame-label">自動截圖搜尋</span></button></div>
+                            <div class="rescrape-preview"><div class="pv-media"><figure class="pv-frame"><img src="/static/img/showcase/sc-1.jpg" alt="剛截的影片畫面"><figcaption>剛截的影片畫面</figcaption></figure></div><div class="pv-recognized">截圖認出的番號 <code>ABC-123</code></div></div>
+                        </div>
+                        <div class="ds-pill-card-meta"><span class="ds-pill-card-class">截圖搜尋及預覽</span></div>
                     </div>
 
                     <!-- 頭像（收藏女優名字前的圓頭像；示意不放照片，只放首字圓）＋名單浮層裡的小頭像 -->
@@ -3687,9 +3695,9 @@ this.showToast('已翻譯', 'success', 6000, { label: '復原', onClick() {} }) 
 
             <div class="ds-subsection">
                 <h3>Advanced Edit Dialog</h3>
-                <p class="ds-desc">影片燈箱「⋯」→「進階編輯」的彈窗；類別以 <code>.adv-edit-</code> 開頭，樣式在 <code>11-adv-edit.css</code>。</p>
+                <p class="ds-desc">影片燈箱「⋯」→「編輯 NFO 與路徑」的彈窗；類別以 <code>.adv-edit-</code> 開頭，樣式在 <code>11-adv-edit.css</code>。</p>
                 <div class="modal-box fluent-modal-box adv-edit-box" style="max-height: none; overflow: visible; opacity: 1; scale: 1;">
-                    <header class="adv-edit-head"><h3 class="fluent-modal-title adv-edit-title">進階編輯 · ABF-348</h3><button type="button" class="adv-edit-x" aria-label="關閉">✕</button></header>
+                    <header class="adv-edit-head"><h3 class="fluent-modal-title adv-edit-title">編輯 NFO 與路徑 · ABF-348</h3><button type="button" class="adv-edit-x" aria-label="關閉">✕</button></header>
                     <div class="adv-edit-notice">來源目前連不上</div>
                     <div class="adv-edit-sections">
                         <section class="adv-edit-sec adv-edit-sec--data">

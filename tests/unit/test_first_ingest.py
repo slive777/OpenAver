@@ -61,7 +61,7 @@ def test_is_first_ingest_sidecar_table(nfo_existed, source_used, title_from_site
         ("STARS-701.mp4", "STARS-701", "", SITE, ""),
         ("ABC-123 洗脳啓発まいんどふぁっかー.mp4", "ABC-123", "", SITE, ""),
         ("STARS-701 中文片名 2025-01-02.mp4", "STARS-701", "", SITE, ""),
-        ("[ABC-123]標題.mp4", "ABC-123", "", "標題", SITE),
+        ("[ABC-123]中文標題內容測試.mp4", "ABC-123", "", "中文標題內容測試", SITE),
         ("ABC-123 中文標題 SOD.mp4", "ABC-123", "SOD", SITE, ""),
     ],
     ids=[

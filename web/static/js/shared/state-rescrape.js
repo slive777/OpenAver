@@ -83,6 +83,7 @@ export function rescrapeState() {
         rescrapeOpen: false,
         rescrapeStep: 'pick',              // 'pick' | 'preview'
         rescrapeEntryPoint: 'lightbox',    // 'lightbox' | 'search' | 'switch-source'
+        rescrapeFrame: null,
         rescrapeNumber: '',
         rescrapeOriginalFilename: '',
         // 74a US2：init 即從 SSR bootstrap 灌入（rescrapeState() 在 mergeState 時呼叫，
@@ -94,6 +95,7 @@ export function rescrapeState() {
         // 讓 :class／:title 立即重算）。inShell 本 task 只 seed、不消費。
         rescrapeCfAvail: _seedCfAvail(),
         rescrapeLoadingSource: null,       // string | null（明確，:disabled 純 boolean）
+        rescrapePreviewNumber: '',
         rescrapePreview: null,             // transient（CD-62-2）
         rescrapeNotFound: false,
         rescrapeAccessError: null,         // {kind: 'refused'|'unreachable', source} | null；與 rescrapeNotFound 互斥
@@ -128,6 +130,7 @@ export function rescrapeState() {
                 ? pathToDisplay(video.path).split(/[\\/]/).pop()
                 : '';
             this.rescrapeSources = (window.__ADVANCED_SEARCH__ && window.__ADVANCED_SEARCH__.sources) || [];
+            this.rescrapePreviewNumber = '';
             this.rescrapePreview = null;
             this.rescrapeCandidates = [];
             this.rescrapeVersionIdx = 0;
@@ -246,6 +249,8 @@ export function rescrapeState() {
         /** 番號框 @input：取消 CF poll、清三錯誤、300ms 後刷新 applicable。 */
         onRescrapeNumberInput() {
             this._clearRescrapeErrors();
+            if (this.rescrapeStep === 'preview' && this.rescrapePreview) this.rescrapeBackToPick();
+            else this._rescrapeDropFrame();
             if (this.rescrapeCfWaiting) this.cancelCfPoll();
             if (this.rescrapeCustomDebounce !== null) clearTimeout(this.rescrapeCustomDebounce);
             this.rescrapeCustomDebounce = setTimeout(() => {
@@ -428,13 +433,15 @@ export function rescrapeState() {
             }
             this._clearRescrapeErrors();
             this.rescrapeLoadingSource = sourceId;
+            const previewNumber = this.rescrapeNumber.trim();
+            this.rescrapePreviewNumber = previewNumber;
             const gen = this._rescrapeOpenGen;   // 168e-T11：await 之後窗已換 → 丟棄（FE-TIMING-08）
             try {
                 const resp = await fetch('/api/rescrape/preview?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        number: this.rescrapeNumber.trim(),
+                        number: previewNumber,
                         source: sourceId,
                         skip_format_check: true,
                     }),
@@ -603,10 +610,29 @@ export function rescrapeState() {
             };
         },
 
+        /** lightbox 預覽的 ✗：放大鏡入口直接關窗，其餘回上一步。 */
+        rescrapeCancelPreview() {
+            if (this.rescrapeFrame && this.rescrapeFrame.origin === 'magnifier') return this.closeRescrape();
+            return this.rescrapeBackToPick();
+        },
+
+        rescrapeTargetFilename() {
+            return this._rescrapeVideo?.path ? pathToDisplay(this._rescrapeVideo.path).split(/[\\/]/).pop() : '';
+        },
+
+        _rescrapeDropFrame() {
+            const hadFrame = !!this.rescrapeFrame;
+            if (this.rescrapeFrame?.imageUrl && typeof URL !== 'undefined') URL.revokeObjectURL(this.rescrapeFrame.imageUrl);
+            this.rescrapeFrame = null;
+            if (hadFrame) this.rescrapePreserveTitle = true;
+        },
+
         /**
          * 回上一步（保留 number + sources，清 preview 讓用戶重選源）。
          */
         rescrapeBackToPick() {
+            this._rescrapeDropFrame();
+            this.rescrapePreviewNumber = '';
             this.rescrapeStep = 'pick';
             this.rescrapePreview = null;
             this.rescrapeCandidates = [];
@@ -625,9 +651,10 @@ export function rescrapeState() {
          * 154a-T2: 是否顯示「保留目前標題」勾選（lightbox 入口 + 兩側皆剝前綴比較）。
          */
         rescrapeShowPreserveTitle() {
+            if (this.rescrapeFrame) return false;
             if (this.rescrapeEntryPoint !== 'lightbox') return false;
             if (!this._rescrapeVideo || !this.rescrapePreview) return false;
-            const numberChanged = (this.rescrapeNumber || '').trim().toUpperCase() !== (this._rescrapeVideo.number || '').toUpperCase();
+            const numberChanged = (this.rescrapePreviewNumber || this.rescrapeNumber || '').trim().toUpperCase() !== (this._rescrapeVideo.number || '').toUpperCase();
             if (numberChanged) return false;
             const currentStripped = this.rescrapeCurrentTitleStripped().trim();
             if (!currentStripped) return false;
@@ -700,6 +727,7 @@ export function rescrapeState() {
                     return;
                 }
                 // lightbox（現況）：需既有檔
+                if (!this.rescrapePreview) return;
                 if (!this._rescrapeVideo || !this._rescrapeVideo.path) return;
                 const video = this._rescrapeVideo;   // await 前捕捉：窗換了仍刷新「那一片」
                 const commitSource = (this._rescrapeCommitSource === 'auto') ? null : this._rescrapeCommitSource;
@@ -708,7 +736,7 @@ export function rescrapeState() {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         file_path: this._rescrapeVideo.path,
-                        number: this.rescrapeNumber.trim(),
+                        number: (this.rescrapePreviewNumber || this.rescrapeNumber).trim(),
                         source: commitSource,                        // auto→null 映射
                         mode: 'refresh_full',                        // CD-62-0/4：固定覆蓋
                         overwrite_existing: true,                    // CD-62-4：唯一合法組合
@@ -825,6 +853,7 @@ export function rescrapeState() {
          */
         closeRescrape() {
             this._rescrapeOpenGen++;
+            if (typeof this.frameSearchOnClose === 'function') this.frameSearchOnClose();
             // 70-T6: 清 CF poll handle（關窗不 POST abandon，語意不同）
             if (this._cfPollHandle !== null) {
                 clearInterval(this._cfPollHandle);
@@ -840,6 +869,7 @@ export function rescrapeState() {
             this.rescrapeCustomApplicable = {};
             this.rescrapeOpen = false;
             this.rescrapeStep = 'pick';
+            this.rescrapePreviewNumber = '';
             this.rescrapePreview = null;
             this.rescrapeCandidates = [];
             this.rescrapeVersionIdx = 0;

@@ -1018,6 +1018,10 @@ export function stateLightbox() {
             if (!video || !video.path) return;
             this._enriching = true;
             try {
+                if (!video.number) {
+                    await this.frameSearchRun(video, { origin: 'magnifier' });
+                    return;
+                }
                 const mode = (!video.has_cover || video.borrowed_from) ? 'refresh_full' : 'fill_missing';
                 const resp = await fetch('/api/enrich-single?manual=1', {
                     method: 'POST',
@@ -1033,7 +1037,18 @@ export function stateLightbox() {
                     }),
                 });
                 const result = await resp.json();
-                if (result.success) {
+                if (result.lookup === 'empty') {
+                    if (result.success) await this.refreshVideoData(video);
+                    this.showToast(window.t('showcase.frame_search.searching'), 'info');
+                    await this.frameSearchRun(video, { origin: 'magnifier' });
+                } else if (result.lookup === 'unreachable') {
+                    if (result.success) {
+                        await this.refreshVideoData(video);
+                        this.showToast(window.t('showcase.frame_search.sources_unreachable_partial'), 'warning');
+                    } else {
+                        this.showToast(window.t('showcase.frame_search.sources_unreachable'), 'error');
+                    }
+                } else if (result.success) {
                     await this.refreshVideoData(video);
                     this.showToast(window.t('showcase.enrich.success'), 'success');
                 } else {

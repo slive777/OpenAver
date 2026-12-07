@@ -444,7 +444,7 @@
       "javdb_login_state_out": "登入 javdb",
       "javdb_login_state_ok": "javdb 已登入",
       "javdb_login_state_disabled": "javdb 登入已停用，請重新登入",
-      "javdb_login_how_used": "只有你在畫面上對一部片操作（搜尋一個番號、燈箱的補完、⚙ 進階重刮、⋯ 補劇照）時才用登入；批次搜尋、一鍵補完、定時整理、AI 助理都不用。",
+      "javdb_login_how_used": "只有你在畫面上對一部片操作（搜尋一個番號、燈箱的補完、⋯ → 重新刮削、⋯ 補劇照）時才用登入；批次搜尋、一鍵補完、定時整理、AI 助理都不用。",
       "javdb_login_banned": "javdb 暫停了這個帳號（判定查詢太頻繁），通常隔天恢復，請明天再登入。",
       "uncensored_mode_label": "無碼模式",
       "uncensored_mode_on": "無碼模式：開",
@@ -1241,7 +1241,7 @@
       "missing_enrich_connection_failed": "連線失敗: {message}",
       "missing_enrich_item_failed": "失敗: {number} — {error}",
       "missing_enrich_error_prefix": "錯誤: {message}",
-      "missing_list_footnote": "不含已補過但查無結果的片，也不含看不出番號的片；要重試請開燈箱 ⚙ 進階重刮。"
+      "missing_list_footnote": "不含已補過但查無結果的片，也不含看不出番號的片；要重試請開燈箱「⋯ → 重新刮削」。"
     },
     "media_probe": {
       "reminder": "有 {n} 部片還沒讀取影片資訊（解析度、片長）",
@@ -1463,6 +1463,19 @@
     "fetch_failed": "載入失敗"
   },
   "showcase": {
+    "frame_search": {
+      "searching": "番號查不到，改用截圖找…",
+      "sources_unreachable": "部分來源連不上，這次沒查到資料",
+      "sources_unreachable_partial": "已補上部分資料，部分來源連不上",
+      "unsupported": "這個格式截不到畫面，可以自己截圖到搜尋頁用畫面查番號",
+      "unreadable": "讀不到影片檔",
+      "enrich_hint": "補齊封面與資料。找不到這個番號時，會截一張影片畫面傳到 avscan.cc 試著找出番號。",
+      "icon_label": "自動截圖搜尋",
+      "icon_hint": "會把影片中間一張畫面傳到 avscan.cc 查番號",
+      "unsure": "截圖比對不太確定，請對一下封面",
+      "preview_number": "截圖認出的番號",
+      "preview_shot_alt": "剛截的影片畫面"
+    },
     "adv_edit": {
       "path": {
         "label": "影片",
@@ -1527,7 +1540,7 @@
         "err_db_failed": "資料庫寫入失敗，已恢復成原樣，請再試一次",
         "err_generic": "儲存失敗，請再試一次",
         "note_borrowed": "這個版本沒有自己的資料，請切到有資料的版本再改，或先對它按補完",
-        "note_no_nfo": "這部片沒有 NFO，請先按補完或進階重新刮削",
+        "note_no_nfo": "這部片沒有 NFO，請先按補完或重新刮削",
         "note_readonly_no_nfo": "輸出資料夾裡沒有這部片可以寫的 NFO",
         "note_nfo_ambiguous": "輸出資料夾有多份 NFO，無法判斷要改哪一份",
         "note_nfo_unreadable": "讀不到或看不懂這份 NFO（可能硬碟離線，或檔案內容壞了）",
@@ -1577,7 +1590,7 @@
         "reread_skipped": "這種檔案不需要讀取影片資訊",
         "reread_error": "重新讀取失敗"
       },
-      "title": "進階編輯",
+      "title": "編輯 NFO 與路徑",
       "close": "關閉"
     },
     "page_title": "影片瀏覽",
@@ -1594,9 +1607,10 @@
       "cannot_connect": "無法連線到伺服器"
     },
     "rescrape": {
-      "modal_title": "進階重新刮削",
+      "preview_target_file": "要寫入的影片",
+      "modal_title": "重新刮削",
       "search_title": "進階搜尋",
-      "entry_tooltip": "進階重新刮削",
+      "entry_tooltip": "重新刮削",
       "number_label": "番號",
       "filename_hint": "原檔名",
       "source_question": "用哪個來源？",
@@ -1847,12 +1861,12 @@
       "mask_save_failed": "裁切設定儲存失敗，請稍後再試",
       "mask_cover_changed": "封面已變更，請重新開啟裁切工具再試一次",
       "cover_unavailable": "這部片的封面現在讀不到——可能是檔案位置目前無法存取，或者封面檔本身不見了",
-      "cover_escape_hint": "找不到封面。可以把圖片用影片檔名命名放在影片旁邊（例：`ABC-123.mp4` → `ABC-123.jpg`），回片庫管理頁按一次「更新片庫」就會收進來；或按 ⚙ 手動指定番號重新刮。",
+      "cover_escape_hint": "找不到封面。可以把圖片用影片檔名命名放在影片旁邊（例：`ABC-123.mp4` → `ABC-123.jpg`），回片庫管理頁按一次「更新片庫」就會收進來；或按「⋯ → 重新刮削」手動指定番號重新刮。",
       "mask_confirm": "確認裁切位置",
       "mask_cancel": "取消裁切調整",
       "mask_focal_endpoint_down": "人臉端點沒有回應，這次用內建方式找臉",
       "menu_focal": "調整海報裁切",
-      "menu_adv_edit": "進階編輯",
+      "menu_adv_edit": "編輯 NFO 與路徑",
       "focal_hint": "左右拖曳調整海報範圍",
       "focal_saved": "已儲存裁切位置",
       "focal_saved_poster_updated": "已儲存裁切位置，海報檔已更新",
@@ -2104,8 +2118,8 @@
       "h6_advanced_picker": "進階搜尋 Picker",
       "picker_longpress": "① 搜尋列輸入番號後，點「自動」膠囊可挑選單一來源搜尋",
       "picker_panel_switch": "② 結果面板點目前來源膠囊可換來源（picker 內「自動」＝循環下一個來源）",
-      "picker_showcase_enrich": "③④ 在瀏覽頁封面牆或燈箱中，點補資料鈕（🔍）即自動補缺；燈箱裡要把滑鼠移到封面上才看得到",
-      "picker_lightbox_gear": "⑤ 在瀏覽頁燈箱中，點片名右邊的「⋯」→「進階重新刮削」，可進階重刮並指定來源"
+      "picker_showcase_enrich": "③④ 在瀏覽頁封面牆或燈箱中，點補資料鈕（🔍）即自動補缺；燈箱裡要把滑鼠移到封面上才看得到。放大鏡找不到番號時，會截一張影片畫面傳到 avscan.cc 試著找出番號、出預覽讓你確認。",
+      "picker_lightbox_gear": "⑤ 在瀏覽頁燈箱中，點片名右邊的「⋯」→「重新刮削」，可重刮並指定來源"
     },
     "batch": {
       "title": "批次檔案搜尋",
@@ -2275,7 +2289,7 @@
       "h6_format": "番號格式範例",
       "censored_dmm": "<strong>DMM</strong>：用<strong>設定頁</strong>的來源膠囊開關（Proxy 欄位不是開關）；部分地區被拒絕連線時，才需要考慮日本 IP 代理",
       "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：直接可用",
-      "censored_javdb": "<strong>JavDB</strong>：不登入也能用（網頁版，封面中央會有 javdb 浮水印）；在設定頁登入後，只有你在畫面上對一部片操作時（搜尋一個番號、燈箱的補完、⚙ 進階重刮、⋯ 補劇照）才用登入，封面通常沒有浮水印、是完整畫面。批次搜尋、一鍵補完、定時整理和 AI 助理一律不用登入（多半查得到，封面有浮水印；javdb 偶爾要求登入時會查不到），因為 javdb 會停用查詢太頻繁的帳號。javdb 拒絕這個登入時會停止使用、設定頁的小點變紅，到設定頁重新登入就恢復（被暫停的帳號要等隔天）。建議用另外註冊的帳號",
+      "censored_javdb": "<strong>JavDB</strong>：不登入也能用（網頁版，封面中央會有 javdb 浮水印）；在設定頁登入後，只有你在畫面上對一部片操作時（搜尋一個番號、燈箱的補完、⋯ → 重新刮削、⋯ 補劇照）才用登入，封面通常沒有浮水印、是完整畫面。批次搜尋、一鍵補完、定時整理和 AI 助理一律不用登入（多半查得到，封面有浮水印；javdb 偶爾要求登入時會查不到），因為 javdb 會停用查詢太頻繁的帳號。javdb 拒絕這個登入時會停止使用、設定頁的小點變紅，到設定頁重新登入就恢復（被暫停的帳號要等隔天）。建議用另外註冊的帳號",
       "uncensored_d2pass": "<strong>D2Pass</strong>：涵蓋 1Pondo / Caribbeancom / 10musume 三站",
       "uncensored_heyzo": "<strong>HEYZO</strong>：獨立來源",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 專用，直接查 FC2 官方站；番號需完整的 <code>FC2-PPV-1234567</code> 格式",
