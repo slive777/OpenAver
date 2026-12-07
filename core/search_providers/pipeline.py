@@ -215,7 +215,7 @@ def run_window(
     """對一個已切好的視窗（list[WorkItem]）送 seed、逐部補詳情，回 WindowResult。
 
     on_fail：'degrade'（失敗的那張用列表資料出降級卡）／'drop'（失敗的不出卡）。
-    delay：None＝REQUEST_DELAY；T4／T5 傳 0（與今天相同），JavDB 不得傳比 REQUEST_DELAY 小的值。
+    delay：None＝REQUEST_DELAY；JavBus 與 DMM 的詳情視窗目前傳 0。
     guard：需 ref；啟用則先 verify_page，不通過就不 seed。breaker：連續被擋斷路。並行度固定 MAX_WORKERS。
     on_item_done(slot, ok)：視窗內每一部各呼叫一次（成功 True；失敗／被丟棄／斷路後未發起 False），
     在呼叫端執行緒、先於該部的 result-item callback；守衛不通過則完全不呼叫。掛鉤內不得 sleep。
