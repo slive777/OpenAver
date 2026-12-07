@@ -342,6 +342,7 @@ _TOOLS: list[dict] = [
             "fields_filled": "[string] — fill_missing 模式下本次補上的欄位名（無缺漏則為空）；refresh_full 不回報覆蓋欄位，固定為空陣列",
             "source_used": "string — 實際使用的來源",
             "reason": "string — hit|no_cover|not_found|error",
+            "lookup": "string|null — 僅 reason=not_found 時有意義：empty=所有來源都乾淨地回查無 / unreachable=有來源連不上或被拒 / unknown=無法判斷；其他情況為 null",
         },
         "side_effect": True,
         "confirmation_required": True,

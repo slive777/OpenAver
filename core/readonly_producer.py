@@ -381,7 +381,7 @@ def resolve_ingest_plan(
     action: str = 'ingest',
     scraper_data: Optional[dict] = None,
     source: Optional[str] = None,
-    javbus_lang: Optional[str] = None, skip_format_check: bool = False,
+    javbus_lang: Optional[str] = None, skip_format_check: bool = False, trace: Optional[dict] = None,
 ) -> tuple:
     """Metadata + cover two-axis decision for one source file (CD-104-3a).
 
@@ -482,7 +482,7 @@ def resolve_ingest_plan(
         elif source and source not in (None, 'auto'):
             meta = search_jav_single_source(number, source, javbus_lang=javbus_lang)
         else:
-            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True)
+            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True, trace=trace)
 
         nfo_thumb = root.findtext('thumb') if valid_nfo else None
         cover_fs = VideoScanner().find_cover_image(src_fs_path, nfo_thumb=nfo_thumb)
@@ -556,7 +556,7 @@ def resolve_ingest_plan(
         elif source and source not in (None, 'auto'):
             meta = search_jav_single_source(number, source, javbus_lang=javbus_lang, skip_format_check=skip_format_check) if number else None
         else:
-            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True) if number else None
+            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True, trace=trace) if number else None
         cover_strategy = ('download', meta['cover']) if meta and meta.get('cover') else ('none',)
 
     if meta is None:
@@ -947,7 +947,7 @@ def _readonly_stub_not_found(repo, uri: str, number, fs_path: str, *,
     repo.update_scrape_attempted_at(uri, time.time())
 
 
-def _readonly_enrich_failure(error, reason=None) -> EnrichResult:
+def _readonly_enrich_failure(error, reason=None, lookup=None) -> EnrichResult:
     """唯讀失敗回報固定形狀：success/nfo/cover 全 False、extrafanart=0、
     fields_filled=[]、source_used=''；只 error/reason 由呼叫端定。
 
@@ -957,7 +957,7 @@ def _readonly_enrich_failure(error, reason=None) -> EnrichResult:
     return EnrichResult(
         success=False, nfo_written=False, cover_written=False,
         extrafanart_written=0, fields_filled=[], source_used='',
-        error=error, reason=reason,
+        error=error, reason=reason, lookup=lookup,
     )
 
 
@@ -1099,10 +1099,11 @@ def enrich_one_readonly(
     # step 1
     fs_path = uri_to_local_fs_path(file_path, path_mappings)
     # step 2
+    trace = {}
     meta, cover_strategy = resolve_ingest_plan(
         fs_path, number, scraper_cfg,
         action=action, scraper_data=scraper_data, source=scrape_source,
-        javbus_lang=javbus_lang, skip_format_check=skip_format_check,
+        javbus_lang=javbus_lang, skip_format_check=skip_format_check, trace=trace,
     )
     if not meta:
         # FIX P2-A / FIX#4 (P2 parity closeout): mirror non-readonly
@@ -1117,7 +1118,7 @@ def enrich_one_readonly(
         # step 3
         repo = repo_factory()
         _readonly_stub_not_found(repo, canonical, number, fs_path)
-        return _readonly_enrich_failure("找不到可用的番號資料", "not_found")
+        return _readonly_enrich_failure("找不到可用的番號資料", "not_found", lookup=trace.get('lookup'))
     # step 4
     repo = repo_factory()
     existing = repo.get_by_path(canonical)
