@@ -1471,7 +1471,9 @@
       "enrich_hint": "補齊封面與資料。找不到這個番號時，會截一張影片畫面傳到 avscan.cc 試著找出番號。",
       "icon_label": "自動截圖搜尋",
       "icon_hint": "會把影片中間一張畫面傳到 avscan.cc 查番號",
-      "unsure": "截圖比對不太確定，請對一下封面"
+      "unsure": "截圖比對不太確定，請對一下封面",
+      "preview_number": "截圖認出的番號",
+      "preview_shot_alt": "剛截的影片畫面"
     },
     "adv_edit": {
       "path": {
@@ -1604,6 +1606,7 @@
       "cannot_connect": "無法連線到伺服器"
     },
     "rescrape": {
+      "preview_target_file": "要寫入的影片",
       "modal_title": "重新刮削",
       "search_title": "進階搜尋",
       "entry_tooltip": "重新刮削",
