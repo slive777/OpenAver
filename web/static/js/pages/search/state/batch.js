@@ -476,7 +476,7 @@ export function searchStateBatch() {
             file.isScraping = true;
 
             try {
-                const chineseFromFile = file.chineseTitle;
+                const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
                 const appConfig = this.appConfig;
                 if (appConfig?.translate?.enabled && !chineseFromFile &&
                     metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {
@@ -578,7 +578,7 @@ export function searchStateBatch() {
         file.scrapeStatus = null;
 
         try {
-            const chineseFromFile = file.chineseTitle;
+            const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
             const appConfig = this.appConfig;
             if (appConfig?.translate?.enabled && !chineseFromFile &&
                 metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {

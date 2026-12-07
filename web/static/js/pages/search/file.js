@@ -85,13 +85,31 @@ function extractChineseTitle(filename, number, actors = []) {
 
     if (number) {
         const escapedNum = number.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-        name = name.replace(new RegExp(`\\[?${escapedNum}\\]?\\s*`, 'gi'), '');
+        name = name.replace(new RegExp(`\\[?${escapedNum}\\]?`, 'gi'), '');
     }
-    name = name.replace(/\[?[A-Za-z]{2,7}-?\d{3,5}\]?\s*/g, '');
+    name = name.replace(/\[?[A-Za-z]{2,7}-?\d{3,5}\]?/g, '');
 
     name = cleanSourceSuffix(name);
     name = name.replace(/\s+/g, ' ').trim();
     name = stripSubtitleMarkers(name);
+
+    const tokens = [...name.matchAll(/[^\s\-_,，、&＆·・+\[\]【】()（）「」]+/g)];
+    const isActorRun = text => {
+        const reachable = new Set([0]);
+        for (let i = 0; i < text.length; i++) {
+            if (reachable.has(i)) {
+                for (const actor of actors || []) {
+                    if (actor && text.startsWith(actor, i)) reachable.add(i + actor.length);
+                }
+            }
+        }
+        return reachable.has(text.length);
+    };
+    while (tokens.length && isActorRun(tokens[0][0])) tokens.shift();
+    while (tokens.length && isActorRun(tokens[tokens.length - 1][0])) tokens.pop();
+    if (!tokens.length || tokens.every(token => /^[\u4e00-\u9fff]{2,5}$/.test(token[0]))) return null;
+    const last = tokens[tokens.length - 1];
+    name = name.slice(tokens[0].index, last.index + last[0].length);
 
     if (actors && actors.length > 0) {
         for (const actor of actors) {
@@ -108,6 +126,10 @@ function extractChineseTitle(filename, number, actors = []) {
         return name;
     }
     return null;
+}
+
+function fileChineseTitle(file, candidate) {
+    return extractChineseTitle(file.filename, file.number, candidate?.actors || []);
 }
 
 /**
@@ -174,6 +196,7 @@ window.SearchFile = {
     cleanSourceSuffix,
     stripSubtitleMarkers,
     extractChineseTitle,
+    fileChineseTitle,
     parseFilenames,
     scrapeFile,
     detectSuffixes,

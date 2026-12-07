@@ -144,10 +144,9 @@ export function searchStateResultCard() {
 
     // 改為 method（原為 getter）
     chineseTitle() {
-        if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
-            return this.fileList[this.currentFileIndex].chineseTitle || null;
-        }
-        return null;
+        if (this.listMode !== 'file' || !this.fileList[this.currentFileIndex]) return null;
+        const file = this.fileList[this.currentFileIndex];
+        return window.SearchFile.fileChineseTitle(file, file.searchResults?.[this.currentIndex] || null);
     },
 
     hasChineseTitle() {

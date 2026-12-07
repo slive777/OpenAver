@@ -33,6 +33,7 @@ function makeFile(overrides = {}) {
 
 function makeState(fileList, scrapeFileImpl) {
     window.SearchFile = {
+        fileChineseTitle: (file) => file?.chineseTitle ?? null,
         scrapeFile: scrapeFileImpl,
     };
     return {
@@ -72,6 +73,7 @@ test('scrapeAll: 後端回 duplicate + duplicate_target → scrapeStatus 與 dup
 // 彈窗後再點那顆標記，會看到「undefined」而不是撞到的檔名。
 function makeSingleState(file, scrapeResult) {
     globalThis.window.SearchFile = {
+        fileChineseTitle: (file) => file?.chineseTitle ?? null,
         scrapeFile: async () => scrapeResult,
     };
     return {
