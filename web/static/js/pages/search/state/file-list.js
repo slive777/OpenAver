@@ -6,7 +6,7 @@ export function searchStateFileList() {
     return {
     // ===== T1d: File Methods =====
 
-    async switchToFile(index, position = 'first', showFullLoading = false, skipPersist = false) {
+    async switchToFile(index, position = 'first', showFullLoading = false, skipPersist = false, { manual = false } = {}) {
         if (index < 0 || index >= this.fileList.length) return;
 
         // skipPersist（P2-T5，spec 功能 C）：removeFile 移除當前檔後 currentFileIndex 已被重指
@@ -37,7 +37,7 @@ export function searchStateFileList() {
         }
 
         if (!file.searched) {
-            await this.searchForFile(file, position, showFullLoading);
+            await this.searchForFile(file, position, showFullLoading, manual);
         } else if (file.searchResults && file.searchResults.length > 0) {
             // U7b: C18 interrupt old animation
             var detailEl = document.querySelector('.av-card-full');
@@ -74,7 +74,7 @@ export function searchStateFileList() {
         }
     },
 
-    async searchForFile(file, position = 'first', showFullLoading = false) {
+    async searchForFile(file, position = 'first', showFullLoading = false, manual = false) {
         this.isSearchingFile = true;
 
         if (showFullLoading) {
@@ -86,7 +86,7 @@ export function searchStateFileList() {
         }
 
         return new Promise((resolve) => {
-            const eventSource = this._trackConnection(new EventSource(`/api/search/stream?q=${encodeURIComponent(file.number)}`));
+            const eventSource = this._trackConnection(new EventSource(`/api/search/stream?q=${encodeURIComponent(file.number)}${manual ? '&manual=1' : ''}`));
 
             eventSource.onmessage = (event) => {
                 try {
@@ -283,7 +283,7 @@ export function searchStateFileList() {
         // 點開是空白（duplicateTarget 已被上一行清掉）。重置慣例照 batch.js:526。
         file.scrapeStatus = null;
 
-        this.switchToFile(index, 'first', true);
+        this.switchToFile(index, 'first', true, false, { manual: true });
     },
 
     removeFile(index) {

@@ -20,7 +20,7 @@ const enc = encodeURIComponent;
  * @param {string|null} [p.cursor] - 175d：後端的不透明續頁 token；只在 REST 且為真值時附加（在所有既有參數之後）
  * @returns {string}
  */
-export function buildSearchUrl({ stream = false, query = '', maker = null, offset, limit, cursor } = {}) {
+export function buildSearchUrl({ stream = false, query = '', maker = null, offset, limit, cursor, manual = false } = {}) {
     const params = [];
     if (maker) {
         params.push(`maker_key=${enc(maker.key)}`);
@@ -35,5 +35,6 @@ export function buildSearchUrl({ stream = false, query = '', maker = null, offse
         if (limit !== undefined) params.push(`limit=${limit}`);
         if (cursor) params.push(`cursor=${enc(cursor)}`);
     }
+    if (manual) params.push('manual=1');
     return `${stream ? '/api/search/stream' : '/api/search'}?${params.join('&')}`;
 }

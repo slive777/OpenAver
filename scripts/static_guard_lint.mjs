@@ -94,6 +94,34 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  { file: { dir: 'web/static/js', ext: ['.js'], recursive: true, exclude: [
+    'pages/search/search-url.js', 'pages/search/state/file-list.js', 'pages/search/state/navigation.js',
+    'pages/search/state/advanced-picker.js', 'pages/search/ui.js', 'pages/search/state/image-search.js',
+    'pages/showcase/state-lightbox.js', 'shared/state-rescrape.js', 'pages/settings/state-source-probe.js',
+  ] }, kind: 'forbidden-string', pattern: 'manual=1',
+    note: '[lint-guard:215b-T3-whitelist] 自動路徑帶標記會讓 JavDB 帳號被批次帶登入查詢，可能被站方停用' },
+  ...[
+    'web/static/js/pages/search/search-url.js', 'web/static/js/pages/search/state/file-list.js',
+    'web/static/js/pages/search/state/advanced-picker.js', 'web/static/js/pages/search/ui.js',
+    'web/static/js/pages/search/state/image-search.js', 'web/static/js/pages/showcase/state-lightbox.js',
+    'web/static/js/shared/state-rescrape.js',
+  ].map((file) => ({ file, kind: 'required-string', pattern: 'manual=1',
+    note: '[lint-guard:215b-T3-required] 手動操作沒帶標記，使用者按了也用不到登入來源' })),
+  { file: 'web/static/js/pages/search/state/navigation.js', kind: 'required-string', pattern: 'manual: true', count: 3,
+    note: '[lint-guard:215b-T3-navigation] 手動導覽沒帶標記，使用者按了也用不到登入來源' },
+  { file: 'web/templates/search.html', kind: 'required-string', pattern: 'manual: true',
+    note: '[lint-guard:215b-T3-template] 手動選檔沒帶標記，使用者按了也用不到登入來源' },
+  ...[
+    ['web/static/js/pages/search/state/file-list.js', /async _searchFileBackground\(file\) \{/, 'background'],
+    ['web/static/js/pages/search/state/file-list.js', /async setFileList\(paths\) \{/, 'set-list'],
+    ['web/static/js/pages/search/state/file-list.js', /removeFile\(index\) \{/, 'remove'],
+    ['web/static/js/pages/search/state/search-flow.js', /async fallbackSearch\(query, savedRequestId\) \{/, 'fallback'],
+  ].map(([file, anchor, name]) => ({ file, kind: 'forbidden-string', pattern: /\bmanual\b\s*[:=]\s*(?:true|1)\b/,
+    scope: { anchor, braceBalanced: true }, stripLineComments: true,
+    note: `[lint-guard:215b-T3-${name}] 自動或備援查詢帶標記會讓 JavDB 帳號被帶登入查詢，可能被站方停用` })),
+  { file: 'web/static/js/pages/search/state/batch.js', kind: 'forbidden-string',
+    pattern: /\bmanual\b\s*[:=]\s*(?:true|1)\b/, stripLineComments: true,
+    note: '[lint-guard:215b-T3-batch] 批次查詢帶標記會讓 JavDB 帳號被批次帶登入查詢，可能被站方停用' },
   { file: 'web/templates/scanner.html', kind: 'structure-count', pattern: /(?<![\w:-])@click="copyRowList\((?:missingAllDrilldownItems|jellyfinDrilldownItems|attemptedDrilldownItems|probeFailedDrilldownItems)\)"/g, count: 4,
     note: '[lint-guard:205a-T4-copy-rows] 四列複製接線' },
   { file: 'web/templates/scanner.html', kind: 'required-string', pattern: /(?<![\w:-])@copy-fail-dump\.window="\$event\.preventDefault\(\); openCopyFailModal\(\$event\.detail\.text\)"/,
@@ -8853,12 +8881,12 @@ const RULES = [
   },
   {
     file: 'web/static/js/shared/state-rescrape.js', kind: 'required-string',
-    pattern: ["'/api/enrich-single'", 'refresh_full', /overwrite_existing:\s*true/],
+    pattern: ["'/api/enrich-single?manual=1'", 'refresh_full', /overwrite_existing:\s*true/],
     note: '[lint-guard 162c-test_commit_contract] 使用者在重刮彈窗按確認 → 若沒帶 mode=refresh_full＋overwrite_existing=true，重刮看似成功但舊資料沒被覆蓋 — 遷自 test_contract_api_routes.py',
   },
   {
     file: 'web/static/js/shared/state-rescrape.js', kind: 'required-string',
-    pattern: "'/api/rescrape/preview'",
+    pattern: "'/api/rescrape/preview?manual=1'",
     note: '[lint-guard 162c-test_preview_contract] 使用者在重刮彈窗點來源 pill → 若預覽路徑與後端 /api/rescrape/preview 對不上，永遠看不到預覽 — 遷自 test_contract_api_routes.py',
   },
   {

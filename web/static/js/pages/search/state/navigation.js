@@ -81,7 +81,7 @@ export function searchStateNavigation() {
         // 往左且已在第一個 → 切換到上一個檔案
         if (delta < 0 && newIndex < 0) {
             if (this.currentFileIndex > 0) {
-                this.switchToFile(this.currentFileIndex - 1, 'last');
+                this.switchToFile(this.currentFileIndex - 1, 'last', false, false, { manual: true });
             }
             return;
         }
@@ -100,7 +100,7 @@ export function searchStateNavigation() {
                 return;
             }
             if (this.currentFileIndex < this.fileList.length - 1) {
-                this.switchToFile(this.currentFileIndex + 1, 'first');
+                this.switchToFile(this.currentFileIndex + 1, 'first', false, false, { manual: true });
                 return;
             }
             return;
@@ -197,7 +197,7 @@ export function searchStateNavigation() {
         const loadMoreSignal = this._getAbortSignal('loadMore');
 
         try {
-            const url = buildSearchUrl({ query: this.currentQuery, maker, offset: newOffset, limit: maker ? undefined : this.PAGE_SIZE, cursor: this.currentCursor });
+            const url = buildSearchUrl({ query: this.currentQuery, maker, offset: newOffset, limit: maker ? undefined : this.PAGE_SIZE, cursor: this.currentCursor, manual: true });
             const response = await fetch(url, { signal: loadMoreSignal });
             const data = await response.json();
 

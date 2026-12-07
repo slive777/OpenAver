@@ -1019,7 +1019,7 @@ export function stateLightbox() {
             this._enriching = true;
             try {
                 const mode = (!video.has_cover || video.borrowed_from) ? 'refresh_full' : 'fill_missing';
-                const resp = await fetch('/api/enrich-single', {
+                const resp = await fetch('/api/enrich-single?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -1050,7 +1050,7 @@ export function stateLightbox() {
             if (!video || !video.path || !video.number) return;
             this._fetchSamplesLoading = true;
             try {
-                const res = await fetch('/api/scraper/fetch-samples', {
+                const res = await fetch('/api/scraper/fetch-samples?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ file_path: video.path, number: video.number })

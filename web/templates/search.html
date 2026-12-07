@@ -1258,7 +1258,7 @@
                 <!-- 檔案列表 -->
                 <div x-show="listMode === 'file'" class="file-list" id="fileList">
                     <template x-for="(file, i) in fileList" :key="file.path">
-                        <div @click="switchToFile(i, 'first')"
+                        <div @click="switchToFile(i, 'first', false, false, { manual: true })"
                              :class="i === currentFileIndex ? 'file-item active' : 'file-item'">
                             <!-- 移除按鈕 -->
                             <button class="btn btn-link btn-sm p-0 btn-remove-file text-muted"

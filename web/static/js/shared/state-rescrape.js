@@ -430,7 +430,7 @@ export function rescrapeState() {
             this.rescrapeLoadingSource = sourceId;
             const gen = this._rescrapeOpenGen;   // 168e-T11：await 之後窗已換 → 丟棄（FE-TIMING-08）
             try {
-                const resp = await fetch('/api/rescrape/preview', {
+                const resp = await fetch('/api/rescrape/preview?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -703,7 +703,7 @@ export function rescrapeState() {
                 if (!this._rescrapeVideo || !this._rescrapeVideo.path) return;
                 const video = this._rescrapeVideo;   // await 前捕捉：窗換了仍刷新「那一片」
                 const commitSource = (this._rescrapeCommitSource === 'auto') ? null : this._rescrapeCommitSource;
-                const resp = await fetch('/api/enrich-single', {
+                const resp = await fetch('/api/enrich-single?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

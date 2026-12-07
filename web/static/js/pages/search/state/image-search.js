@@ -288,7 +288,7 @@ export function searchStateImageSearch() {
             } else {
                 const sig = this._getAbortSignal('imgSearchLookup');
                 try {
-                    const r = await fetch('/api/search?q=' + encodeURIComponent(c.number) + '&mode=auto&limit=1', { signal: sig });
+                    const r = await fetch('/api/search?q=' + encodeURIComponent(c.number) + '&mode=auto&limit=1&manual=1', { signal: sig });
                     if (!alive()) return;
                     const body = r.ok ? await r.json() : null;
                     if (!alive()) return;

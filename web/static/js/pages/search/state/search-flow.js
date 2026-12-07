@@ -216,7 +216,7 @@ export function searchStateSearchFlow() {
         // 檔案列表由 x-show 自動隱藏（listMode=null, fileList=[]）
 
         // 6. 建立 SSE 連線並追蹤
-        this.activeEventSource = this._trackConnection(new EventSource(buildSearchUrl({ stream: true, query, maker })));
+        this.activeEventSource = this._trackConnection(new EventSource(buildSearchUrl({ stream: true, query, maker, manual: true })));
         const eventSource = this.activeEventSource;
 
         eventSource.onmessage = (event) => {

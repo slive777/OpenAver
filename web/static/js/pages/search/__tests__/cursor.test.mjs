@@ -127,7 +127,7 @@ test('cursor-load-more-sends-cursor: 關鍵字結果按載入更多 ⇒ URL 逐�
         primeKeyword(page, { currentCursor: 'tok-1' });
         const p = page.loadMore();
         await tick();
-        assert.equal(fetchFake.calls[0].url, `${KW_URL}&cursor=tok-1`);
+        assert.equal(fetchFake.calls[0].url, `${KW_URL}&cursor=tok-1&manual=1`);
         fetchFake.pending.shift().resolve(body(20, { cursor: 'tok-2' }));
         await p;
     });
@@ -146,7 +146,7 @@ test('cursor-load-more-writes-back: 連按兩次 ⇒ 第二次送出的是第一
         await p1;
         const p2 = page.loadMore();
         await tick();
-        assert.equal(fetchFake.calls[1].url, `${KW_URL.replace('offset=20', 'offset=40')}&cursor=tok-2`);
+        assert.equal(fetchFake.calls[1].url, `${KW_URL.replace('offset=20', 'offset=40')}&cursor=tok-2&manual=1`);
         assert.ok(!fetchFake.calls[1].url.includes('tok-1'));
         fetchFake.pending.shift().resolve(body(20, { cursor: 'tok-3' }));
         await p2;
@@ -222,7 +222,7 @@ test('cursor-restore-roundtrip: 存→還原（真 saveState／restoreState）�
         const p = after.loadMore();
         await tick();
         assert.equal(fetchFake.calls.length, 1);
-        assert.equal(fetchFake.calls[0].url, `${KW_URL}&cursor=tok-9`);
+        assert.equal(fetchFake.calls[0].url, `${KW_URL}&cursor=tok-9&manual=1`);
         fetchFake.pending.shift().resolve(body(1, { hasMore: false }));
         await p;
     }, persist());
