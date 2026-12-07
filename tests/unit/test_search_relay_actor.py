@@ -1,8 +1,8 @@
-"""175d-T4：relay 梯子第一頁——名稱組、多代號歸併、懶換名（CD-175d-2／-3／-6／-7）。
+"""175d-T4：relay 梯子第一頁——名稱組、多代號歸併（CD-175d-2／-3／-6／-7）。
 
 全部用測試檔內的合成 provider（回我們自己的 EntityRef／WorkItem／卡 dict），不 import 真爬蟲、不連網（BE-TEST-43）。
 別名表一律在測試內 patch 使用端 `core.search_providers.actor_names.load_alias_groups`（BE-TEST-01）；
-「不准呼叫」量呼叫記錄（BE-TEST-46）；每個「換名 0 次」的案都有一個「該有的條件下會被呼叫」的對照（BE-TEST-23）。
+「不准呼叫」量呼叫記錄（BE-TEST-46）。
 stub 的 enrich 依「收到的 ref」算 belongs（ref.id == item.ref），所以 relay 傳錯 ref 會讓守衛案紅。
 """
 
@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from core.scrapers.errors import SourceBlocked, SourceUnreachable
+from core.scrapers.errors import SourceUnreachable
 from core.search_providers import registry, relay
 from core.search_providers.types import Enriched, EntityRef, Kind, Page, Window, WorkItem
 
@@ -100,22 +100,6 @@ class Multi(P):
         return self._lookup(kind, name)
 
 
-class Swapper(P):
-    """JavDB 型：單代號 resolve ＋ alt_names（可設候選或例外）。"""
-
-    def __init__(self, *a, alt=(), alt_raises=None, **kw):
-        super().__init__(*a, **kw)
-        self.alt = list(alt)
-        self.alt_raises = alt_raises
-        self.alt_calls = []
-
-    def alt_names(self, kind, q):
-        self.alt_calls.append((kind, q))
-        if self.alt_raises is not None:
-            raise self.alt_raises
-        return list(self.alt)
-
-
 class SyncExecutor:
     def __init__(self, max_workers=None, **_):
         pass
@@ -190,9 +174,9 @@ def search(q, w=W, **kw):
     return relay.search_by_intent("actress", q, w, **kw)
 
 
-def ladder(provider, q, *, others=(), w=W, cb=None, status=None):
-    """直接跑一次梯子（chain＝provider＋others），回 _LadderHit | None。"""
-    names = relay._ActorNames(q, [provider, *others])
+def ladder(provider, q, *, w=W, cb=None, status=None):
+    """直接跑一次梯子（單一 provider），回 _LadderHit | None。"""
+    names = relay._ActorNames(q)
     return relay._entity_ladder(provider, names, w, cb, status)
 
 
@@ -252,75 +236,6 @@ def test_resolve_raising_on_second_name_gives_empty_not_half_list(chain, aliases
 
 
 # ---------------------------------------------------------------- 多 ref 視窗與守衛
-
-
-# ---------------------------------------------------------------- B：懶換名（CD-6）
-def swap_chain(chain, jb_table, alt, **jb_kw):
-    jb = Multi("javbus", jb_table, jb_kw.pop("lists", {"r1": [wi("J-1", "2026-01-01", "r1")]}), **jb_kw)
-    jd = Swapper("javdb", {}, {}, alt=alt, caps=ACTOR_CAPS)
-    chain([jb, jd])
-    return jb, jd
-
-
-def test_chinese_input_misses_then_swaps_once_and_first_provider_answers(chain):
-    jb, jd = swap_chain(chain, {"三上悠亜": [R1]}, ["三上悠亜", "鬼头桃菜"])
-    assert numbers(search("三上悠亞")) == ["J-1"]
-    assert jb.resolve_calls == [(Kind.ACTOR, "三上悠亞"), (Kind.ACTOR, "三上悠亜")]  # 原字落空 → 換名後命中
-    assert jd.alt_calls == [(Kind.ACTOR, "三上悠亞")]
-    assert jd.resolve_calls == [] and jd.list_calls == [] and jd.run_calls == []  # 後面家 0 次
-
-
-def test_latin_input_swaps_before_asking_original(chain):
-    jb, jd = swap_chain(chain, {"三上悠亜": [R1], "Yua Mikami": [R3]}, ["三上悠亜", "鬼头桃菜"])
-    assert numbers(search("Yua Mikami")) == ["J-1"]
-    assert jb.resolve_calls == [(Kind.ACTOR, "三上悠亜")]  # 第一次 resolve 就是換名後的日文正名
-    assert jd.alt_calls == [(Kind.ACTOR, "Yua Mikami")]
-
-
-def test_latin_input_without_candidates_falls_back_to_original(chain):
-    jb, jd = swap_chain(chain, {"Yua Mikami": [R1]}, [])
-    assert numbers(search("Yua Mikami")) == ["J-1"]
-    assert jd.alt_calls == [(Kind.ACTOR, "Yua Mikami")]
-    assert jb.resolve_calls == [(Kind.ACTOR, "Yua Mikami")]
-
-
-def test_disabled_javdb_means_no_swap(chain):
-    jb = Multi("javbus", {}, {}, kw_cards=[card("K-1")])
-    jd = Swapper("javdb", {}, {}, alt=["三上悠亜"], caps=ACTOR_CAPS)
-    chain([jb, jd], enabled=["javbus"])
-    assert search("Yua Mikami") == [card("K-1")]
-    assert jd.alt_calls == [] and jb.resolve_calls == [(Kind.ACTOR, "Yua Mikami")]
-
-
-@pytest.mark.parametrize("q", ["あかね", ],
-                         ids=["hira", ])
-def test_all_kana_input_never_swaps(chain, q):
-    jb, jd = swap_chain(chain, {}, ["別名"])
-    jb.kw_cards = [card("K-1")]
-    assert search(q) == [card("K-1")]
-    assert jd.alt_calls == []
-    assert jb.resolve_calls == [(Kind.ACTOR, q)]
-
-
-# ---------------------------------------------------------------- 換名失敗政策（BE-TEST-33）
-@pytest.mark.parametrize(
-    "exc",
-    [SourceBlocked("b")],
-    ids=lambda e: type(e).__name__,
-)
-def test_alt_names_failure_falls_back_to_original_name(chain, caplog, exc):
-    jb = Multi("javbus", {"Yua Mikami": [R1]}, {"r1": [wi("J-1", "2026-01-01", "r1")]})
-    jd = Swapper("javdb", {}, {}, alt_raises=exc, caps=ACTOR_CAPS)
-    chain([jb, jd])
-    with caplog.at_level("WARNING"):
-        out = search("Yua Mikami")
-    assert len(jd.alt_calls) == 1  # (a)
-    assert jb.resolve_calls == [(Kind.ACTOR, "Yua Mikami")]  # (b)
-    assert numbers(out) == ["J-1"]  # (c) 原字命中那家回答、例外沒有外洩
-    msgs = [r.getMessage() for r in caplog.records]
-    assert len([m for m in msgs if "actor name swap failed" in m]) == 1
-    assert [m for m in msgs if "entity ladder failed" in m] == []  # 換名失敗不是梯子失敗，也不污染那條 log
-    assert jd.resolve_calls == [] and jd.run_calls == []
 
 
 # ---------------------------------------------------------------- 別名表的讀取

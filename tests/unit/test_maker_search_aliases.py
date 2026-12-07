@@ -7,7 +7,7 @@ import core.maker_mapping as mm
 import core.maker_names as mn
 from core.maker_names import known_makers, maker_spellings
 from core.query_intent import classify_query
-from core.search_providers.javdb import _maker_names
+from core.search_providers.names import maker_names as _maker_names
 
 # 裁可清單（逐字）
 EXPECTED_ALIASES = {
@@ -37,7 +37,7 @@ def test_alias_queries_classify_as_maker(known, q):
 @pytest.mark.parametrize("q,must_contain", [
     ("カリビアンコム", "Caribbeancom"),
 ])
-def test_javdb_candidate_set_contains_site_name(q, must_contain):
+def test_maker_names_candidate_set_contains_site_name(q, must_contain):
     names = _maker_names(q)
     assert must_contain in names, names
     assert len(names) <= 4

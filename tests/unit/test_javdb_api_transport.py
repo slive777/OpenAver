@@ -202,59 +202,6 @@ class TestNoProvenance:
 # ============================================================
 
 
-# ============================================================
-# 175b-T2｜api_search_typed / api_list_tags
-# ============================================================
-
-
-class TestTypedSearchAndListTags:
-    def test_search_typed_sends_type_param(self, monkeypatch):
-        from core.scrapers.javdb_api import api_search_typed
-
-        payload = _ok_envelope({"actors": [{"id": "Av2e"}]})
-        mock_get = _patch_get(monkeypatch, return_value=_make_resp(200, payload))
-
-        assert api_search_typed("actor", "三上悠亞") == [{"id": "Av2e"}]
-        params = mock_get.call_args.kwargs["params"]
-        assert params["type"] == "actor"
-        assert params["q"] == "三上悠亞"
-        assert params["page"] == "1"
-        assert mock_get.call_count == 1
-
-
-    def test_list_tags_filter_by_goes_in_params(self, monkeypatch):
-        from core.scrapers.javdb_api import api_list_tags
-
-        payload = _ok_envelope({"movies": [{"id": "M1"}], "current_page": 2})
-        mock_get = _patch_get(monkeypatch, return_value=_make_resp(200, payload))
-
-        assert api_list_tags("0:a:Av2e", 2) == [{"id": "M1"}]
-        call = mock_get.call_args
-        assert call.kwargs["params"]["filter_by"] == "0:a:Av2e"
-        assert call.kwargs["params"]["page"] == "2"
-        assert call.kwargs["params"]["limit"] == "50"
-        assert "0:a:Av2e" not in call.args[0]  # 不拼進路徑
-        assert call.args[0].endswith("/api/v1/movies/tags")
-
-
-# ============================================================
-# 175b-T4a｜api_search_page（無 type 的分頁關鍵字搜尋）
-# ============================================================
-
-class TestSearchPage:
-    def test_sends_page_and_limit_without_type(self, monkeypatch):
-        from core.scrapers.javdb_api import api_search_page
-
-        mock_get = _patch_get(monkeypatch, return_value=_make_resp(200, _ok_envelope({"movies": [{"id": "M1"}]})))
-        assert api_search_page("人妻", 3, limit=20) == [{"id": "M1"}]
-        params = mock_get.call_args.kwargs["params"]
-        assert params["q"] == "人妻" and params["page"] == "3" and params["limit"] == "20"
-        assert "type" not in params
-        assert mock_get.call_args.args[0].endswith("/api/v2/search")
-
-
-
-
 def test_authorization_header_only_when_logged_in(monkeypatch, javdb_logged_in):
     from core.scrapers import javdb_api, javdb_auth
     from core.scrapers.errors import SourceUnreachable

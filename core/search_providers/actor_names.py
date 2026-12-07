@@ -1,12 +1,10 @@
-"""女優名稱組純函式（175d-T1）：別名展開、換名候選過濾、羅馬字判斷、唯讀載入別名組。
+"""女優名稱組純函式：別名展開、唯讀載入別名組。
 
 頂層只依賴 stdlib＋core.name_match＋core.logger（BE-PY-08：不得在頂層碰 core.database／core.scraper）。
 每次呼叫都重讀別名，不做行程快取。
 """
 
 from __future__ import annotations
-
-import unicodedata
 
 from core.logger import get_logger
 from core.name_match import fold
@@ -41,30 +39,6 @@ def expand_actor_names(q: str, groups: list[tuple[str, list[str]]]) -> list[str]
         if any(fold(n) == key for n in names):
             return _dedup_cap(names)
     return [q]
-
-
-def needs_swap_first(q: str) -> bool:
-    """q 是否為羅馬字（只含拉丁字母／數字／空白，且至少一個 ASCII 字母；先 NFKC）。"""
-    t = unicodedata.normalize("NFKC", q if isinstance(q, str) else "")
-    if not any(ch.isascii() and ch.isalpha() for ch in t):
-        return False
-    return all(ch.isascii() and (ch.isalnum() or ch.isspace()) for ch in t)
-
-
-def swap_candidates(names_from_javdb, tried, limit: int = 3) -> list[str]:
-    """換名候選過濾：丟掉與 tried 任一名 fold 相同者、候選間 fold 去重保序、最多 limit 個。"""
-    skip = {fold(t) for t in tried if isinstance(t, str)}
-    skip.discard("")
-    out: list[str] = []
-    for n in names_from_javdb:
-        if not isinstance(n, str):
-            continue
-        k = fold(n)
-        if not k or k in skip:
-            continue
-        skip.add(k)
-        out.append(n)
-    return out[:limit]
 
 
 def load_alias_groups() -> list[tuple[str, list[str]]]:

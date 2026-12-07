@@ -1,10 +1,10 @@
 """Provider 註冊表（顯式表，非掃描）。
 
-175a-T7 註冊 javbus／dmm；175b-T4b 註冊 javdb。值是無參數工廠，惰性建構（import 時不 new session、
+註冊 javbus／dmm。值是無參數工廠，惰性建構（import 時不 new session、
 也不 import 任何 provider 模組；BE-PY-08：頂層不得 import core.scraper／core.database）。
 
 - new_provider：每次搜尋新建（不快取）——使用者改了代理／語言後下一次搜尋就生效。
-- providers_for：順序∩註冊∩設定頁開關（三家一視同仁）∩能力。順序與開關在呼叫當下經 core.scraper 讀
+- providers_for：順序∩註冊∩設定頁開關（兩家一視同仁）∩能力。順序與開關在呼叫當下經 core.scraper 讀
   （既有測試 patch 的就是 core.scraper.get_all_source_ids_ordered／is_source_enabled）。
 """
 
@@ -26,16 +26,9 @@ def _make_dmm() -> Provider:
     return DMMProvider()
 
 
-def _make_javdb() -> Provider:
-    from core.search_providers.javdb import JavDBProvider
-
-    return JavDBProvider()
-
-
 _REGISTRY: dict[str, Callable[[], Provider]] = {
     "javbus": _make_javbus,
     "dmm": _make_dmm,
-    "javdb": _make_javdb,
 }
 
 
@@ -51,7 +44,7 @@ def new_provider(provider_id: str) -> Provider:
 def providers_for(kinds: Iterable[Kind], *, discovery_only: bool = False) -> list[Provider]:
     """回傳本次搜尋要依序詢問的新 provider 實例。
 
-    鏈＝設定頁順序 ∩ 已註冊 ∩ is_source_enabled（三家都看設定頁開關）∩ 宣告了 kinds 任一能力
+    鏈＝設定頁順序 ∩ 已註冊 ∩ is_source_enabled（兩家都看設定頁開關）∩ 宣告了 kinds 任一能力
     （discovery_only 再 ∩ supports_discovery）。
     """
     import core.scraper as scraper

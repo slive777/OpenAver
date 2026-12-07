@@ -11220,7 +11220,6 @@ const RULES = [
   { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('javdbLogin'", note: '[lint-guard:210b-T5-register] 註冊登入元件。' },
   { file: 'core/scrapers/javdb_api.py', kind: 'structure-count', pattern: /requests\.(get|post)\(/g, count: 2, id: '210b-T1-api-count', note: '[lint-guard 210b-T1-api-count] S1 GET 與 S3 POST： 新增繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
   { file: 'core/scrapers/javdb.py', kind: 'structure-count', pattern: /curl_requests\.get\(/g, count: 1, id: '210b-T1-html-count', note: '[lint-guard 210b-T1-html-count] 新增繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
-  { file: 'core/search_providers/javdb.py', kind: 'forbidden-string', pattern: /requests\.(get|post|request)\(|\.Session\(/, id: '210b-T1-provider-no-request', note: '[lint-guard 210b-T1-provider-no-request] 繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
 ];
 
 // ---- helpers ----

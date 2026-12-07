@@ -35,20 +35,6 @@ _USER_AGENT = "Dart/3.4 (dart:io)"
 
 _SEARCH_PATH = "/api/v2/search"
 _DETAIL_PATH = "/api/v4/movies/{movie_id}"
-_TAGS_PATH = "/api/v1/movies/tags"
-
-# 站方列表頁大小上限與可翻頁數上限（probe-175a (c)：page=100 回空頁）
-PAGE_SIZE = 50
-MAX_PAGE = 99
-
-_TYPED_KEYS = {
-    "actor": "actors",
-    "series": "series",
-    "director": "directors",
-    "maker": "makers",
-    "code": "codes",
-}
-
 _TIMEOUT = 20
 
 _PUBLIC_PARAMS = {
@@ -252,40 +238,6 @@ def api_login(username: str, password: str, proxies: Optional[dict] = None) -> L
 def api_search(keyword: str, proxies: Optional[dict] = None) -> list[dict]:
     """回搜尋結果清單；查無回 []（不是錯誤，不 raise）。"""
     data = api_get(_SEARCH_PATH, {"q": keyword, "page": "1"}, **({"proxies": proxies} if proxies else {}))
-    movies = data.get("movies")
-    return movies if isinstance(movies, list) else []
-
-
-def api_search_page(
-    q: str, page: int, limit: int = PAGE_SIZE, proxies: Optional[dict] = None
-) -> list[dict]:
-    """無 type 的分頁關鍵字搜尋；page>MAX_PAGE 不發請求回 []；傳輸例外原樣往外丟。"""
-    if page > MAX_PAGE:
-        return []
-    limit = max(1, min(limit, PAGE_SIZE))
-    data = api_get(_SEARCH_PATH, {"q": q, "page": str(page), "limit": str(limit)}, proxies)
-    movies = data.get("movies")
-    return movies if isinstance(movies, list) else []
-
-
-def api_search_typed(search_type: str, q: str, proxies: Optional[dict] = None) -> list[dict]:
-    """依實體類型搜尋候選（只取第 1 頁）；查無回 []，傳輸例外原樣往外丟（BE-PY-03）。"""
-    key = _TYPED_KEYS.get(search_type)
-    if key is None:
-        raise ValueError(f"unsupported search_type: {search_type!r}")
-    data = api_get(_SEARCH_PATH, {"q": q, "page": "1", "type": search_type}, proxies)
-    rows = data.get(key)
-    return rows if isinstance(rows, list) else []
-
-
-def api_list_tags(
-    filter_by: str, page: int, limit: int = PAGE_SIZE, proxies: Optional[dict] = None
-) -> list[dict]:
-    """依 filter_by（如 ``0:a:Av2e``）取一頁作品；page>MAX_PAGE 不發請求回 []；空頁＝結束。"""
-    if page > MAX_PAGE:
-        return []
-    limit = max(1, min(limit, PAGE_SIZE))
-    data = api_get(_TAGS_PATH, {"filter_by": filter_by, "page": str(page), "limit": str(limit)}, proxies)
     movies = data.get("movies")
     return movies if isinstance(movies, list) else []
 

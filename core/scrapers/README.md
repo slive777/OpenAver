@@ -14,7 +14,7 @@
 | `dmm` | DMM | ✅ | ✅ | ❌ | ⚠️ 依地區 | ❌ | ❌ | GraphQL API；部分地區需日本 IP（VPN/proxy）；數位 PPV 新片優先；封面高畫質；模糊搜尋（175c 起）：女優／系列／導演／label／片商以 DMM ID 精準列出（含未發行），**不宣告前綴／部分番號**（token 子字串會混入重製版，CD-175c-10）；模糊搜尋結果卡番號取列表階段批次查到的官方番號（`makerContentId`），精準搜尋仍走 `_parse_number` |
 | `javbus` | JavBus | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | 直打 detail URL；封面無浮水印但**僅右半裁切**；~~搜尋端點 `/search/` 已 404~~ → **2026-08-29 實測回 200、30 筆**（variant 探查於 spec-85 移除是產品決定，與端點死活無關，見 §2 與陷阱表）；模糊搜尋（175c 起）：女優／系列／導演／label 先把名稱解析成站方代號再列完整清單（`/ja/<代號>`），片商沿用 173 樣本投票；所有清單請求每次帶 `existmag=all`（含無磁鏈片）；無碼前綴（如 `HEYZO`）一般搜尋 404 時改問 `/uncensored/search/`；查詢字含空白改 `+`，403／429／503 一律 `SourceBlocked`（不當查無） |
 | `jav321` | Jav321 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | keyword 搜尋恆回空，故不註冊為 search provider |
-| `javdb` | JavDB | ✅ | ✅ | ✅ | ❌ | ⚠️ | 網頁有／API 無 | 模糊搜尋由 `core/search_providers/javdb.py` 負責（`search_by_keyword` 恆回 `[]`）；**網頁路徑封面有 `javdb.com` 浮水印；資料介面路徑無浮水印**（見 §5）|
+| `javdb` | JavDB | ✅ | ✅ | ✅ | ❌ | ⚠️ | 網頁有／API 無 | `search_by_keyword` 恆回 `[]`；**網頁路徑封面有 `javdb.com` 浮水印；資料介面路徑無浮水印**（見 §5）|
 | `javlibrary` | JavLibrary | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | **manual_only**：不進 SOURCE_ORDER fan-out；exact-only（CD-70b）；需 CfTransport（桌面版限定）；封面 hotlink DMM CDN（`pl.jpg`，同 dmm 無浮水印）；手動版本切換：**eager 全抓、新片優先、三手動入口（lightbox/search/switch-source）多版本皆出切換器**（spec-86 done，含 T7 switch-source follow-on） |
 
 ### 1.2 無碼來源（UNCENSORED_SOURCES）
@@ -84,20 +84,19 @@ core/scrapers/utils.py
 | 模式 | 觸發條件 | 實際呼叫 | 引擎選擇原則 |
 |------|----------|---------|-------------|
 | **exact** | `is_number_format(query)` — 完整番號（SONE-205） | `search_jav_single_source(query, sid)` × enabled sources | 依 `get_enabled_source_ids()` 優先序串接直打，命中即回（early-return），不等其他來源 |
-| **partial** | `is_partial_number(query)` — 縮略番號（MIDV-01） | `search_partial()` → `relay.search_by_intent`，鏈上有此能力的來源（JavBus／JavDB，依設定頁順序，關閉即略過） | 能力約束：只有部分來源能做番號前綴枚舉；非技術債，不動 |
-| **prefix** | `is_prefix_only(query)` — 純前綴（MIDV） | `search_prefix()` → `relay.search_by_intent`，鏈上有此能力的來源（JavBus／JavDB，依設定頁順序，關閉即略過） | 同上；JavBus 端的 `type=1` 其實是「映画」頁籤、不是前綴搜尋（與不帶 type 逐筆相同，無害，見 `findings-javbus.md` §4）；fallback 依序試 actress → keyword。三家（JavBus／DMM／JavDB）全關回 `[]`（查無）；keyword 退路只在 jav321 自己的開關為開時才進 |
-| **actress/keyword** | 其餘 | `search_actress()` → `relay.search_by_intent`（註冊表） | Active-Row 順序選引擎，三家（JavBus／DMM／JavDB）都跟設定頁開關走（見 §3.2）；女優→系列→導演→label 先由來源把名稱解析成實體再列完整清單（各家認得哪些見 §3.2），解析不到才當標題關鍵字 |
+| **partial** | `is_partial_number(query)` — 縮略番號（MIDV-01） | `search_partial()` → `relay.search_by_intent`，鏈上有此能力的來源（JavBus，依設定頁開關） | 能力約束：只有部分來源能做番號前綴枚舉；非技術債，不動 |
+| **prefix** | `is_prefix_only(query)` — 純前綴（MIDV） | `search_prefix()` → `relay.search_by_intent`，鏈上有此能力的來源（JavBus，依設定頁開關） | 同上；JavBus 端的 `type=1` 其實是「映画」頁籤、不是前綴搜尋（與不帶 type 逐筆相同，無害，見 `findings-javbus.md` §4）；fallback 依序試 actress → keyword。兩家（JavBus／DMM）全關回 `[]`（查無）；keyword 退路只在 jav321 自己的開關為開時才進 |
+| **actress/keyword** | 其餘 | `search_actress()` → `relay.search_by_intent`（註冊表） | Active-Row 順序選引擎，兩家（JavBus／DMM）都跟設定頁開關走（見 §3.2）；女優→系列→導演→label 先由來源把名稱解析成實體再列完整清單（各家認得哪些見 §3.2），解析不到才當標題關鍵字 |
 
 ### 3.2 模糊鏈跟設定頁開關走（175b 起）
 
-search_providers 註冊表（`javbus`、`dmm`、`javdb`）是**能力白名單**，是否參與由設定頁開關決定：
+search_providers 註冊表（`javbus`、`dmm`）是**能力白名單**，是否參與由設定頁開關決定：
 
-- 順序取 `get_all_source_ids_ordered()`，啟用與否由 `providers_for` 過濾；三家都跟設定頁開關走，關閉即略過、全關＝查無。
+- 順序取 `get_all_source_ids_ordered()`，啟用與否由 `providers_for` 過濾；兩家都跟設定頁開關走，關閉即略過、全關＝查無。
 - 排除 jav321 與 metatube（無模糊能力）。
-- **各家宣告的能力不同，沒宣告的安靜跳過**（175c 起）：JavBus＝女優／系列／導演／label／片商／前綴／部分番號／關鍵字；DMM＝女優／系列／導演／label／片商／關鍵字（不宣告前綴／部分番號，由鏈上下一家回答，CD-175c-10）；JavDB＝女優／系列／導演／片商／前綴／部分番號／關鍵字（無 label）。以各 provider 的 `capabilities` 為準。
+- **各家宣告的能力不同，沒宣告的安靜跳過**（175c 起）：JavBus＝女優／系列／導演／label／片商／前綴／部分番號／關鍵字；DMM＝女優／系列／導演／label／片商／關鍵字（不宣告前綴／部分番號，由鏈上下一家回答，CD-175c-10）。以各 provider 的 `capabilities` 為準。
 - **實體守衛**：女優／系列／導演／label 的清單，接力先取前 3 部卡過 `belongs`（JavBus 以詳情頁連結代號 `Video.entity_ids` 比對、DMM 以列表階段事實比對），不屬於該實體就換下一家，不顯示。
 - **本機別名展開與多代號歸併**（175d 起）：女優名先查本機別名資料（唯讀、搜尋當下不連網抓別名），組內每個名字各自解析成該來源的代號；JavBus 同名有碼／無碼各取第一筆也都列。多個代號的清單以各自日期歸併成新到舊、同一頁內去重；跨頁不去重，只靠各代號的位置（跨頁偶有重複為已接受）。DMM 清單片沒有發行日，多代號時退化成依序串接（配信日不等於發行日，不補）。
-- **懶換日文正名只靠 JavDB**：繁中／簡中／羅馬字女優名在 JavBus 或 DMM 排第一、JavDB 開著時，才呼叫 JavDB 的 `alt_names` 把名字換成日文，答案仍由排第一那家給；已是假名的輸入不呼叫；JavDB 關著時與 175c 相同。換成日文後仍查無，才輪到 JavDB 自己回答。
 - **續頁 token 取代伺服器端記憶**：第一頁回答時，後端把「誰回答、第一頁用了哪些代號、各自讀到哪」編成不透明 `cursor` 隨回應送出，前端存在該頁搜尋狀態、載入更多時原樣帶回；後端只問 token 指定的那家、不重算第一頁。token 與呼叫 mode 不符或損毀視為無效（顯示沒有更多，不退回從頭問起）。取代 0.17.14 起的 `_MAKER_ANSWERERS` 行程內記憶，relay 模組層不再持有可變狀態。
 - **失敗必須長得像失敗**：403／429／503 → `SourceBlocked`、看不懂的回應 → `SourceUnreachable`，兩者都換下一家；只有 404／空結果才是「查無」（CD-175c-9）。
 
@@ -223,6 +222,6 @@ post-spec-85（T1c 解耦後）：standalone 函式，不再實例化 `JavBusScr
 | DMM 開關與代理範圍 | DMM 能不能被用只看設定頁來源膠囊（`config.sources[]` 的 `enabled`），與 Proxy 欄是否填寫無關；Proxy 欄填了之後哪些連線走代理由 `core/proxy_policy.py` 依「僅 DMM／所有來源」決定 |
 | ~~JavBus 搜尋端點已死~~ | ⛔ **2026-08-29 實測推翻**：`/search/{keyword}` 回的是 **HTTP 200、30 筆**，不是 404（`get_ids_from_search('a')` 當場驗過，`_build_search_url` 本來就在組這個網址）。舊敘述「**不可**再實作任何依賴 `/search/` 的功能」曾讓一位 reviewer 判定某個 task 的樣本來源已死並下 BLOCK。**exact 走 detail URL、partial/prefix 走 `get_ids_from_search`** 這半仍然正確，是分工不是能力限制。⚠️ 這是 live-only 事實，要據此做決定前**自己再驗一次**（見 `gotchas-backend.md` `BE-VERIFY-03`）|
 | javlibrary manual_only | `get_enabled_source_ids()` 自動排除 manual_only 來源，javlibrary 不進 cascade head；只能由進階搜尋顯式指定 |
-| 模糊搜尋跟開關走 | 模糊路徑（女優／關鍵字／前綴／部分番號）三家（JavBus／DMM／JavDB）都看設定頁來源膠囊，關閉即略過、三家全關＝查無（175b 起；舊的「JavBus always-on」已廢）；explicit 指定來源不受膠囊限制 |
+| 模糊搜尋跟開關走 | 模糊路徑（女優／關鍵字／前綴／部分番號）兩家（JavBus／DMM）都看設定頁來源膠囊，關閉即略過、兩家全關＝查無（175b 起；舊的「JavBus always-on」已廢）；explicit 指定來源不受膠囊限制 |
 | ~~FC2 無發行日~~ | ⛔ **0.13.12 起作廢**：該不變式屬於舊的 javten 鏡像實作（0.13.13 起為 `fc2_javten.py`／來源 `fc-javten`，仍硬定 `date=""`——站方結構性沒有這個欄位）。現行 `fc2` 走官方站 `fc2_official.py`，**會回傳發行日**（spec-118 AC-1.2 就是要它）。看到 FC2 有日期**不是 bug**，看到它恆空才是 |
 | 路徑處理 | `file:///` URI 轉換一律用 `core/path_utils.py`，禁止手動 strip/建構 |

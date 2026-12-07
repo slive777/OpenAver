@@ -487,7 +487,7 @@ class JavDBScraper(BaseScraper):
 
     def search_by_keyword(self, keyword: str, limit: int = 20) -> list[Video]:
         """
-        不使用：JavDB 的模糊搜尋由 `core/search_providers/javdb.py` 負責。
+        JavDB 的模糊搜尋已拔除，只剩番號查詢。
 
         `BaseScraper` 的抽象方法，保留簽章、恆回空列表、不發任何請求。
         """

@@ -3,7 +3,7 @@
 設定頁任關一家，前綴／部分番號／女優／系列／導演／label／片商／關鍵字八種查詢鏈上仍有人回答。
 stub 的能力屬性在測試當下才從真 provider 類別讀（不抄成字面），所以任何一家少宣告一個能力都會紅。
 
-三家各自「屬於／不屬於」的守衛合約原本在這裡用假傳輸驗；站方回應不在單元測試裡造假，改靠活站金絲雀
+各家「屬於／不屬於」的守衛合約原本在這裡用假傳輸驗；站方回應不在單元測試裡造假，改靠活站金絲雀
 （tests/smoke/test_javbus_search_canary.py、tests/smoke/test_dmm_search_canary.py）。
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from core.search_providers.types import EntityRef, Enriched, Kind, MakerSearchRe
 NAME = "Alice"
 WINDOW = Window(0, 20)
 # 矩陣的順序偏好；registry 之後新增的 id 接在後面
-_ORDER_PREF = ("javbus", "dmm", "javdb")
+_ORDER_PREF = ("javbus", "dmm")
 
 
 # ================================================================ 隔離
@@ -126,14 +126,15 @@ QUERIES = {
     "maker": (None, "maker", _maker_query),
 }
 MATRIX = [pytest.param(off, query, id=f"off-{off}-{query}")
-          for off in ["javbus"] for query in QUERIES]
+          for off in ["javbus"] for query in QUERIES
+          if not (off == "javbus" and query in ("code", "partial"))]  # spec §2 F 拔除後 DMM 不支援這兩類
 
 
 @pytest.mark.parametrize("off,query", MATRIX)
 def test_any_single_provider_off_still_answers_every_query_kind(monkeypatch, off, query):
     """〔使用者關掉任一家（連不上或不想用）→ 任一種查詢若鏈上沒人宣告：前綴／部分番號／片商＝查無且沒有提示，
     女優／系列／導演／label＝掉到標題關鍵字、拿到的不是該實體的片單；DMM 不宣告前綴／部分番號（CD-175c-10），
-    所以 JavBus＋JavDB 兩家必須各自仍在〕經真 registry ＋ 真 relay；實體四格另須經實體路徑回答。"""
+    所以關掉 JavBus 時前綴與部分番號不在此矩陣〕經真 registry ＋ 真 relay；實體四格另須經實體路徑回答。"""
     target, path, ask = QUERIES[query]
     ids = sorted(registry.registered_ids())
     reals = {pid: type(registry.new_provider(pid)) for pid in ids}  # 換 stub 之前先取真類別
