@@ -107,6 +107,8 @@ const RULES = [
     'web/static/js/shared/state-rescrape.js',
   ].map((file) => ({ file, kind: 'required-string', pattern: 'manual=1',
     note: '[lint-guard:215b-T3-required] 手動操作沒帶標記，使用者按了也用不到登入來源' })),
+  { file: 'web/static/js/pages/settings/state-source-probe.js', kind: 'required-string', pattern: 'manual=1',
+    note: '[lint-guard:215b-T5-required] 測試連線沒帶標記，使用者按了也用不到登入來源（移除標記 RED；還原 GREEN）' },
   { file: 'web/static/js/pages/search/state/navigation.js', kind: 'required-string', pattern: 'manual: true', count: 3,
     note: '[lint-guard:215b-T3-navigation] 手動導覽沒帶標記，使用者按了也用不到登入來源' },
   { file: 'web/templates/search.html', kind: 'required-string', pattern: 'manual: true',

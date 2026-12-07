@@ -76,3 +76,35 @@ def test_probe_endpoint_does_not_leak_proxy_credentials(client, monkeypatch):
                        json={'proxy_url': secret, 'source_ids': ['dmm']})
     assert resp.json()['results']['dmm']['reason'] == 'proxy'
     assert 'pass' not in json.dumps(resp.json())
+
+
+@pytest.mark.parametrize('state,manual,available', [
+    ('none', False, True), ('none', True, True), ('disabled', False, True),
+    ('disabled', True, True), ('ok', False, True), ('ok', True, True),
+    ('ok', True, False),
+])
+def test_probe_javdb_channel_by_login_state(client, monkeypatch, javdb_logged_in, state, manual, available):
+    from unittest.mock import Mock
+    from urllib.parse import urlparse
+    from core.scrapers import javdb, javdb_api, javdb_auth
+    token, _ = javdb_logged_in
+    if state == 'none':
+        javdb_auth.clear_login()
+    elif state == 'disabled':
+        javdb_auth.mark_disabled(token)
+    monkeypatch.setattr(javdb, 'CURL_CFFI_AVAILABLE', available)
+    web = Mock(side_effect=lambda *a, **kw: _resp())
+    app = Mock(side_effect=lambda *a, **kw: _resp())
+    monkeypatch.setattr(javdb.JavDBScraper, '_curl_get', web)
+    monkeypatch.setattr(javdb_api.requests, 'get', app)
+    url = '/api/sources/probe' + ('?manual=1' if manual else '')
+    response = client.post(url, json={'source_ids': ['javdb']})
+    assert response.status_code == 200
+    if state == 'ok' and manual:
+        assert app.call_count == 2 and web.call_count == 0
+        assert {urlparse(c.args[0]).hostname for c in app.call_args_list} == {'javdb.com', 'jdforrepam.com'}
+        assert all(c.kwargs['headers'].get('authorization') == 'Bearer ' + token for c in app.call_args_list)
+    else:
+        assert app.call_count == 0 and web.call_count == 1
+    params = client.get('/openapi.json').json()['paths']['/api/sources/probe']['post'].get('parameters', [])
+    assert all(p['name'] != 'manual' for p in params)

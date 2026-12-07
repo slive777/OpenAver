@@ -54,7 +54,10 @@ def fake_classes(monkeypatch):
     plans, seen = {}, {}
 
     def _cls(sid):
-        return type('Fake_' + sid, (FakeScraper,), {'source_id': sid, 'plans': plans, 'seen': seen})
+        attrs = {'source_id': sid, 'plans': plans, 'seen': seen}
+        if sid == 'javdb':
+            attrs['probe_plan'] = lambda self, timeout, allow_login=False: FakeScraper.probe_plan(self, timeout)
+        return type('Fake_' + sid, (FakeScraper,), attrs)
 
     monkeypatch.setattr('core.source_probe.scraper_class_for', _cls)
     return plans, seen
@@ -277,3 +280,34 @@ def test_run_probes_response_never_contains_exception_text(fake_classes):
     assert rows['dmm']['reason'] == 'proxy'
     assert 'pass' not in blob and 'Cannot connect' not in blob and '127.0.0.1' not in blob
     assert rows['dmm']['reason'] in sp.REASON_CODES
+
+
+def test_web_probe_shares_connection_with_get_html(monkeypatch, caplog):
+    from core.scrapers import javdb
+    calls = []
+    def get(url, **kwargs):
+        calls.append(kwargs)
+        return make_resp()
+    monkeypatch.setattr(javdb.curl_requests, 'get', get)
+    monkeypatch.setattr(javdb, '_resolve_proxies', lambda url: {'https': PROXY})
+    monkeypatch.setattr(javdb, '_cainfo_override_bytes', lambda: b'ca')
+    scraper = javdb.JavDBScraper()
+    with caplog.at_level('INFO'):
+        scraper._get_html('https://javdb.com/search?q=secret')
+        scraper.probe_plan((5, 8), allow_login=False).targets[0].send()
+    for key in ('impersonate', 'proxies', 'curl_options'):
+        assert calls[0][key] == calls[1][key]
+    logs = [r.message for r in caplog.records if 'javdb web request path=' in r.message]
+    assert len(logs) == 2 and all('?' not in line for line in logs)
+
+
+def test_curl_cffi_exceptions_classified_like_requests():
+    from curl_cffi.requests import exceptions as ce
+    for cls, reason in [(ce.Timeout, 'timeout'), (ce.SSLError, 'tls'),
+                        (ce.DNSError, 'dns'), (ce.ProxyError, 'proxy'),
+                        (ce.ConnectionError, 'network')]:
+        assert classify_exception(cls('x')) == reason
+    def send():
+        raise ce.Timeout('x')
+    outcome = sp.probe_target(ProbeTarget('example', send))
+    assert (outcome.state, outcome.reason) == ('unreachable', 'timeout')
