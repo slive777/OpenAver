@@ -53,8 +53,12 @@ export function searchStateFileList() {
                 this.pageState = 'loading';
                 this.initProgress(file.number);
                 this._setTimer('manualFileSearch', () => {
-                    if (this.fileList[this.currentFileIndex] === file && !file.searched) {
-                        this.searchForFile(file, position, showFullLoading, manual);
+                    if (this.fileList[this.currentFileIndex] === file) {
+                        if (file.searched) {
+                            this.switchToFile(this.currentFileIndex, position, false, true);
+                        } else {
+                            this.searchForFile(file, position, showFullLoading, manual);
+                        }
                     }
                 }, 400);
                 return;
