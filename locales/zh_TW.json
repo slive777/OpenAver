@@ -2275,7 +2275,7 @@
       "h6_format": "番號格式範例",
       "censored_dmm": "<strong>DMM</strong>：用<strong>設定頁</strong>的來源膠囊開關（Proxy 欄位不是開關）；部分地區被拒絕連線時，才需要考慮日本 IP 代理",
       "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：直接可用",
-      "censored_javdb": "<strong>JavDB</strong>：不登入也能用（網頁版，封面中央會有 javdb 浮水印）；在設定頁登入後，只有你在畫面上對一部片操作時（搜尋一個番號、燈箱的補完、⚙ 進階重刮、⋯ 補劇照）才用登入，封面沒有浮水印、是完整畫面。批次搜尋、一鍵補完、定時整理和 AI 助理一律不用登入（照樣查得到，封面有浮水印），因為 javdb 會停用查詢太頻繁的帳號。javdb 拒絕這個登入時會停止使用、設定頁的小點變紅，到設定頁重新登入就恢復（被暫停的帳號要等隔天）。建議用另外註冊的帳號",
+      "censored_javdb": "<strong>JavDB</strong>：不登入也能用（網頁版，封面中央會有 javdb 浮水印）；在設定頁登入後，只有你在畫面上對一部片操作時（搜尋一個番號、燈箱的補完、⚙ 進階重刮、⋯ 補劇照）才用登入，封面沒有浮水印、是完整畫面。批次搜尋、一鍵補完、定時整理和 AI 助理一律不用登入（多半查得到，封面有浮水印；javdb 偶爾要求登入時會查不到），因為 javdb 會停用查詢太頻繁的帳號。javdb 拒絕這個登入時會停止使用、設定頁的小點變紅，到設定頁重新登入就恢復（被暫停的帳號要等隔天）。建議用另外註冊的帳號",
       "uncensored_d2pass": "<strong>D2Pass</strong>：涵蓋 1Pondo / Caribbeancom / 10musume 三站",
       "uncensored_heyzo": "<strong>HEYZO</strong>：獨立來源",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 專用，直接查 FC2 官方站；番號需完整的 <code>FC2-PPV-1234567</code> 格式",
