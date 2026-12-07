@@ -621,9 +621,10 @@ export function rescrapeState() {
         },
 
         _rescrapeDropFrame() {
+            const hadFrame = !!this.rescrapeFrame;
             if (this.rescrapeFrame?.imageUrl && typeof URL !== 'undefined') URL.revokeObjectURL(this.rescrapeFrame.imageUrl);
             this.rescrapeFrame = null;
-            this.rescrapePreserveTitle = true;
+            if (hadFrame) this.rescrapePreserveTitle = true;
         },
 
         /**

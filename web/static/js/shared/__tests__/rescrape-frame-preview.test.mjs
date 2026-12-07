@@ -16,6 +16,15 @@ test('rescrapeCancelPreview routes by frame origin', () => {
         const s = state(); s.rescrapeStep = 'preview'; s.rescrapeFrame = origin ? { origin } : null;
         s.rescrapeCancelPreview(); assert.equal(s.rescrapeOpen, origin !== 'magnifier'); assert.equal(s.rescrapeStep, 'pick');
     }
+    for (const method of ['rescrapeBackToPick', 'rescrapeCancelPreview']) {
+        const manual = state(); manual.rescrapeFrame = null; manual.rescrapePreserveTitle = false;
+        manual[method](); assert.equal(manual.rescrapePreserveTitle, false);
+        const frame = state(); frame.rescrapeFrame = { origin: 'modal' }; frame.rescrapePreserveTitle = false;
+        frame[method](); assert.equal(frame.rescrapePreserveTitle, true);
+    }
+    const input = state(); input.rescrapeFrame = null; input.rescrapePreserveTitle = false;
+    input.onRescrapeNumberInput(); clearTimeout(input.rescrapeCustomDebounce);
+    assert.equal(input.rescrapePreserveTitle, false);
 });
 test('rescrape preview writes the number and file it showed', async () => {
     const s = state(); s.rescrapePreview = null; s.rescrapeStep = 'pick';
