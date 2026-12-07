@@ -83,6 +83,7 @@ export function rescrapeState() {
         rescrapeOpen: false,
         rescrapeStep: 'pick',              // 'pick' | 'preview'
         rescrapeEntryPoint: 'lightbox',    // 'lightbox' | 'search' | 'switch-source'
+        rescrapeFrame: null,
         rescrapeNumber: '',
         rescrapeOriginalFilename: '',
         // 74a US2：init 即從 SSR bootstrap 灌入（rescrapeState() 在 mergeState 時呼叫，
@@ -825,6 +826,7 @@ export function rescrapeState() {
          */
         closeRescrape() {
             this._rescrapeOpenGen++;
+            if (typeof this.frameSearchOnClose === 'function') this.frameSearchOnClose();
             // 70-T6: 清 CF poll handle（關窗不 POST abandon，語意不同）
             if (this._cfPollHandle !== null) {
                 clearInterval(this._cfPollHandle);

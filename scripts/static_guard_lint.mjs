@@ -10926,8 +10926,8 @@ const RULES = [
     note: '[193-T12-avscan-origin-single-source] web 內另有程式碼自己寫死站台網址 → 使用者的截圖可能繞過送圖把關（間隔、大小、代理範圍）直接傳到第三方，使用者不知道',
   },
   {
-    file: { dir: 'web/static/js', ext: ['.js'], recursive: true, exclude: ['pages/search/state/image-search.js'] }, kind: 'forbidden-string', pattern: '/api/image-search', id: '193-T12-image-search-endpoint-single-caller',
-    note: '[193-T12-image-search-endpoint-single-caller] 別處另寫送圖呼叫 → 使用者沒按任何入口就可能送出圖片，或繞過 imgSearchStart 的撤銷／URL 回收／不落地規則',
+    file: { dir: 'web/static/js', ext: ['.js'], recursive: true, exclude: ['pages/search/state/image-search.js', 'shared/state-frame-search.js'] }, kind: 'forbidden-string', pattern: '/api/image-search', id: '193-T12-image-search-endpoint-single-caller',
+    note: '[193-T12-image-search-endpoint-single-caller] 合法呼叫點為搜尋頁以畫面查番號及瀏覽頁放大鏡／重新刮削的截圖搜尋；別處另寫送圖呼叫 → 使用者沒按任何入口就可能送出圖片，或繞過撤銷／URL 回收／不落地規則',
   },
   {
     file: { dir: 'web/templates', ext: ['.html'], recursive: true }, kind: 'forbidden-string', pattern: '/api/image-search', id: '193-T12-image-search-endpoint-single-caller',

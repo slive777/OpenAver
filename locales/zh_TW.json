@@ -1463,6 +1463,15 @@
     "fetch_failed": "載入失敗"
   },
   "showcase": {
+    "frame_search": {
+      "searching": "番號查不到，改用截圖找…",
+      "unsupported": "這個格式截不到畫面，可以自己截圖到搜尋頁用畫面查番號",
+      "unreadable": "讀不到影片檔",
+      "enrich_hint": "補齊封面與資料。找不到這個番號時，會截一張影片畫面傳到 avscan.cc 試著找出番號。",
+      "icon_label": "自動截圖搜尋",
+      "icon_hint": "會把影片中間一張畫面傳到 avscan.cc 查番號",
+      "unsure": "截圖比對不太確定，請對一下封面"
+    },
     "adv_edit": {
       "path": {
         "label": "影片",
