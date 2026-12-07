@@ -2,19 +2,19 @@ from unittest.mock import Mock
 import pytest
 from core import secret_store
 from core.scrapers import javdb_api, javdb_auth
-from core.scrapers.errors import JavdbLoginFailed, SourceBlocked, SourceUnreachable
+from core.scrapers.errors import JavdbAccountBanned, JavdbLoginFailed, SourceBlocked, SourceUnreachable
 TOKEN = "fake.jwt.token"
 PASSWORD = "fake-password"
 URL = "/api/settings/javdb"
-@pytest.mark.parametrize("case", ["success", "credentials", "network", "blocked", "vault",
+@pytest.mark.parametrize("case", ["success", "credentials", "banned", "network", "blocked", "vault",
                                   "blank", "long", "missing", "nonjson", "invalid_token"])
 def test_login_failures_collapse(client, isolate_secret_store, monkeypatch, caplog, case):
     calls = []
     def login(username, password, proxies):
         calls.append((username, password, proxies))
-        if case in ("credentials", "network", "blocked"):
+        if case in ("credentials", "banned", "network", "blocked"):
             raise {"credentials": JavdbLoginFailed, "network": SourceUnreachable,
-                   "blocked": SourceBlocked}[case](PASSWORD + TOKEN)
+                   "blocked": SourceBlocked, "banned": JavdbAccountBanned}[case](PASSWORD + TOKEN)
         return javdb_api.LoginResult("invalid" if case == "invalid_token" else TOKEN, "other")
     monkeypatch.setattr(javdb_api, "api_login", login)
     if case == "vault":
@@ -27,8 +27,8 @@ def test_login_failures_collapse(client, isolate_secret_store, monkeypatch, capl
                 else client.post(URL + "/login", json=body))
     assert response.status_code == 200
     assert response.json() == ({"success": True, "logged_in": True, "username": "user", "state": "ok"}
-                               if case == "success" else {"success": False, "error": "login_failed"})
-    assert (len(calls) == 1) == (case in {"success", "credentials", "network", "blocked", "vault", "invalid_token"})
+                               if case == "success" else {"success": False, "error": "login_banned" if case == "banned" else "login_failed"})
+    assert (len(calls) == 1) == (case in {"success", "credentials", "banned", "network", "blocked", "vault", "invalid_token"})
     if calls:
         assert calls[0][:2] == ("user", PASSWORD)
     assert TOKEN not in response.text and PASSWORD not in response.text

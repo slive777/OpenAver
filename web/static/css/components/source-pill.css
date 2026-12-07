@@ -413,9 +413,9 @@
 }
 
 .source-pill-jdblogin[data-state="ok"],
-.source-pill-jdblogin[data-state="rejected"] {
+.source-pill-jdblogin[data-state="disabled"] {
     font-size: 0.45rem;
 }
 
 .source-pill-jdblogin[data-state="ok"] { opacity: 0.6; }
-.source-pill-jdblogin[data-state="rejected"] { color: var(--color-warning); }
+.source-pill-jdblogin[data-state="disabled"] { color: var(--color-error); }

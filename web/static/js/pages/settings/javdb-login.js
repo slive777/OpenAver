@@ -1,4 +1,4 @@
-import { describeLoginState, pickDialogMode, afterSubmit } from './javdb-login-logic.js';
+import { describeLoginState, pickDialogMode, afterSubmit, loginErrorKind } from './javdb-login-logic.js';
 
 async function jlRequest(path, body) {
     try {
@@ -17,14 +17,14 @@ export function javdbLogin() {
         jlStatus: null,
         jlUsername: '',
         jlPassword: '',
-        jlFailed: false,
+        jlError: '',
         jlBusy: false,
         async init() { await this.jlRefresh(); },
         async jlRefresh() {
             const status = await jlRequest('status');
             if (status === null) { console.warn('[javdb-login] status request failed'); return; }
             this.jlStatus = status;
-            this.jlUsername = status.username || '';
+            if (!this.jlOpen) this.jlUsername = status.username || '';
         },
         jlDescription() { return describeLoginState(this.jlStatus); },
         jlLabel() { return window.t(this.jlDescription().labelKey); },
@@ -32,20 +32,20 @@ export function javdbLogin() {
         async jlToggle() {
             if (this.jlOpen) { this.jlClose(); return; }
             this.jlOpen = true;
-            this.jlFailed = false;
+            this.jlError = '';
             await this.jlRefresh();
         },
         jlClose() { this.jlOpen = false; this.jlPassword = ''; },
         async jlSubmit() {
             if (this.jlBusy) return;
             this.jlBusy = true;
-            this.jlFailed = false;
+            this.jlError = '';
             const request = jlRequest('login', { username: this.jlUsername, password: this.jlPassword });
             this.jlPassword = afterSubmit({}).password;
             try {
                 const result = await request;
                 if (result?.success) this.jlStatus = result;
-                else this.jlFailed = true;
+                else this.jlError = loginErrorKind(result);
             } finally { this.jlBusy = false; }
         },
         async jlLogout() {
@@ -53,7 +53,7 @@ export function javdbLogin() {
             this.jlBusy = true;
             try {
                 const result = await jlRequest('logout', {});
-                if (result?.success) { this.jlStatus = result; this.jlUsername = ''; this.jlPassword = ''; this.jlFailed = false; }
+                if (result?.success) { this.jlStatus = result; this.jlUsername = ''; this.jlPassword = ''; this.jlError = ''; }
             } finally { this.jlBusy = false; }
         },
     };
