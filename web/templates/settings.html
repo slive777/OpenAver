@@ -953,7 +953,7 @@
                         <!-- NFO 標題格式（154b-T4）：膠囊編輯器 + 必備 {num}/{title} + 兩行預覽。 -->
                         <div class="settings-form-row">
                             <label class="row-label">{{ t('settings.scraper.nfo_title_format_label') }}</label>
-                            <div class="flex-1 flex flex-col gap-1 naming-block" x-data="{ open: false }">
+                            <div class="flex-1 flex flex-col gap-3 naming-block settings-preview-hero" x-data="{ open: false }">
                                 <div class="filename-format-row">
                                     <div class="chip-editor-host flex-1" id="nfoTitleFormat" x-init="mountNfoTitleFormatEditor($el)" x-effect="hydrateNfoTitleFormatEditor()"></div>
                                     <div class="variable-dropdown">
@@ -997,6 +997,7 @@
                             </div>
                         </div>
 
+                        <p class="settings-hint mb-2">{{ t('settings.scraper.naming_default_hint') }}</p>
                         <div class="settings-form-row">
                             <label class="row-label">{{ t('settings.scraper.max_title_length_label') }}</label>
                             <div class="input-group-inline">
@@ -1035,13 +1036,10 @@
                             </div>
                         </div>
 
-                        <p class="settings-hint">{{ t('settings.scraper.naming_default_hint') }}</p>
-
                         <!-- suffix keywords -->
                         <div class="settings-form-row">
                             <label class="row-label">
                                 {{ t('settings.scraper.suffix_keywords_label') }}
-                                <small class="settings-hint">{{ t('settings.scraper.suffix_keywords_hint') }}</small>
                             </label>
                             <div class="flex-1 flex flex-col gap-1">
                                 <div class="suffix-tags-container">
@@ -1061,6 +1059,7 @@
                                             @click="addSuffix()" :disabled="!newSuffixInput.trim()">+</button>
                                     </div>
                                 </div>
+                                <small class="settings-hint">{{ t('settings.scraper.suffix_keywords_hint') }}</small>
                             </div>
                         </div>
 
@@ -1101,7 +1100,6 @@
                                         <option value="ascending">{{ t('settings.gallery.order_asc') }}</option>
                                     </select>
                                 </div>
-                                <small class="settings-note-inline">{{ t('settings.gallery.also_showcase_note') }}</small>
                             </div>
                         </div>
 
@@ -1118,7 +1116,6 @@
                                     <option value="120">120</option>
                                     <option value="0">{{ t('settings.gallery.all') }}</option>
                                 </select>
-                                <small class="settings-note-inline">{{ t('settings.gallery.also_showcase_note') }}</small>
                             </div>
                         </div>
 
@@ -1207,7 +1204,9 @@
                                             </button>
                                         </template>
                                     </div>
-                                    <small class="settings-note-inline">{{ t('settings.gallery.cover_badges_legend') }} {{ t('settings.gallery.cover_badges_legend_ltx') }}</small>
+                                    <small class="settings-note-inline block">{{ t('settings.gallery.cover_badges_legend') }}</small>
+                                    <small class="settings-note-inline block">{{ t('settings.gallery.cover_badges_legend_leak') }}</small>
+                                    <small class="settings-note-inline block">{{ t('settings.gallery.cover_badges_legend_ltx') }}</small>
                                 </div>
                             </div>
                         </div>
@@ -1933,7 +1932,7 @@
                             <input type="text" class="input input-bordered input-sm" id="viewerPlayer"
                                 x-model="form.viewerPlayer" :disabled="localMachineState === 'unavailable'" placeholder="{{ t('settings.system.player_placeholder') }}">
                             {% if shell_mode == 'client' %}<small class="settings-hint local-machine-unavailable" x-show="localMachineState === 'unavailable'" x-cloak x-text="window.t('settings.system.this_computer_unavailable')"></small>{% endif %}
-                            <small class="settings-hint">{{ t('settings.system.player_hint_prefix') }} C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe</small>
+                            <small class="settings-hint">{{ t('settings.system.player_hint_prefix') }}{% if is_mac_desktop %}/Applications/IINA.app/Contents/MacOS/IINA{% else %}C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe{% endif %}</small>
                         </div>
                     </div>
                     {% if shell_mode == 'client' %}</div>{% endif %}
