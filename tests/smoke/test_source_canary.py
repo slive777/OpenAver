@@ -279,6 +279,7 @@ def test_javdb_api_canary(monkeypatch, isolate_secret_store):
             " — host→codec 對應或解碼規則可能失效"
         )
 
+
 def test_javdb_bad_token_rejected_and_degrades(isolate_secret_store):
     from core.scrapers import javdb_auth
 
@@ -297,6 +298,19 @@ def test_javdb_bad_token_rejected_and_degrades(isolate_secret_store):
     assert video is not None
 
 
+def test_skip_format_check_finds_nonstandard_numbers(monkeypatch, isolate_secret_store):
+    """進階搜尋的非標準番號走 App 通道。"""
+    monkeypatch.setattr(JavDBScraper, "search_via_html", lambda self, n: None)
+    with javdb_creds.use_test_login():
+        scraper = JavDBScraper(skip_format_check=True)
+        try:
+            for number in ("MKD-S85", "XXX-AV-20433", "S2MBD-011"):
+                video = scraper.search(number)
+                assert video is not None, f"search({number!r}) 查無（旗標 True 應照原樣問到 javdb）"
+                assert video.number == number, (number, video.number)
+            assert scraper.search("ZZQ-X77") is None
+        except (SourceBlocked, SourceUnreachable):
+            pytest.skip("javdb-api: 站方拒絕或無法連線")
 
 
 # ========== dmm (4-way) ==========
