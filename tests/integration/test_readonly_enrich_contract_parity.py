@@ -46,7 +46,7 @@ ALL_ENRICHRESULT_FIELDS = {f.name for f in dataclasses.fields(EnrichResult)}
 #   extrafanart_written   本次實際寫出劇照數（int）
 COMPARED_FIELDS = {"success", "reason", "cover_written", "extrafanart_written"}
 
-# 豁免欄位（4，明列理由、刻意不比）：
+# 豁免欄位（5，明列理由、刻意不比）：
 EXEMPT_FIELDS = {
     # nfo_written：唯讀恆 True（write_nfo=false 已在 router 上游拒絕、holistic produce 一律寫 NFO，
     #   spec §2.3）；非唯讀反映 _write_nfo 實際結果。結構性刻意差異。
@@ -60,6 +60,8 @@ EXEMPT_FIELDS = {
     # error：失敗文案兩邊本就不同（唯讀「找不到可用的番號資料」vs 非唯讀「找不到 {number} 的資料」）
     #   ——只比 success/reason，不比 error 字面。
     "error",
+    # 唯讀路徑由 216b-T5 才帶值；T5 評估是否移到 COMPARED
+    "lookup",
 }
 
 # 註：spec §4 AC9 亦列「檔案路徑」豁免——EnrichResult dataclass 無任何 path 型欄位，故那是預防性

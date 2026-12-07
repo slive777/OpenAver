@@ -635,6 +635,14 @@ def _run_write_phase(fs_path, number, meta, write_nfo, write_cover, overwrite_ex
     return nfo_written, cover_written, failures
 
 
+def _enrich_not_found(repo, fs_path_for_db, number, result, trace):
+    repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())
+    result.error = f"找不到 {number} 的資料"
+    result.reason = "not_found"
+    result.lookup = trace.get('lookup')
+    return result
+
+
 def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes go via _db_upsert → repo.upsert and via repo.update_tags_if_changed — both already invalidate)
     file_path: str,
     number: str,
@@ -686,18 +694,16 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     path_uri = to_file_uri(fs_path_for_db)  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
     meta: dict = {}
     _stamp_pending = False
+    trace = {}
     source_used = ""
     fields_filled: List[str] = []
 
     if mode == "refresh_full":
         if scraper_data is None:
             scraper_data = search_jav(number,
-                                      source=source or 'auto', javbus_lang=javbus_lang, skip_format_check=skip_format_check, first_hit=True)
+                                      source=source or 'auto', javbus_lang=javbus_lang, skip_format_check=skip_format_check, first_hit=True, trace=trace)
         if not scraper_data:
-            repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
-            _empty.error = f"找不到 {number} 的資料"
-            _empty.reason = "not_found"
-            return _empty
+            return _enrich_not_found(repo, fs_path_for_db, number, _empty, trace)
         meta = _scraper_to_meta(scraper_data)
         source_used = scraper_data.get("source", "scraper") or "scraper"
         _preserve_nfo_only_fields(meta, scraper_data, fs_path)
@@ -744,7 +750,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
         if missing or _cover_also_missing:
             if scraper_data is None:
                 scraper_data = search_jav(number,
-                                          source=source or 'auto', javbus_lang=javbus_lang, first_hit=True)
+                                          source=source or 'auto', javbus_lang=javbus_lang, first_hit=True, trace=trace)
             if not scraper_data:
                 if _title_only_synthetic_missing:
                     # CD-145a-9：八欄本來就齊，只差我們自己清空的合成 title 缺項——
@@ -762,10 +768,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
                     _stamp_pending = True
                 else:
                     # missing 本來就有 title 以外的缺項：早退行為與今天完全一致
-                    repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
-                    _empty.error = f"找不到 {number} 的資料"
-                    _empty.reason = "not_found"
-                    return _empty
+                    return _enrich_not_found(repo, fs_path_for_db, number, _empty, trace)
             else:
                 # scraper_data 有值才會進來這支——None 進 _scraper_to_meta 會炸。
                 supplement = _scraper_to_meta(scraper_data)
@@ -848,14 +851,14 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     if _write_failures:
         return EnrichResult(success=False, nfo_written=nfo_written, cover_written=cover_written,
                             extrafanart_written=extrafanart_written, fields_filled=fields_filled,
-                            source_used=source_used, error=failure_message(_write_failures), reason="error")
+                            source_used=source_used, error=failure_message(_write_failures), reason="error", lookup=trace.get('lookup'))
     return enrich_success(
         nfo_written=nfo_written,
         cover_written=cover_written,
         extrafanart_written=extrafanart_written,
         fields_filled=fields_filled,
         source_used=source_used,
-        has_servable_cover=has_servable_cover,
+        has_servable_cover=has_servable_cover, lookup=trace.get('lookup'),
     )
 
 
