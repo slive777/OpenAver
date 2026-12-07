@@ -20,7 +20,7 @@ function component(events) {
 test('enrichVideo routes only lookup empty to frame search', async () => {
     const video = { path: '/a', number: 'ABC-123', has_cover: false };
     for (const result of [
-        { lookup: 'empty', success: false }, { lookup: 'empty', success: true },
+        { lookup: 'empty', success: false }, { lookup: 'empty' }, { lookup: 'empty', success: true },
         { lookup: 'unreachable', success: false }, { lookup: 'unreachable', success: true },
         { lookup: 'unknown', success: false, error: 'old error' }, { success: false },
         { lookup: null, success: true },
@@ -38,7 +38,11 @@ test('enrichVideo routes only lookup empty to frame search', async () => {
         const frames = events.filter((e) => e[0] === 'frame');
         assert.equal(frames.length, result.lookup === 'empty' ? 1 : 0);
         if (result.lookup === 'empty') {
-            assert.deepEqual(events.slice(1), [['toast', 'showcase.frame_search.searching', 'info'], ['frame', video, { origin: 'magnifier' }]]);
+            assert.deepEqual(events.slice(1), [
+                ...(result.success ? [['refresh', video]] : []),
+                ['toast', 'showcase.frame_search.searching', 'info'],
+                ['frame', video, { origin: 'magnifier' }],
+            ]);
         } else if (result.lookup === 'unreachable') {
             assert.deepEqual(events.slice(1), [['toast', 'showcase.frame_search.sources_unreachable', 'error']]);
         } else if (result.success) {

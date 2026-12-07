@@ -1038,6 +1038,7 @@ export function stateLightbox() {
                 });
                 const result = await resp.json();
                 if (result.lookup === 'empty') {
+                    if (result.success) await this.refreshVideoData(video);
                     this.showToast(window.t('showcase.frame_search.searching'), 'info');
                     await this.frameSearchRun(video, { origin: 'magnifier' });
                 } else if (result.lookup === 'unreachable') {
