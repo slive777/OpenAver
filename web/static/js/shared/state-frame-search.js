@@ -41,6 +41,7 @@ export function frameSearchState(deps = {}) {
                     }
                 }
                 if (result.kind === 'found' || result.kind === 'found_unsearchable') {
+                    if (origin === 'modal' && (this.rescrapeStep === 'preview' || this.rescrapeLoadingSource != null)) return result;
                     if (origin === 'magnifier') this.openRescrape(snapshot, 'lightbox');
                     const number = result.kind === 'found' ? result.number : result.code;
                     if (result.kind === 'found') {

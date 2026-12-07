@@ -31,7 +31,7 @@
           <input class="rescrape-num-input" type="text" x-model="rescrapeNumber" @input="onRescrapeNumberInput()">
           <template x-if="rescrapeEntryPoint === 'lightbox' && _rescrapeVideo?.path && typeof frameSearchRun === 'function'">
             <button type="button" class="rescrape-frame-btn" :title="t('showcase.frame_search.icon_hint')"
-                    :disabled="typeof frameSearchBusy !== 'undefined' && frameSearchBusy" @click="typeof frameSearchRun === 'function' && frameSearchRun(_rescrapeVideo, { origin: 'modal' })">
+                    :disabled="rescrapeLoadingSource !== null || (typeof frameSearchBusy !== 'undefined' && frameSearchBusy)" @click="typeof frameSearchRun === 'function' && frameSearchRun(_rescrapeVideo, { origin: 'modal' })">
               <span class="pill-spin" x-show="typeof frameSearchBusy !== 'undefined' && frameSearchBusy"></span>
               <i class="bi bi-image" x-show="typeof frameSearchBusy === 'undefined' || !frameSearchBusy" aria-hidden="true"></i>
               <span class="rescrape-frame-label">{{ t('showcase.frame_search.icon_label') }}</span>

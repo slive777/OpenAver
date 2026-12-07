@@ -32,3 +32,49 @@ test('rescrape preview writes the number and file it showed', async () => {
         clearTimeout(s.rescrapeCustomDebounce); clearTimeout(t.rescrapeCustomDebounce);
     } finally { globalThis.fetch = old; }
 });
+
+test('modal frame result cannot replace an in-flight or completed preview', async () => {
+    const { frameSearchState } = await import('../state-frame-search.js');
+    const { mergeState } = await import('../merge-state.js');
+    for (const previewFirst of [true, false]) {
+        let releasePreview, releaseImage, imageStarted;
+        const imagePending = new Promise(resolve => { imageStarted = resolve; });
+        const imageResponse = new Promise(resolve => { releaseImage = resolve; });
+        let previews = 0, written, toasts = 0;
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = async (url, opts) => {
+            if (url.includes('/preview')) {
+                previews++;
+                if (previews === 1) await new Promise(resolve => { releasePreview = resolve; });
+                return { json: async () => ({ success: true, number: 'ABC-123', title: 'A', url: 'https://example.test/a' }) };
+            }
+            written = JSON.parse(opts.body);
+            return { json: async () => ({ success: true }) };
+        };
+        const deps = {
+            capture: async () => ({ kind: 'ok', blob: new Blob(['frame']) }),
+            fetch: async () => { imageStarted(); await imageResponse; return { status: 200, json: async () => ({ candidates: [{ searchable: true, number: 'XYZ-999' }], clear_hit: true }) }; },
+            url: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
+        };
+        const s = mergeState(rescrapeState(), frameSearchState(deps), {
+            rescrapeOpen: true, rescrapeEntryPoint: 'lightbox', rescrapeNumber: 'ABC-123',
+            _rescrapeVideo: { path: '/media/A.mp4', number: 'ABC-123', title: 'old' },
+            showToast() { toasts++; }, refreshVideoData: async () => {},
+        });
+        try {
+            const preview = s.rescrapeWithSource('auto');
+            const frame = s.frameSearchRun(s._rescrapeVideo, { origin: 'modal' });
+            await imagePending;
+            if (previewFirst) { releasePreview(); await preview; assert.equal(s.rescrapeStep, 'preview'); }
+            releaseImage(); await frame;
+            if (!previewFirst) { assert.equal(s.rescrapeLoadingSource, 'auto'); releasePreview(); await preview; }
+            assert.equal(s.rescrapePreviewNumber, 'ABC-123');
+            assert.equal(previews, 1);
+            assert.equal(s.rescrapeNumber, 'ABC-123');
+            assert.equal(s.rescrapeFrame, null);
+            assert.equal(toasts, 0);
+            await s.rescrapeConfirm();
+            assert.equal(written.number, 'ABC-123');
+        } finally { globalThis.fetch = originalFetch; }
+    }
+});
