@@ -51,3 +51,26 @@ def test_lookup_unknown_on_unverifiable_path(chain, monkeypatch, number, uncenso
     trace = {}
     assert sc.search_jav(number, first_hit=True, trace=trace) is None
     assert trace['lookup'] == 'unknown'
+
+
+def test_write_failure_does_not_report_empty_lookup(chain, monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    import core.enricher as enricher
+    from tests.unit.test_enricher import _make_video
+
+    chain(['dmm'])
+    video_path = tmp_path / 'SONE-205.mp4'
+    video_path.write_bytes(b'video')
+    repo = MagicMock()
+    repo.get_by_numbers.return_value = {'SONE-205': [_make_video(title='[SONE-205]')]}
+    repo.get_by_path.return_value = None
+    monkeypatch.setattr(enricher, 'VideoRepository', lambda: repo)
+
+    def fail_write(**kwargs):
+        raise PermissionError('denied')
+
+    monkeypatch.setattr(enricher, '_write_nfo', fail_write)
+    result = enricher.enrich_single(str(video_path), 'SONE-205', mode='fill_missing', write_cover=False)
+    assert result.reason == 'error'
+    assert result.lookup is None

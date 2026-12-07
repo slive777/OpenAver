@@ -851,7 +851,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     if _write_failures:
         return EnrichResult(success=False, nfo_written=nfo_written, cover_written=cover_written,
                             extrafanart_written=extrafanart_written, fields_filled=fields_filled,
-                            source_used=source_used, error=failure_message(_write_failures), reason="error", lookup=trace.get('lookup'))
+                            source_used=source_used, error=failure_message(_write_failures), reason="error")
     return enrich_success(
         nfo_written=nfo_written,
         cover_written=cover_written,
