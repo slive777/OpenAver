@@ -94,6 +94,7 @@ function extractChineseTitle(filename, number, actors = []) {
     name = stripSubtitleMarkers(name);
 
     const tokens = [...name.matchAll(/[^\s\-_,，、&＆·・+\[\]【】()（）「」]+/g)];
+    const originalCount = tokens.length;
     const isActorRun = text => {
         const reachable = new Set([0]);
         for (let i = 0; i < text.length; i++) {
@@ -108,8 +109,10 @@ function extractChineseTitle(filename, number, actors = []) {
     while (tokens.length && isActorRun(tokens[0][0])) tokens.shift();
     while (tokens.length && isActorRun(tokens[tokens.length - 1][0])) tokens.pop();
     if (!tokens.length || tokens.every(token => /^[\u4e00-\u9fff]{2,5}$/.test(token[0]))) return null;
-    const last = tokens[tokens.length - 1];
-    name = name.slice(tokens[0].index, last.index + last[0].length);
+    if (tokens.length !== originalCount) {
+        const last = tokens[tokens.length - 1];
+        name = name.slice(tokens[0].index, last.index + last[0].length);
+    }
 
     if (actors && actors.length > 0) {
         for (const actor of actors) {

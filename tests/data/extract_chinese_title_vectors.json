@@ -309,6 +309,30 @@
     "葵つかさ"
    ],
    "expected": null
+  },
+  {
+   "filename": "SSIS-001 【在雨夜重逢的兩個人 後篇】.mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "【在雨夜重逢的兩個人 後篇】"
+  },
+  {
+   "filename": "SSIS-001 [在雨夜重逢的兩個人 完全版].mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "[在雨夜重逢的兩個人 完全版]"
+  },
+  {
+   "filename": "SSIS-001 (在雨夜重逢的兩個人 特別篇).mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "(在雨夜重逢的兩個人 特別篇)"
+  },
+  {
+   "filename": "SSIS-001 「在雨夜重逢的兩個人 前篇」.mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "「在雨夜重逢的兩個人 前篇」"
   }
  ]
 }

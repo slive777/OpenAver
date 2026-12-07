@@ -141,13 +141,14 @@ def _is_known_actor_run(text, actors):
 
 def _strip_title_actor_tokens(name, actors):
     tokens = list(_TITLE_TOKEN_RE.finditer(name))
+    original_count = len(tokens)
     while tokens and _is_known_actor_run(tokens[0].group(), actors):
         tokens.pop(0)
     while tokens and _is_known_actor_run(tokens[-1].group(), actors):
         tokens.pop()
     if not tokens or all(_SHORT_HAN_NAME_RE.fullmatch(token.group()) for token in tokens):
         return ''
-    return name[tokens[0].start():tokens[-1].end()]
+    return name[tokens[0].start():tokens[-1].end()] if len(tokens) != original_count else name
 
 
 def extract_chinese_title(filename: str, number: str, actors: List[str] = None) -> Optional[str]:
