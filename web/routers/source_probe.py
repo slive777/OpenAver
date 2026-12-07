@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from core.logger import get_logger
 from core.proxy_policy import ProxySettings
 from core.source_probe import run_probes
+from web.routers._manual_action import ManualParam
 
 logger = get_logger('source_probe')
 router = APIRouter(prefix="/api", tags=["source_probe"])
@@ -27,6 +28,6 @@ class SourceProbeRequest(BaseModel):
 
 
 @router.post("/sources/probe")
-def probe_sources(body: SourceProbeRequest):
+def probe_sources(body: SourceProbeRequest, manual: ManualParam = False):
     snap = ProxySettings(url=body.proxy_url, scope=body.proxy_scope)
-    return {"results": run_probes(snap, body.source_ids)}
+    return {"results": run_probes(snap, body.source_ids, allow_javdb_login=manual)}

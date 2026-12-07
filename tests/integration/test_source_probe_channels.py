@@ -20,13 +20,13 @@ from tests.integration._recording_proxy import (
 
 BUILTIN = ('dmm', 'javbus', 'jav321', 'javdb', 'd2pass', 'heyzo', 'fc2', 'avsox')
 QUERY_HOSTS = {
-    'api.video.dmm.co.jp', 'www.javbus.com', 'www.jav321.com', 'jdforrepam.com', 'javdb.com',
+    'api.video.dmm.co.jp', 'www.javbus.com', 'www.jav321.com', 'javdb.com',
     'www.1pondo.tv', 'www.caribbeancom.com', 'www.10musume.com', 'www.heyzo.com',
     'adult.contents.fc2.com', 'avsox.shop',
 }
 HOSTS_OF = {
     'dmm': {'api.video.dmm.co.jp'}, 'javbus': {'www.javbus.com'}, 'jav321': {'www.jav321.com'},
-    'javdb': {'jdforrepam.com', 'javdb.com'},
+    'javdb': {'javdb.com'},
     'd2pass': {'www.1pondo.tv', 'www.caribbeancom.com', 'www.10musume.com'},
     'heyzo': {'www.heyzo.com'}, 'fc2': {'adult.contents.fc2.com'},
     'avsox': {'avsox.shop'},
@@ -168,3 +168,10 @@ def test_verifier_probe_uses_search_route(client, rec, verifier_env):
     assert rec.sys_hosts_() == set() and rec.b_hosts_() == set()
 
 
+
+
+def test_javdb_logged_in_manual_hosts(client, rec, javdb_logged_in):
+    response = client.post('/api/sources/probe?manual=1', json={
+        'proxy_url': rec.a, 'proxy_scope': 'all', 'source_ids': ['javdb']})
+    assert response.status_code == 200
+    assert rec.a_hosts_() == {'javdb.com', 'jdforrepam.com'}

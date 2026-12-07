@@ -30,7 +30,7 @@ class CustomSourceRefused(RuntimeError):
 
 
 class JavdbLoginRejected(SourceUnreachable):
-    """javdb 站方拒絕了我們帶的登入憑證（token 失效）。
+    """javdb 站方拒絕登入憑證，帳號已停用。
     User-visible meaning: 「javdb 登入已失效」——使用者的下一步是重新登入；查片仍走網頁版。
     """
 
@@ -39,3 +39,7 @@ class JavdbLoginFailed(SourceUnreachable):
     """javdb 拒絕登入請求。
     User-visible meaning: 「登入失敗，請確認帳號密碼，或稍後再試」。
     """
+
+
+class JavdbAccountBanned(JavdbLoginFailed):
+    """javdb 拒絕登入，帳號遭停權。"""

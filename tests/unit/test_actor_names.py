@@ -1,6 +1,5 @@
 """175d-T1：名稱組純函式（actor_names）。期望值字面寫死，輸入全是我們自己的字串與 tmp sqlite。"""
 
-
 import pytest
 
 from core.search_providers.actor_names import (
@@ -31,10 +30,8 @@ def test_expand_miss_returns_query_itself(q, groups):
     assert expand_actor_names(q, groups) == [q]
 
 
-# ---------- needs_swap_first ----------
 
 
-# ---------- swap_candidates ----------
 
 
 # ---------- load_alias_groups ----------
@@ -61,7 +58,6 @@ def test_load_alias_groups_returns_groups_from_tmp_db(db_dir):
 
 
 # =====================================================================
-# 175d-T2：provider 可選方法（JavBus resolve_all／JavDB alt_names）
 # 輸入全是我們自己構造的 StarCard／Candidate／EntityRef；私有縫 _lookup 被 stub，不碰傳輸。
 # =====================================================================
 from core.scrapers.errors import SourceUnreachable  # noqa: E402
@@ -78,7 +74,6 @@ def test_pick_stars_rejects_substring_and_accepts_width_case():
     assert [c.id for c in _pick_stars(cards, "miru")] == ["star/m"]
 
 
-# ---------- actor_alt_names ----------
 
 
 # ---------- JavBus resolve_all ----------
@@ -107,7 +102,3 @@ def test_javbus_lookup_exception_is_not_cached(monkeypatch):
         p.resolve_all(Kind.ACTOR, "美咲愛")
     assert p.resolve_all(Kind.ACTOR, "美咲愛") == [_REF_C]
     assert len(calls) == 2
-
-
-# ---------- JavDB alt_names ----------
-

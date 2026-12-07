@@ -53,7 +53,7 @@ def test_sinks_hold_gate(monkeypatch, sink):
 
     if sink == 'signed_get':
         monkeypatch.setattr(javdb_api.requests, 'get', transport)
-        invoke = lambda: javdb_api._signed_get('https://example.com', '/x', {}, timeout=1)
+        invoke = lambda: javdb_api._signed_get('https://example.com', '/x', {}, timeout=1, token=None)
     elif sink == 'api_login':
         monkeypatch.setattr(javdb_api.requests, 'post', transport)
         def invoke():
@@ -70,3 +70,20 @@ def test_sinks_hold_gate(monkeypatch, sink):
     invoke()
     invoke()
     assert calls[1][0] - calls[0][1] >= 0.045
+
+
+def test_gate_recheck_blocks_queued_request(javdb_logged_in, monkeypatch):
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+    from core.scrapers import javdb_auth
+    token, _ = javdb_logged_in
+    @contextmanager
+    def slot():
+        javdb_auth.mark_disabled(token)
+        yield
+    get = MagicMock()
+    monkeypatch.setattr(javdb_gate, "slot", slot)
+    monkeypatch.setattr(javdb_api.requests, "get", get)
+    with pytest.raises(javdb_api.JavdbLoginRejected):
+        javdb_api._signed_get("https://example.com", "/x", {}, timeout=1, token=token)
+    assert get.call_count == 0

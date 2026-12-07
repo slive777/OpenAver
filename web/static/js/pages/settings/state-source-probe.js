@@ -81,7 +81,7 @@ export function stateSourceProbe() {
             this.srcProbeStatus = 'running';
             const ids = pickProbeIds(this.sources);
             try {
-                const res = await fetch('/api/sources/probe', {
+                const res = await fetch('/api/sources/probe?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -104,6 +104,8 @@ export function stateSourceProbe() {
                 this.srcProbeResults = {};
                 this.srcProbeStatus = 'idle';
                 this.showToast(window.t('settings.sources.probe_failed'), 'error');
+            } finally {
+                window.dispatchEvent?.(new CustomEvent('javdb-login-state-changed'));
             }
         },
     };

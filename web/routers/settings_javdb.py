@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from core.logger import get_logger
 from core.scrapers import JavDBScraper, javdb_api, javdb_auth
-from core.scrapers.errors import SourceUnreachable  # noqa: F401 — mutation anchor
+from core.scrapers.errors import JavdbAccountBanned, SourceUnreachable  # noqa: F401 — mutation anchor
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/api/settings/javdb", tags=["settings-javdb"])
@@ -35,6 +35,9 @@ async def login(request: Request):
         saved = await asyncio.to_thread(javdb_auth.save_login, username, result.token)
         del saved
         return {"success": True, "logged_in": True, "username": username, "state": "ok"}
+    except JavdbAccountBanned:
+        logger.error("javdb login banned")
+        return {"success": False, "error": "login_banned"}
     except Exception:  # login_failed 歸一
         logger.error("javdb login failed")
         return {"success": False, "error": "login_failed"}

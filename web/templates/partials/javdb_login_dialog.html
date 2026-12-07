@@ -8,7 +8,8 @@
                     <p>{{ t('settings.sources.javdb_login_risk') }}</p>
                 </div>
                 <p x-show="jlMode() !== 'login'" x-text="window.t('settings.sources.javdb_login_logged_in_as', { name: jlStatus && jlStatus.username })"></p>
-                <p x-show="jlMode() === 'rejected'">{{ t('settings.sources.javdb_login_rejected_note') }}</p>
+                <p x-show="jlMode() === 'logged_in'">{{ t('settings.sources.javdb_login_how_used') }}</p>
+                <p x-show="jlMode() === 'disabled'">{{ t('settings.sources.javdb_login_disabled_note') }}</p>
                 <div x-show="jlMode() !== 'logged_in'">
                     <label>{{ t('settings.sources.javdb_login_username') }}
                         <input class="input input-bordered input-sm" type="email" autocomplete="username" x-model="jlUsername" placeholder="{{ t('settings.sources.javdb_login_username_placeholder') }}">
@@ -16,13 +17,14 @@
                     <label>{{ t('settings.sources.javdb_login_password') }}
                         <input class="input input-bordered input-sm" type="password" autocomplete="current-password" x-model="jlPassword">
                     </label>
-                    <p x-show="jlFailed" x-cloak>{{ t('settings.sources.javdb_login_failed') }}</p>
+                    <p x-show="jlError === 'failed'" x-cloak>{{ t('settings.sources.javdb_login_failed') }}</p>
+                    <p x-show="jlError === 'banned'" x-cloak>{{ t('settings.sources.javdb_login_banned') }}</p>
                 </div>
             </div>
             <div class="modal-action fluent-modal-actions">
                 <button type="button" class="btn btn-ghost" @click="jlClose()">{{ t('common.action.cancel') }}</button>
                 <button type="button" class="btn btn-outline" x-show="jlMode() !== 'login'" :disabled="jlBusy" @click="jlLogout()">{{ t('settings.sources.javdb_login_logout') }}</button>
-                <button type="button" class="btn" x-show="jlMode() !== 'logged_in'" :disabled="jlBusy" @click="jlSubmit()" x-text="jlMode() === 'rejected' ? window.t('settings.sources.javdb_login_relogin') : window.t('settings.sources.javdb_login_submit')"></button>
+                <button type="button" class="btn" x-show="jlMode() !== 'logged_in'" :disabled="jlBusy" @click="jlSubmit()" x-text="jlMode() === 'disabled' ? window.t('settings.sources.javdb_login_relogin') : window.t('settings.sources.javdb_login_submit')"></button>
             </div>
         </div>
     </dialog>

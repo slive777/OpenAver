@@ -1,10 +1,12 @@
 """javdb 登入狀態存取層（TASK-210b-T2）。
 
-使用者的 javdb 登入權杖與「被拒」狀態只存放在加密保險庫
+使用者的 javdb 登入權杖與「停用」狀態只存放在加密保險庫
 （core.secret_store）的三個名字下，讀寫走同一交易；晚到的舊
 請求不會蓋掉剛重登的好狀態。本模組只做本地存取，不發任何網路請求。
 """
 
+import contextvars
+from contextlib import contextmanager
 import re
 import threading
 from core import secret_store
@@ -16,6 +18,7 @@ _STATE_KEY = "javdb.state"
 _NAMES = (_TOKEN_KEY, _USERNAME_KEY, _STATE_KEY)
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 _MAX_TOKEN_LEN = 4096
+_allow_login = contextvars.ContextVar("javdb_allow_login", default=False)
 _lock = threading.Lock()
 logger = get_logger(__name__)
 
@@ -28,12 +31,30 @@ def is_valid_token(token) -> bool:
     )
 
 
-def get_credential() -> tuple[str, str] | None:
+@contextmanager
+def login_scope(allow: bool):
+    marker = _allow_login.set(allow)
+    try:
+        yield
+    finally:
+        _allow_login.reset(marker)
+
+
+def probe_credential() -> tuple[str, str] | None:
     snap = secret_store.snapshot()
     token = snap.get(_TOKEN_KEY)
-    if not token:
+    if not token or snap.get(_STATE_KEY) != "ok":
         return None
-    return (token, snap.get(_USERNAME_KEY, ""))
+    return token, snap.get(_USERNAME_KEY, "")
+
+
+def get_credential() -> tuple[str, str] | None:
+    return probe_credential() if _allow_login.get() else None
+
+
+def is_usable(token: str) -> bool:
+    credential = probe_credential()
+    return bool(credential and credential[0] == token)
 
 
 def status() -> dict:
@@ -44,7 +65,7 @@ def status() -> dict:
     return {
         "logged_in": True,
         "username": snap.get(_USERNAME_KEY, ""),
-        "state": state if state == "rejected" else "ok",
+        "state": "ok" if state == "ok" else "disabled",
     }
 
 
@@ -63,14 +84,9 @@ def clear_login() -> None:
         secret_store.apply_changes({}, list(_NAMES))
 
 
-def mark_ok(sent_token: str) -> None:
+def mark_disabled(sent_token: str) -> None:
     with _lock:
-        _mark_locked("ok", sent_token)
-
-
-def mark_rejected(sent_token: str) -> None:
-    with _lock:
-        _mark_locked("rejected", sent_token)
+        _mark_locked("disabled", sent_token)
 
 
 def _mark_locked(state: str, sent_token: str) -> None:

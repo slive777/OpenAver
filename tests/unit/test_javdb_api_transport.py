@@ -22,6 +22,13 @@ import pytest
 
 
 
+@pytest.fixture(autouse=True)
+def _login(javdb_logged_in):
+    from core.scrapers import javdb_auth
+    with javdb_auth.login_scope(True):
+        yield
+
+
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
@@ -195,145 +202,14 @@ class TestNoProvenance:
 # ============================================================
 
 
-# ============================================================
-# 175b-T2｜api_search_typed / api_list_tags
-# ============================================================
-
-
-class TestTypedSearchAndListTags:
-    def test_search_typed_sends_type_param(self, monkeypatch):
-        from core.scrapers.javdb_api import api_search_typed
-
-        payload = _ok_envelope({"actors": [{"id": "Av2e"}]})
-        mock_get = _patch_get(monkeypatch, return_value=_make_resp(200, payload))
-
-        assert api_search_typed("actor", "三上悠亞") == [{"id": "Av2e"}]
-        params = mock_get.call_args.kwargs["params"]
-        assert params["type"] == "actor"
-        assert params["q"] == "三上悠亞"
-        assert params["page"] == "1"
-        assert mock_get.call_count == 1
-
-
-    def test_list_tags_filter_by_goes_in_params(self, monkeypatch):
-        from core.scrapers.javdb_api import api_list_tags
-
-        payload = _ok_envelope({"movies": [{"id": "M1"}], "current_page": 2})
-        mock_get = _patch_get(monkeypatch, return_value=_make_resp(200, payload))
-
-        assert api_list_tags("0:a:Av2e", 2) == [{"id": "M1"}]
-        call = mock_get.call_args
-        assert call.kwargs["params"]["filter_by"] == "0:a:Av2e"
-        assert call.kwargs["params"]["page"] == "2"
-        assert call.kwargs["params"]["limit"] == "50"
-        assert "0:a:Av2e" not in call.args[0]  # 不拼進路徑
-        assert call.args[0].endswith("/api/v1/movies/tags")
-
-
-# ============================================================
-# 175b-T4a｜api_search_page（無 type 的分頁關鍵字搜尋）
-# ============================================================
-
-class TestSearchPage:
-    def test_sends_page_and_limit_without_type(self, monkeypatch):
-        from core.scrapers.javdb_api import api_search_page
-
-        mock_get = _patch_get(monkeypatch, return_value=_make_resp(200, _ok_envelope({"movies": [{"id": "M1"}]})))
-        assert api_search_page("人妻", 3, limit=20) == [{"id": "M1"}]
-        params = mock_get.call_args.kwargs["params"]
-        assert params["q"] == "人妻" and params["page"] == "3" and params["limit"] == "20"
-        assert "type" not in params
-        assert mock_get.call_args.args[0].endswith("/api/v2/search")
-
-
-
-
-def test_authorization_header_only_when_logged_in(monkeypatch):
-    from core.scrapers import javdb_api, javdb_auth
-
-    get = _patch_get(monkeypatch, return_value=_make_resp(404))
-    for credential, expected in [(('aaa.bbb.ccc', 'user'), 'Bearer aaa.bbb.ccc'), (None, None)]:
-        monkeypatch.setattr(javdb_auth, 'get_credential', lambda credential=credential: credential)
-        javdb_api._signed_get('https://example.com', '/x', {}, timeout=1)
-        assert get.call_args.kwargs['headers'].get('authorization') == expected
-
-
-def test_auth_verdict():
-    from core.scrapers import javdb_api
-
-    assert javdb_api.auth_verdict('aaa.bbb.ccc', False, 'LoginRequired') == 'rejected'
-    assert javdb_api.auth_verdict('aaa.bbb.ccc', True, None) == 'ok'
-    assert javdb_api.auth_verdict('aaa.bbb.ccc', False, 'other') is None
-    assert javdb_api.auth_verdict(None, False, 'LoginRequired') is None
-
-
-def test_sent_token_used_for_state_and_rejection_precedes_raise(monkeypatch):
-    from core.scrapers import javdb_api, javdb_auth
-    from core.scrapers.errors import JavdbLoginRejected
-    import pytest
-
-    marked = MagicMock()
-    monkeypatch.setattr(javdb_auth, 'mark_rejected', marked)
-    with pytest.raises(JavdbLoginRejected):
-        try:
-            javdb_api._apply_auth_verdict('aaa.bbb.ccc', 'rejected')
-        finally:
-            marked.assert_called_once_with('aaa.bbb.ccc')
-    monkeypatch.setattr(javdb_auth, 'mark_ok', marked)
-    marked.reset_mock()
-    javdb_api._apply_auth_verdict('aaa.bbb.ccc', 'ok')
-    marked.assert_called_once_with('aaa.bbb.ccc')
-    marked.reset_mock()
-    javdb_api._apply_auth_verdict(None, None)
-    marked.assert_not_called()
-
-
-def test_sent_token_is_stable_on_retry_and_network_failure_does_not_mark(monkeypatch):
+def test_authorization_header_only_when_logged_in(monkeypatch, javdb_logged_in):
     from core.scrapers import javdb_api, javdb_auth
     from core.scrapers.errors import SourceUnreachable
-    import pytest
 
-    credential = [('aaa.bbb.ccc', 'user')]
-    marked = MagicMock()
-    monkeypatch.setattr(javdb_auth, 'get_credential', lambda: credential[0])
-    monkeypatch.setattr(javdb_auth, 'mark_ok', marked)
-    monkeypatch.setattr(javdb_auth, 'mark_rejected', marked)
-    sent = []
-    def send(*args, **kwargs):
-        sent.append(kwargs['token'])
-        credential[0] = ('new.fake.token', 'user')
-        raise requests.ConnectionError()
-    monkeypatch.setattr(javdb_api, '_signed_get', send)
-    with pytest.raises(SourceUnreachable):
+    get = _patch_get(monkeypatch, return_value=_make_resp(200, _ok_envelope({})))
+    assert javdb_api.api_get('/x') == {}
+    assert get.call_args.kwargs['headers']['authorization'] == f"Bearer {javdb_logged_in[0]}"
+    get.reset_mock()
+    with javdb_auth.login_scope(False), pytest.raises(SourceUnreachable, match="javdb login unavailable"):
         javdb_api.api_get('/x')
-    assert sent == ['aaa.bbb.ccc'] * len(javdb_api._API_HOSTS)
-    marked.assert_not_called()
-
-
-@pytest.mark.parametrize('rejected', [False, True])
-def test_api_get_marks_the_sent_token_after_credential_changes(monkeypatch, rejected):
-    from core.scrapers import javdb_api, javdb_auth
-    from core.scrapers.errors import JavdbLoginRejected
-
-    credential = [('aaa.bbb.ccc', 'user')]
-    monkeypatch.setattr(javdb_auth, 'get_credential', lambda: credential[0])
-    mark_ok, mark_rejected = MagicMock(), MagicMock()
-    monkeypatch.setattr(javdb_auth, 'mark_ok', mark_ok)
-    monkeypatch.setattr(javdb_auth, 'mark_rejected', mark_rejected)
-    def send(*args, **kwargs):
-        assert kwargs['token'] == 'aaa.bbb.ccc'
-        credential[0] = ('new.fake.token', 'user')
-        payload = {'success': False, 'action': 'LoginRequired'} if rejected else _ok_envelope({})
-        return _make_resp(200, payload)
-    monkeypatch.setattr(javdb_api, '_signed_get', send)
-    if rejected:
-        with pytest.raises(JavdbLoginRejected):
-            try:
-                javdb_api.api_get('/x')
-            finally:
-                mark_rejected.assert_called_once_with('aaa.bbb.ccc')
-        mark_ok.assert_not_called()
-    else:
-        assert javdb_api.api_get('/x') == {}
-        mark_ok.assert_called_once_with('aaa.bbb.ccc')
-        mark_rejected.assert_not_called()
+    assert get.call_count == 0

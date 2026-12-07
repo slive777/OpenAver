@@ -1,6 +1,6 @@
-"""175b-T8b：片商接力 relay.search_maker＋JavDBProvider.run_maker＋search_maker_latest shim。
+"""175b-T8b：片商接力 relay.search_maker＋search_maker_latest shim。
 
-鏈順序與開關 patch 使用端 core.scraper.*（BE-TEST-01／02）；JavDB 傳輸 patch javdb_api.<name>；
+鏈順序與開關 patch 使用端 core.scraper.*（BE-TEST-01／02）；
 JavBus 一律 patch JavBusProvider.run_maker 並量 call_count（BE-TEST-46）。不連外、不存站方檔（BE-TEST-43）。
 """
 
@@ -15,9 +15,8 @@ import pytest
 from core.database import init_db, maker_javbus_map
 from core.scrapers import javdb_api
 from core.search_providers import relay
-from core.search_providers import javdb as jp
 from core.search_providers.javbus import JavBusProvider
-from core.search_providers.javdb import JavDBProvider, clear_resolve_cache
+from core.search_providers.dmm import DMMProvider
 from core.search_providers.types import MakerSearchResult
 
 KW = dict(titles=[], today="2026-10-21")
@@ -53,13 +52,9 @@ class SyncExecutor:
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
-    clear_resolve_cache()
-    monkeypatch.setattr(jp, "_sleep", lambda s: None)
     monkeypatch.setattr(time, "sleep", lambda s: None)
     monkeypatch.setattr(cf, "ThreadPoolExecutor", SyncExecutor)
-    monkeypatch.setattr(JavDBProvider, "_proxies", lambda self: None)
     yield
-    clear_resolve_cache()
 
 
 @pytest.fixture
@@ -80,8 +75,8 @@ def bus():
 
 
 @pytest.fixture
-def dev():
-    with patch.object(JavDBProvider, "run_maker", autospec=True) as m:
+def dmm():
+    with patch.object(DMMProvider, "run_maker", autospec=True) as m:
         m.return_value = E("maker_not_found")
         yield m
 
@@ -94,36 +89,36 @@ def search(offset=0, **kw):
 # ------------------------------------------------------------------ 鏈與換家
 
 
-def test_javdb_not_found_switches_to_javbus(order, bus, dev):
-    order(["javdb", "javbus"])
+def test_dmm_not_found_switches_to_javbus(order, bus, dmm):
+    order(["dmm", "javbus"])
     bus.return_value = R("B-1")
     out = search()
     assert out.results[0]["number"] == "B-1"
-    assert dev.call_count == 1 and bus.call_count == 1
+    assert dmm.call_count == 1 and bus.call_count == 1
 
 
-def test_all_providers_failing_with_unreachable_reports_unreachable(order, bus, dev):
-    order(["javdb", "javbus"])
-    dev.return_value = E("maker_unreachable")
+def test_all_providers_failing_with_unreachable_reports_unreachable(order, bus, dmm):
+    order(["dmm", "javbus"])
+    dmm.return_value = E("maker_unreachable")
     bus.return_value = E("maker_not_found")
     assert search() == E("maker_unreachable")
-    dev.return_value = E("maker_not_found")
+    dmm.return_value = E("maker_not_found")
     bus.return_value = E("maker_unreachable")
     assert search() == E("maker_unreachable")
 
 
-def test_exception_at_offset_zero_switches_to_next(order, bus, dev):
-    order(["javdb", "javbus"])
-    dev.side_effect = RuntimeError("boom")
+def test_exception_at_offset_zero_switches_to_next(order, bus, dmm):
+    order(["dmm", "javbus"])
+    dmm.side_effect = RuntimeError("boom")
     bus.return_value = R("B-1")
     assert search(offset=0).results[0]["number"] == "B-1"
     assert bus.call_count == 1
 
 
-def test_empty_chain_is_not_found_with_zero_requests(order, bus, dev):
+def test_empty_chain_is_not_found_with_zero_requests(order, bus):
     order(["javdb", "javbus"], enabled=[])
     assert search() == E("maker_not_found")
-    assert bus.call_count == 0 and dev.call_count == 0
+    assert bus.call_count == 0
 
 
 # ------------------------------------------------------------------ oracle 1／2（含 shim 入口）
@@ -134,12 +129,12 @@ def tmp_db(tmp_path):
     return db
 
 
-def test_javdb_first_with_javbus_off_never_touches_javbus_or_map(order, bus, dev, tmp_db):
-    """(oracle 1) 順序 [javdb, javbus]、JavBus 關：JavDB 回答、JavBus 0 次、maker_javbus_map 無新增列。"""
+def test_dmm_first_with_javbus_off_never_touches_javbus_or_map(order, bus, dmm, tmp_db):
+    """(oracle 1) 順序 [dmm, javbus]、JavBus 關：DMM 回答、JavBus 0 次、maker_javbus_map 無新增列。"""
     from core.scraper import search_maker_latest
 
-    order(["javdb", "javbus"], enabled=["javdb"])
-    dev.return_value = R("A-1")
+    order(["dmm", "javbus"], enabled=["dmm"])
+    dmm.return_value = R("A-1")
     with patch("core.scraper.resolve_maker_studio") as rms:
         out = search_maker_latest(*ARGS, 0, **KW, db_path=tmp_db)
     assert out.results[0]["number"] == "A-1"
@@ -147,15 +142,15 @@ def test_javdb_first_with_javbus_off_never_touches_javbus_or_map(order, bus, dev
     assert maker_javbus_map.get_mapping("mk", db_path=tmp_db) is None
 
 
-def test_javdb_off_javbus_answers_with_zero_javdb_transport(order, monkeypatch, tmp_db):
-    """(oracle 2) JavDB 關：JavBus 回答（resolve_maker_studio 為 found），JavDB 傳輸 0 次。"""
+def test_javdb_in_order_and_enabled_still_asks_no_javdb_transport(order, monkeypatch, tmp_db):
+    """(oracle 2) JavDB 開啟：JavBus 回答（resolve_maker_studio 為 found），JavDB 傳輸 0 次。"""
     from core.maker_latest import Resolution
     from core.scraper import search_maker_latest
     from core.scrapers.javbus import JavBusScraper
 
-    order(["javdb", "javbus"], enabled=["javbus"])
+    order(["javdb", "javbus"], enabled=["javdb", "javbus"])
     transport = MagicMock()
-    for name in ("api_search_typed", "api_list_tags", "api_search_page", "api_movie_detail"):
+    for name in ("api_get", "api_search", "api_movie_detail"):
         monkeypatch.setattr(javdb_api, name, transport)
     with patch("core.scraper.resolve_maker_studio", return_value=Resolution("found", "censored", "7q")), \
          patch.object(JavBusScraper, "get_ids_from_studio", side_effect=lambda ref, page: ["MKR-001"]), \
@@ -165,7 +160,6 @@ def test_javdb_off_javbus_answers_with_zero_javdb_transport(order, monkeypatch, 
     assert transport.call_count == 0
 
 
-# ------------------------------------------------------------------ JavDBProvider.run_maker（真 provider，只 patch 傳輸）
 # ------------------------------------------------------------------ 175b-T8c 膠囊列政策
 @pytest.mark.parametrize(
     "ids,enabled,use_map",

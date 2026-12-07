@@ -6,8 +6,16 @@ export function searchStateFileList() {
     return {
     // ===== T1d: File Methods =====
 
-    async switchToFile(index, position = 'first', showFullLoading = false, skipPersist = false) {
+    async switchToFile(index, position = 'first', showFullLoading = false, skipPersist = false, { manual = false } = {}) {
         if (index < 0 || index >= this.fileList.length) return;
+
+        const now = Date.now();
+        const rapidSwitch = this._lastFileSwitchAt != null && now - this._lastFileSwitchAt < 400;
+        this._lastFileSwitchAt = now;
+        this._clearTimer?.('manualFileSearch');
+        if (this._manualFileConnection) this._manualFileConnection.close();
+        this.isSearchingFile = false;
+        this.searchingFileDirection = null;
 
         // skipPersist（P2-T5，spec 功能 C）：removeFile 移除當前檔後 currentFileIndex 已被重指
         // 鄰檔、但 currentIndex 仍是外出檔的值——此時持久化會把外出檔候選 index 寫進鄰檔（汙染）。
@@ -37,7 +45,25 @@ export function searchStateFileList() {
         }
 
         if (!file.searched) {
-            await this.searchForFile(file, position, showFullLoading);
+            if (manual && rapidSwitch) {
+                this.searchResults = [];
+                this.hasMoreResults = false;
+                this.currentIndex = 0;
+                this.isSearchingFile = true;
+                this.pageState = 'loading';
+                this.initProgress(file.number);
+                this._setTimer('manualFileSearch', () => {
+                    if (this.fileList[this.currentFileIndex] === file) {
+                        if (file.searched) {
+                            this.switchToFile(this.currentFileIndex, position, false, true);
+                        } else {
+                            this.searchForFile(file, position, showFullLoading, manual);
+                        }
+                    }
+                }, 400);
+                return;
+            }
+            await this.searchForFile(file, position, showFullLoading, manual);
         } else if (file.searchResults && file.searchResults.length > 0) {
             // U7b: C18 interrupt old animation
             var detailEl = document.querySelector('.av-card-full');
@@ -74,7 +100,7 @@ export function searchStateFileList() {
         }
     },
 
-    async searchForFile(file, position = 'first', showFullLoading = false) {
+    async searchForFile(file, position = 'first', showFullLoading = false, manual = false) {
         this.isSearchingFile = true;
 
         if (showFullLoading) {
@@ -86,9 +112,23 @@ export function searchStateFileList() {
         }
 
         return new Promise((resolve) => {
-            const eventSource = this._trackConnection(new EventSource(`/api/search/stream?q=${encodeURIComponent(file.number)}`));
+            const eventSource = this._trackConnection(new EventSource(`/api/search/stream?q=${encodeURIComponent(file.number)}${manual ? '&manual=1' : ''}`));
+            let closed = false;
+            if (manual) {
+                const originalClose = eventSource.close.bind(eventSource);
+                eventSource.close = () => {
+                    if (closed) return;
+                    closed = true;
+                    originalClose();
+                    this._untrackConnection(eventSource);
+                    if (this._manualFileConnection === eventSource) this._manualFileConnection = null;
+                    resolve();
+                };
+                this._manualFileConnection = eventSource;
+            }
 
             eventSource.onmessage = (event) => {
+                if (closed) return;
                 try {
                     const data = JSON.parse(event.data);
 
@@ -172,6 +212,7 @@ export function searchStateFileList() {
             };
 
             eventSource.onerror = () => {
+                if (closed) return;
                 eventSource.close();
                 this._untrackConnection(eventSource);
                 this.isSearchingFile = false;
@@ -283,7 +324,7 @@ export function searchStateFileList() {
         // 點開是空白（duplicateTarget 已被上一行清掉）。重置慣例照 batch.js:526。
         file.scrapeStatus = null;
 
-        this.switchToFile(index, 'first', true);
+        this.switchToFile(index, 'first', true, false, { manual: true });
     },
 
     removeFile(index) {

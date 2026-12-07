@@ -24,6 +24,15 @@ from typing import Callable, Literal, Optional
 import requests
 from urllib3.exceptions import NameResolutionError, ReadTimeoutError
 
+try:
+    from curl_cffi.requests import exceptions as curl_exceptions
+except ImportError:
+    curl_exceptions = None
+
+_REQUEST_EXC = (requests.exceptions.RequestException,) + (
+    (curl_exceptions.RequestException,) if curl_exceptions else ()
+)
+
 from core.cf_transport import get_cf_available_sites
 from core.desktop_env import desktop_kind
 from core.logger import get_logger
@@ -126,8 +135,23 @@ def classify_http(status: int, headers: dict, head: bytes, ok_404: bool) -> tupl
     return 'blocked', 'http_status'
 
 
+def _classify_curl_exception(exc: BaseException) -> Optional[str]:
+    if curl_exceptions is None or not isinstance(exc, curl_exceptions.RequestException):
+        return None
+    for cls, reason in ((curl_exceptions.Timeout, 'timeout'),
+                        (curl_exceptions.SSLError, 'tls'),
+                        (curl_exceptions.DNSError, 'dns'),
+                        (curl_exceptions.ProxyError, 'proxy')):
+        if isinstance(exc, cls):
+            return reason
+    return 'network'
+
+
 def classify_exception(exc: BaseException) -> str:
     """只看例外型別，不解析例外字串。順序有意義（ProxyError／ConnectTimeout 皆為 ConnectionError 子類）。"""
+    curl_reason = _classify_curl_exception(exc)
+    if curl_reason:
+        return curl_reason
     exc_mod = requests.exceptions
     if isinstance(exc, (exc_mod.ProxyError, exc_mod.InvalidURL, exc_mod.InvalidSchema)):
         return 'proxy'
@@ -183,7 +207,7 @@ def read_response(resp: requests.Response, read: str, ok_404: bool = False) -> P
         elif _needs_head(status, headers):
             try:
                 buf, _ = _read_body(resp, HEAD_LIMIT)
-            except requests.exceptions.RequestException:
+            except _REQUEST_EXC:
                 buf = b''  # 只剩 status／header 可判讀，不覆蓋成 unreachable
     finally:
         resp.close()
@@ -202,9 +226,9 @@ def probe_target(target: ProbeTarget) -> ProbeOutcome:
             and target.read == 'full_capped' and pr.body_complete
             and not target.check(pr)
         ):
-            state, reason = 'blocked', 'app_rejected'
+            state, reason = 'blocked', ('cf_challenge' if _is_challenge_signal(pr.headers_subset, pr.head) else 'app_rejected')
         return ProbeOutcome(state, reason, host, pr.status)
-    except requests.exceptions.RequestException as exc:
+    except _REQUEST_EXC as exc:
         return ProbeOutcome('unreachable', classify_exception(exc), host, None)
     except Exception:  # probe-worker-catch-all
         logger.warning('probe_unexpected_error source_host=%s', host)
@@ -268,7 +292,7 @@ def skip_reason(source_id: str, snap: ProxySettings) -> Optional[str]:
 
 # ---------------------------------------------------------------- runner
 
-def build_jobs(snap: ProxySettings, source_ids: list) -> tuple:
+def build_jobs(snap: ProxySettings, source_ids: list, *, allow_javdb_login=False) -> tuple:
     """回 (skipped: {id: reason}, plans: {id: ProbePlan}, failed: [id])。"""
     from core.scrapers.models import ScraperConfig
 
@@ -283,7 +307,8 @@ def build_jobs(snap: ProxySettings, source_ids: list) -> tuple:
         try:
             cls = scraper_class_for(source_id)
             scraper = cls(ScraperConfig(proxy_settings=snap))
-            plan = scraper.probe_plan(PROBE_TIMEOUT)
+            plan = (scraper.probe_plan(PROBE_TIMEOUT, allow_login=allow_javdb_login)
+                    if source_id == 'javdb' else scraper.probe_plan(PROBE_TIMEOUT))
         except Exception:
             logger.warning('probe_build_failed source=%s', source_id)
             failed.append(source_id)
@@ -332,11 +357,11 @@ def _skipped_row(reason: str) -> dict:
     }
 
 
-def run_probes(snap: ProxySettings, source_ids: list) -> dict:
+def run_probes(snap: ProxySettings, source_ids: list, *, allow_javdb_login=False) -> dict:
     """對每個 id 同時各測一次；回 {id: row}，每個送來的 id 都有結果。"""
     assert snap is not None, 'run_probes 必須帶請求體快照'
     ids = list(dict.fromkeys(source_ids))
-    skipped, plans, failed = build_jobs(snap, ids)
+    skipped, plans, failed = build_jobs(snap, ids, allow_javdb_login=allow_javdb_login)
     outcomes = run_jobs(plans)
     rows: dict = {}
     for source_id in ids:

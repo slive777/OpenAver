@@ -147,7 +147,7 @@ test('maker-second-page-offset: 片商結果（搜尋框空）按載入更多 �
         assert.equal(fetchFake.calls.length, 1, '搜尋框是空的也不得被入口守衛擋掉');
         assert.equal(
             fetchFake.calls[0].url,
-            '/api/search?maker_key=moodyz&maker=MOODYZ&spellings=MOODYZ&spellings=Moodyz&offset=30',
+            '/api/search?maker_key=moodyz&maker=MOODYZ&spellings=MOODYZ&spellings=Moodyz&offset=30&manual=1',
         );
         fetchFake.pending.shift().resolve(OK_BODY(30));
         const r = await p;
@@ -163,7 +163,7 @@ test('keyword-url-unchanged: 關鍵字結果按載入更多 ⇒ /api/search?q=SO
         primeKeyword(page);
         const p = page.loadMore();
         await tick();
-        assert.equal(fetchFake.calls[0].url, '/api/search?q=SONE-205&offset=20&limit=20');
+        assert.equal(fetchFake.calls[0].url, '/api/search?q=SONE-205&offset=20&limit=20&manual=1');
         fetchFake.pending.shift().resolve(OK_BODY(20));
         await p;
         assert.equal(page.currentOffset, 20);
@@ -197,7 +197,7 @@ test('restore-then-load-more-same-maker: 存→還原（真 saveState／restoreS
         assert.equal(fetchFake.calls.length, 1);
         assert.equal(
             fetchFake.calls[0].url,
-            '/api/search?maker_key=moodyz&maker=MOODYZ&spellings=MOODYZ&spellings=Moodyz&offset=30',
+            '/api/search?maker_key=moodyz&maker=MOODYZ&spellings=MOODYZ&spellings=Moodyz&offset=30&manual=1',
         );
         fetchFake.pending.shift().resolve(OK_BODY(1, false));
         await p;

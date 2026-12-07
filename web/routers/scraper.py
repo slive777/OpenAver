@@ -36,6 +36,7 @@ from core.scraper import (
     smart_search, is_number_format,
 )
 from core.scrapers.errors import SourceBlocked, SourceUnreachable
+from ._manual_action import ManualParam, call_with_login_scope
 from web.routers._custom_gate import refusal_for # noqa: PLC2701 — 卡片指定的 web 內部底線模組（165-T7b），同 router 層共用 gate 句表，尚未升格為公開名
 from core.source_config import validate_source_id
 from core.source_settings import is_uncensored_mode_effective
@@ -480,7 +481,7 @@ class RescrapePreviewRequest(BaseModel):
 
 
 @router.post("/rescrape/preview")
-def rescrape_preview_endpoint(request: RescrapePreviewRequest) -> dict:
+def rescrape_preview_endpoint(request: RescrapePreviewRequest, manual: ManualParam = False) -> dict:
     """重刮預覽（CD-62-3）：只搜不寫，復用 B1 搜尋路徑。
 
     - source=auto → search_jav（走 merger）。
@@ -500,12 +501,12 @@ def rescrape_preview_endpoint(request: RescrapePreviewRequest) -> dict:
                 return {"success": True, **versions[0]}
             return {"success": True, "candidates": versions}
         elif request.source == "auto":
-            result = search_jav(
+            result = call_with_login_scope(manual, search_jav,
                 request.number,
                 source="auto", skip_format_check=request.skip_format_check, first_hit=True,
             )
         else:
-            result = search_jav_single_source(
+            result = call_with_login_scope(manual, search_jav_single_source,
                 request.number, request.source,
                 surface_access_errors=True, skip_format_check=request.skip_format_check,
             )
@@ -803,7 +804,7 @@ def _check_refresh_full_overwrite_guard(request, config, path_mappings, resolved
 
 
 @router.post("/enrich-single")
-def enrich_single_endpoint(request: EnrichRequest) -> dict:
+def enrich_single_endpoint(request: EnrichRequest, manual: ManualParam = False) -> dict:
     config = load_config()
     # TASK-91-T3：讀取端 path_mappings，供 resolve_nfo_cover_paths / uri_to_local_fs_path /
     # enrich_single 共用一次算好的同一組值（避免重複 .get() chain）。
@@ -867,7 +868,7 @@ def enrich_single_endpoint(request: EnrichRequest) -> dict:
             # step 10 compute_has_servable_cover 拋錯時漏 invalidate」的
             # 回歸——決定要不要失效／失效什麼仍在這裡（caller），entry 只給
             # 觸發時點；不包 try，維持在外層 try 之內、失敗即整個請求變錯誤。
-            result = enrich_one_readonly(
+            result = call_with_login_scope(manual, enrich_one_readonly,
                 repo_factory=VideoRepository, ro_source=source, output_root=output_root,
                 output_uri=output_uri, canonical=canonical, file_path=request.file_path,
                 number=request.number, scraper_cfg=config.get("scraper", {}),
@@ -929,7 +930,7 @@ def enrich_single_endpoint(request: EnrichRequest) -> dict:
                 return _cand_err
         if request.metadata is not None:
             scraper_data = _clean_metadata_for_scraper_data(request.metadata)
-        result = enrich_single(
+        result = call_with_login_scope(manual, enrich_single,
             file_path=request.file_path,
             number=request.number,
             mode=request.mode,
@@ -977,7 +978,7 @@ class FetchSamplesRequest(BaseModel):
 
 
 @router.post("/scraper/fetch-samples")
-def fetch_samples_endpoint(req: FetchSamplesRequest) -> dict:
+def fetch_samples_endpoint(req: FetchSamplesRequest, manual: ManualParam = False) -> dict:
     config = load_config()
     # TASK-91-T3：站台5 outer to_file_uri 補傳 path_mappings（inner uri_to_fs_path 維持不變，
     # 見 TASK-91-T3.md 站台5 inner/outer 分析結論）。
@@ -998,7 +999,7 @@ def fetch_samples_endpoint(req: FetchSamplesRequest) -> dict:
         if not output_root:
             return asdict(_readonly_enrich_failure("未設定媒體庫輸出路徑", "error"))
         try:
-            meta = search_jav_first_with(req.number, lambda c: bool(c.get("sample_images")))
+            meta = call_with_login_scope(manual, search_jav_first_with, req.number, lambda c: bool(c.get("sample_images")))
             # P2 review round 3 (FIX#2/FIX#3): mirror core.enricher.fetch_samples_only
             # field-for-field. That function NEVER sets `reason` (EnrichResult's
             # dataclass default, None, on every path — success, file-not-found,
@@ -1063,7 +1064,7 @@ def fetch_samples_endpoint(req: FetchSamplesRequest) -> dict:
         return {"success": False, "error": "multi_video_folder", "count": count, "extrafanart_written": 0}
 
     try:
-        result = fetch_samples_only(
+        result = call_with_login_scope(manual, fetch_samples_only,
             file_path=req.file_path,
             number=req.number,
             path_mappings=path_mappings,

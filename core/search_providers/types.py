@@ -56,7 +56,7 @@ class WorkItem:
     date: str
     actors: list[str] | None  # None＝列表沒給（要靠 enrich 補）；[]＝確定沒有
     source: str
-    ref: object = None  # provider 內部用（例如 JavDB 的 movie id）
+    ref: object = None  # provider 內部用（例如 JavBus 的番號）
     origin: EntityRef | None = None  # 多 ref 歸併時這部片來自哪個 ref；只由 merge_windows 設（CD-175d-5）
 
 
@@ -64,7 +64,7 @@ class WorkItem:
 class Page:
     items: list[WorkItem] = field(default_factory=list)
     has_next: bool = False
-    total: int | None = None  # 可無（JavDB 列表沒有總數）
+    total: int | None = None  # 可無（例如 JavBus 列表）
 
 
 @dataclass
@@ -85,7 +85,7 @@ class Provider(Protocol):
     capabilities: frozenset[Kind]
     supports_discovery: bool
     # 串流送出的順序＝最終回傳的順序 ⇒ 當後備時串流不會改變使用者最後看到的順序（DMM 是；JavBus 補完詳情後
-    # 依日期重排，不是）。每個 provider 要自行宣告（175b 的 JavDB 亦然）。
+    # 依日期重排，不是）。每個 provider 要自行宣告。
     fallback_streaming: bool
 
     def run(
@@ -119,8 +119,7 @@ class Provider(Protocol):
 
     # 可選方法與屬性（175d；Protocol 不強制，沒有就視為不支援，relay 以 getattr 探測；DMM 不實作）：
     #   resolve_all(kind, name) -> list[EntityRef]   名字 → 全部對應實體（JavBus：同名女優的有碼／無碼代號，有碼在前）
-    #   alt_names(kind, name) -> list[str]           名字 → 換名候選（JavDB：日文正名＋other_name 的非拉丁 token）
-    #   list_chunk: int                              一次取頁的單位筆數（JavBus 30、JavDB 50）
+    #   list_chunk: int                              一次取頁的單位筆數（JavBus 30）
 
 
 class MakerSearchResult(NamedTuple):

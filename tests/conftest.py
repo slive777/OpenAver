@@ -624,9 +624,8 @@ def no_entity_lookup(monkeypatch):
     monkeypatch.setattr("core.search_providers.javbus.JavBusProvider.resolve", lambda self, kind, name: None)
     monkeypatch.setattr("core.search_providers.dmm.DMMProvider.resolve", lambda self, kind, name: None)
     monkeypatch.setattr("core.search_providers.dmm.DMMProvider._resolve_maker", lambda self, names: None)
-    # 175d：relay 的多代號／換名可選方法同樣是「名稱→實體」查詢，一併換成「查無」（0 請求）
+    # 175d：relay 的多代號可選方法同樣是「名稱→實體」查詢，一併換成「查無」（0 請求）
     monkeypatch.setattr("core.search_providers.javbus.JavBusProvider.resolve_all", lambda self, kind, name: [])
-    monkeypatch.setattr("core.search_providers.javdb.JavDBProvider.alt_names", lambda self, kind, name: [])
 
 
 # ============ TASK-175d-T2：本機女優別名表的隔離 ============
@@ -774,6 +773,15 @@ def isolate_secret_store(tmp_path, monkeypatch):
     _secret_store.prime()
     yield root
     _secret_store.reset_state_for_tests()
+
+
+@pytest.fixture
+def javdb_logged_in(isolate_secret_store):
+    from core.scrapers import javdb_auth
+
+    token, username = "aaa.bbb.ccc", "user"
+    javdb_auth.save_login(username, token)
+    return token, username
 
 
 # ============ TASK-206a-T3：lifespan 啟動接線的測試隔離（autouse）====

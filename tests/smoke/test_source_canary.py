@@ -237,13 +237,13 @@ def test_javdb_canary():
 
 
 def test_javdb_api_canary(monkeypatch, isolate_secret_store):
-    javdb_creds.use_test_login(monkeypatch)
     # Group A: never touches Cloudflare, so all-skip means the API path is dead.
     # 拿回**真的通過 quorum 的那一部**——不可以再自己抓 `[0]`：第一個番號被下架、
     # 但後面某個過了的時候，quorum 是綠（pass-wins），重抓 `[0]` 卻會回 None ⇒
     # 整支 skip ⇒ 底下的解碼驗證被靜默跳過，而那時明明有一張可用的封面
     # （Codex PR review P3）。順帶少發一次活站請求。
-    video = _run_canary("javdb-api", JavDBScraper(), method="search_via_api")
+    with javdb_creds.use_test_login():
+        video = _run_canary("javdb-api", JavDBScraper(), method="search_via_api")
 
     # 判綠之後才做：抓一張封面 → 走 production 的 host→codec 對應解碼 → 驗魔數。
     # 「解碼規則／host 對應壞了」在 runtime 沒有偵測器（CD-132b-7 說明了為什麼不在
@@ -279,6 +279,7 @@ def test_javdb_api_canary(monkeypatch, isolate_secret_store):
             " — host→codec 對應或解碼規則可能失效"
         )
 
+
 def test_javdb_bad_token_rejected_and_degrades(isolate_secret_store):
     from core.scrapers import javdb_auth
 
@@ -287,28 +288,29 @@ def test_javdb_bad_token_rejected_and_degrades(isolate_secret_store):
     javdb_auth.save_login(username, bad_token)
     blocked = False
     try:
-        video = JavDBScraper().search(CANARY_NUMBERS["javdb-api"][0])
+        with javdb_auth.login_scope(True):
+            video = JavDBScraper().search(CANARY_NUMBERS["javdb-api"][0])
     except (SourceBlocked, SourceUnreachable):
         blocked = True
-    assert javdb_auth.status()["state"] == "rejected"
+    assert javdb_auth.status()["state"] == "disabled"
     if blocked:
         pytest.skip("javdb-api: 網頁版被擋，降級資料面未驗（被拒判定已驗）")
     assert video is not None
 
 
-def test_javdb_rejected_recovers_after_ok_query(isolate_secret_store):
-    from core.scrapers import javdb_auth
-
-    token, username = javdb_creds.session_login()
-    javdb_auth.save_login(username, token)
-    javdb_auth.mark_rejected(token)
-    assert javdb_auth.status()["state"] == "rejected"
-    try:
-        JavDBScraper().search(CANARY_NUMBERS["javdb-api"][0])
-    except (SourceBlocked, SourceUnreachable):
-        pytest.skip("javdb-api: 搜尋無法連線，恢復狀態未驗")
-    assert javdb_auth.status()["state"] == "ok"
-
+def test_skip_format_check_finds_nonstandard_numbers(monkeypatch, isolate_secret_store):
+    """進階搜尋的非標準番號走 App 通道。"""
+    monkeypatch.setattr(JavDBScraper, "search_via_html", lambda self, n: None)
+    with javdb_creds.use_test_login():
+        scraper = JavDBScraper(skip_format_check=True)
+        try:
+            for number in ("MKD-S85", "XXX-AV-20433", "S2MBD-011"):
+                video = scraper.search(number)
+                assert video is not None, f"search({number!r}) 查無（旗標 True 應照原樣問到 javdb）"
+                assert video.number == number, (number, video.number)
+            assert scraper.search("ZZQ-X77") is None
+        except (SourceBlocked, SourceUnreachable):
+            pytest.skip("javdb-api: 站方拒絕或無法連線")
 
 
 # ========== dmm (4-way) ==========

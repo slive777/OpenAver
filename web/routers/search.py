@@ -45,6 +45,7 @@ from core.image_host_policy import (
 )
 from core.maker_mapping import load_prefix_mapping
 from core.source_config import validate_source_id
+from ._manual_action import ManualParam, call_with_login_scope
 from web.routers._custom_gate import refusal_for # noqa: PLC2701 — 卡片指定的 web 內部底線模組（165-T7b），同 router 層共用 gate 句表，尚未升格為公開名
 from core.source_settings import get_switchable_source_ids_ordered, is_uncensored_mode_effective
 from core.library_titles import logical_title_firsts, release_parts, tier_of_from_probe
@@ -373,6 +374,7 @@ def search(
     spellings: Annotated[Optional[List[str]], Query(description="片商的片庫寫法（可重複）")] = None,
     cursor: CursorParam = None,
     skip_format_check: bool = Query(False, description="進階搜尋：source 為 javdb 時照原樣查，略過番號格式檢查"),
+    manual: ManualParam = False,
 ) -> dict:
     """
     搜尋 JAV 資訊
@@ -426,7 +428,7 @@ def search(
     # 自動模式使用 smart_search
     meta: dict = {}
     if mode == "auto":
-        results = smart_search(q, limit=limit, offset=offset, uncensored_mode=uncensored_mode, discovery_only=use_discovery, resolve_makers=True, meta=meta, cursor=cursor)
+        results = call_with_login_scope(manual, smart_search, q, limit=limit, offset=offset, uncensored_mode=uncensored_mode, discovery_only=use_discovery, resolve_makers=True, meta=meta, cursor=cursor)
     elif mode == "exact":
         if source:
             # 指定來源搜索
@@ -441,7 +443,7 @@ def search(
                         "reason": "custom_source_refused", "custom_reason": refused[0],
                     })
             try:
-                data = search_jav_single_source(q, source, surface_access_errors=True, skip_format_check=skip_format_check)
+                data = call_with_login_scope(manual, search_jav_single_source, q, source, surface_access_errors=True, skip_format_check=skip_format_check)
             # CD-70c-4: search entry does NOT wire the interactive CF flow (no begin_solve,
             # no cf_needed). The JavLibrary pill is hidden in search context when
             # cf_transport_available is false (frontend isJlUnavailable), so this path is
@@ -501,7 +503,7 @@ def search(
             results = [data] if data else []
         else:
             # 精確搜索（使用 smart_search 的 exact 模式）
-            data = search_jav(q, first_hit=True)
+            data = call_with_login_scope(manual, search_jav, q, first_hit=True)
             results = [data] if data else []
     elif mode == "partial":
         results = search_partial(q, discovery_only=use_discovery, cursor=cursor, meta=meta)
@@ -811,6 +813,7 @@ async def search_stream(
     maker: Optional[str] = Query(None, description="片商顯示名"),
     spellings: Annotated[Optional[List[str]], Query(description="片商的片庫寫法（可重複）")] = None,
     cursor: CursorParam = None,
+    manual: ManualParam = False,
 ):
     """
     串流搜尋 API（SSE）- 即時回報搜尋狀態
@@ -865,7 +868,7 @@ async def search_stream(
             if is_maker:
                 maker_out.append(_run_maker_search(maker_key, maker, spellings, offset, status_callback, result_callback, cursor, meta))
                 return maker_out[0].results
-            return smart_search(q, limit=limit, offset=offset, status_callback=status_callback, uncensored_mode=uncensored_mode, result_callback=result_callback, resolve_makers=True, meta=meta, cursor=cursor)
+            return call_with_login_scope(manual, smart_search, q, limit=limit, offset=offset, status_callback=status_callback, uncensored_mode=uncensored_mode, result_callback=result_callback, resolve_makers=True, meta=meta, cursor=cursor)
 
     async def event_generator():
         nonlocal sent_seed

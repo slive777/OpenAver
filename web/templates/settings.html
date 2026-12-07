@@ -329,7 +329,7 @@
                                       x-show="s.type === 'metatube'"
                                       aria-hidden="true">m</span>
                                 <template x-if="s.id === 'javdb'">
-                                    <span x-data="javdbLogin">
+                                    <span x-data="javdbLogin" @javdb-login-state-changed.window="jlRefresh()">
                                         <button type="button" class="source-pill-jdblogin"
                                                 :data-state="jlDescription().state" :title="jlLabel()" :aria-label="jlLabel()"
                                                 @mousedown.prevent

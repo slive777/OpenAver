@@ -26,7 +26,7 @@ ROUTERS_DIR = pathlib.Path(__file__).parents[2] / "web" / "routers"
 # 直接函式名（ast.Name 的 id，或 ast.Attribute 的 attr）
 BLOCKING_FUNC_NAMES = frozenset({
     # 210b: javdb authentication and vault writes
-    "save_login", "clear_login", "api_login", "mark_ok", "mark_rejected",
+    "save_login", "clear_login", "api_login", "mark_disabled",
     # File I/O
     "realpath", "getsize", "open",
     # DB

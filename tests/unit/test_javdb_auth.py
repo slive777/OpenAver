@@ -18,12 +18,12 @@ def test_login_logout_roundtrip_no_leak(isolate_secret_store):
     assert st == {"logged_in": True, "username": "alice", "state": "ok"}
     for segment in _TOKEN.split("."):
         assert segment not in str(st)
-    assert javdb_auth.get_credential() == (_TOKEN, "alice")
+    assert javdb_auth.probe_credential() == (_TOKEN, "alice")
     with pytest.raises(ValueError, match="invalid token shape"):
         javdb_auth.save_login("u", "bad token\n")
     with pytest.raises(ValueError, match="invalid token shape"):
         javdb_auth.save_login("u", "a.b")
-    assert javdb_auth.get_credential() == (_TOKEN, "alice")
+    assert javdb_auth.probe_credential() == (_TOKEN, "alice")
     javdb_auth.clear_login()
     assert not any(name.startswith("javdb.") for name in secret_store.snapshot())
 
@@ -32,12 +32,11 @@ def test_login_logout_roundtrip_no_leak(isolate_secret_store):
 def test_mark_ignores_stale_or_missing_token(isolate_secret_store, case):
     if case == "stale":
         javdb_auth.save_login("u", _NEW_TOKEN)
-        javdb_auth.mark_rejected(_OLD_TOKEN)
+        javdb_auth.mark_disabled(_OLD_TOKEN)
         assert javdb_auth.status()["state"] == "ok"
-        assert javdb_auth.get_credential() == (_NEW_TOKEN, "u")
+        assert javdb_auth.probe_credential() == (_NEW_TOKEN, "u")
     else:
-        javdb_auth.mark_rejected("x.y.z")
-        javdb_auth.mark_ok("x.y.z")
+        javdb_auth.mark_disabled("x.y.z")
         assert not any(name.startswith("javdb.") for name in secret_store.snapshot())
 
 
@@ -53,11 +52,24 @@ def test_mark_write_failure_never_raises(isolate_secret_store, monkeypatch, erro
 
     with monkeypatch.context() as patch:
         patch.setattr(secret_store, "apply_changes", _boom)
-        javdb_auth.mark_rejected(_TOKEN)
+        javdb_auth.mark_disabled(_TOKEN)
         assert javdb_auth.status()["state"] == "ok"
 
-    javdb_auth.mark_rejected(_TOKEN)
-    assert javdb_auth.status()["state"] == "rejected"
-    monkeypatch.setattr(secret_store, "apply_changes", _boom)
-    javdb_auth.mark_ok(_TOKEN)
-    assert javdb_auth.status()["state"] == "rejected"
+    javdb_auth.mark_disabled(_TOKEN)
+    assert javdb_auth.status()["state"] == "disabled"
+
+
+def test_disabled_persists_and_never_auto_recovers(javdb_logged_in):
+    token, username = javdb_logged_in
+    javdb_auth.mark_disabled(token)
+    secret_store.reset_state_for_tests()
+    secret_store.prime()
+    with javdb_auth.login_scope(True):
+        assert javdb_auth.get_credential() is None
+    assert javdb_auth.status()["state"] == "disabled"
+    javdb_auth.save_login(username, token)
+    javdb_auth.mark_disabled("ddd.eee.fff")
+    assert javdb_auth.status()["state"] == "ok"
+    javdb_auth.clear_login()
+    javdb_auth.mark_disabled(token)
+    assert not any(name.startswith("javdb.") for name in secret_store.snapshot())

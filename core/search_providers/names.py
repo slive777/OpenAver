@@ -14,7 +14,7 @@ _MAKER_MAX_NAMES = 4
 def maker_names(q: str, *, name_mapping: dict | None = None, search_aliases: dict | None = None) -> list[str]:
     """候選名集合 S：[輸入、正名、該正名底下全部別名]，以 maker_key_of 去重保序，最多 4 個。
 
-    對照表預設自己載入；呼叫端（javdb 的薄包裝）可傳入以保留既有測試對 `javdb.load_*` 的 patch 點。
+    對照表預設自己載入，也可由呼叫端傳入。
     """
     if name_mapping is None:
         name_mapping = load_name_mapping()

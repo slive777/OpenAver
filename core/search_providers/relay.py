@@ -9,7 +9,7 @@
 - relay 自己不送 status 事件（唯一例外：宣告實體能力的 provider 的實體梯子，見 _entity_ladder）、不補 `_source`、不排序。
 - 續頁（CD-175d-8）：回覆非空時把 token（cursor.py）寫進 meta['cursor']／meta['answered_by']；`offset>0` 時只讀請求帶來的
   cursor——缺／壞／k 與 mode 不符／p 不在鏈上 ⇒ 空、零 provider 呼叫；有效 ⇒ 只問 p，k=entity 直接用 token 內的 refs 與位置取頁，
-  不 resolve、不別名展開、不換名。伺服器零答覆記憶（模組層沒有任何可變容器）。
+  不 resolve、不別名展開。伺服器零答覆記憶（模組層沒有任何可變容器）。
 頂層只准 stdlib、core.logger、core.scrapers.errors、core.search_providers.*（BE-PY-08）。
 """
 
@@ -50,7 +50,6 @@ def _streams_as_fallback(provider) -> bool:
 
 
 _MAX_REFS = 4  # 一次搜尋最多取幾個實體代號（CD-175d-3）
-_MAX_SWAP_NAMES = 3  # 換名候選最多取幾個（CD-175d-6）
 
 
 class _LadderHit(NamedTuple):
@@ -66,23 +65,13 @@ def _no_cards(provider) -> _LadderHit:
     return _LadderHit([], provider.id, [], [])
 
 
-def _is_all_kana(q: str) -> bool:
-    """全假名（平假名／片假名含「ー」「・」、半形片假名含半形中點「･」U+FF65；空白略過，至少 1 個非空白字元）⇒ 不換名。"""
-    chars = [ch for ch in q if not ch.isspace()]
-    return bool(chars) and all("\u3040" <= ch <= "\u30ff" or "\uff65" <= ch <= "\uff9f" for ch in chars)
-
-
 class _ActorNames:
-    """女優名稱組（CD-175d-2、-6）：建構零 I/O；別名組惰性讀、整次搜尋只讀一次；換名結果整次搜尋只算一次。
+    """女優名稱組：建構零 I/O；別名組惰性讀、整次搜尋只讀一次。"""
 
-    groups(provider) 依優先序逐組產生名稱組（list[str]）；呼叫端取第一個產生 ref 的組。"""
-
-    def __init__(self, q: str, chain):
+    def __init__(self, q: str):
         self._q = q
-        self._chain = chain  # providers_for 的未過濾結果
         self._aliases = None
         self._base = None
-        self._cands = None  # None＝尚未問過換名者；失敗記為 []
 
     @property
     def q(self) -> str:
@@ -94,41 +83,6 @@ class _ActorNames:
                 self._aliases = actor_names.load_alias_groups()  # 模組屬性呼叫，測試 patch 才攔得到
             self._base = actor_names.expand_actor_names(self._q, self._aliases)
         return self._base
-
-    def groups(self, provider):
-        swap_first = actor_names.needs_swap_first(self._q)
-        if swap_first:
-            yield from self._swap_groups(provider)
-        yield self.base()
-        if not swap_first:
-            yield from self._swap_groups(provider)
-
-    def _swapper(self, asked):
-        for p in self._chain:
-            if p.id != asked.id and callable(getattr(p, "alt_names", None)):
-                return p
-        return None
-
-    def _candidates(self, swapper) -> list[str]:
-        if self._cands is None:
-            tried = self.base()
-            try:
-                found = swapper.alt_names(Kind.ACTOR, self._q)
-                self._cands = actor_names.swap_candidates(found, tried, _MAX_SWAP_NAMES)
-            except Exception as swap_err:
-                logger.warning("actor name swap failed: %s (%s)", swapper.id, type(swap_err).__name__)
-                self._cands = []
-        return self._cands
-
-    def _swap_groups(self, asked):
-        if _is_all_kana(self._q):
-            return
-        swapper = self._swapper(asked)
-        if swapper is None:
-            return
-        for cand in self._candidates(swapper):
-            yield actor_names.expand_actor_names(cand, self._aliases)
-
 
 def _single_ref(provider, kind: Kind, name: str) -> list[EntityRef]:
     ref = provider.resolve(kind, name)
@@ -154,19 +108,13 @@ def _resolve_refs(provider, kind: Kind, names: list[str]) -> list[EntityRef]:
 
 
 def _actor_refs(provider, names: _ActorNames) -> list[EntityRef]:
-    """依名稱組優先序，第一個產生 ≥1 個 ref 的組勝出，後面的組不再問（I-X3）。"""
-    hit: list[EntityRef] = []
-    for group in names.groups(provider):
-        hit = _resolve_refs(provider, Kind.ACTOR, group)
-        if hit:
-            break
-    return hit
+    return _resolve_refs(provider, Kind.ACTOR, names.base())
 
 
 def _kind_refs(provider, kind: Kind, names: _ActorNames) -> list[EntityRef]:
     if kind is Kind.ACTOR:
         return _actor_refs(provider, names)
-    return _resolve_refs(provider, kind, [names.q])  # SERIES／DIRECTOR／LABEL 不展開別名、不換名
+    return _resolve_refs(provider, kind, [names.q])  # SERIES／DIRECTOR／LABEL 不展開別名
 
 
 def _answer_window(provider, refs, w: Window, cb, status_callback) -> _LadderHit:
@@ -257,7 +205,7 @@ def _decode_pin(mode, cursor):
 
 
 def _continue_entity(provider, pin, w: Window, cb, status_callback) -> _LadderHit:
-    """k=entity 的續頁：refs 與位置全來自 token（不用 w.offset），不 resolve、不別名展開、不換名。"""
+    """k=entity 的續頁：refs 與位置全來自 token（不用 w.offset），不 resolve、不別名展開。"""
     refs = [EntityRef(Kind(kind), rid, "") for kind, rid, _ in pin.refs]
     positions = [pos for _, _, pos in pin.refs]
     if all(pos < 0 for pos in positions):
@@ -315,7 +263,7 @@ def search_by_intent(mode, q, w, *, status_callback=None, result_callback=None, 
     if pin is not None:
         return _continue_search(pin, mode, q, w, providers, status_callback, result_callback, discovery_only, meta)
     chain_ids = [p.id for p in providers]
-    names = _ActorNames(q, providers) if mode == "actress" else None
+    names = _ActorNames(q) if mode == "actress" else None
     gate = _SeedGate(result_callback)
     for index, provider in enumerate(providers):
         provider_id = provider.id

@@ -1,7 +1,7 @@
 """175d-T5：relay 續頁（CD-175d-8 的 I-C1～I-C5）——token 往返、只問被釘的那一家、不重算第一頁、無答覆記憶。
 
 全部用測試檔內的合成 provider（回我們自己的 EntityRef／WorkItem／卡 dict），不 import 真爬蟲、不連網（BE-TEST-43）。
-「不准呼叫」量呼叫記錄（BE-TEST-46）：total_calls 一次數 resolve／resolve_all／alt_names／list_entity／run／run_maker／enrich
+「不准呼叫」量呼叫記錄（BE-TEST-46）：total_calls 一次數 resolve／resolve_all／list_entity／run／run_maker／enrich
 ＋別名庫讀取；每個零呼叫案都配一個「同設定、去掉 token 或改 offset=0 ⇒ 一定有呼叫」的對照（BE-TEST-23）。
 stub 的 enrich 依收到的 ref.id 算 belongs（由 token 重建的 ref 沒有 label）。
 """
@@ -87,22 +87,6 @@ class Multi(P):
     def resolve_all(self, kind, name):
         self.resolve_calls.append((kind, name))
         return list(self.table.get(name, [])) if kind is Kind.ACTOR else []
-
-
-class Swapper(P):
-    """JavDB 型：alt_names 可設候選或例外。"""
-
-    def __init__(self, *a, alt=(), alt_raises=None, **kw):
-        super().__init__(*a, **kw)
-        self.alt = list(alt)
-        self.alt_raises = alt_raises
-        self.alt_calls = []
-
-    def alt_names(self, kind, q):
-        self.alt_calls.append((kind, q))
-        if self.alt_raises is not None:
-            raise self.alt_raises
-        return list(self.alt)
 
 
 class MakerP(P):
@@ -195,7 +179,7 @@ def tok(p, k, refs=()):
 
 def total_calls(*providers, alias_calls=()):
     """一次數完全部方法的呼叫次數＋別名庫讀取次數。"""
-    attrs = ("resolve_calls", "list_calls", "enrich_calls", "run_calls", "alt_calls", "maker_calls", "single_calls")
+    attrs = ("resolve_calls", "list_calls", "enrich_calls", "run_calls", "maker_calls", "single_calls")
     return sum(len(getattr(p, a, [])) for p in providers for a in attrs) + len(alias_calls)
 
 
@@ -247,8 +231,8 @@ MISMATCH = [  # Q1：k 與呼叫的 mode 不符 ⇒ 視為無效
 
 def _bad_world(chain, aliases):
     alias_calls = aliases(ALIASES_2)
-    a = Swapper("javbus", {"x": [R1]}, {"r1": seven()}, kw_cards=[card("A-1")], alt=["y"])
-    b = Swapper("dmm", {"x": [R1]}, {"r1": seven()}, kw_cards=[card("B-1")], alt=["y"])
+    a = P("javbus", {"x": [R1]}, {"r1": seven()}, kw_cards=[card("A-1")])
+    b = P("dmm", {"x": [R1]}, {"r1": seven()}, kw_cards=[card("B-1")])
     chain([a, b])
     return a, b, alias_calls
 
@@ -279,27 +263,23 @@ def decode_ok(s):
 
 
 # ================================================================ I-C1：entity 續頁不重算
-def test_entity_continuation_never_resolves_or_swaps(chain, aliases):
-    """反方向案：第一頁 JavDB 換名失敗而由原字命中；續頁 JavDB 恢復——清單仍是 token 內那組 refs。"""
+def test_entity_continuation_never_resolves_again(chain, aliases):
+    """續頁沿用原參照，不重讀別名或重新解析。"""
     alias_calls = aliases([])
     lists = {"r1": seven("r1"), "r2": [wi(f"Z-{k}", f"2026-02-{k:02d}", "r2") for k in range(1, 8)]}
     jb = Multi("javbus", {"rio": [R1]}, lists)
-    jd = Swapper("javdb", alt=["二階堂麗"], alt_raises=SourceUnreachable("down"), caps=BASE_CAPS)
-    chain([jb, jd])
+    chain([jb])
     meta = {}
     first = go("actress", "rio", 0, 3, meta=meta)
     assert numbers(first) == ["S-1", "S-2", "S-3"]
-    assert len(jd.alt_calls) == 1  # 第一頁確實問過換名（失敗）
-    # 換名服務恢復、且新的解析會得到另一份清單
-    jd.alt_raises = None
-    jb.table["二階堂麗"] = [R2]
-    before = (len(jb.resolve_calls), len(jd.alt_calls), len(alias_calls), len(jb.list_calls))
+    assert len(jb.resolve_calls) == 1
+    jb.table["rio"] = [R2]
+    before = (len(jb.resolve_calls), len(alias_calls), len(jb.list_calls))
     second = go("actress", "rio", 20, 3, cursor=meta["cursor"], meta=meta)
-    assert numbers(second) == ["S-4", "S-5", "S-6"]  # 仍是 r1 的下一段，不是 r2
-    assert (len(jb.resolve_calls), len(jd.alt_calls), len(alias_calls)) == before[:3]  # resolve／alt_names／別名庫 0 次
-    assert len(jb.list_calls) == before[3] + 1 and jb.list_calls[-1][0] == "r1"
-    # 對照：同一世界的新搜尋（offset=0）會走新的解析而換清單，證明上面的「0 次」不是 stub 沒接上
-    assert go("actress", "rio", 0, 3, meta={}) and len(jd.alt_calls) == 2
+    assert numbers(second) == ["S-4", "S-5", "S-6"]
+    assert (len(jb.resolve_calls), len(alias_calls)) == before[:2]
+    assert len(jb.list_calls) == before[2] + 1 and jb.list_calls[-1][0] == "r1"
+    assert go("actress", "rio", 0, 3, meta={}) and len(jb.resolve_calls) > before[0]
 
 
 def test_entity_single_ref_walks_pages_through_tokens(chain, aliases):

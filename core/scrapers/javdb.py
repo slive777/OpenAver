@@ -1,4 +1,5 @@
 """JavDB 爬蟲"""
+import json
 import locale
 import re
 import sys
@@ -226,19 +227,65 @@ class JavDBScraper(BaseScraper):
     def _get_source_name(self) -> str:
         return "javdb"
 
-    def _api_sender(self, host, path, timeout):
+    def _api_sender(self, host, path, timeout, token):
         def send():
-            return javdb_api._signed_get(host, path, javdb_api.probe_query(self.SAMPLE_NUMBER), timeout=timeout, stream=True, **self._proxy_kwargs())
+            return javdb_api._signed_get(host, path, javdb_api.probe_query(self.SAMPLE_NUMBER), timeout=timeout, stream=True, token=token, **self._proxy_kwargs())
         return send
 
-    def probe_plan(self, timeout):
-        """測試連線：只測 App 資料通道（兩個鏡像 host，任一通即可）；不測網頁備援。"""
-        path = javdb_api._SEARCH_PATH
-        targets = [
-            ProbeTarget(host.split('//', 1)[1], self._api_sender(host, path, timeout), check=javdb_api.envelope_ok, read='full_capped')
-            for host in javdb_api._API_HOSTS
-        ]
-        return ProbePlan(targets, mode='any')
+    @staticmethod
+    def _search_url(number):
+        return f"https://javdb.com/search?q={quote(number)}&f=all"
+
+    @staticmethod
+    def _is_cf_challenge_page(text):
+        low = text.lower()
+        return len(text) < 20000 and any(marker in low for marker in (
+            'cf-browser-verification', 'just a moment', 'challenge-platform'))
+
+    def _web_sender(self, timeout):
+        def send():
+            return self._curl_get(self._search_url(self.SAMPLE_NUMBER), timeout=timeout, stream=True)
+        return send
+
+    def probe_plan(self, timeout, allow_login=False):
+        if allow_login and (credential := javdb_auth.probe_credential()) is not None:
+            token = credential[0]
+            def app_check(pr):
+                if javdb_api.envelope_ok(pr):
+                    return True
+                try:
+                    envelope = json.loads(pr.head)
+                except (ValueError, UnicodeDecodeError):
+                    return False
+                if isinstance(envelope, dict) and javdb_api.is_login_rejected(envelope.get('success'), envelope.get('action')):
+                    javdb_auth.mark_disabled(token)
+                return False
+            path = javdb_api._SEARCH_PATH
+            return ProbePlan([
+                ProbeTarget(host.split('//', 1)[1], self._api_sender(host, path, timeout, token),
+                            check=app_check, read='full_capped')
+                for host in javdb_api._API_HOSTS
+            ], mode='any')
+        if not CURL_CFFI_AVAILABLE:
+            return None
+        return ProbePlan([ProbeTarget('javdb.com', self._web_sender(timeout), read='full_capped',
+                                      check=lambda pr: not self._is_cf_challenge_page(pr.head.decode('utf-8', errors='replace')))])
+
+    def _curl_get(self, url, *, timeout=30, stream=False):
+        ca = _cainfo_override_bytes()
+        extra = {"curl_options": {CurlOpt.CAINFO: ca}} if ca is not None else {}
+        proxies = self._proxy_kwargs().get('proxies') or _resolve_proxies(url)
+        with javdb_gate.slot():
+            logger.info("javdb web request path=%s", urlparse(url).path)
+            return curl_requests.get(
+                url, impersonate="chrome120", headers={
+                    "User-Agent": self.config.user_agent,
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7",
+                    "Referer": "https://javdb.com/",
+                }, timeout=timeout, stream=stream, **extra,
+                **({"proxies": proxies} if proxies else {}),
+            )
 
     def _get_html(self, url: str) -> Optional[str]:
         """使用 curl_cffi 發送請求（偽造 Chrome TLS 指紋）"""
@@ -252,51 +299,27 @@ class JavDBScraper(BaseScraper):
                     logger.warning("javdb 已停用：curl_cffi 不可用")
             return None
 
-        _ca = _cainfo_override_bytes()
-        extra = {"curl_options": {CurlOpt.CAINFO: _ca}} if _ca is not None else {}
-        _pk = self._proxy_kwargs()
-        _proxies = _pk.get('proxies') or _resolve_proxies(url)
-
         try:
-            with javdb_gate.slot():
-                response = curl_requests.get(
-                    url,
-                    impersonate="chrome120",
-                    headers={
-                        "User-Agent": self.config.user_agent,
-                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                        "Accept-Language": "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7",
-                        "Referer": "https://javdb.com/",
-                    },
-                    timeout=30,
-                    **extra,
-                    **({"proxies": _proxies} if _proxies else {}),
-                )
+            response = self._curl_get(url)
 
             if response.status_code == 200:
                 text = str(response.text)
-                if len(text) < 20000:
-                    text_lower = text.lower()
-                    if (
-                        "cf-browser-verification" in text_lower
-                        or "just a moment" in text_lower
-                        or "challenge-platform" in text_lower
-                    ):
-                        logger.warning("JavDB blocked (Cloudflare challenge) for %s", url)
-                        raise SourceBlocked(f"javdb: Cloudflare challenge detected for {url}")
+                if self._is_cf_challenge_page(text):
+                    logger.warning("JavDB blocked (Cloudflare challenge) for %s", urlparse(url).path)
+                    raise SourceBlocked("javdb: Cloudflare challenge detected")
                 return text
 
             if response.status_code in (403, 429, 503):
-                logger.warning("JavDB blocked (%s) for %s", response.status_code, url)
+                logger.warning("JavDB blocked (%s) for %s", response.status_code, urlparse(url).path)
                 raise SourceBlocked(
-                    f"javdb: HTTP {response.status_code} for {url}"
+                    f"javdb: HTTP {response.status_code}"
                 )
 
-            logger.warning("JavDB non-200 for %s: %s", url, response.status_code)
+            logger.warning("JavDB non-200 for %s: %s", urlparse(url).path, response.status_code)
         except (SourceUnreachable, SourceBlocked):
             raise
         except Exception as e:
-            logger.warning(f"JavDB request failed for {url}: {e}")
+            logger.warning("JavDB request failed for %s", urlparse(url).path)
             raise SourceUnreachable(f"javdb: {e}") from e
 
         return None
@@ -316,7 +339,7 @@ class JavDBScraper(BaseScraper):
         """
         try:
             # 先搜尋取得列表
-            search_url = f"https://javdb.com/search?q={quote(number)}&f=all"
+            search_url = self._search_url(number)
             html = self._get_html(search_url)
 
             if not html:
@@ -464,7 +487,7 @@ class JavDBScraper(BaseScraper):
 
     def search_by_keyword(self, keyword: str, limit: int = 20) -> list[Video]:
         """
-        不使用：JavDB 的模糊搜尋由 `core/search_providers/javdb.py` 負責。
+        JavDB 的模糊搜尋已拔除，只剩番號查詢。
 
         `BaseScraper` 的抽象方法，保留簽章、恆回空列表、不發任何請求。
         """

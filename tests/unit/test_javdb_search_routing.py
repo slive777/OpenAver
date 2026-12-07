@@ -14,6 +14,7 @@ DoD 覆蓋：
 """
 
 import logging
+from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 import pytest
@@ -22,20 +23,36 @@ from core.scrapers import javdb
 from core.scrapers.models import Video
 
 
+def test_login_default_off_outside_scope(javdb_logged_in, monkeypatch):
+    from core.scrapers import javdb_auth
+    scraper = javdb.JavDBScraper()
+    api, html = MagicMock(return_value=None), MagicMock()
+    monkeypatch.setattr(scraper, "search_via_api", api)
+    monkeypatch.setattr(scraper, "search_via_html", html)
+    scraper._search_number("SSIS-001")
+    assert api.call_count == 0
+    assert html.call_count == 1
+    with javdb_auth.login_scope(True):
+        scraper._search_number("SSIS-001")
+    assert api.call_count == 1
+
+
 @pytest.fixture(autouse=True)
-def _block_all_network(monkeypatch):
+def _block_all_network(monkeypatch, javdb_logged_in, request):
     """AC-12: 保證本測試模組絕對不發出任何真實網路請求。"""
     def _raise_network(*args, **kwargs):
         raise AssertionError("Network access attempted in pure unit test!")
 
     import requests
     from core.scrapers import javdb_auth
-    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
     monkeypatch.setattr(requests, "get", _raise_network)
     monkeypatch.setattr(requests, "post", _raise_network)
     if javdb.CURL_CFFI_AVAILABLE and hasattr(javdb, "curl_requests"):
         monkeypatch.setattr(javdb.curl_requests, "get", _raise_network)
         monkeypatch.setattr(javdb.curl_requests, "post", _raise_network)
+    scope = nullcontext() if request.node.name == "test_login_default_off_outside_scope" else javdb_auth.login_scope(True)
+    with scope:
+        yield
 
 
 @pytest.fixture
@@ -141,15 +158,13 @@ class TestJavdbSearchRouting:
 
 
 
-@pytest.mark.parametrize('credential,expected_calls', [(None, 0), (('aaa.bbb.ccc', 'user'), 1)])
-def test_unlogged_skips_app_channel(scraper, monkeypatch, credential, expected_calls):
-    from core.scrapers import javdb_api, javdb_auth
-
-    monkeypatch.setattr(javdb_auth, 'get_credential', lambda: credential)
-    get = MagicMock(side_effect=__import__('requests').ConnectionError())
-    monkeypatch.setattr(javdb_api.requests, 'get', get)
-    html = MagicMock(return_value=None)
-    monkeypatch.setattr(scraper, 'search_via_html', html)
-    scraper.search('SSIS-001')
-    assert bool(get.call_count) == bool(expected_calls)
-    html.assert_called_once()
+@pytest.mark.parametrize("allow,expected_calls", [(False, 0), (True, 1)])
+def test_unlogged_skips_app_channel(scraper, monkeypatch, allow, expected_calls):
+    from core.scrapers import javdb_auth
+    api, html = MagicMock(return_value=None), MagicMock()
+    monkeypatch.setattr(scraper, "search_via_api", api)
+    monkeypatch.setattr(scraper, "search_via_html", html)
+    with javdb_auth.login_scope(allow):
+        scraper.search("SSIS-001")
+    assert api.call_count == expected_calls
+    assert html.call_count == 1

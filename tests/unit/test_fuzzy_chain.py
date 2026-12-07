@@ -10,6 +10,7 @@ from unittest.mock import patch, MagicMock
 from core.scrapers.dmm import DMMScraper, ListResult
 from core.scrapers.javbus import JavBusScraper
 from core.scrapers.models import Video
+from core.search_providers.types import Kind
 pytestmark = pytest.mark.usefixtures("no_entity_lookup", "no_dmm_facts")
 
 
@@ -78,7 +79,7 @@ class TestFuzzyChain:
 
     # ---- 9. DMM None 視為空 → 繼續試下一個 ----
 
-    # ---- 10. javdb 已註冊（175b-T4b）：在順序內且開關開 ⇒ 被問；開關關 ⇒ 不被問 ----
+    # ---- 10. javdb 不註冊 ----
 
     # ---- 11. `_get_fuzzy_source` 已刪 ----
 
@@ -130,6 +131,16 @@ class TestFuzzyChain:
 # ============================================================
 
 _ALL_IDS = ['dmm', 'javbus', 'javdb', 'jav321']
+
+
+@pytest.mark.parametrize("kind", list(Kind))
+def test_javdb_not_registered_chain_only_javbus_dmm(monkeypatch, kind):
+    from core.search_providers import registry
+
+    monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: ["javdb", "javbus", "dmm", "jav321"])
+    monkeypatch.setattr("core.scraper.is_source_enabled", lambda sid: True)
+    assert registry.registered_ids() == frozenset({"javbus", "dmm"})
+    assert {p.id for p in registry.providers_for([kind])} <= {"javbus", "dmm"}
 
 
 def _run_smart(query, enabled, *, jav321_results=(), javbus_ids=()):

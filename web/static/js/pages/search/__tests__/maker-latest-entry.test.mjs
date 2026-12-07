@@ -132,7 +132,7 @@ test('entry-sse-url-maker: EventSource URL＝buildSearchUrl({stream:true,maker})
     await withEnv(async ({ page }) => {
         page.searchQuery = 'abc';
         page.doSearch('', { maker: MAKER_A });
-        assert.equal(lastES().url, buildSearchUrl({ stream: true, maker: MAKER_A }));
+        assert.equal(lastES().url, buildSearchUrl({ stream: true, maker: MAKER_A }) + '&manual=1');
         assert.ok(lastES().url.startsWith('/api/search/stream?maker_key=moodyz'));
     });
 });

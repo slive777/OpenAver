@@ -35,9 +35,10 @@ _NUMBER_OF = {
 # ── fixture ───────────────────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
-def _javdb_logged_in(monkeypatch):
+def _javdb_logged_in(javdb_logged_in):
     from core.scrapers import javdb_auth
-    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
+    with javdb_auth.login_scope(True):
+        yield
 
 
 @pytest.fixture(autouse=True)
