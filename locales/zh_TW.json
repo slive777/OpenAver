@@ -2117,7 +2117,7 @@
       "h6_advanced_picker": "進階搜尋 Picker",
       "picker_longpress": "① 搜尋列輸入番號後，點「自動」膠囊可挑選單一來源搜尋",
       "picker_panel_switch": "② 結果面板點目前來源膠囊可換來源（picker 內「自動」＝循環下一個來源）",
-      "picker_showcase_enrich": "③④ 在瀏覽頁封面牆或燈箱中，點補資料鈕（🔍）即自動補缺；燈箱裡要把滑鼠移到封面上才看得到",
+      "picker_showcase_enrich": "③④ 在瀏覽頁封面牆或燈箱中，點補資料鈕（🔍）即自動補缺；燈箱裡要把滑鼠移到封面上才看得到。放大鏡找不到番號時，會截一張影片畫面傳到 avscan.cc 試著找出番號、出預覽讓你確認。",
       "picker_lightbox_gear": "⑤ 在瀏覽頁燈箱中，點片名右邊的「⋯」→「重新刮削」，可重刮並指定來源"
     },
     "batch": {
