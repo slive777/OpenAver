@@ -1,5 +1,5 @@
 {
- "_comment": "extract_chinese_title（Python）與 extractChineseTitle（JS）共用向量。權威＝spec-216a §3 A 表，前端與後端各自對齊；預期值人工填寫，不由程式實跑產出。pytest 與 node --test 各讀一次。",
+ "_comment": "extract_chinese_title（Python）與 extractChineseTitle（JS）共用向量。權威＝spec-216a §3 A 表，前端與後端各自對齊；預期值人工填寫，不由程式實跑產出。pytest 與 node --test 各讀一次。本輪新增分段判斷與 D2 案例。",
  "vectors": [
   {
    "filename": "ABF-343 中文字幕 我沉迷於的最棒女人-以男性為中心的無避孕內射性行為 八掛海 - Hayav AV Streaming.mp4",
@@ -357,6 +357,64 @@
     "三上悠亜"
    ],
    "expected": "[在雨夜重逢的兩個人 完全版]"
+  },
+  {
+   "filename": "三上悠亜 深田咏美【SSIS-001】桥本有菜.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 【三上悠亜】 - 在雨夜重逢的兩個人.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "在雨夜重逢的兩個人"
+  },
+  {
+   "filename": "SSIS-001,三上悠亜,在雨夜重逢的兩個人.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "在雨夜重逢的兩個人"
+  },
+  {
+   "filename": "深田咏美-SSIS-001 (1).mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "深田えいみ"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 深田咏美 4K.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "深田えいみ"
+   ],
+   "expected": null
+  },
+  {
+   "filename": "SSIS-001 在雨夜重逢的兩個人 & 後篇.mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "在雨夜重逢的兩個人"
+  },
+  {
+   "filename": "SSIS-001 在雨夜重逢的兩個人, 完全版.mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "在雨夜重逢的兩個人"
+  },
+  {
+   "filename": "SSIS-001 在雨夜重逢的兩個人 - 特別篇.mp4",
+   "number": "SSIS-001",
+   "actors": [],
+   "expected": "在雨夜重逢的兩個人"
   }
  ]
 }
