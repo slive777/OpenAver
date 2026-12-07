@@ -142,7 +142,7 @@ The first time you open it, an onboarding tour walks you through picking a folde
 - **Queries all 8 sources at once**: matched against your library, collected titles are flagged.
 - **Drag in files or a folder**: IDs are recognized automatically, metadata is looked up in batch, and covers and stills are pulled in. UC/LEAK/4K in a filename becomes a tag.
 - **Dropping a folder reads only that top level, not subfolders**: for your whole library, add it with "Scan Folders" on the Library Manager page.
-- **Fuzzy search relays across two sources**: type an actress, series, director, maker, or ID prefix and it lists their titles. JavBus and DMM take turns in your order; DMM includes pre-orders.
+- **Fuzzy search relays across two sources**: type an actress, series, director, or maker and it lists their titles; JavBus and DMM take turns in your order, and DMM includes pre-orders. ID-prefix search works with JavBus only.
 - **Latest works from makers**: before you search, the makers you've collected from most recently are listed under the search box; click one to see what it released lately.
 - **Look before you organize**: check the cover, cast, and tags in the detail view first; only when you press "Organize" does it rename, create the folder, write the NFO, and download the cover.
 - **Wishlist**: save a title you want but don't own yet. Its cover is stored locally so it won't break if the source site goes down, and it disappears once the title is collected.
