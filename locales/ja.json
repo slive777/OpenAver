@@ -161,6 +161,7 @@
       "add_tag": "タグを追加",
       "edit_title": "タイトルを編集",
       "translate_ai": "AI 翻訳",
+      "translate_summary": "AI であらすじを翻訳",
       "edit_chinese_title": "中国語タイトルを編集",
       "edit_actors": "女優を編集",
       "edit_number": "品番を編集",
@@ -243,7 +244,8 @@
       "tags": "タグ",
       "title": "タイトル",
       "chinese_title": "中国語タイトル",
-      "chinese_title_ai": "AI 翻訳タイトル"
+      "chinese_title_ai": "AI 翻訳タイトル",
+      "summary": "あらすじ"
     },
     "unit": {
       "minutes": "分",
@@ -370,6 +372,7 @@
       "translate_batch_done": "翻訳完了：成功 {success}、失敗 {failed}",
       "translate_blocked": "この作品のタイトルは翻訳サービスのコンテンツ審査で拒否されました。モデルを変えても効果がないことが多いため、他の翻訳サービス（Claude やローカルの Ollama など）をお試しください",
       "translate_rate_limited": "翻訳の利用枠を使い切ったか、リクエストが多すぎます。しばらくしてからもう一度お試しいただくか、プランの利用枠をご確認ください",
+      "summary_already_zh": "あらすじはすでに中国語です",
       "translate_batch_blocked_suffix": "（うち {blocked} 件は翻訳サービスのコンテンツ審査でブロックされました。他の翻訳サービスをお試しください）",
       "translate_batch_limited_suffix": "（{limited} 件は利用枠またはレート制限に達しました。しばらくしてからもう一度お試しください）",
       "fields_defaulted": "⚠️ {fields} の情報を取得できず、デフォルト値を使用しました",
@@ -426,10 +429,27 @@
       "theme_label": "テーマ"
     },
     "sources": {
+      "javdb_login_title": "javdb ログイン",
+      "javdb_login_benefit": "ログインすると、1 本ずつ手動で調べるときにカバーの透かしが通常なくなり、フルサイズで取得でき、FC2 作品も見つかります。一括検索・ワンクリック補完・定期整理・AI アシスタントではログインを使いません。",
+      "javdb_login_risk": "javdb は、自動化された高頻度の取得を行うとアカウントを永久停止すると告知しています。メインアカウントではなく、別に登録したアカウントの使用をおすすめします。OpenAver は検索速度を制限していますが、サイト側の規則までは保証できません。",
+      "javdb_login_username": "アカウント",
+      "javdb_login_username_placeholder": "javdb 登録用のメールアドレス",
+      "javdb_login_password": "パスワード",
+      "javdb_login_submit": "ログイン",
+      "javdb_login_relogin": "再ログイン",
+      "javdb_login_failed": "ログインに失敗しました。アカウントとパスワードを確認するか、しばらくしてからお試しください",
+      "javdb_login_logged_in_as": "ログイン中：{name}",
+      "javdb_login_logout": "ログアウト",
+      "javdb_login_disabled_note": "javdb がこのログインを拒否したため（検索が多すぎて停止された、またはログアウトされた可能性があります）、使用を停止しました。検索はウェブ版に切り替わります。",
+      "javdb_login_state_out": "javdb にログイン",
+      "javdb_login_state_ok": "javdb ログイン済み",
+      "javdb_login_state_disabled": "javdb ログインは停止中です。再ログインしてください",
+      "javdb_login_how_used": "ログインを使うのは、1 本ずつ手動で調べるときだけです（品番検索、補完、再スクレイプ、サンプル画像の追加）。一括検索・ワンクリック補完・定期整理・AI アシスタントでは使いません。",
+      "javdb_login_banned": "javdb がこのアカウントを一時停止しました（検索が多すぎると判断されたため）。通常は翌日に復帰するので、明日またログインしてください。",
       "uncensored_mode_label": "無修正モード",
       "uncensored_mode_on": "無修正モード：オン",
       "uncensored_mode_off": "無修正モード：オフ",
-      "uncensored_mode_off_hint": "無修正モードをオフにするには、有修正ソースをいずれか手動で再有効化してください（オフにしても有修正ソースは自動的に再有効化されません）",
+      "uncensored_mode_off_hint": "無修正モードをやめるには、有修正ソースをいずれか自分で有効にしてください。自動では戻りません。",
       "counter_prefix": "有効",
       "cap_tag": "上限",
       "select_all": "すべて有効",
@@ -444,7 +464,7 @@
       "probe_reason_cf_challenge": "サイト側が人間認証を要求しています",
       "probe_reason_http_status": "サイト側がリクエストを拒否しました",
       "probe_reason_http_status_code": "サイト側がリクエストを拒否しました（HTTP {status}）",
-      "probe_reason_app_rejected": "サイト側がこの検索チャネルを拒否しました",
+      "probe_reason_app_rejected": "サイト側がこの検索を拒否しました",
       "probe_reason_proxy": "プロキシが応答しないか、アドレスが正しくありません",
       "probe_reason_timeout": "接続がタイムアウトしました",
       "probe_reason_tls": "暗号化接続に失敗しました",
@@ -455,7 +475,7 @@
       "probe_reason_self_hosted": "自前の metatube のため、このプロキシは経由しません",
       "probe_reason_unknown": "不明なソースです",
       "probe_reason_unprobeable": "このソースはまだテストに対応していません",
-      "probe_reason_proxy_auth_unsupported": "この2サイトの認証ウィンドウは、ID・パスワード付きの socks5 プロキシに対応していないため、未テストです",
+      "probe_reason_proxy_auth_unsupported": "このソースは ID・パスワード付きの socks5 プロキシに対応していないため、未テストです",
       "probe_reason_mac_system_proxy": "macOS 版はシステムのプロキシに従うため、未テストです",
       "probe_reason_verifier_not_started": "認証ウィンドウが起動していません。OpenAver を再起動してください",
       "probe_reason_custom_use_verify": "カスタムソースは「検証」を使ってください",
@@ -491,9 +511,9 @@
       "probe_tip": "{name}：{line}",
       "probe_advice_jp_ip": "地域によっては日本のIPが必要です。Proxy 欄で設定できます",
       "cap_exceeded_title": "有効化上限に達しました",
-      "cap_exceeded_body": "上限の 10 個に達しました。先にいずれかのソースを無効にするか、高度な検索でソースを 1 つ手動選択して上書きしてください。",
+      "cap_exceeded_body": "有効にできるソースは最大 10 個です。先にどれかをオフにしてください。高度な検索では 1 つを手動で指定できます。",
       "warn_all_disabled": "現在有効なソースがありません。有修正の完全一致検索はデータなしになります。例外：女優 / キーワード検索は JavBus の always-on ルールで引き続き動作します；FC2 / HEYZO / 日付形式の品番は無修正ソースへの自動 fallback が機能します。",
-      "counter_help": "自動検索のソースは最大 10 個まで。設定した順番に上から順に検索されます。",
+      "counter_help": "自動で検索するのは最大 10 個。順番はドラッグで変更できます。点線のソースは手動で指定したときだけ検索され、枠を使いません。",
       "mt_server_url_label": "Server URL",
       "mt_token_label": "Bearer Token",
       "mt_connect_btn": "接続",
@@ -505,7 +525,7 @@
       "mt_provider_list_expand_aria": "Provider リストを展開",
       "mt_provider_list_collapse_aria": "Provider リストを折りたたむ",
       "mt_promote_hint": "クリックして Active Row に追加",
-      "mt_disconnect_toast": "Metatube が切断されました。下の Section 3 から再接続してください。",
+      "mt_disconnect_toast": "Metatube が切断されました。下の「自前の Metatube」から接続してください。",
       "mt_enable_label": "Metatube 接続を有効にする",
       "mt_enable_help": "有効にすると下に Metatube 接続設定が展開されます。自己ホスト型 metatube サーバーを入力して 30 以上のソースを利用できます。",
       "mt_lan_mode_label": "LAN 自己ホスト（ローカル IP アドレスを許可）",
@@ -528,10 +548,10 @@
     },
     "thumbnail_cache": {
       "label": "カバーサムネイルキャッシュ",
-      "hint": "カバーの小さなサムネイルをローカルに生成し、カバーウォールと Lightbox の読み込みを大幅に高速化します（特に動画が NAS / HDD にある場合）。1 枚あたり約 30KB。",
+      "hint": "カバーと女優の写真を小さな画像にして保存し、カバーウォールやライトボックスをより速く開けるようにします。OpenAver を実行しているPCに保存され、1 枚あたり約 30KB。いつでもオフにして消せます。",
       "disable_modal": {
         "title": "カバーサムネイルキャッシュを無効にする",
-        "body": "生成済みのカバーサムネイルを削除します（約 {mb}MB を解放）。動画データや元のカバー画像には影響しません。",
+        "body": "作成済みのカバーと女優写真のサムネイルを削除します（約 {mb}MB を解放）。動画データ、元のカバー、女優写真には影響しません。",
         "cancel": "キャンセル",
         "confirm": "無効にしてクリア"
       }
@@ -554,7 +574,7 @@
       "locale_prefix": "言語"
     },
     "mode": {
-      "label": "接続モード：ローカルまたはサーバー",
+      "label": "接続方法",
       "local": "ローカル",
       "server": "サーバー"
     },
@@ -565,7 +585,7 @@
       "public_exposure": "このPCが現在使用しているネットワークアドレスがLANのプライベートアドレスではありません。インターネットに直接公開されている可能性があります。この状況では4文字のパスワードでは保護として不十分です。ネットワーク構成をご確認いただくか、VPN（Tailscale など）経由での接続に切り替えてください。",
       "no_lan_ip": "本機の LAN IP を自動取得できませんでした。システムのネットワーク設定で IP を確認し、手動で接続してください。",
       "no_lan_ip_with_port": "ローカル LAN IP を自動取得できませんでした。システムのネットワーク設定で IP を確認し、「その IP:{port}」で接続してください。",
-      "listener_down": "LAN サーバーが起動していません。ローカルモードに切り替えてから、サーバーモードを再度有効にしてください。",
+      "listener_down": "LAN サーバーを起動できませんでした。いったん「ローカル」に切り替えてから、「サーバー」に戻してください。",
       "toggle_failed": "LAN サーバーを起動できませんでした。しばらくしてから再試行してください。",
       "disable_failed": "LAN サーバーを停止できませんでした。しばらくしてから再試行してください。",
       "remote_only": "サーバーモードは OpenAver を実行しているホストPCでのみ切り替えられます。",
@@ -585,22 +605,29 @@
       "label": "接続にパスワードを要求する",
       "pin_prefix": "パスワード",
       "pin_label": "パスワード（半角英数字4文字・大文字小文字を区別）",
-      "save": "保存",
+      "save": "パスワードを保存",
       "reveal": "パスワードを表示",
-      "saved": "パスワード設定を保存しました",
+      "saved": "パスワードを保存しました",
       "save_failed": "パスワード設定を保存できませんでした。しばらくしてから再試行してください。",
       "pin_invalid": "パスワードは半角英数字4文字で入力してください",
       "unset_hint": "現在パスワード保護はありません。ここで設定できます",
       "need_login_hint": "変更するには先にログインしてください"
     },
     "switch_mode_confirm": {
-      "title": "メディアサーバーモードの切り替え",
+      "title": "外部メディアマネージャーモードの切り替え",
+      "body": "「{mode}」に切り替えると、{count} 個の読み取り専用フォルダがライブラリから外れます。動画と元のファイルはそのままです。",
       "cancel": "キャンセル",
       "confirm": "切り替えて削除",
       "failed": "モードの切り替えに失敗しました。しばらくしてからもう一度お試しください。",
       "generate_in_progress": "ライブラリを更新中です。更新が完了してからモードを切り替えてください。",
-      "mode_off": "デフォルトモード",
-      "mode_media": "Emby・Jellyfin・Kodi モード"
+      "mode_off": "オフ（デフォルト）",
+      "mode_media": "Jellyfin／Emby／Kodi",
+      "body_output_removed": "OpenAver がそれらのために作った NFO とカバーも削除されます。",
+      "stale_scope": "リストまたはモードが変更されました。もう一度確認してください",
+      "busy": "ほかの設定を処理中です。しばらくしてからお試しください",
+      "kept_shared_by_other_source": "{folder} の出力フォルダは他のフォルダが使っているため、残しました",
+      "kept_is_link_or_outside": "{folder} の出力フォルダは残しました（OpenAver の管理外の場所です）",
+      "kept_incomplete": "{folder} の出力フォルダを完全には削除できませんでした"
     },
     "section": {
       "search": "検索・スクレイプ",
@@ -609,8 +636,8 @@
     "favorite_folder": {
       "pick_from_scanner": "ライブラリ管理のフォルダから選択",
       "no_directories": "ライブラリ管理のフォルダが未設定です",
-      "linked_text": "✓ ライブラリ管理と連動済み",
-      "not_linked_text": "⚠ ライブラリ管理と未連動"
+      "linked_text": "✓ ライブラリ内",
+      "not_linked_text": "⚠ ライブラリ外のため、整理後にブラウズページに表示されません"
     },
     "search": {
       "uncensored_mode": "無修正モード",
@@ -623,17 +650,35 @@
       "proxy_scope_all_hint_mac": "すべてのソースがこのプロキシを経由します（JavLibrary／FC2-javten を除く）",
       "proxy_restart_hint": "JavLibrary／FC2-javten は OpenAver を再起動すると新しい設定に切り替わります",
       "favorite_folder_label": "整理待ちフォルダ",
-      "favorite_folder_hint": "よく使うフォルダをワンクリックで読み込み",
+      "favorite_folder_hint": "よく使うフォルダをワンクリックで読み込みます。ダウンローダーの完了フォルダを選び、ダウンロード中のフォルダは選ばないでください",
       "favorite_folder_placeholder": "空欄 = システムのダウンロードフォルダ",
       "favorite_folder_placeholder_server": "空欄 = 整理待ちフォルダを使わない",
       "favorite_folder_example_prefix": "例：C:\\Users\\&lt;ユーザー名&gt;\\Downloads",
       "favorite_folder_example_prefix_synology": "例：/volume1/&lt;共有フォルダ&gt;/ダウンロード"
     },
     "ai": {
+      "openai_group": {
+        "label_default": "OpenAI 互換（デフォルト）",
+        "label_named": "OpenAI 互換（{name}）",
+        "delete_confirm": "接続「{name}」を削除しますか？「設定を保存」を押すと、この接続の設定と API Key がまとめて削除され、元に戻せません。",
+        "delete_confirm_also_used": "もう一方のタブ（AI タグ／翻訳）でもこの接続を使っています。削除するとデフォルトの接続に切り替わります。",
+        "default_name": "デフォルト",
+        "add_btn": "OpenAI 互換を追加",
+        "name_placeholder": "接続名（例：OpenRouter）",
+        "name_error_empty": "接続名を入力してください",
+        "name_error_too_long": "名前は {max} 文字までです",
+        "name_error_reserved": "「デフォルト」は予約された名前です。別の名前にしてください",
+        "name_error_duplicate": "同じ名前の接続があります。別の名前にしてください",
+        "limit_hint": "カスタム接続は最大 {max} 件で、上限に達しました",
+        "preview": "実際の接続先：{url}",
+        "delete_title": "OpenAI 互換の接続を削除",
+        "delete_btn_title": "この接続を削除",
+        "delete_confirm_btn": "削除"
+      },
       "title": "AI 機能",
       "tab_translate": "翻訳",
       "tab_similar": "画像の類似",
-      "help_body": "このカードでは翻訳と画像の類似をまとめて管理します。キーと URL は下の接続エリアに入力し、翻訳タブではエンジンとモデルを選ぶだけです。画像の類似には自前のベクトルエンドポイントが必要です。なければ省略できます。",
+      "help_body": "翻訳、画像の類似、顔、AI タグをここで設定します。画像の類似と顔は自分でサービスを立てる必要があります。なければ飛ばして構いません。",
       "help_docs_link": "外部 AI の説明（GitHub：docs/external-ai.md）",
       "connections_title": "接続",
       "backfill": {
@@ -693,7 +738,7 @@
       "tab_tags": "AI タグ",
       "faces": {
         "enabled_label": "顔エンドポイントを有効にする",
-        "empty_desc": "この機能には、自分で小さなサービスを立てる必要があります（AI アシスタントに頼んでもOK）。OpenAver がカバーを送って顔を検出し、フォーカスを合わせます。外部エンドポイントがオンの間は、このパソコンの処理能力による制限は適用されません。なければ省略できます。ほかの機能には影響しません。",
+        "empty_desc": "この機能には、自分で小さなサービスを立てる必要があります（AI アシスタントに頼んでもOK）。OpenAver がカバーを送って顔を検出し、フォーカスを合わせます。女優の写真も送られ、顔が見つかった女優の小さなアイコンが顔のアップに変わります。外部エンドポイントがオンの間は、このPCの処理能力の制限は適用されません。なければ飛ばしても、ほかの機能に影響はありません。",
         "url_label": "エンドポイント URL",
         "url_placeholder": "http://127.0.0.1:8000",
         "api_key_label": "API Key",
@@ -734,7 +779,7 @@
       "tags": {
         "enabled_label": "AI タグを有効にする",
         "empty_desc": "AI が各作品のポスターを見て、固定の語彙リストから服装・靴下類・見た目・シーンを選び、あなたのタグに追加します。クラウドサービスは料金がかかります。自分のパソコン上のモデルも使えます。",
-        "provider_label": "接続",
+        "provider_label": "タグサービス",
         "provider_placeholder": "選択してください",
         "model_label": "モデル",
         "model_hint": "画像を理解できるモデルを選んでください",
@@ -770,8 +815,17 @@
         "backfill_not_enabled": "先に AI タグをオンにして「保存」を押してから、ライブラリ全体を補完してください"
       }
     },
+    "secret": {
+      "will_save": "保存します：{mask}",
+      "will_save_connect": "「接続」を押すと保存されます：{mask}",
+      "configured": "設定済み {mask}",
+      "will_clear": "削除します（保存後に反映）",
+      "will_clear_connect": "削除します（「接続」を押すと反映）",
+      "replace": "変更",
+      "clear": "削除"
+    },
     "translate": {
-      "enabled_label": "タイトル翻訳を有効にする",
+      "enabled_label": "タイトル／あらすじの翻訳を有効にする",
       "provider_label": "翻訳サービス",
       "ollama_local": "（ローカル）",
       "gemini_cloud": "（Google クラウド）",
@@ -789,11 +843,11 @@
       "openai_api_key_hint": "ローカル LLM は空白可、クラウドサービスは API Key が必要",
       "openai_model_placeholder": "例: gpt-4o-mini",
       "openai_custom_model": "カスタム...",
-      "openai_official": "OpenAI（公式）"
+      "openai_official": "GPT（OpenAI クラウド）"
     },
     "scraper": {
       "suffix_keywords_label": "バージョンマーク",
-      "suffix_keywords_hint": "ファイル名にこれらのキーワードが含まれる場合 {suffix} として保持されます（複数指定時はリスト順に連結）",
+      "suffix_keywords_hint": "ファイル名にこれらの文字が含まれていると、整理後のファイル名にも残ります",
       "create_folder_label": "フォルダを作成",
       "folder_layers_label": "フォルダ階層",
       "add_layer": "階層を追加",
@@ -808,30 +862,36 @@
       "nfo_title_format_label": "NFO タイトル形式",
       "nfo_title_format_help": "この項目は NFO 内のタイトル（Jellyfin／Emby／Kodi のポスターウォールに表示される名前）だけを決めます。ファイル名やフォルダには影響せず、OpenAver 自身の画面に表示されるタイトルにも影響しません。",
       "nfo_title_format_help_aria": "NFO タイトル形式の説明",
-      "nfo_title_format_preview_actor_missing_label": "出演者情報なし",
+      "nfo_title_format_preview_actor_missing_label": "女優情報なし",
       "max_title_length_label": "タイトル長さ制限",
       "unit_chars": "文字",
       "max_filename_length_label": "ファイル名長さ制限",
       "path_length_help_aria": "Windows パス長さの説明",
-      "path_length_help_line1": "Windows のデフォルトパス上限は 260 文字です（Windows 10 1607+ / Windows 11 対応）。",
-      "path_length_help_line2": "長いファイル名が必要な場合は、<strong>管理者として</strong> PowerShell を開いて実行：",
+      "path_length_help_line1": "Windows のデフォルトのパス上限は 260 文字で、ファイル名が長すぎると保存できないことがあります。",
+      "path_length_help_line2": "上限を広げるには、<strong>管理者として</strong> PowerShell を開いて実行します：",
       "path_length_help_line3": "再起動後に有効になります。",
-      "path_length_help_line4": "macOS / Linux ではファイル名・フォルダ名 1 つあたりの上限が 255 バイトです（中国語・日本語の文字は 1 文字約 3 バイト）。超えた場合は OpenAver が自動で短くします。ただし、macOS/Linux で生成した長いファイル名を LongPathsEnabled が無効な Windows に移動すると、失敗する場合があります。",
+      "path_length_help_line4": "macOS／Linux ではファイル名 1 つあたり 255 バイトが上限です（日本語・中国語の文字は 1 文字約 3 バイト）。超えると自動で短くなります。ただし、LongPathsEnabled が無効な Windows に移すと失敗することがあります。",
       "video_extensions_label": "動画拡張子",
       "video_extensions_hint": "カンマ区切り",
       "focal_pill_label": "カバーの自動フォーカス",
-      "focal_help": "無修正のカバーは自動で顔を検出し、切り抜き枠の中に収めます。この項目でオン・オフを切り替えられます。オフにすると、スキャン時とライトボックスでの自動顔検出はどちらも実行されず、切り抜き枠は初期位置のまま——自分でドラッグして調整してください。この設定をまだ一度も操作していない場合、検出が5秒を超えて連続2回終わらなければ、先にこちらでオフにしておきます。一度操作した後は、あなたの設定が常に優先されます。",
+      "focal_help": "無修正カバーは自動で顔を検出し、切り抜き枠の中に収めます。オフにすると既定の位置のままになるので、自分でドラッグしてください。女優の小さなアイコンにも関わります。オフにすると、新しくお気に入りにした女優や写真を変えた女優は写真全体のままになります（顔エンドポイントがオンのときは影響しません）。このスイッチを操作していない間は、5 秒以上かかる処理が 2 回続くと自動でオフになります。操作した後は、あなたの設定が優先されます。",
       "focal_toggle_failed": "カバーの自動フォーカスの設定が保存されませんでした。スイッチは元の状態に戻りました。しばらくしてからもう一度お試しください。",
       "external_manager_label": "外部メディアマネージャーモード",
       "external_manager_off": "オフ（既定）",
       "external_manager_off_hint": "同名のカバーと NFO（`{品番}.jpg`、`{品番}.nfo`）を生成し、OpenAver の閲覧ページで使用します。NFO はどのメディアサーバーでも読めます。同名カバーを直接認識できるのは Emby のみです。",
       "external_manager_jellyfin_hint": "`{品番}-poster.jpg`／`{品番}-fanart.jpg` も保存し、NFO にメディアサーバー識別フィールド（品番 ID／ソート／国）を追加します。cd1／cd2／part1 などの分割は 1 本の作品に自動結合されます。",
-      "external_manager_emby_hint": "`{品番}-poster.jpg`／`{品番}-fanart.jpg` を保存し NFO 識別フィールドを追加、分割（cd1／cd2／part1）も自動結合します。整理時にファイル名の VR 投影タグを保持します（DeoVR などのヘッドセットアプリ用）。注意：Emby はポスターと NFO を読みますが、`{品番}-fanart.jpg` という背景画像名は認識しません（fanart は Emby で表示されません。Jellyfin／Kodi は正常）。",
+      "external_manager_emby_hint": "`{品番}-poster.jpg`／`{品番}-fanart.jpg` を別途保存し、NFO に識別フィールドを追加します。分割ファイル（cd1／cd2／part1）は自動で結合されます。注意：Emby は fanart の背景画像を表示しません（Jellyfin／Kodi は正常）。",
       "external_manager_kodi_hint": "`{品番}-poster.jpg`／`{品番}-fanart.jpg` を保存し（Kodi は各種フォルダ構成を認識）、NFO 識別フィールドを追加します。cd1／cd2／part1 の分割も自動結合します。",
+      "actor_avatars_label": "女優アイコンを取得",
+      "actor_avatars_help": "作品で情報が見つかった女優は、自動で女優コレクションに追加されます。\nすでに Emby にある作品は、その作品を「メタデータを更新」しないとアイコンが出ません。\nEmby にすでにアイコンがある女優は、あとで写真を変えても更新されません。",
+      "actor_avatars_help_aria": "女優アイコン取得の説明",
       "download_sample_images_label": "サンプル画像をダウンロード（extrafanart）",
       "download_sample_images_hint": "整理時にスクリーンショットを extrafanart/ にダウンロード（「フォルダー作成」が必要）",
       "strm_mapping": {
         "title": "再生側パスの置換",
+        "short_hint": "読み取り専用フォルダの .strm を別のマシンで再生するときだけ設定が必要です。",
+        "help_aria": "再生側パス置換の説明",
+        "help": "別のマシンで再生するとき、ルールで「ローカルの接頭辞」を、再生側から見える「再生側の接頭辞」に置き換えます。ルールがなければ、ローカルのパスがそのまま書かれます。\nルールは全体で 1 組で、すべての .strm に適用されます（Emby／Kodi を含む）。\nJellyfin 10.11.7 以降、.strm は URL（http／https／rtsp／rtp）のみ対応で、ディスクのパスを書いたものは再生されません。Emby、Kodi には影響しません。\nクラウドドライブを Alist／OpenList 経由で HTTP 提供している場合は、再生側を URL の接頭辞にしてください（例：/volume1/cloud → http://nas:5244/d/115）。",
         "local_placeholder": "このマシンの接頭辞（例：Z:\\115）",
         "remote_placeholder": "再生側の接頭辞（例：/volume1/movie）",
         "add_rule": "ルールを追加",
@@ -861,7 +921,7 @@
       "sort_mdate": "更新日",
       "sort_num": "番号",
       "sort_title": "タイトル",
-      "sort_actor": "出演者",
+      "sort_actor": "女優",
       "sort_maker": "メーカー",
       "sort_size": "ファイルサイズ",
       "order_desc": "降順",
@@ -869,11 +929,11 @@
       "items_per_page_label": "1ページあたりの表示数",
       "all": "すべて",
       "min_size_label": "最小動画サイズ",
-      "min_size_hint": "0 = フィルタなし",
-      "also_showcase_note": "ブラウズのデフォルトにもなります",
+      "min_size_hint": "このサイズより小さい動画はライブラリに入りません。0 にすると制限なしです。",
       "cover_badges_label": "カバーの属性バッジ",
       "cover_badges_note": "カバーの左上に「字幕」「無修正」「4K」などのバッジを表示します（表示のみ。タグ自体は変更しません）",
-      "cover_badges_legend": "＊AI：AI による無修正化、LEAK：無修正マスターの流出",
+      "cover_badges_legend": "AI：AI アルゴリズムでモザイク除去",
+      "cover_badges_legend_leak": "LEAK：無修正流出版",
       "cover_badges_legend_ltx": "LTX：次世代 AI による無修正化、画質は流出版に近い",
       "cover_badges_help_aria": "カバー属性バッジの説明",
       "media_probe_reopen_label": "動画情報の読み取りのお知らせ",
@@ -888,7 +948,7 @@
       "hide_unreachable_sources_help_aria": "未接続ドライブを隠す設定の説明",
       "cover_badge": {
         "subtitle": "中国語字幕",
-        "cracked": "AI 無修正化",
+        "cracked": "無修正化（AI アルゴリズムでモザイク除去）",
         "ltx": "LTX（次世代 AI 無修正化）",
         "leaked": "無修正マスター流出",
         "4k": "4K",
@@ -896,18 +956,29 @@
       },
       "export_section": "オフラインページのエクスポート（Windows ローカル閲覧用）",
       "export_optional": "（任意）",
-      "export_notice": "このエクスポートファイルは Windows でのローカル閲覧（ダブルクリック）向けです。macOS / Linux ではアプリのブラウズページをご利用ください。（理由：カバーが <code>file://</code> で埋め込まれており、Mac のブラウザはローカルの別ディレクトリのファイルをブロックします）",
+      "export_notice": "このエクスポートファイルは Windows でダブルクリックして開く用です。macOS／Linux ではアプリのブラウズページをご利用ください。",
       "mode_export_only_note": "このエクスポートファイルのみに影響します（ブラウズには影響しません）"
     },
     "system": {
       "default_page_label": "起動時に開くページ",
       "player_label": "動画プレイヤー",
-      "this_computer": "このPC",
-      "this_computer_hint": "この設定はサーバーではなく、このPCに保存されます",
+      "this_computer": "このPCだけに影響",
+      "this_computer_hint": "以下の項目は今使っているこのPCだけを変更し、サーバーには影響しません。",
       "this_computer_unavailable": "このPCの設定を一時的に読み取れないため、この2項目は変更できません",
       "player_placeholder": "空欄 = システムデフォルトを使用",
       "player_hint_prefix": "例：",
-      "reset_hint": "すべてのカスタム設定を削除してデフォルトに戻す",
+      "reset_hint": "すべての設定を消して、デフォルトに戻す",
+      "launcher_entry_label_win": "Windows のスタートメニューに追加",
+      "launcher_entry_label_mac": "Mac のアプリケーションフォルダに追加",
+      "launcher_entry_btn_add": "追加",
+      "launcher_entry_btn_remove": "削除",
+      "launcher_entry_hint_win": "追加すると、スタートから OpenAver を探せます。デスクトップのショートカットを探す必要はありません。",
+      "launcher_entry_hint_mac": "追加すると、Spotlight や Finder の「アプリケーション」から OpenAver を探せます。",
+      "launcher_entry_unavailable": "このPCの設定を一時的に読み取れません。",
+      "launcher_entry_err_foreign": "同名の項目がありますが OpenAver のものではないため、変更していません。",
+      "launcher_entry_err_write": "書き込めません。フォルダがロックされていないか、読み取り専用になっていないか確認してください。",
+      "launcher_entry_err_shell": "システムが OpenAver による PowerShell の実行を許可していません。デスクトップのショートカットをご利用ください。",
+      "launcher_entry_err_generic": "操作に失敗しました。しばらくしてからお試しください。",
       "close_action_label": "ウィンドウを閉じるとき",
       "close_action_ask": "毎回確認",
       "close_action_tray": "通知領域に最小化",
@@ -941,7 +1012,7 @@
     },
     "reset_modal": {
       "title": "すべての設定をリセット",
-      "body": "すべての設定をリセットしてもよろしいですか？この操作はすべてのカスタム設定を削除し、元に戻せません。",
+      "body": "ライブラリのフォルダ一覧と API Key を含め、すべての設定を消します。元に戻せません。",
       "confirm": "リセットを確認"
     },
     "status": {
@@ -1019,10 +1090,10 @@
     },
     "tab_desc": {
       "sources": "動画の情報をどのサイトから取得するか、またその優先順位を決めます。",
-      "scraping": "動画を整理するときの置き場所と命名、ほかのメディアライブラリソフトと併用するかどうかを設定します。",
+      "scraping": "動画を整理するときの置き場所と命名、外部メディアマネージャーと併用するかどうかを設定します。",
       "gallery": "ブラウズを開いたときのデフォルト、カバーの扱い、どのファイルがライブラリに入るかを設定します。",
       "ai": "翻訳・画像の類似・顔・AI タグの接続と、未処理分の補完に関する設定です。",
-      "system": "起動時のページ、ウィンドウを閉じたときの動作、プレーヤー。"
+      "system": "起動時のページ、ウィンドウを閉じたときの動作、プレーヤー、スタートメニュー／アプリケーションフォルダへの追加。"
     },
     "save": {
       "unsaved": "未保存の変更があります"
@@ -1170,7 +1241,7 @@
       "missing_enrich_connection_failed": "接続に失敗しました: {message}",
       "missing_enrich_item_failed": "失敗: {number} — {error}",
       "missing_enrich_error_prefix": "エラー: {message}",
-      "missing_list_footnote": "補完を試みたが見つからなかった作品、および品番を判別できない作品は含みません。再試行するにはライトボックスの ⚙ から高度な再スクレイプを行ってください。"
+      "missing_list_footnote": "補完を試みたが見つからなかった作品、および品番を判別できない作品は含みません。再試行するにはライトボックスの「⋯ → 再スクレイプ」を開いてください。"
     },
     "media_probe": {
       "reminder": "{n} 本の作品でまだ動画情報（解像度、収録時間）を読み取っていません",
@@ -1323,6 +1394,26 @@
       "image_check": "画像チェックが進行中です。移動すると中断されます！",
       "folder_dirty": "保存していないフォルダの変更があります",
       "confirm": "{message}移動してもよろしいですか？"
+    },
+    "forget_confirm_modal": {
+      "remove_title": "フォルダを忘れる",
+      "readonly_off_title": "読み取り専用を解除",
+      "remove_body": "削除すると、このフォルダの OpenAver 内の作品カード（ピック、手動フォーカス、タグを含む）が消えます。動画と動画の横のファイルはそのままです。",
+      "readonly_off_body": "読み取り専用を解除すると、このフォルダの OpenAver 内の作品カード（ピック、手動フォーカス、タグを含む）が消え、新しい通常フォルダとして整理し直されます。動画と動画の横のファイルはそのままです。",
+      "readonly_on_body": "読み取り専用にすると、このフォルダの OpenAver 内の作品カード（ピック、手動フォーカス、タグを含む）が消え、新しい読み取り専用フォルダとして整理し直されます。動画と動画の横のファイルはそのままです。",
+      "confirm": "確認",
+      "body_output_removed": "OpenAver がこのフォルダ用に作った出力ファイルも削除されます。"
+    },
+    "forget_toast": {
+      "done_remove": "フォルダを忘れました。作品カード {count} 枚を削除",
+      "done_toggle": "読み取り専用の設定を変更しました。作品カード {count} 枚を削除",
+      "kept_shared_by_other_source": "{folder} の出力フォルダは他のフォルダが使っているため、残しました",
+      "kept_is_link_or_outside": "{folder} の出力フォルダは残しました（OpenAver の管理外の場所です）",
+      "kept_incomplete": "{folder} の出力フォルダを完全には削除できませんでした",
+      "stale_scope": "リストまたはモードが変更されました。もう一度確認してください",
+      "generate_in_progress": "このフォルダは処理中です。完了してからお試しください",
+      "busy": "このフォルダは処理中です。完了してからお試しください",
+      "failed": "操作に失敗しました。しばらくしてからお試しください"
     }
   },
   "scraper": {
@@ -1372,6 +1463,19 @@
     "fetch_failed": "読み込み失敗"
   },
   "showcase": {
+    "frame_search": {
+      "searching": "品番が見つからないため、スクリーンショットで探しています…",
+      "sources_unreachable": "一部のソースに接続できず、今回は情報が見つかりませんでした",
+      "sources_unreachable_partial": "一部の情報を補いましたが、一部のソースに接続できませんでした",
+      "unsupported": "この形式では画面を取得できません。自分でスクリーンショットを撮って検索ページに入れ、画像から品番を調べられます",
+      "unreadable": "動画ファイルを読み取れません",
+      "enrich_hint": "カバーと情報を補います。この品番が見つからないときは、動画の画面を 1 枚撮って avscan.cc に送り、品番を探します。",
+      "icon_label": "自動スクリーンショット検索",
+      "icon_hint": "動画の中ほどの画面を 1 枚 avscan.cc に送り、品番を調べます",
+      "unsure": "スクリーンショットの照合結果に自信がありません。カバーと見比べてください",
+      "preview_number": "スクリーンショットから認識した品番",
+      "preview_shot_alt": "撮ったばかりの動画の画面"
+    },
     "adv_edit": {
       "path": {
         "label": "動画",
@@ -1436,7 +1540,7 @@
         "err_db_failed": "データベースへの書き込みに失敗したため、元の状態に戻しました。もう一度お試しください",
         "err_generic": "保存に失敗しました。もう一度お試しください",
         "note_borrowed": "このバージョンには独自のデータがありません。データのあるバージョンに切り替えて編集するか、先にこのバージョンで補完を実行してください",
-        "note_no_nfo": "この作品には NFO がありません。先に補完または高度な再スクレイプを実行してください",
+        "note_no_nfo": "この作品には NFO がありません。先に補完または再スクレイプを実行してください",
         "note_readonly_no_nfo": "出力フォルダに、この作品用の書き込み可能な NFO がありません",
         "note_nfo_ambiguous": "出力フォルダに NFO が複数あり、どれを編集するか判断できません",
         "note_nfo_unreadable": "この NFO を読み込めないか、内容を解釈できません（ドライブがオフラインか、ファイルが壊れている可能性があります）",
@@ -1486,7 +1590,7 @@
         "reread_skipped": "この種類のファイルは動画情報を読み取る必要がありません",
         "reread_error": "再読み込みに失敗しました"
       },
-      "title": "高度な編集",
+      "title": "NFO とパスを編集",
       "close": "閉じる"
     },
     "page_title": "動画ブラウズ",
@@ -1503,9 +1607,10 @@
       "cannot_connect": "サーバーに接続できません"
     },
     "rescrape": {
-      "modal_title": "高度な再スクレイプ",
+      "preview_target_file": "書き込み先の動画",
+      "modal_title": "再スクレイプ",
       "search_title": "高度な検索",
-      "entry_tooltip": "高度な再スクレイプ",
+      "entry_tooltip": "再スクレイプ",
       "number_label": "番号",
       "filename_hint": "元のファイル名",
       "source_question": "どのソースを使う？",
@@ -1606,7 +1711,8 @@
         "added_at": "追加日時",
         "age": "年齢",
         "height": "身長",
-        "cup": "カップ"
+        "cup": "カップ",
+        "random": "ランダム"
       }
     },
     "mode": {
@@ -1755,12 +1861,12 @@
       "mask_save_failed": "切り抜き設定の保存に失敗しました。しばらくしてからもう一度お試しください。",
       "mask_cover_changed": "カバーが変更されました。切り抜きツールを開き直してもう一度お試しください。",
       "cover_unavailable": "このカバー画像を読み込めません。ファイルの場所にアクセスできないか、カバー画像自体が失われている可能性があります",
-      "cover_escape_hint": "カバーが見つかりません。動画ファイル名と同じ名前で画像を動画の横に置くことができます（例：`ABC-123.mp4` → `ABC-123.jpg`）。「ライブラリ管理」ページに戻って「ライブラリを更新」を一度押せば取り込まれます。または ⚙ で品番を手動指定して再スクレイプしてください。",
+      "cover_escape_hint": "カバーが見つかりません。動画ファイル名と同じ名前で画像を動画の横に置くこともできます（例：`ABC-123.mp4` → `ABC-123.jpg`）。ライブラリ管理ページで「ライブラリを更新」を 1 回押すと取り込まれます。または「⋯ → 再スクレイプ」で品番を手動指定してやり直せます。",
       "mask_confirm": "切り抜き位置を確定",
       "mask_cancel": "切り抜き調整をキャンセル",
       "mask_focal_endpoint_down": "顔エンドポイントが応答しません。今回は内蔵の方法で顔を検出します",
       "menu_focal": "ポスターの切り抜きを調整",
-      "menu_adv_edit": "高度な編集",
+      "menu_adv_edit": "NFO とパスを編集",
       "focal_hint": "左右にドラッグしてポスターの範囲を調整",
       "focal_saved": "切り抜き位置を保存しました",
       "focal_saved_poster_updated": "切り抜き位置を保存し、ポスターファイルを更新しました",
@@ -1827,7 +1933,7 @@
       "addDuplicate": "すでにお気に入りに登録済みです",
       "addNotFound": "女優が見つかりませんでした",
       "addTimeout": "スクレイピングがタイムアウトしました。後でもう一度お試しください",
-      "remove": "お気に入りを解除",
+      "remove": "お気に入りから外す",
       "remove_modal": {
         "title": "お気に入りから削除",
         "body": "お気に入りから「{name}」を削除してもよろしいですか？この操作は元に戻せません。",
@@ -1836,7 +1942,9 @@
       },
       "removeSuccess": "お気に入りから削除しました",
       "empty": "お気に入り女優がいません",
-      "emptyHint": "右上の + をクリックして追加してください",
+      "loading": "女優を読み込み中…",
+      "load_error": "女優情報の読み込みに失敗しました",
+      "emptyHint": "検索バーの + をクリックして追加",
       "searchEmpty": "該当する女優はいません",
       "search_films": "関連動画を検索",
       "addFavorite": "お気に入りに追加",
@@ -1851,6 +1959,7 @@
       "films_photo_cell_aria": "彼女の写真",
       "films_cell_aria": "{number} {title}",
       "films_cover_aria": "{number} のカバー",
+      "open_video_lightbox": "作品の詳細を見る",
       "panel": {
         "title": "ライブラリから女優を追加",
         "search_placeholder": "ライブラリ内を検索、またはフルネームを入力して追加",
@@ -2003,7 +2112,7 @@
       "method_full": "<strong>完全な番号</strong>：例 <code>SONE-001</code>、完全一致検索",
       "method_partial": "<strong>部分番号</strong>：例 <code>SONE-0</code>、001～009 を検索",
       "method_series": "<strong>シリーズ検索</strong>：例 <code>SONE</code>、シリーズ最新作を検索",
-      "method_actress": "<strong>女優名</strong>：例 <code>河北彩花</code>、その女優の作品を検索",
+      "method_actress": "<strong>女優名</strong>：例 <code>河北彩花</code>。その女優の作品を検索します。日本語名で入力してください。中国語名やローマ字で検索したいときは、先に別名を設定しておきます",
       "method_maker": "<strong>新作チェック</strong>：検索ページが空のときにボタンが並び、新作をすぐ見られます。<strong>よく集めている女優</strong>：女優ページの「最近よく集めている順」の上位 10 人について、直近 90 日以内に発売された作品と未発売（予約）の作品をまとめて表示します。「さらに読み込む」を押す必要はありません。5 人以上の女優が出る総集編は除き、1 人の女優のベスト盤は通常どおり表示します。DMM のみが対象で、地域によっては日本の IP が必要です。DMM から結果が返らないときは、設定ページで Proxy を調整するよう案内が出ます。<strong>メーカー</strong>：直近 12 か月で最もよく集めているメーカーを一覧表示し、クリックするとそのメーカーの最新作が見られます（メーカー自身の総集編を含む）。検索ボックスにメーカー名を直接入力することもできます。設定ページで最上位にあり、そのメーカーを検索できるソースが答え、ブロックされたりオフになっていたりすると次のソースに問い合わせます（「さらに読み込む」では切り替わりません）",
       "drag_auto": "動画ファイルをウィンドウにドロップして番号を自動抽出・検索",
       "drag_batch": "複数ファイルのバッチ処理に対応",
@@ -2016,8 +2125,8 @@
       "h6_advanced_picker": "高度な検索 Picker（Beta）",
       "picker_longpress": "① 検索ボタンを長押しすると単一ソースを選んで検索できます（Beta、設定 › 高度な設定で有効化が必要）",
       "picker_panel_switch": "② 結果パネルの 🔄 を長押しするとソースを切り替えられます",
-      "picker_showcase_enrich": "③④ ブラウズのカバーウォールまたはライトボックスで補完ボタン（🔍）をクリックすると、不足している情報を自動で補います",
-      "picker_lightbox_gear": "⑤ ブラウズのライトボックスで品番の横の ⚙ をクリックすると、高度な再スクレイプでソースを指定できます"
+      "picker_showcase_enrich": "③④ ブラウズのカバーウォールまたはライトボックスで補完ボタン（🔍）をクリックすると、不足している情報を自動で補います。ライトボックスではカバーにマウスを乗せると表示されます。虫眼鏡で品番が見つからないときは、動画の画面を 1 枚撮って avscan.cc に送り、品番を探してプレビューで確認できます。",
+      "picker_lightbox_gear": "⑤ ブラウズのライトボックスで、タイトル右の「⋯」→「再スクレイプ」をクリックすると、ソースを指定してやり直せます"
     },
     "batch": {
       "title": "バッチファイル検索",
@@ -2186,7 +2295,8 @@
       "h6_toggle": "モード切替",
       "h6_format": "番号フォーマット例",
       "censored_dmm": "<strong>DMM</strong>：<strong>設定ページ</strong>のソースカプセルで切り替えます（Proxy 欄はスイッチではありません）。地域によって接続を拒否される場合のみ、日本のIPのプロキシを検討してください",
-      "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>、<strong>JavDB</strong>：直接使用可能",
+      "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：そのまま使えます",
+      "censored_javdb": "<strong>JavDB</strong>：ログインなしでも使えます（ウェブ版。カバー中央に javdb の透かしが入ります）。設定ページでログインすると、画面上で 1 本ずつ操作するとき（品番 1 件の検索、ライトボックスの補完、⋯ → 再スクレイプ、⋯ サンプル画像の追加）だけログインを使い、カバーは通常、透かしなしのフルサイズになります。一括検索・ワンクリック補完・定期整理・AI アシスタントでは常にログインを使いません（多くは見つかりますが、カバーに透かしが入ります。javdb がときどきログインを求めると見つからないことがあります）。javdb は検索が多すぎるアカウントを停止するためです。javdb がこのログインを拒否すると使用を停止し、設定ページの小さな点が赤くなります。設定ページで再ログインすれば復帰します（停止されたアカウントは翌日まで待ちます）。別に登録したアカウントの使用をおすすめします",
       "uncensored_d2pass": "<strong>D2Pass</strong>：1Pondo / Caribbeancom / 10musume の 3 サイトをカバー",
       "uncensored_heyzo": "<strong>HEYZO</strong>：独立ソース",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 専用。FC2 公式サイトを直接照会します。品番は <code>FC2-PPV-1234567</code> の完全な形式が必要です",
@@ -2209,9 +2319,9 @@
       "probe_not_data": "「OK」はデータを取得できることを保証しません。サイトのリニューアルや項目の取得失敗はテストの対象外です",
       "probe_no_images": "テストするのはデータ取得用のドメインのみで、カバーやサンプル画像の画像サーバーはテストしません。「すべてのソース」を選んだ場合、画像サーバーがプロキシにブロックされているソースでも OK と表示されることがあり、その場合カバーは読み込まれません",
       "probe_verifier": "Windows デスクトップ版では JavLibrary、FC2-javten を実際にテストします。Cloudflare の認証ページに到達できれば「OK」となりますが、これは Cloudflare に到達できたことだけを示し、認証ウィンドウが必ず通過できることを意味しません。認証ウィンドウが起動していない場合や ID・パスワード付きの socks5 を使っている場合は「未テスト」と表示され、理由が説明されます。アドレスを解決できない場合は通常どおりテストされ、接続不可と表示されます",
-      "probe_skipped": "未テストになるのは、JavLibrary、FC2-javten（Windows の認証ウィンドウが必要）と metatube（自前のため、このプロキシを経由しない）です。JavDB は App のデータチャネルのみテストし、Web のフォールバックはテストしません",
-      "probe_skipped_mac": "未テストになるのは、JavLibrary、FC2-javten（macOS 版はシステムプロキシに従う）と metatube（自前のため、このプロキシを経由しない）です。JavDB は App のデータチャネルのみテストし、Web のフォールバックはテストしません",
-      "probe_skipped_windows": "未テストになるのは、metatube（自前のため、このプロキシを経由しない）です。JavDB は App のデータチャネルのみテストし、Web のフォールバックはテストしません",
+      "probe_skipped": "未テストのもの：JavLibrary、FC2-javten（Windows の認証ウィンドウが必要）、metatube（自前のため、このプロキシを経由しません）。JavDB：ログイン済みならログイン後の経路を、未ログインまたはログイン停止中ならウェブ版をテストします",
+      "probe_skipped_mac": "未テストのもの：JavLibrary、FC2-javten（macOS 版はシステムプロキシに従う）、metatube（自前のため、このプロキシを経由しません）。JavDB：ログイン済みならログイン後の経路を、未ログインまたはログイン停止中ならウェブ版をテストします",
+      "probe_skipped_windows": "未テストのもの：metatube（自前のため、このプロキシを経由しません）。JavDB：ログイン済みならログイン後の経路を、未ログインまたはログイン停止中ならウェブ版をテストします",
       "toggle_uncensored": "<strong>設定ページ</strong>で「無修正モード」トグルを有効にすると、検索時に無修正ソースが優先される",
       "col_source": "ソース",
       "col_format": "フォーマット",

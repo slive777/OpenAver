@@ -161,6 +161,7 @@
       "add_tag": "新增标签",
       "edit_title": "编辑标题",
       "translate_ai": "AI 翻译",
+      "translate_summary": "AI 翻译简介",
       "edit_chinese_title": "编辑中文片名",
       "edit_actors": "编辑演员",
       "edit_number": "编辑番号",
@@ -243,7 +244,8 @@
       "tags": "标签",
       "title": "标题",
       "chinese_title": "中文片名",
-      "chinese_title_ai": "AI 翻译标题"
+      "chinese_title_ai": "AI 翻译标题",
+      "summary": "简介"
     },
     "unit": {
       "minutes": "分钟",
@@ -370,6 +372,7 @@
       "translate_batch_done": "翻译完成：成功 {success}，失败 {failed}",
       "translate_blocked": "这片的片名被翻译服务的内容审查拒绝了。换模型通常没用，可改用其他翻译服务（例如 Claude 或本机 Ollama）",
       "translate_rate_limited": "翻译额度用完或请求太频繁，请稍后再试，或检查套餐额度",
+      "summary_already_zh": "简介已是中文",
       "translate_batch_blocked_suffix": "（其中 {blocked} 片被翻译服务的内容审查拦下，可改用其他翻译服务）",
       "translate_batch_limited_suffix": "（{limited} 片遇到额度或限流，请稍后再试）",
       "fields_defaulted": "⚠️ {fields} 信息未取得，已使用默认值",
@@ -426,10 +429,27 @@
       "theme_label": "主题"
     },
     "sources": {
+      "javdb_login_title": "javdb 登录",
+      "javdb_login_benefit": "登录后手动查单一部片，封面通常没有水印、是完整的全幅，FC2 片也查得到。批量搜索、一键补完、定时整理和 AI 助理不使用登录。",
+      "javdb_login_risk": "javdb 公告自动化高频抓取会永久封号。建议用另外注册的账号，不要用主账号。OpenAver 已限制查询速度，但无法保证站方规则。",
+      "javdb_login_username": "账号",
+      "javdb_login_username_placeholder": "javdb 注册用的 Email",
+      "javdb_login_password": "密码",
+      "javdb_login_submit": "登录",
+      "javdb_login_relogin": "重新登录",
+      "javdb_login_failed": "登录失败，请确认账号密码，或稍后再试",
+      "javdb_login_logged_in_as": "已登录：{name}",
+      "javdb_login_logout": "登出",
+      "javdb_login_disabled_note": "javdb 拒绝了这个登录（可能是查询太频繁被暂停，或被登出），已停止使用。查询改走网页版。",
+      "javdb_login_state_out": "登录 javdb",
+      "javdb_login_state_ok": "javdb 已登录",
+      "javdb_login_state_disabled": "javdb 登录已停用，请重新登录",
+      "javdb_login_how_used": "只在你手动查单一部片时用登录（搜索番号、补完、重新刮削、补剧照）；批量搜索、一键补完、定时整理、AI 助理都不用。",
+      "javdb_login_banned": "javdb 暂停了这个账号（判定查询太频繁），通常隔天恢复，请明天再登录。",
       "uncensored_mode_label": "无码模式",
       "uncensored_mode_on": "无码模式：开",
       "uncensored_mode_off": "无码模式：关",
-      "uncensored_mode_off_hint": "请手动重新启用任一有码来源以关闭无码模式（off 不会自动重开有码来源）",
+      "uncensored_mode_off_hint": "要退出无码模式，请自己点开任一有码来源，不会自动重开。",
       "counter_prefix": "已启用",
       "cap_tag": "上限",
       "select_all": "全开",
@@ -444,7 +464,7 @@
       "probe_reason_cf_challenge": "站方要求人机验证",
       "probe_reason_http_status": "站方拒绝了请求",
       "probe_reason_http_status_code": "站方拒绝了请求（HTTP {status}）",
-      "probe_reason_app_rejected": "站方拒绝了这个查询通道",
+      "probe_reason_app_rejected": "站方拒绝了这次查询",
       "probe_reason_proxy": "代理无响应或地址有误",
       "probe_reason_timeout": "连接超时",
       "probe_reason_tls": "加密连接失败",
@@ -455,7 +475,7 @@
       "probe_reason_self_hosted": "你自建的 metatube，不经这个代理",
       "probe_reason_unknown": "未知的来源",
       "probe_reason_unprobeable": "这个来源暂不支持测试",
-      "probe_reason_proxy_auth_unsupported": "这两家的验证窗口不支持带账号密码的 socks5 代理，未测",
+      "probe_reason_proxy_auth_unsupported": "这个来源不支持带账号密码的 socks5 代理，未测",
       "probe_reason_mac_system_proxy": "macOS 版按系统代理，未测",
       "probe_reason_verifier_not_started": "验证窗口未启动，请重新打开 OpenAver",
       "probe_reason_custom_use_verify": "自定义来源请用验收",
@@ -491,9 +511,9 @@
       "probe_tip": "{name}：{line}",
       "probe_advice_jp_ip": "部分地区需要日本 IP，可在 Proxy 栏设置",
       "cap_exceeded_title": "已达启用上限",
-      "cap_exceeded_body": "已达上限 10 个，请先停用一个来源，或在高级搜索手动选择单一来源覆写。",
+      "cap_exceeded_body": "最多启用 10 个来源，请先关掉一个；高级搜索可手动指定单一来源。",
       "warn_all_disabled": "目前无启用来源，有码精确搜索将无数据。例外：女优 / 关键字搜索仍透过 JavBus always-on 规则运作；FC2 / HEYZO / 日期格式番号仍透过无码来源自动 fallback。",
-      "counter_help": "自动搜索最多 10 个来源，按你排的顺序依次搜索。",
+      "counter_help": "最多自动查 10 个，顺序可拖拽；虚线来源要手动指定才查，不占名额。",
       "mt_server_url_label": "Server URL",
       "mt_token_label": "Bearer Token",
       "mt_connect_btn": "连接",
@@ -505,7 +525,7 @@
       "mt_provider_list_expand_aria": "展开 Provider 列表",
       "mt_provider_list_collapse_aria": "收起 Provider 列表",
       "mt_promote_hint": "点击可加入 Active Row",
-      "mt_disconnect_toast": "Metatube 已断开，请至下方 Section 3 重新连接。",
+      "mt_disconnect_toast": "Metatube 已断开，请到下方「自建 Metatube」连接。",
       "mt_enable_label": "启用 Metatube 连接",
       "mt_enable_help": "开启后在下方展开 Metatube 连接设置，可填入自建 metatube server 接入 30+ 来源。",
       "mt_lan_mode_label": "LAN 自建（允许局域网地址）",
@@ -528,10 +548,10 @@
     },
     "thumbnail_cache": {
       "label": "封面缩略图缓存",
-      "hint": "在本机生成封面的小图缓存，大幅加快封面墙与灯箱加载（尤其视频文件放在 NAS / HDD 时）。每张约 30KB。",
+      "hint": "封面和女优照片缩成小图存起来，让封面墙、灯箱打开更快。放在运行 OpenAver 的电脑上，每张约 30KB，可随时关闭清除。",
       "disable_modal": {
         "title": "关闭封面缩略图缓存",
-        "body": "将删除已生成的封面缩略图（释放约 {mb}MB 空间）；不影响任何视频数据与原始封面。",
+        "body": "将删除已生成的封面与女优照片缩略图（释放约 {mb}MB 空间）；不影响任何视频数据、原始封面与女优照片。",
         "cancel": "取消",
         "confirm": "关闭并清除"
       }
@@ -554,7 +574,7 @@
       "locale_prefix": "语言"
     },
     "mode": {
-      "label": "连接模式：单机或服务器",
+      "label": "连接方式",
       "local": "单机",
       "server": "服务器"
     },
@@ -565,7 +585,7 @@
       "public_exposure": "检测到本机当前使用的网络地址并非局域网私有地址，可能已直接暴露在公开网络上。4 位密码在这种情况下不足以保护，请确认你的网络架构，或改用 VPN（如 Tailscale）连接。",
       "no_lan_ip": "无法自动获取本机局域网 IP，请在系统网络设置中查看本机 IP 后手动连接。",
       "no_lan_ip_with_port": "无法自动获取本机局域网 IP，请在系统网络设置中查看本机 IP，再以「该 IP:{port}」连接。",
-      "listener_down": "LAN 服务器未启动，请切换回单机模式后重新开启服务器模式。",
+      "listener_down": "局域网服务器没开成功，请先切到「单机」，再切回「服务器」。",
       "toggle_failed": "无法启动 LAN 服务器，请稍后再试。",
       "disable_failed": "无法关闭 LAN 服务器，请稍后再试。",
       "remote_only": "服务器模式只能在运行 OpenAver 的主机电脑上切换。",
@@ -585,22 +605,29 @@
       "label": "需要密码才能连接",
       "pin_prefix": "密码",
       "pin_label": "密码（4 位英文或数字，区分大小写）",
-      "save": "保存",
+      "save": "保存密码",
       "reveal": "显示密码",
-      "saved": "密码设置已保存",
+      "saved": "密码已保存",
       "save_failed": "密码设置保存失败，请稍后再试。",
       "pin_invalid": "密码必须是 4 位英文或数字",
       "unset_hint": "目前没有密码保护，你可以在这里设置",
       "need_login_hint": "需要先登录才能修改"
     },
     "switch_mode_confirm": {
-      "title": "切换媒体服务器模式",
+      "title": "切换外部媒体管理器模式",
+      "body": "切换到「{mode}」后，{count} 个只读文件夹会从片库移除，视频和原有文件不会动。",
       "cancel": "取消",
       "confirm": "确认切换并移除",
       "failed": "切换模式失败，请稍后再试。",
       "generate_in_progress": "更新片库进行中，请等更新完成后再切换模式。",
-      "mode_off": "默认模式",
-      "mode_media": "Emby·Jellyfin·Kodi 模式"
+      "mode_off": "关闭（默认）",
+      "mode_media": "Jellyfin／Emby／Kodi",
+      "body_output_removed": "OpenAver 替它们生成的 NFO、封面也会删除。",
+      "stale_scope": "列表或模式已变更，请重新确认",
+      "busy": "正在处理其他设置，请稍后再试",
+      "kept_shared_by_other_source": "{folder} 的输出夹被其他文件夹使用，已保留",
+      "kept_is_link_or_outside": "{folder} 的输出夹已保留（位置不在 OpenAver 内部）",
+      "kept_incomplete": "{folder} 的输出夹没有清干净"
     },
     "section": {
       "search": "搜索与刮削",
@@ -609,8 +636,8 @@
     "favorite_folder": {
       "pick_from_scanner": "从片库管理文件夹选取",
       "no_directories": "尚未设置片库管理文件夹",
-      "linked_text": "✓ 已联动片库管理",
-      "not_linked_text": "⚠ 未联动片库管理"
+      "linked_text": "✓ 在片库内",
+      "not_linked_text": "⚠ 不在片库内，整理后浏览页看不到"
     },
     "search": {
       "uncensored_mode": "无码模式",
@@ -623,17 +650,35 @@
       "proxy_scope_all_hint_mac": "所有来源都走这个代理（JavLibrary／FC2-javten 除外）",
       "proxy_restart_hint": "JavLibrary／FC2-javten 重新打开 OpenAver 后才会改走新设置",
       "favorite_folder_label": "待整理文件夹",
-      "favorite_folder_hint": "一键载入常用文件夹",
+      "favorite_folder_hint": "一键载入常用文件夹。请选下载器的完成文件夹，别选下载中的",
       "favorite_folder_placeholder": "留空 = 系统下载文件夹",
       "favorite_folder_placeholder_server": "留空 = 不使用待整理文件夹",
       "favorite_folder_example_prefix": "示例：C:\\Users\\&lt;你的用户名&gt;\\Downloads",
       "favorite_folder_example_prefix_synology": "示例：/volume1/&lt;共享文件夹&gt;/下载"
     },
     "ai": {
+      "openai_group": {
+        "label_default": "OpenAI 兼容（默认）",
+        "label_named": "OpenAI 兼容（{name}）",
+        "delete_confirm": "确定要删除连接「{name}」吗？点「保存设置」后，这组连接的设置与 API Key 会一并删除，无法恢复。",
+        "delete_confirm_also_used": "另一个分页（AI 标签／翻译）目前也在使用此连接，删除后将一并改用默认连接。",
+        "default_name": "默认",
+        "add_btn": "新增 OpenAI 兼容",
+        "name_placeholder": "连接名称（例如 OpenRouter）",
+        "name_error_empty": "请输入连接名称",
+        "name_error_too_long": "名称最多 {max} 个字",
+        "name_error_reserved": "「默认」是保留名称，请换一个",
+        "name_error_duplicate": "已有同名的连接，请换一个名称",
+        "limit_hint": "自定义连接最多 {max} 组，已达上限",
+        "preview": "实际连接：{url}",
+        "delete_title": "删除 OpenAI 兼容连接",
+        "delete_btn_title": "删除这组连接",
+        "delete_confirm_btn": "删除"
+      },
       "title": "AI 功能",
       "tab_translate": "翻译",
       "tab_similar": "图片相似",
-      "help_body": "这张卡集中管理翻译与图片相似。密钥与网址放在下方连接区；翻译分页只选引擎与模型。图片相似需要自建向量端点，没有可以略过。",
+      "help_body": "翻译、图片相似、人脸、AI 标签都在这里设置。图片相似与人脸要自己搭服务，没有就略过。",
       "help_docs_link": "外部 AI 说明（GitHub：docs/external-ai.md）",
       "connections_title": "连接",
       "backfill": {
@@ -693,7 +738,7 @@
       "tab_tags": "AI 标签",
       "faces": {
         "enabled_label": "启用人脸端点",
-        "empty_desc": "这个能力需要你自己架一个小服务（或请 AI 助理帮你架），OpenAver 会把封面送过去找脸并对焦。外部端点开着时，这台电脑的算力限制不适用。没有的话可以略过，其他功能不受影响。",
+        "empty_desc": "这个功能需要你自己搭一个小服务（或请 AI 助理帮你搭），OpenAver 会把封面送过去找脸并对焦，女优照片也会一并送过去，让找得到脸的女优小头像改成脸部特写。外部端点开着时，这台电脑的算力限制不适用。没有的话可以略过，其他功能不受影响。",
         "url_label": "端点网址",
         "url_placeholder": "http://127.0.0.1:8000",
         "api_key_label": "API Key",
@@ -734,7 +779,7 @@
       "tags": {
         "enabled_label": "启用 AI 标签",
         "empty_desc": "AI 会看每部片的海报，从固定词表里挑出服装、袜类、外观、场景，加进你的标签。云端服务会产生费用；也可以用自己电脑上的模型。",
-        "provider_label": "连接",
+        "provider_label": "标签服务",
         "provider_placeholder": "请选择",
         "model_label": "模型",
         "model_hint": "要选看得懂图的模型",
@@ -770,8 +815,17 @@
         "backfill_not_enabled": "请先开启 AI 标签并点「保存」，再补完全库"
       }
     },
+    "secret": {
+      "will_save": "将保存：{mask}",
+      "will_save_connect": "点「连接」后保存：{mask}",
+      "configured": "已设置 {mask}",
+      "will_clear": "将清除（保存后生效）",
+      "will_clear_connect": "将清除（点「连接」后生效）",
+      "replace": "更换",
+      "clear": "清除"
+    },
     "translate": {
-      "enabled_label": "启用标题翻译",
+      "enabled_label": "启用标题／简介翻译",
       "provider_label": "翻译服务",
       "ollama_local": "（本地）",
       "gemini_cloud": "（Google 云端）",
@@ -789,11 +843,11 @@
       "openai_api_key_hint": "本地 LLM 可留空，云端服务需填入 API Key",
       "openai_model_placeholder": "e.g. gpt-4o-mini",
       "openai_custom_model": "自定义...",
-      "openai_official": "OpenAI（官方）"
+      "openai_official": "GPT（OpenAI 云端）"
     },
     "scraper": {
       "suffix_keywords_label": "版本标记",
-      "suffix_keywords_hint": "文件名包含这些关键字时保留为 {suffix}，多个按列表顺序拼接",
+      "suffix_keywords_hint": "文件名含这些字时，会保留在整理后的文件名里",
       "create_folder_label": "建立文件夹",
       "folder_layers_label": "文件夹层级",
       "add_layer": "新增一层",
@@ -808,30 +862,36 @@
       "nfo_title_format_label": "NFO 标题格式",
       "nfo_title_format_help": "这一列只决定 NFO 里的标题（Jellyfin／Emby／Kodi 海报墙上看到的名字），不影响文件名、文件夹，也不影响 OpenAver 自己画面上显示的片名。",
       "nfo_title_format_help_aria": "NFO 标题格式说明",
-      "nfo_title_format_preview_actor_missing_label": "演员资料缺失",
+      "nfo_title_format_preview_actor_missing_label": "女优资料缺失",
       "max_title_length_label": "标题长度限制",
       "unit_chars": "字符",
       "max_filename_length_label": "文件名长度限制",
       "path_length_help_aria": "Windows 路径长度说明",
-      "path_length_help_line1": "Windows 默认路径上限为 260 字符（适用 Windows 10 1607+ / Windows 11）。",
-      "path_length_help_line2": "若需更长文件名，以<strong>管理员身份</strong>打开 PowerShell 执行：",
+      "path_length_help_line1": "Windows 默认路径上限 260 字符，文件名太长可能存不进去。",
+      "path_length_help_line2": "要放宽，以<strong>管理员身份</strong>打开 PowerShell 执行：",
       "path_length_help_line3": "重启后生效。",
-      "path_length_help_line4": "macOS / Linux 的单个文件名或文件夹名上限是 255 字节（一个中日文字约占 3 字节），超过时 OpenAver 会自动截短；但从 macOS/Linux 生成的长文件名移到未启用 LongPathsEnabled 的 Windows 仍可能失败。",
+      "path_length_help_line4": "macOS／Linux 单个文件名上限 255 字节（一个中日文字约 3 字节），超过会自动截短；但移到没开 LongPathsEnabled 的 Windows 仍可能失败。",
       "video_extensions_label": "视频扩展名",
       "video_extensions_hint": "以逗号分隔",
       "focal_pill_label": "封面自动对焦",
-      "focal_help": "无码封面会自动找脸并留在裁切框里；这一列可自行开关。关掉后扫描与灯箱的自动找脸都不跑，裁切框停在默认位置，自己拖一下就好。在你还没动过这个开关之前，如果连续两次侦测超过 5 秒没算完，我们会先帮你关起来；你动过之后就一切以你的设置为准。",
+      "focal_help": "无码封面会自动找脸并留在裁切框里，关掉就停在默认位置，自己拖就好。也管女优小头像：关掉后，新收藏或换过照片的女优保持整张照片（有开人脸端点时不受影响）。你没动过这个开关时，若连续两次超过 5 秒没算完，会先帮你关掉；动过之后以你的设置为准。",
       "focal_toggle_failed": "封面自动对焦的设置没有保存下来，开关已退回原本的状态，请稍后再试。",
       "external_manager_label": "外部媒体管理器模式",
       "external_manager_off": "关闭（默认）",
       "external_manager_off_hint": "生成同名封面与 NFO（`{番号}.jpg`、`{番号}.nfo`），供 OpenAver 浏览页使用。NFO 任何媒体库都读得到；同名封面仅 Emby 能直接识别。",
       "external_manager_jellyfin_hint": "另存 `{番号}-poster.jpg`／`{番号}-fanart.jpg`，并在 NFO 补上媒体库识别字段（番号 ID／排序／产地）；cd1／cd2／part1 等多段自动合并成一部片。",
-      "external_manager_emby_hint": "另存 `{番号}-poster.jpg`／`{番号}-fanart.jpg` 并补上 NFO 识别字段；多段（cd1／cd2／part1）自动合并；整理后保留文件名 VR 投影标记（供 DeoVR 等头显 App 识别）。注意：Emby 读海报与 NFO，但不认 `{番号}-fanart.jpg` 背景图命名（fanart 在 Emby 不显示，Jellyfin／Kodi 正常）。",
+      "external_manager_emby_hint": "另存 `{番号}-poster.jpg`／`{番号}-fanart.jpg` 并补上 NFO 识别字段；多段（cd1／cd2／part1）自动合并。注意：Emby 不显示 fanart 背景图（Jellyfin／Kodi 正常）。",
       "external_manager_kodi_hint": "另存 `{番号}-poster.jpg`／`{番号}-fanart.jpg`（Kodi 各种文件夹结构都识别），并补上 NFO 识别字段；cd1／cd2／part1 多段自动合并。",
+      "actor_avatars_label": "抓取女优头像",
+      "actor_avatars_help": "片中查得到资料的女优会自动加入女优收藏。\nEmby 里已经有的片，要对该片「刷新 metadata」才会出现头像。\nEmby 已经有头像的女优，之后换照片不会更新。",
+      "actor_avatars_help_aria": "抓取女优头像说明",
       "download_sample_images_label": "下载剧照（extrafanart）",
       "download_sample_images_hint": "整理时自动下载剧照至 extrafanart/ 子目录（需启用「建立文件夹」）",
       "strm_mapping": {
         "title": "播放端路径替换",
+        "short_hint": "只读文件夹的 .strm 要给另一台机器播放时才需要设置。",
+        "help_aria": "播放端路径替换说明",
+        "help": "在另一台机器播放时，用规则把「本机前缀」换成播放端看到的「播放端前缀」；没有规则就直接写本机路径。\n规则全局一份，所有 .strm 都套用（含 Emby／Kodi）。\nJellyfin 10.11.7 起 .strm 只认网址（http／https／rtsp／rtp），写硬盘路径的一律不播；Emby、Kodi 不受影响。\n网盘若通过 Alist／OpenList 以 HTTP 提供，播放端填成网址前缀即可（例：/volume1/cloud → http://nas:5244/d/115）。",
         "local_placeholder": "本机前缀（例：Z:\\115）",
         "remote_placeholder": "播放端前缀（例：/volume1/movie）",
         "add_rule": "新增规则",
@@ -861,7 +921,7 @@
       "sort_mdate": "修改日期",
       "sort_num": "番号",
       "sort_title": "片名",
-      "sort_actor": "演员",
+      "sort_actor": "女优",
       "sort_maker": "片商",
       "sort_size": "文件大小",
       "order_desc": "递减",
@@ -869,11 +929,11 @@
       "items_per_page_label": "每页显示数量",
       "all": "全部",
       "min_size_label": "最小视频尺寸",
-      "min_size_hint": "0 = 不过滤",
-      "also_showcase_note": "也是你浏览页的默认",
+      "min_size_hint": "小于这个大小的视频不会进片库；填 0 表示不限制。",
       "cover_badges_label": "封面属性标签",
       "cover_badges_note": "在封面左上角显示中文字幕／无码／4K 等标签（只影响显示，不改标签本身）",
-      "cover_badges_legend": "＊AI：无码破解（AI 算法去码），LEAK：无码流出（母带外流）",
+      "cover_badges_legend": "AI：AI 算法去码",
+      "cover_badges_legend_leak": "LEAK：无码流出版",
       "cover_badges_legend_ltx": "LTX：新一代 AI 去码，画质接近流出版",
       "cover_badges_help_aria": "封面属性标签说明",
       "media_probe_reopen_label": "视频信息读取提醒",
@@ -896,18 +956,29 @@
       },
       "export_section": "离线网页导出（Windows 本机查看用）",
       "export_optional": "（选用）",
-      "export_notice": "此导出文件为 Windows 本机双击查看设计；macOS / Linux 请改用 app 浏览页。（成因：封面以 <code>file://</code> 嵌入，Mac 浏览器会拦截本机跨目录文件）",
+      "export_notice": "这个导出文件给 Windows 双击打开用；macOS／Linux 请直接用 App 的浏览页。",
       "mode_export_only_note": "仅影响此导出文件（不影响浏览页）"
     },
     "system": {
       "default_page_label": "启动时打开页面",
       "player_label": "视频播放器",
-      "this_computer": "这台电脑",
-      "this_computer_hint": "这个设置存在这台电脑，不是服务器",
+      "this_computer": "只影响这台电脑",
+      "this_computer_hint": "以下几项只改你现在这台电脑，不会动到服务器。",
       "this_computer_unavailable": "暂时读不到这台电脑的设置，这两项先不能改",
       "player_placeholder": "留空使用系统默认",
-      "player_hint_prefix": "例如:",
-      "reset_hint": "删除所有自定义设置，恢复默认值",
+      "player_hint_prefix": "例如：",
+      "reset_hint": "清掉所有设置，恢复默认值",
+      "launcher_entry_label_win": "加入 Windows 开始菜单",
+      "launcher_entry_label_mac": "加入 Mac 应用程序文件夹",
+      "launcher_entry_btn_add": "加入",
+      "launcher_entry_btn_remove": "移除",
+      "launcher_entry_hint_win": "加入后，按开始就找得到 OpenAver，不用再找桌面快捷方式。",
+      "launcher_entry_hint_mac": "加入后，用 Spotlight 或 Finder 的「应用程序」就找得到 OpenAver。",
+      "launcher_entry_unavailable": "暂时读不到这台电脑的设置。",
+      "launcher_entry_err_foreign": "已有同名但不是 OpenAver 的项目，没有改动它。",
+      "launcher_entry_err_write": "无法写入，请确认文件夹没有被锁住或设为只读。",
+      "launcher_entry_err_shell": "系统不允许 OpenAver 运行 PowerShell，请改用桌面快捷方式。",
+      "launcher_entry_err_generic": "操作失败，请稍后再试。",
       "close_action_label": "关闭窗口时",
       "close_action_ask": "每次询问",
       "close_action_tray": "最小化到系统托盘",
@@ -941,7 +1012,7 @@
     },
     "reset_modal": {
       "title": "重置所有设置",
-      "body": "确定要重置所有设置吗？此操作将删除所有自定义设置，无法复原。",
+      "body": "会清掉所有设置，含片库文件夹列表与 API Key，无法恢复。",
       "confirm": "确认重置"
     },
     "status": {
@@ -1019,10 +1090,10 @@
     },
     "tab_desc": {
       "sources": "选择要去哪些网站查视频资料，并决定查询的先后顺序。",
-      "scraping": "整理视频时怎么放、怎么命名，以及要不要搭配其他媒体库软件。",
+      "scraping": "整理视频时怎么放、怎么命名，以及要不要搭配外部媒体管理器。",
       "gallery": "浏览页打开时的默认、封面处理，以及哪些文件会进片库。",
       "ai": "翻译、图片相似、人脸、AI 标签的连接与补跑设置。",
-      "system": "默认页、关闭窗口行为、播放器。"
+      "system": "默认页、关闭窗口行为、播放器、加入开始菜单／应用程序文件夹。"
     },
     "save": {
       "unsaved": "有未保存的更改"
@@ -1170,7 +1241,7 @@
       "missing_enrich_connection_failed": "连接失败: {message}",
       "missing_enrich_item_failed": "失败: {number} — {error}",
       "missing_enrich_error_prefix": "错误: {message}",
-      "missing_list_footnote": "不含已补过但查无结果的片，也不含看不出番号的片；要重试请打开灯箱 ⚙ 高级重刮。"
+      "missing_list_footnote": "不含已补过但查无结果的片，也不含看不出番号的片；要重试请打开灯箱「⋯ → 重新刮削」。"
     },
     "media_probe": {
       "reminder": "有 {n} 部片还没读取视频信息（分辨率、片长）",
@@ -1323,6 +1394,26 @@
       "image_check": "图片检查进行中，离开将会中断！",
       "folder_dirty": "您有未保存的文件夹变更",
       "confirm": "{message}确定要离开吗？"
+    },
+    "forget_confirm_modal": {
+      "remove_title": "忘记文件夹",
+      "readonly_off_title": "取消只读",
+      "remove_body": "移除后，这个文件夹在 OpenAver 里的片卡（含精选、手动焦点、标签）会删除；视频和视频旁的文件不会动。",
+      "readonly_off_body": "取消只读后，这个文件夹在 OpenAver 里的片卡（含精选、手动焦点、标签）会删除，之后当成新的一般文件夹重新整理；视频和视频旁的文件不会动。",
+      "readonly_on_body": "设为只读后，这个文件夹在 OpenAver 里的片卡（含精选、手动焦点、标签）会删除，之后当成新的只读文件夹重新整理；视频和视频旁的文件不会动。",
+      "confirm": "确认",
+      "body_output_removed": "OpenAver 替它生成的输出文件也会删除。"
+    },
+    "forget_toast": {
+      "done_remove": "已忘记文件夹，移除 {count} 张片卡",
+      "done_toggle": "已变更只读设置，移除 {count} 张片卡",
+      "kept_shared_by_other_source": "{folder} 的输出夹被其他文件夹使用，已保留",
+      "kept_is_link_or_outside": "{folder} 的输出夹已保留（位置不在 OpenAver 内部）",
+      "kept_incomplete": "{folder} 的输出夹没有清干净",
+      "stale_scope": "列表或模式已变更，请重新确认",
+      "generate_in_progress": "这个文件夹正在处理中，请等完成后再试",
+      "busy": "这个文件夹正在处理中，请等完成后再试",
+      "failed": "操作失败，请稍后再试"
     }
   },
   "scraper": {
@@ -1372,6 +1463,19 @@
     "fetch_failed": "加载失败"
   },
   "showcase": {
+    "frame_search": {
+      "searching": "查不到番号，改用截图找…",
+      "sources_unreachable": "部分来源连不上，这次没查到资料",
+      "sources_unreachable_partial": "已补上部分资料，部分来源连不上",
+      "unsupported": "这个格式截不到画面，可以自己截图到搜索页用画面查番号",
+      "unreadable": "读不到视频文件",
+      "enrich_hint": "补齐封面与资料。找不到这个番号时，会截一张视频画面传到 avscan.cc 试着找出番号。",
+      "icon_label": "自动截图搜索",
+      "icon_hint": "会把视频中间一张画面传到 avscan.cc 查番号",
+      "unsure": "截图比对不太确定，请对一下封面",
+      "preview_number": "截图认出的番号",
+      "preview_shot_alt": "刚截的视频画面"
+    },
     "adv_edit": {
       "path": {
         "label": "视频",
@@ -1436,7 +1540,7 @@
         "err_db_failed": "数据库写入失败，已恢复成原样，请再试一次",
         "err_generic": "保存失败，请再试一次",
         "note_borrowed": "这个版本没有自己的数据，请切到有数据的版本再改，或先对它点补完",
-        "note_no_nfo": "这部片没有 NFO，请先点补完或高级重新刮削",
+        "note_no_nfo": "这部片没有 NFO，请先点补完或重新刮削",
         "note_readonly_no_nfo": "输出文件夹里没有这部片可以写入的 NFO",
         "note_nfo_ambiguous": "输出文件夹有多份 NFO，无法判断要改哪一份",
         "note_nfo_unreadable": "读不到或看不懂这份 NFO（可能硬盘离线，或文件内容损坏）",
@@ -1486,7 +1590,7 @@
         "reread_skipped": "这种文件不需要读取视频信息",
         "reread_error": "重新读取失败"
       },
-      "title": "高级编辑",
+      "title": "编辑 NFO 与路径",
       "close": "关闭"
     },
     "page_title": "视频浏览",
@@ -1503,9 +1607,10 @@
       "cannot_connect": "无法连接到服务器"
     },
     "rescrape": {
-      "modal_title": "高级重新刮削",
+      "preview_target_file": "要写入的视频",
+      "modal_title": "重新刮削",
       "search_title": "高级搜索",
-      "entry_tooltip": "高级重新刮削",
+      "entry_tooltip": "重新刮削",
       "number_label": "番号",
       "filename_hint": "原文件名",
       "source_question": "用哪个来源？",
@@ -1606,7 +1711,8 @@
         "added_at": "收藏时间",
         "age": "年龄",
         "height": "身高",
-        "cup": "罩杯"
+        "cup": "罩杯",
+        "random": "随机"
       }
     },
     "mode": {
@@ -1755,12 +1861,12 @@
       "mask_save_failed": "裁切设置保存失败，请稍后再试",
       "mask_cover_changed": "封面已变更，请重新打开裁切工具再试一次",
       "cover_unavailable": "这部视频的封面现在读不到——可能是文件位置目前无法访问，或者封面文件本身不见了",
-      "cover_escape_hint": "找不到封面。可以把图片用视频文件名命名放在视频旁边（例：`ABC-123.mp4` → `ABC-123.jpg`），回片库管理页按一次「更新片库」就会收进来；或按 ⚙ 手动指定番号重新刮。",
+      "cover_escape_hint": "找不到封面。可以把图片用视频文件名命名放在视频旁边（例：`ABC-123.mp4` → `ABC-123.jpg`），回片库管理页按一次「更新片库」就会收进来；或按「⋯ → 重新刮削」手动指定番号重新刮。",
       "mask_confirm": "确认裁切位置",
       "mask_cancel": "取消裁切调整",
       "mask_focal_endpoint_down": "人脸端点没有响应，这次用内置方式找脸",
       "menu_focal": "调整海报裁切",
-      "menu_adv_edit": "高级编辑",
+      "menu_adv_edit": "编辑 NFO 与路径",
       "focal_hint": "左右拖动调整海报范围",
       "focal_saved": "已保存裁切位置",
       "focal_saved_poster_updated": "已保存裁切位置，海报文件已更新",
@@ -1836,7 +1942,9 @@
       },
       "removeSuccess": "已从收藏移除",
       "empty": "尚未收藏任何女优",
-      "emptyHint": "点击右上角 + 添加收藏",
+      "loading": "正在载入女优…",
+      "load_error": "女优资料载入失败",
+      "emptyHint": "点击搜索栏的 + 新增收藏",
       "searchEmpty": "没有符合条件的女优",
       "search_films": "搜索相关视频",
       "addFavorite": "加入收藏",
@@ -1851,6 +1959,7 @@
       "films_photo_cell_aria": "她的照片",
       "films_cell_aria": "{number} {title}",
       "films_cover_aria": "{number} 的封面",
+      "open_video_lightbox": "查看视频详情",
       "panel": {
         "title": "从片库添加女优",
         "search_placeholder": "搜索片库女优，或输入完整姓名添加",
@@ -2003,7 +2112,7 @@
       "method_full": "<strong>完整番号</strong>：如 <code>SONE-001</code>，精确搜索单一作品",
       "method_partial": "<strong>部分番号</strong>：如 <code>SONE-0</code>，搜索 001~009",
       "method_series": "<strong>系列搜索</strong>：如 <code>SONE</code>，搜索该系列最新作品",
-      "method_actress": "<strong>女优名</strong>：如 <code>河北彩花</code>，搜索该演员作品",
+      "method_actress": "<strong>女优名</strong>：如 <code>河北彩花</code>，搜索该女优的作品；请用日文名，想用中文名或罗马字搜，先给她设好别名",
       "method_maker": "<strong>新片查询</strong>：搜索页空白时会出现一排按钮，直接看新片；<strong>常收女优</strong>：取女优页「最近常收」排前 10 名的女优，一次列出她们近 90 天内上市和还没上市（预购）的片，不用点「载入更多」；5 位女优以上的合辑不列，单人精选集照常列出。只查 DMM，部分地区需要日本 IP；DMM 没返回结果时，界面会带你去设置页调整 Proxy；<strong>片商</strong>：列出最近 12 个月最常收的片商，点一下看该片商的最新作品（含片商自己出的总集编）；也可以直接在搜索框打片商名称。由设置页排最前面、查得到该片商的来源回答，被挡或关闭时改问下一个（点「载入更多」时不换来源）",
       "drag_auto": "将视频文件拖入窗口，自动提取番号并搜索",
       "drag_batch": "支持多文件批量处理",
@@ -2016,8 +2125,8 @@
       "h6_advanced_picker": "高级搜索 Picker（Beta）",
       "picker_longpress": "① 长按搜索按钮可挑选单一来源搜索（Beta，需在设置 › 高级开启）",
       "picker_panel_switch": "② 结果面板中 🔄 长按可切换来源",
-      "picker_showcase_enrich": "③④ 在浏览页封面墙或灯箱中，点补资料按钮（🔍）即自动补缺",
-      "picker_lightbox_gear": "⑤ 在浏览页灯箱中，点番号旁 ⚙ 可高级重刮并指定来源"
+      "picker_showcase_enrich": "③④ 在浏览页封面墙或灯箱中，点补资料按钮（🔍）即自动补缺；灯箱里要把鼠标移到封面上才看得到。放大镜找不到番号时，会截一张视频画面传到 avscan.cc 试着找出番号、出预览让你确认。",
+      "picker_lightbox_gear": "⑤ 在浏览页灯箱中，点片名右边的「⋯」→「重新刮削」，可重刮并指定来源"
     },
     "batch": {
       "title": "批次文件搜索",
@@ -2186,7 +2295,8 @@
       "h6_toggle": "切换模式",
       "h6_format": "番号格式范例",
       "censored_dmm": "<strong>DMM</strong>：用<strong>设置页</strong>的来源胶囊开关（Proxy 栏不是开关）；部分地区被拒绝连接时，才需要考虑日本 IP 代理",
-      "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>、<strong>JavDB</strong>：直接可用",
+      "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：直接可用",
+      "censored_javdb": "<strong>JavDB</strong>：不登录也能用（网页版，封面中央会有 javdb 水印）；在设置页登录后，只有你在画面上对一部片操作时（搜索一个番号、灯箱的补完、⋯ → 重新刮削、⋯ 补剧照）才用登录，封面通常没有水印、是完整画面。批量搜索、一键补完、定时整理和 AI 助理一律不用登录（多半查得到，封面有水印；javdb 偶尔要求登录时会查不到），因为 javdb 会停用查询太频繁的账号。javdb 拒绝这个登录时会停止使用、设置页的小点变红，到设置页重新登录就恢复（被暂停的账号要等隔天）。建议用另外注册的账号",
       "uncensored_d2pass": "<strong>D2Pass</strong>：涵盖 1Pondo / Caribbeancom / 10musume 三站",
       "uncensored_heyzo": "<strong>HEYZO</strong>：独立来源",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 专用，直接查 FC2 官方站；番号需完整的 <code>FC2-PPV-1234567</code> 格式",
@@ -2209,9 +2319,9 @@
       "probe_not_data": "「通」不保证抓得到数据：站方改版、字段抓不到，都不在测试范围",
       "probe_no_images": "只测查数据的域名，不测封面与剧照图床；选「所有来源」时，图床被代理拦住的来源仍可能显示通，但封面加载不出来",
       "probe_verifier": "Windows 桌面版会实测 JavLibrary、FC2-javten：连到 Cloudflare 验证页就算「通」，只代表到得了 Cloudflare，不代表验证窗口一定过得了；验证窗口没起来或用了带账密的 socks5 时会标「未测」并说明原因；地址无法解析则照常实测，显示连不上",
-      "probe_skipped": "未测的有：JavLibrary、FC2-javten（需要 Windows 验证窗口）与 metatube（自建，不经这个代理）；JavDB 只测 App 数据通道，网页备用不测",
-      "probe_skipped_mac": "未测的有：JavLibrary、FC2-javten（macOS 版按系统代理）与 metatube（自建，不经这个代理）；JavDB 只测 App 数据通道，网页备用不测",
-      "probe_skipped_windows": "未测的有：metatube（自建，不经这个代理）；JavDB 只测 App 数据通道，网页备用不测",
+      "probe_skipped": "未测的有：JavLibrary、FC2-javten（需要 Windows 验证窗口）与 metatube（自建，不经这个代理）；JavDB：已登录时测登录后的通道，没登录或登录已停用时测网页版",
+      "probe_skipped_mac": "未测的有：JavLibrary、FC2-javten（macOS 版按系统代理）与 metatube（自建，不经这个代理）；JavDB：已登录时测登录后的通道，没登录或登录已停用时测网页版",
+      "probe_skipped_windows": "未测的有：metatube（自建，不经这个代理）；JavDB：已登录时测登录后的通道，没登录或登录已停用时测网页版",
       "toggle_uncensored": "在<strong>设置页</strong>开启「无码模式」toggle，搜索时将优先使用无码来源",
       "col_source": "来源",
       "col_format": "格式",

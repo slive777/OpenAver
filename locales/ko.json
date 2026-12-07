@@ -161,6 +161,7 @@
       "add_tag": "태그 추가",
       "edit_title": "제목 편집",
       "translate_ai": "AI 번역",
+      "translate_summary": "AI 줄거리 번역",
       "edit_chinese_title": "중국어 영화 제목 편집",
       "edit_actors": "배우 편집",
       "edit_number": "번호 편집",
@@ -243,7 +244,8 @@
       "tags": "태그",
       "title": "제목",
       "chinese_title": "중국어 제목",
-      "chinese_title_ai": "AI 번역 제목"
+      "chinese_title_ai": "AI 번역 제목",
+      "summary": "줄거리"
     },
     "unit": {
       "minutes": "분",
@@ -370,6 +372,7 @@
       "translate_batch_done": "번역 완료: 성공 {success}, 실패 {failed}",
       "translate_blocked": "이 영화의 제목은 번역 서비스의 콘텐츠 검토에 의해 거부되었습니다. 모델을 변경하는 것은 보통 효과가 없으므로, 다른 번역 서비스(예: Claude 또는 로컬 Ollama)를 사용해 보세요.",
       "translate_rate_limited": "번역 할당량이 소진되었거나 요청이 너무 빈번합니다. 잠시 후 다시 시도하거나 플랜 할당량을 확인해 주세요.",
+      "summary_already_zh": "줄거리가 이미 중국어입니다",
       "translate_batch_blocked_suffix": "({blocked} 편은 번역 서비스의 콘텐츠 검토에 의해 차단되었습니다. 다른 번역 서비스를 사용해 보세요.)",
       "translate_batch_limited_suffix": "({limited} 편은 할당량 또는 속도 제한에 걸렸습니다. 잠시 후 다시 시도해 주세요.)",
       "fields_defaulted": "⚠️ {fields} 정보가 가져와지지 않아 기본값을 사용했습니다.",
@@ -426,10 +429,27 @@
       "theme_label": "테마"
     },
     "sources": {
+      "javdb_login_title": "javdb 로그인",
+      "javdb_login_benefit": "로그인하면 작품을 한 편씩 직접 찾을 때 커버에 워터마크가 보통 없고 전체 크기로 받아지며, FC2 작품도 찾을 수 있습니다. 일괄 검색, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 로그인을 사용하지 않습니다.",
+      "javdb_login_risk": "javdb는 자동화된 고빈도 수집 시 계정을 영구 정지한다고 공지했습니다. 메인 계정 대신 따로 가입한 계정을 쓰시기를 권합니다. OpenAver는 조회 속도를 제한하지만 사이트 측 규칙까지 보장할 수는 없습니다.",
+      "javdb_login_username": "계정",
+      "javdb_login_username_placeholder": "javdb 가입에 사용한 이메일",
+      "javdb_login_password": "비밀번호",
+      "javdb_login_submit": "로그인",
+      "javdb_login_relogin": "다시 로그인",
+      "javdb_login_failed": "로그인에 실패했습니다. 계정과 비밀번호를 확인하거나 잠시 후 다시 시도해 주세요",
+      "javdb_login_logged_in_as": "로그인됨: {name}",
+      "javdb_login_logout": "로그아웃",
+      "javdb_login_disabled_note": "javdb가 이 로그인을 거부하여(조회가 너무 잦아 정지되었거나 로그아웃되었을 수 있습니다) 사용을 중단했습니다. 조회는 웹 버전으로 전환됩니다.",
+      "javdb_login_state_out": "javdb 로그인",
+      "javdb_login_state_ok": "javdb 로그인됨",
+      "javdb_login_state_disabled": "javdb 로그인이 중지되었습니다. 다시 로그인해 주세요",
+      "javdb_login_how_used": "로그인은 작품을 한 편씩 직접 조회할 때만 사용합니다(번호 검색, 보완, 재스크래핑, 스틸컷 추가). 일괄 검색, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 사용하지 않습니다.",
+      "javdb_login_banned": "javdb가 이 계정을 일시 정지했습니다(조회가 너무 잦다고 판단됨). 보통 다음 날 풀리니 내일 다시 로그인해 주세요.",
       "uncensored_mode_label": "비암호화 모드",
       "uncensored_mode_on": "비암호화 모드: 켜짐",
       "uncensored_mode_off": "비암호화 모드: 꺼짐",
-      "uncensored_mode_off_hint": "비암호화 모드를 끄려면 암호화된 소스를 수동으로 다시 활성화하십시오 (꺼짐 상태에서는 암호화된 소스가 자동으로 다시 열리지 않습니다).",
+      "uncensored_mode_off_hint": "무수정 모드를 끄려면 유수정 소스 중 하나를 직접 켜 주세요. 자동으로 다시 켜지지 않습니다.",
       "counter_prefix": "활성화됨",
       "cap_tag": "상한",
       "select_all": "전체 열림",
@@ -444,7 +464,7 @@
       "probe_reason_cf_challenge": "서버에서 사용자 인증 요구",
       "probe_reason_http_status": "서버가 요청을 거부했습니다",
       "probe_reason_http_status_code": "서버가 요청을 거부했습니다 (HTTP {status})",
-      "probe_reason_app_rejected": "서버가 이 쿼리 채널을 거부했습니다",
+      "probe_reason_app_rejected": "사이트에서 이번 조회를 거부했습니다",
       "probe_reason_proxy": "프록시 응답 없음 또는 주소 오류",
       "probe_reason_timeout": "연결 시간 초과",
       "probe_reason_tls": "암호화 연결 실패",
@@ -455,7 +475,7 @@
       "probe_reason_self_hosted": "자체 호스팅된 metatube는 이 프록시를 거치지 않습니다.",
       "probe_reason_unknown": "알 수 없는 소스",
       "probe_reason_unprobeable": "이 소스는 아직 테스트를 지원하지 않습니다.",
-      "probe_reason_proxy_auth_unsupported": "이 두 서비스의 인증 창은 사용자 이름/비밀번호가 포함된 socks5 프록시를 지원하지 않으므로 테스트하지 않았습니다.",
+      "probe_reason_proxy_auth_unsupported": "이 소스는 계정·비밀번호가 있는 socks5 프록시를 지원하지 않아 테스트하지 않았습니다",
       "probe_reason_mac_system_proxy": "macOS 버전은 시스템 프록시를 따르며, 테스트하지 않았습니다.",
       "probe_reason_verifier_not_started": "인증 창이 시작되지 않았습니다. OpenAver를 다시 시작해 주세요.",
       "probe_reason_custom_use_verify": "사용자 지정 소스는 인증을 사용해 주세요.",
@@ -491,9 +511,9 @@
       "probe_tip": "{name}: {line}",
       "probe_advice_jp_ip": "일부 지역은 일본 IP가 필요합니다. 프록시(Proxy) 필드에서 설정할 수 있습니다.",
       "cap_exceeded_title": "활성화 한도에 도달했습니다.",
-      "cap_exceeded_body": "최대 10개 한도에 도달했습니다. 소스를 하나 비활성화하거나 고급 검색에서 단일 소스를 수동으로 선택하여 덮어쓰십시오.",
+      "cap_exceeded_body": "소스는 최대 10개까지 켤 수 있습니다. 먼저 하나를 꺼 주세요. 고급 검색에서는 소스를 하나 직접 지정할 수 있습니다.",
       "warn_all_disabled": "현재 활성화된 검색 소스가 없습니다. 최소 하나 이상 활성화해 주십시오.",
-      "counter_help": "최대 10개의 소스를 자동으로 검색하며, 설정된 순서대로 순차적으로 검색합니다.",
+      "counter_help": "자동으로 조회하는 소스는 최대 10개이며 순서는 끌어서 바꿀 수 있습니다. 점선 소스는 직접 지정할 때만 조회하며 자리를 차지하지 않습니다.",
       "mt_server_url_label": "Server URL",
       "mt_token_label": "Bearer Token",
       "mt_connect_btn": "연결",
@@ -505,7 +525,7 @@
       "mt_provider_list_expand_aria": "Provider 목록 확장",
       "mt_provider_list_collapse_aria": "Provider 목록 축소",
       "mt_promote_hint": "클릭하여 Active Row에 추가 가능",
-      "mt_disconnect_toast": "Metatube 연결이 끊겼습니다. 아래 Section 3에서 다시 연결해 주십시오.",
+      "mt_disconnect_toast": "Metatube 연결이 끊어졌습니다. 아래 \"자체 Metatube\"에서 연결해 주세요.",
       "mt_enable_label": "Metatube 연결 활성화",
       "mt_enable_help": "활성화 후 아래에서 Metatube 연결 설정을 확장하여 자체 호스팅된 metatube 서버를 입력하고 30개 이상의 소스를 연결할 수 있습니다.",
       "mt_lan_mode_label": "LAN 자체 호스팅 (로컬 네트워크 주소 허용)",
@@ -528,10 +548,10 @@
     },
     "thumbnail_cache": {
       "label": "썸네일 캡처 캐시",
-      "hint": "로컬에서 썸네일 이미지를 생성하여 커버 월 및 라이트박스 로딩 속도를 크게 향상시킵니다 (특히 비디오 파일이 NAS / HDD에 있을 때). 이미지당 약 30KB.",
+      "hint": "커버와 여배우 사진을 작은 이미지로 저장해 커버 월과 라이트박스가 더 빨리 열립니다. OpenAver를 실행하는 컴퓨터에 저장되며 한 장당 약 30KB입니다. 언제든 끄고 지울 수 있습니다.",
       "disable_modal": {
         "title": "썸네일 캡처 캐시 닫기",
-        "body": "생성된 썸네일 이미지를 삭제합니다 (약 {mb}MB 공간 확보). 비디오 데이터나 원본 커버에는 영향을 주지 않습니다.",
+        "body": "만들어 둔 커버와 여배우 사진 썸네일을 삭제합니다(약 {mb}MB 확보). 영상 데이터, 원본 커버, 여배우 사진에는 영향이 없습니다.",
         "cancel": "취소",
         "confirm": "닫고 지우기"
       }
@@ -554,7 +574,7 @@
       "locale_prefix": "언어"
     },
     "mode": {
-      "label": "연결 모드: 싱글 또는 서버",
+      "label": "연결 방식",
       "local": "싱글",
       "server": "서버"
     },
@@ -565,7 +585,7 @@
       "public_exposure": "현재 본체가 사용하는 네트워크 주소가 사설 네트워크 주소가 아닌 것으로 감지되었습니다. 공개 네트워크에 직접 노출되었을 수 있습니다. 이러한 상황에서는 4자리 비밀번호만으로는 보호가 불충분하므로, 네트워크 구조를 확인하거나 VPN(예: Tailscale)을 사용하여 연결하십시오.",
       "no_lan_ip": "본체의 네트워크 IP를 자동으로 가져올 수 없습니다. 시스템 네트워크 설정에서 본체 IP를 확인한 후 수동으로 연결하십시오.",
       "no_lan_ip_with_port": "로컬 네트워크 IP를 자동으로 가져올 수 없습니다. 시스템 네트워크 설정에서 로컬 IP를 확인한 후, \"해당 IP:{port}\"로 연결하십시오.",
-      "listener_down": "LAN 서버가 시작되지 않았습니다. 단일 기기 모드로 전환한 후 서버 모드를 다시 시작하십시오.",
+      "listener_down": "LAN 서버를 시작하지 못했습니다. 먼저 \"싱글\"로 바꿨다가 다시 \"서버\"로 전환해 주세요.",
       "toggle_failed": "LAN 서버를 시작할 수 없습니다. 잠시 후 다시 시도해 주십시오.",
       "disable_failed": "LAN 서버를 종료할 수 없습니다. 잠시 후 다시 시도해 주십시오.",
       "remote_only": "서버 모드는 OpenAver를 실행하는 호스트 컴퓨터에서만 전환할 수 있습니다.",
@@ -585,22 +605,29 @@
       "label": "연결에 비밀번호가 필요합니다.",
       "pin_prefix": "비밀번호",
       "pin_label": "비밀번호 (4자리 영문 또는 숫자, 대소문자 구분)",
-      "save": "저장",
+      "save": "비밀번호 저장",
       "reveal": "비밀번호 표시",
-      "saved": "비밀번호 설정이 저장되었습니다.",
+      "saved": "비밀번호가 저장되었습니다",
       "save_failed": "비밀번호 설정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.",
       "pin_invalid": "비밀번호는 4자리 영문 또는 숫자로 설정해야 합니다.",
       "unset_hint": "현재 비밀번호 보호 기능이 없습니다. 여기서 설정할 수 있습니다.",
       "need_login_hint": "수정하려면 먼저 로그인해야 합니다."
     },
     "switch_mode_confirm": {
-      "title": "미디어 서버 모드 전환",
+      "title": "외부 미디어 관리자 모드 전환",
+      "body": "\"{mode}\"(으)로 바꾸면 읽기 전용 폴더 {count}개가 라이브러리에서 빠집니다. 영상과 원래 파일은 그대로입니다.",
       "cancel": "취소",
       "confirm": "전환 및 제거 확인",
       "failed": "모드 전환에 실패했습니다. 잠시 후 다시 시도해 주세요.",
       "generate_in_progress": "라이브러리 업데이트 중입니다. 업데이트가 완료된 후 모드를 전환해 주세요.",
-      "mode_off": "기본 모드",
-      "mode_media": "Emby·Jellyfin·Kodi 모드"
+      "mode_off": "끔(기본)",
+      "mode_media": "Jellyfin／Emby／Kodi",
+      "body_output_removed": "OpenAver가 해당 폴더용으로 만든 NFO와 커버도 삭제됩니다.",
+      "stale_scope": "목록이나 모드가 바뀌었습니다. 다시 확인해 주세요",
+      "busy": "다른 설정을 처리하는 중입니다. 잠시 후 다시 시도해 주세요",
+      "kept_shared_by_other_source": "{folder}의 출력 폴더는 다른 폴더에서 사용 중이라 남겨 두었습니다",
+      "kept_is_link_or_outside": "{folder}의 출력 폴더는 남겨 두었습니다(OpenAver 관리 밖의 위치입니다)",
+      "kept_incomplete": "{folder}의 출력 폴더를 완전히 지우지 못했습니다"
     },
     "section": {
       "search": "검색 및 스크래핑",
@@ -609,8 +636,8 @@
     "favorite_folder": {
       "pick_from_scanner": "라이브러리 관리 폴더에서 선택",
       "no_directories": "라이브러리 관리 폴더가 설정되지 않았습니다.",
-      "linked_text": "✓ 라이브러리 관리 연결됨",
-      "not_linked_text": "⚠ 라이브러리 관리 연결되지 않음"
+      "linked_text": "✓ 라이브러리에 있음",
+      "not_linked_text": "⚠ 라이브러리 밖이라 정리 후 탐색 페이지에 보이지 않습니다"
     },
     "search": {
       "uncensored_mode": "비암호화 모드",
@@ -623,17 +650,35 @@
       "proxy_scope_all_hint_mac": "모든 소스 이 프록시 사용 (JavLibrary/FC2-javten 제외)",
       "proxy_restart_hint": "JavLibrary/FC2-javten은 OpenAver 재시작 후 새 설정 적용",
       "favorite_folder_label": "관리 폴더",
-      "favorite_folder_hint": "원클릭으로 자주 사용하는 폴더를 불러옵니다. 다운로더의 완료된 폴더를 지정해 주세요. 다운로드 중인 폴더는 지정하지 마세요.",
+      "favorite_folder_hint": "자주 쓰는 폴더를 원클릭으로 불러옵니다. 다운로더의 완료 폴더를 고르고, 다운로드 중인 폴더는 고르지 마세요",
       "favorite_folder_placeholder": "비워둠 = 시스템 다운로드 폴더",
       "favorite_folder_placeholder_server": "비워둠 = 관리 폴더 사용 안 함",
       "favorite_folder_example_prefix": "예시: C:\\Users\\&lt;사용자 이름&gt;\\다운로드",
       "favorite_folder_example_prefix_synology": "예시: /volume1/&lt;공유 폴더&gt;/다운로드"
     },
     "ai": {
+      "openai_group": {
+        "label_default": "OpenAI 호환(기본)",
+        "label_named": "OpenAI 호환({name})",
+        "delete_confirm": "연결 \"{name}\"을(를) 삭제할까요? \"설정 저장\"을 누르면 이 연결의 설정과 API Key가 함께 삭제되며 되돌릴 수 없습니다.",
+        "delete_confirm_also_used": "다른 탭(AI 태그／번역)에서도 이 연결을 사용 중입니다. 삭제하면 기본 연결로 바뀝니다.",
+        "default_name": "기본",
+        "add_btn": "OpenAI 호환 추가",
+        "name_placeholder": "연결 이름(예: OpenRouter)",
+        "name_error_empty": "연결 이름을 입력해 주세요",
+        "name_error_too_long": "이름은 최대 {max}자입니다",
+        "name_error_reserved": "\"기본\"은 예약된 이름입니다. 다른 이름을 써 주세요",
+        "name_error_duplicate": "같은 이름의 연결이 있습니다. 다른 이름을 써 주세요",
+        "limit_hint": "사용자 연결은 최대 {max}개이며 한도에 도달했습니다",
+        "preview": "실제 연결 주소: {url}",
+        "delete_title": "OpenAI 호환 연결 삭제",
+        "delete_btn_title": "이 연결 삭제",
+        "delete_confirm_btn": "삭제"
+      },
       "title": "AI 기능",
       "tab_translate": "번역",
       "tab_similar": "이미지 유사성",
-      "help_body": "이 카드는 번역 및 이미지 유사성을 중앙에서 관리합니다. 키와 URL은 아래 연결 영역에 있습니다. 번역 탭에서는 엔진과 모델만 선택합니다. 이미지 유사성은 자체 호스팅 벡터 엔드포인트가 필요하며, 이는 건너뛸 수 없습니다.",
+      "help_body": "번역, 이미지 유사성, 얼굴, AI 태그를 여기서 설정합니다. 이미지 유사성과 얼굴은 직접 서비스를 구축해야 하며, 없으면 건너뛰어도 됩니다.",
       "help_docs_link": "외부 AI 설명 (GitHub: docs/external-ai.md)",
       "connections_title": "연결",
       "backfill": {
@@ -693,7 +738,7 @@
       "tab_tags": "AI 태그",
       "faces": {
         "enabled_label": "얼굴 엔드포인트 활성화",
-        "empty_desc": "이 기능은 직접 소규모 서비스를 구축하거나(또는 AI 어시스턴트에게 요청) 구축해야 합니다. OpenAver가 커버 이미지를 보내 얼굴을 찾고 초점을 맞춥니다. 외부 엔드포인트가 실행 중일 때는 이 컴퓨터의 컴퓨팅 제한이 적용되지 않습니다. 없어도 무방하며, 다른 기능에는 영향을 미치지 않습니다.",
+        "empty_desc": "이 기능은 직접 작은 서비스를 구축해야 합니다(AI 어시스턴트에게 부탁해도 됩니다). OpenAver가 커버를 보내 얼굴을 찾고 초점을 맞춥니다. 여배우 사진도 함께 보내져, 얼굴이 찾아진 여배우의 작은 아이콘이 얼굴 클로즈업으로 바뀝니다. 외부 엔드포인트가 켜져 있으면 이 컴퓨터의 연산 제한은 적용되지 않습니다. 없으면 건너뛰어도 다른 기능에는 영향이 없습니다.",
         "url_label": "엔드포인트 URL",
         "url_placeholder": "http://127.0.0.1:8000",
         "api_key_label": "API 키",
@@ -734,7 +779,7 @@
       "tags": {
         "enabled_label": "AI 태그 활성화",
         "empty_desc": "AI가 각 영화 포스터를 보고 고정된 어휘 목록에서 의상, 양말, 외모, 장면을 선택하여 태그에 추가합니다. 클라우드 서비스는 비용이 발생하며, 자체 컴퓨터의 모델을 사용할 수도 있습니다.",
-        "provider_label": "연결",
+        "provider_label": "태그 서비스",
         "provider_placeholder": "선택해 주세요",
         "model_label": "모델",
         "model_hint": "이미지를 이해하는 모델을 선택하세요",
@@ -770,8 +815,17 @@
         "backfill_not_enabled": "AI 태그를 먼저 활성화하고 \"저장\"을 누른 후 전체 재고를 보완하십시오."
       }
     },
+    "secret": {
+      "will_save": "저장 예정: {mask}",
+      "will_save_connect": "\"연결\"을 누르면 저장됩니다: {mask}",
+      "configured": "설정됨 {mask}",
+      "will_clear": "삭제 예정(저장 후 적용)",
+      "will_clear_connect": "삭제 예정(\"연결\"을 누르면 적용)",
+      "replace": "바꾸기",
+      "clear": "지우기"
+    },
     "translate": {
-      "enabled_label": "제목 번역 활성화",
+      "enabled_label": "제목／줄거리 번역 사용",
       "provider_label": "번역 서비스",
       "ollama_local": "(로컬)",
       "gemini_cloud": "(Google 클라우드)",
@@ -789,11 +843,11 @@
       "openai_api_key_hint": "로컬 LLM은 비워둘 수 있지만, 클라우드 서비스는 API 키를 입력해야 합니다.",
       "openai_model_placeholder": "e.g. gpt-4o-mini",
       "openai_custom_model": "사용자 지정...",
-      "openai_official": "OpenAI (공식)"
+      "openai_official": "GPT(OpenAI 클라우드)"
     },
     "scraper": {
       "suffix_keywords_label": "버전 태그",
-      "suffix_keywords_hint": "파일 이름에 이러한 키워드가 포함된 경우 {suffix}로 유지하며, 여러 개는 목록 순서대로 연결합니다.",
+      "suffix_keywords_hint": "파일 이름에 이 단어가 들어 있으면 정리 후 파일 이름에도 남습니다",
       "create_folder_label": "폴더 생성",
       "folder_layers_label": "폴더 계층",
       "add_layer": "계층 추가",
@@ -808,30 +862,36 @@
       "nfo_title_format_label": "NFO 제목 형식",
       "nfo_title_format_help": "이 항목은 NFO 내 제목(Jellyfin/Emby/Kodi 포스터 벽에 표시되는 이름)만 결정하며, 파일 이름, 폴더, OpenAver 자체 화면에 표시되는 제목에는 영향을 미치지 않습니다.",
       "nfo_title_format_help_aria": "NFO 제목 형식 설명",
-      "nfo_title_format_preview_actor_missing_label": "배우 정보 누락",
+      "nfo_title_format_preview_actor_missing_label": "여배우 정보 없음",
       "max_title_length_label": "제목 길이 제한",
       "unit_chars": "문자",
       "max_filename_length_label": "파일 이름 길이 제한",
       "path_length_help_aria": "Windows 경로 길이 설명",
-      "path_length_help_line1": "Windows의 기본 경로 상한은 260자입니다 (Windows 10 1607+ / Windows 11 적용).",
-      "path_length_help_line2": "더 긴 파일 이름이 필요한 경우, <strong> 시스템 관리자 권한으로 </strong>를 열고 PowerShell을 실행하십시오:",
+      "path_length_help_line1": "Windows의 기본 경로 길이 제한은 260자라서, 파일 이름이 너무 길면 저장되지 않을 수 있습니다.",
+      "path_length_help_line2": "제한을 늘리려면 <strong>관리자 권한</strong>으로 PowerShell을 열어 실행하세요:",
       "path_length_help_line3": "재부팅 후 적용됩니다.",
-      "path_length_help_line4": "macOS/Linux의 단일 파일 이름 또는 폴더 이름 상한은 255바이트입니다 (중국어/일본어 한 글자는 약 3바이트). 초과 시 OpenAver가 자동으로 잘라내지만, macOS/Linux에서 생성된 긴 파일 이름을 LongPathsEnabled가 활성화되지 않은 Windows로 옮길 경우 여전히 실패할 수 있습니다.",
+      "path_length_help_line4": "macOS／Linux는 파일 이름 하나당 255바이트가 한도입니다(한자·일본어 글자는 한 글자에 약 3바이트). 넘으면 자동으로 줄여지지만, LongPathsEnabled가 꺼진 Windows로 옮기면 실패할 수 있습니다.",
       "video_extensions_label": "비디오 확장자",
       "video_extensions_hint": "쉼표로 구분",
       "focal_pill_label": "커버 자동 초점",
-      "focal_help": "얼굴 없는 커버는 자동으로 얼굴을 찾고 자르기 프레임에 유지됩니다. 이 항목은 직접 켜고 끌 수 있습니다. 끄면 스캔 및 라이트박스의 자동 얼굴 찾기가 실행되지 않으며, 자르기 프레임은 기본 위치에 고정되고 직접 드래그하면 됩니다. 이 스위치를 조작하기 전까지 연속 두 번 감지가 5초 이상 완료되지 않으면 저희가 자동으로 꺼드립니다. 조작 후에는 모든 것이 사용자 설정에 따릅니다.",
+      "focal_help": "무수정 커버는 얼굴을 자동으로 찾아 자르기 틀 안에 넣어 줍니다. 끄면 기본 위치에 머무르니 직접 끌어서 맞추세요. 여배우 작은 아이콘에도 적용됩니다. 끄면 새로 담았거나 사진을 바꾼 여배우는 사진 전체가 그대로 쓰입니다(얼굴 엔드포인트가 켜져 있으면 영향 없음). 이 스위치를 건드린 적이 없을 때는 5초를 넘기는 계산이 연속 두 번 나오면 먼저 꺼 둡니다. 한 번 조작한 뒤에는 설정한 대로 따릅니다.",
       "focal_toggle_failed": "커버 자동 초점 설정이 저장되지 않았습니다. 스위치가 원래 상태로 되돌아갔으니 나중에 다시 시도해 주십시오.",
       "external_manager_label": "외부 미디어 관리자 모드",
       "external_manager_off": "끄기 (기본값)",
       "external_manager_off_hint": "`{번호}.jpg` 및 `{번호}.nfo`와 같은 이름의 커버와 NFO를 생성하여 OpenAver 브라우징 페이지에서 사용합니다. NFO는 모든 미디어 라이브러리에서 읽을 수 있지만, 동일한 이름의 커버는 Emby에서만 직접 인식됩니다.",
       "external_manager_jellyfin_hint": "`{번호}-poster.jpg`/`{번호}-fanart.jpg`를 별도로 저장하고, NFO에 미디어 라이브러리 식별 필드(에피소드 ID/정렬/출처)를 추가합니다. cd1/cd2/part1과 같은 여러 세그먼트는 자동으로 하나의 작품으로 병합됩니다.",
-      "external_manager_emby_hint": "`{번호}-poster.jpg`/`{번호}-fanart.jpg`로 다시 저장하고 NFO 식별 필드를 추가하세요. 다중 파트(cd1/cd2/part1) 자동 병합. 정리 후 파일명에 VR 투영 마커(DeoVR 등 헤드셋 앱에서 식별용)를 유지하세요. 참고: Emby는 포스터와 NFO를 읽지만, `{번호}-fanart.jpg` 배경 이미지 이름은 인식하지 못합니다(fanart는 Emby에 표시되지 않지만, Jellyfin/Kodi는 정상 작동).",
+      "external_manager_emby_hint": "`{번호}-poster.jpg`／`{번호}-fanart.jpg`를 따로 저장하고 NFO에 식별 항목을 추가합니다. 여러 파트(cd1／cd2／part1)는 자동으로 합쳐집니다. 주의: Emby는 fanart 배경 이미지를 표시하지 않습니다(Jellyfin／Kodi는 정상).",
       "external_manager_kodi_hint": "`{번호}-poster.jpg`/`{번호}-fanart.jpg`로 다시 저장하세요(Kodi의 모든 폴더 구조에서 인식됨) 그리고 NFO 식별 필드를 추가하세요. cd1/cd2/part1 다중 파트 자동 병합.",
+      "actor_avatars_label": "여배우 아이콘 가져오기",
+      "actor_avatars_help": "작품에서 정보가 확인된 여배우는 자동으로 여배우 컬렉션에 추가됩니다.\n이미 Emby에 있는 작품은 해당 작품의 \"메타데이터 새로 고침\"을 해야 아이콘이 나타납니다.\nEmby에 이미 아이콘이 있는 여배우는 나중에 사진을 바꿔도 갱신되지 않습니다.",
+      "actor_avatars_help_aria": "여배우 아이콘 가져오기 설명",
       "download_sample_images_label": "포스터 다운로드",
       "download_sample_images_hint": "정리 시 extrafanart/ 하위 디렉터리에 자동으로 포스터를 다운로드합니다(‘폴더 생성’ 활성화 필요)",
       "strm_mapping": {
         "title": "재생 장치 경로 대체",
+        "short_hint": "읽기 전용 폴더의 .strm을 다른 기기에서 재생할 때만 설정하면 됩니다.",
+        "help_aria": "재생 기기 경로 바꾸기 설명",
+        "help": "다른 기기에서 재생할 때 규칙으로 \"로컬 접두사\"를 재생 기기에서 보이는 \"재생 기기 접두사\"로 바꿉니다. 규칙이 없으면 로컬 경로가 그대로 기록됩니다.\n규칙은 전체에 하나만 있으며 모든 .strm에 적용됩니다(Emby／Kodi 포함).\nJellyfin 10.11.7부터 .strm은 URL(http／https／rtsp／rtp)만 인식하며, 디스크 경로를 쓴 것은 재생되지 않습니다. Emby, Kodi는 영향이 없습니다.\n클라우드 드라이브를 Alist／OpenList로 HTTP 제공한다면 재생 기기 접두사를 URL로 쓰면 됩니다(예: /volume1/cloud → http://nas:5244/d/115).",
         "local_placeholder": "로컬 접두사(예: Z:\\115)",
         "remote_placeholder": "재생 장치 접두사(예: /volume1/movie)",
         "add_rule": "규칙 추가",
@@ -861,7 +921,7 @@
       "sort_mdate": "수정일",
       "sort_num": "번호",
       "sort_title": "제목",
-      "sort_actor": "배우",
+      "sort_actor": "여배우",
       "sort_maker": "배급사",
       "sort_size": "파일 크기",
       "order_desc": "내림차순",
@@ -869,11 +929,11 @@
       "items_per_page_label": "페이지당 표시 개수",
       "all": "전체",
       "min_size_label": "최소 비디오 크기",
-      "min_size_hint": "스캔/입고 임계값 — 0 = 필터링 안 함; 이보다 작으면 입고 안 됨 (어떤 영상을 볼 수 있는지 결정)",
-      "also_showcase_note": "브라우징 페이지의 기본값입니다",
+      "min_size_hint": "이 크기보다 작은 영상은 라이브러리에 들어가지 않습니다. 0이면 제한이 없습니다.",
       "cover_badges_label": "커버 속성 태그",
       "cover_badges_note": "커버 왼쪽 상단에 중국어 자막/무자막/4K 등의 태그 표시 (표시만 영향, 태그 자체는 변경 안 됨)",
-      "cover_badges_legend": "＊AI: 무자막 크랙 (AI 알고리즘으로 코드를 제거), LEAK: 무자막 유출 (마스터 파일 유출)",
+      "cover_badges_legend": "AI: AI 알고리즘으로 모자이크 제거",
+      "cover_badges_legend_leak": "LEAK: 무수정 유출판",
       "cover_badges_legend_ltx": "LTX: 차세대 AI 모자이크 제거, 화질이 유출판에 가까움",
       "cover_badges_help_aria": "커버 속성 태그 설명",
       "media_probe_reopen_label": "비디오 정보 읽기 알림",
@@ -888,7 +948,7 @@
       "hide_unreachable_sources_help_aria": "연결되지 않은 드라이브 숨기기 설명",
       "cover_badge": {
         "subtitle": "중국어 자막",
-        "cracked": "암호 없는 해독 (AI 알고리즘 디마스킹)",
+        "cracked": "무수정화(AI 알고리즘으로 모자이크 제거)",
         "ltx": "LTX (차세대 AI 모자이크 제거)",
         "leaked": "암호 없는 유출 (마스터 테이프 유출)",
         "4k": "4K",
@@ -896,18 +956,29 @@
       },
       "export_section": "오프라인 웹페이지 내보내기 (Windows 로컬 보기용)",
       "export_optional": "(선택 사항)",
-      "export_notice": "이 내보내기 파일은 Windows 로컬에서 더블 클릭하여 보기 위해 설계되었습니다. macOS/Linux의 경우 앱으로 페이지를 브라우징하십시오. (원인: 표지가 <code>file://</code>에 포함되어 있어 Mac 브라우저가 로컬 크로스 디렉토리 파일을 차단합니다.)",
+      "export_notice": "이 내보내기 파일은 Windows에서 더블클릭으로 여는 용도입니다. macOS／Linux에서는 앱의 탐색 페이지를 이용해 주세요.",
       "mode_export_only_note": "이 내보내기 파일에만 영향을 미치며 (브라우징 페이지에는 영향 없음)"
     },
     "system": {
       "default_page_label": "시작 시 페이지 열기",
       "player_label": "비디오 플레이어",
-      "this_computer": "이 컴퓨터",
-      "this_computer_hint": "이 설정은 서버가 아닌 이 컴퓨터에 존재합니다",
+      "this_computer": "이 컴퓨터에만 적용",
+      "this_computer_hint": "아래 항목은 지금 쓰는 이 컴퓨터만 바꾸며 서버에는 영향을 주지 않습니다.",
       "this_computer_unavailable": "이 컴퓨터의 설정을 일시적으로 읽을 수 없으므로 이 두 가지는 변경할 수 없습니다",
       "player_placeholder": "비워두면 시스템 기본값 사용",
-      "player_hint_prefix": "예시:",
-      "reset_hint": "모든 사용자 지정 설정을 삭제하고 기본값으로 복원",
+      "player_hint_prefix": "예:",
+      "reset_hint": "모든 설정을 지우고 기본값으로 되돌리기",
+      "launcher_entry_label_win": "Windows 시작 메뉴에 추가",
+      "launcher_entry_label_mac": "Mac 응용 프로그램 폴더에 추가",
+      "launcher_entry_btn_add": "추가",
+      "launcher_entry_btn_remove": "제거",
+      "launcher_entry_hint_win": "추가하면 시작 메뉴에서 OpenAver를 찾을 수 있어 바탕 화면 바로 가기를 찾지 않아도 됩니다.",
+      "launcher_entry_hint_mac": "추가하면 Spotlight나 Finder의 \"응용 프로그램\"에서 OpenAver를 찾을 수 있습니다.",
+      "launcher_entry_unavailable": "이 컴퓨터의 설정을 지금은 읽을 수 없습니다.",
+      "launcher_entry_err_foreign": "같은 이름의 항목이 있지만 OpenAver의 것이 아니어서 변경하지 않았습니다.",
+      "launcher_entry_err_write": "쓸 수 없습니다. 폴더가 잠겨 있거나 읽기 전용으로 되어 있지 않은지 확인해 주세요.",
+      "launcher_entry_err_shell": "시스템에서 OpenAver의 PowerShell 실행을 허용하지 않습니다. 바탕 화면 바로 가기를 이용해 주세요.",
+      "launcher_entry_err_generic": "작업에 실패했습니다. 잠시 후 다시 시도해 주세요.",
       "close_action_label": "창 닫기 시",
       "close_action_ask": "질문할 때마다",
       "close_action_tray": "시스템 트레이에 최소화",
@@ -941,7 +1012,7 @@
     },
     "reset_modal": {
       "title": "모든 설정 초기화",
-      "body": "모든 설정을 초기화하시겠습니까? 이 작업은 모든 사용자 지정 설정을 삭제하며 복구할 수 없습니다.",
+      "body": "라이브러리 폴더 목록과 API Key를 포함해 모든 설정을 지웁니다. 되돌릴 수 없습니다.",
       "confirm": "초기화 확인"
     },
     "status": {
@@ -1019,10 +1090,10 @@
     },
     "tab_desc": {
       "sources": "어떤 웹사이트에서 비디오 정보를 검색할지 선택하고 검색 순서를 결정하세요.",
-      "scraping": "비디오를 정리할 때 어떻게 배치하고 이름을 지정할지, 그리고 다른 미디어 라이브러리 소프트웨어를 함께 사용할지 결정하세요.",
+      "scraping": "영상을 정리할 때의 위치와 이름 규칙, 외부 미디어 관리자와 함께 쓸지 여부를 설정합니다.",
       "gallery": "페이지를 열 때의 기본 설정, 썸네일 처리, 그리고 어떤 파일이 라이브러리에 포함될지 설정하세요.",
       "ai": "번역, 이미지 유사성, 얼굴, AI 태그의 연결 및 보충 실행 설정.",
-      "system": "기본 페이지, 창 닫기 동작, 플레이어."
+      "system": "시작 페이지, 창을 닫을 때의 동작, 플레이어, 시작 메뉴／응용 프로그램 폴더에 추가."
     },
     "save": {
       "unsaved": "저장되지 않은 변경 사항이 있습니다"
@@ -1170,7 +1241,7 @@
       "missing_enrich_connection_failed": "연결 실패: {message}",
       "missing_enrich_item_failed": "실패: {number} — {error}",
       "missing_enrich_error_prefix": "오류: {message}",
-      "missing_list_footnote": "이미 보았지만 검색되지 않는 필름, 또는 번호를 알 수 없는 필름은 포함하지 않습니다. 다시 시도하려면 조명 상자를 ⚙ 고급 스캔을 켜십시오."
+      "missing_list_footnote": "보완을 시도했지만 결과가 없던 작품과 번호를 알 수 없는 작품은 포함하지 않습니다. 다시 시도하려면 라이트박스에서 \"⋯ → 재스크래핑\"을 여세요."
     },
     "media_probe": {
       "reminder": "{n}부의 비디오 정보(해상도, 재생 시간)를 아직 읽지 않았습니다",
@@ -1323,6 +1394,26 @@
       "image_check": "이미지 검사 중입니다. 나가면 중단됩니다!",
       "folder_dirty": "저장되지 않은 폴더 변경 사항이 있습니다",
       "confirm": "{message}나가시겠습니까?"
+    },
+    "forget_confirm_modal": {
+      "remove_title": "폴더 잊기",
+      "readonly_off_title": "읽기 전용 해제",
+      "remove_body": "제거하면 이 폴더의 OpenAver 내 작품 카드(엄선작, 수동 초점, 태그 포함)가 삭제됩니다. 영상과 영상 옆의 파일은 그대로입니다.",
+      "readonly_off_body": "읽기 전용을 해제하면 이 폴더의 OpenAver 내 작품 카드(엄선작, 수동 초점, 태그 포함)가 삭제되고, 새 일반 폴더로 다시 정리됩니다. 영상과 영상 옆의 파일은 그대로입니다.",
+      "readonly_on_body": "읽기 전용으로 바꾸면 이 폴더의 OpenAver 내 작품 카드(엄선작, 수동 초점, 태그 포함)가 삭제되고, 새 읽기 전용 폴더로 다시 정리됩니다. 영상과 영상 옆의 파일은 그대로입니다.",
+      "confirm": "확인",
+      "body_output_removed": "OpenAver가 이 폴더용으로 만든 출력 파일도 삭제됩니다."
+    },
+    "forget_toast": {
+      "done_remove": "폴더를 잊었습니다. 작품 카드 {count}장을 삭제했습니다",
+      "done_toggle": "읽기 전용 설정을 바꿨습니다. 작품 카드 {count}장을 삭제했습니다",
+      "kept_shared_by_other_source": "{folder}의 출력 폴더는 다른 폴더에서 사용 중이라 남겨 두었습니다",
+      "kept_is_link_or_outside": "{folder}의 출력 폴더는 남겨 두었습니다(OpenAver 관리 밖의 위치입니다)",
+      "kept_incomplete": "{folder}의 출력 폴더를 완전히 지우지 못했습니다",
+      "stale_scope": "목록이나 모드가 바뀌었습니다. 다시 확인해 주세요",
+      "generate_in_progress": "이 폴더는 처리 중입니다. 끝난 뒤에 다시 시도해 주세요",
+      "busy": "이 폴더는 처리 중입니다. 끝난 뒤에 다시 시도해 주세요",
+      "failed": "작업에 실패했습니다. 잠시 후 다시 시도해 주세요"
     }
   },
   "scraper": {
@@ -1372,6 +1463,19 @@
     "fetch_failed": "로드 실패"
   },
   "showcase": {
+    "frame_search": {
+      "searching": "번호를 찾지 못해 캡처 화면으로 찾는 중…",
+      "sources_unreachable": "일부 소스에 연결할 수 없어 이번에는 정보를 찾지 못했습니다",
+      "sources_unreachable_partial": "일부 정보는 채웠지만 일부 소스에 연결할 수 없었습니다",
+      "unsupported": "이 형식은 화면을 캡처할 수 없습니다. 직접 캡처해서 검색 페이지에 넣어 화면으로 번호를 찾을 수 있습니다",
+      "unreadable": "영상 파일을 읽을 수 없습니다",
+      "enrich_hint": "커버와 정보를 채웁니다. 이 번호를 찾지 못하면 영상 화면을 한 장 캡처해 avscan.cc로 보내 번호를 찾아봅니다.",
+      "icon_label": "자동 캡처 검색",
+      "icon_hint": "영상 중간쯤의 화면 한 장을 avscan.cc로 보내 번호를 찾습니다",
+      "unsure": "캡처 대조 결과가 확실하지 않습니다. 커버와 비교해 보세요",
+      "preview_number": "캡처 화면에서 인식한 번호",
+      "preview_shot_alt": "방금 캡처한 영상 화면"
+    },
     "adv_edit": {
       "path": {
         "label": "비디오",
@@ -1436,7 +1540,7 @@
         "err_db_failed": "데이터베이스 쓰기에 실패해 원래대로 되돌렸습니다. 다시 시도해 주세요",
         "err_generic": "저장하지 못했습니다. 다시 시도해 주세요",
         "note_borrowed": "이 버전에는 자체 데이터가 없습니다. 데이터가 있는 버전으로 전환한 뒤 수정하거나, 먼저 이 버전에서 자동 완성을 눌러 주세요",
-        "note_no_nfo": "이 작품에는 NFO가 없습니다. 먼저 자동 완성이나 고급 스크래핑을 실행해 주세요",
+        "note_no_nfo": "이 작품에는 NFO가 없습니다. 먼저 보완 또는 재스크래핑을 실행해 주세요",
         "note_readonly_no_nfo": "출력 폴더에 이 작품의 쓸 수 있는 NFO가 없습니다",
         "note_nfo_ambiguous": "출력 폴더에 NFO가 여러 개 있어 어느 것을 수정할지 판단할 수 없습니다",
         "note_nfo_unreadable": "이 NFO를 읽을 수 없거나 해석할 수 없습니다 (드라이브가 오프라인이거나 파일이 손상되었을 수 있습니다)",
@@ -1486,7 +1590,7 @@
         "reread_skipped": "이 종류의 파일은 비디오 정보를 읽을 필요가 없습니다",
         "reread_error": "다시 읽지 못했습니다"
       },
-      "title": "고급 편집",
+      "title": "NFO 및 경로 편집",
       "close": "닫기"
     },
     "page_title": "영상 보기",
@@ -1503,9 +1607,10 @@
       "cannot_connect": "서버에 연결할 수 없습니다"
     },
     "rescrape": {
-      "modal_title": "고급 스크래핑",
+      "preview_target_file": "기록할 영상",
+      "modal_title": "재스크래핑",
       "search_title": "고급 검색",
-      "entry_tooltip": "고급 스크래핑",
+      "entry_tooltip": "재스크래핑",
       "number_label": "번 번호",
       "filename_hint": "원본 파일명",
       "source_question": "어떤 소스를 사용할까요?",
@@ -1606,7 +1711,8 @@
         "added_at": "수집 시간",
         "age": "나이",
         "height": "키",
-        "cup": "컵 사이즈"
+        "cup": "컵 사이즈",
+        "random": "무작위"
       }
     },
     "mode": {
@@ -1755,12 +1861,12 @@
       "mask_save_failed": "크롭 설정 저장 실패, 나중에 다시 시도해 주세요",
       "mask_cover_changed": "커버가 변경되었습니다. 크롭 도구를 다시 열고 시도해 주세요",
       "cover_unavailable": "이 영상의 커버를 읽을 수 없습니다. 파일 위치에 접근할 수 없거나 커버 파일 자체가 없는 것일 수 있습니다.",
-      "cover_escape_hint": "커버를 찾을 수 없습니다. 이미지를 영상 파일 이름으로 변경하여 영상 옆에 두세요 (예: `ABC-123.mp4` → `ABC-123.jpg`). 미디어 라이브러리 관리 페이지에서 '라이브러리 업데이트'를 한 번 누르면 가져올 수 있습니다. 또는 ⚙을 눌러 수동으로 번호를 지정하여 다시 스캔하세요.",
+      "cover_escape_hint": "커버를 찾지 못했습니다. 영상 파일 이름과 같은 이름의 이미지를 영상 옆에 두어도 됩니다(예: `ABC-123.mp4` → `ABC-123.jpg`). 라이브러리 관리 페이지에서 \"라이브러리 업데이트\"를 한 번 누르면 가져옵니다. 또는 \"⋯ → 재스크래핑\"으로 번호를 직접 지정해 다시 가져올 수 있습니다.",
       "mask_confirm": "크롭 위치 확인",
       "mask_cancel": "크롭 조정 취소",
       "mask_focal_endpoint_down": "얼굴 랜드마크 응답 없음, 이번에는 내장 방식으로 얼굴을 찾습니다",
       "menu_focal": "포스터 자르기 조정",
-      "menu_adv_edit": "고급 편집",
+      "menu_adv_edit": "NFO 및 경로 편집",
       "focal_hint": "좌우로 드래그하여 포스터 범위를 조정하세요",
       "focal_saved": "자르기 위치를 저장했습니다",
       "focal_saved_poster_updated": "자르기 위치를 저장했고, 포스터 파일도 업데이트했습니다",
@@ -1827,7 +1933,7 @@
       "addDuplicate": "이미 즐겨찾기에 추가됨",
       "addNotFound": "해당 여배우를 찾을 수 없습니다",
       "addTimeout": "스크래핑 시간 초과, 나중에 다시 시도해 주세요",
-      "remove": "최애 제거",
+      "remove": "컬렉션에서 제거",
       "remove_modal": {
         "title": "즐겨찾기 제거",
         "body": "「{name}」를 즐겨찾기에서 제거하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
@@ -1836,7 +1942,9 @@
       },
       "removeSuccess": "즐겨찾기에서 제거됨",
       "empty": "즐겨찾기한 여배우가 없습니다",
-      "emptyHint": "오른쪽 상단의 +를 클릭하여 즐겨찾기에 추가",
+      "loading": "여배우 불러오는 중…",
+      "load_error": "여배우 정보를 불러오지 못했습니다",
+      "emptyHint": "검색창의 +를 눌러 추가하세요",
       "searchEmpty": "조건에 맞는 여배우가 없습니다",
       "search_films": "관련 동영상 검색",
       "addFavorite": "즐겨찾기에 추가",
@@ -1851,6 +1959,7 @@
       "films_photo_cell_aria": "이 여배우의 사진",
       "films_cell_aria": "{number} {title}",
       "films_cover_aria": "{number} 커버",
+      "open_video_lightbox": "작품 상세 보기",
       "panel": {
         "title": "라이브러리에서 여배우 추가",
         "search_placeholder": "라이브러리 여배우를 검색하거나 전체 이름을 입력하여 추가",
@@ -2003,7 +2112,7 @@
       "method_full": "<strong> 전체 번호 </strong>: 예: <code>SONE-001</code>, 단일 작품 정확히 검색",
       "method_partial": "<strong> 일부 번호 </strong>: 예: <code>SONE-0</code>, 001~009 검색",
       "method_series": "<strong> 시리즈 검색 </strong>: 예: <code>SONE</code>, 해당 시리즈 최신 작품 검색",
-      "method_actress": "<strong> 여배우 이름 </strong>: 예: <code>허베이차이화</code>, 해당 배우 작품 검색; 번체, 간체, 로마자도 검색 가능 (JavDB 활성화 필요)",
+      "method_actress": "<strong>여배우 이름</strong>: 예 <code>河北彩花</code>. 해당 여배우의 작품을 검색합니다. 일본어 이름으로 입력하세요. 중국어 이름이나 로마자로 검색하려면 먼저 별칭을 설정해 두세요",
       "method_maker": "<strong> 신작 검색 </strong>: 검색 페이지가 비어 있을 때 버튼 목록이 나타나 신작을 바로 볼 수 있습니다; <strong> 자주 보는 여배우 </strong>: 여배우 페이지의 '최근 수집' 상위 10명의 여배우를 한 번에 보여주며, 지난 90일 동안 출시되었거나 출시 예정인(예약) 작품을 보여줍니다. '더 보기'를 누를 필요가 없습니다. 5명 이상의 배우가 포함된 합본은 표시되지 않으며, 단독 선별집은 계속 표시됩니다. DMM만 검색하며, 일부 지역은 일본 IP가 필요합니다. DMM에서 결과가 반환되지 않으면 화면이 프록시 설정을 조정하는 페이지로 이동합니다; <strong> 제작사 </strong>: 최근 12개월 동안 가장 많이 본 제작사를 나열하며, 클릭하면 해당 제작사의 최신 작품(제작사 자체 총집 포함)을 볼 수 있습니다. 검색창에 제작사 이름을 직접 입력할 수도 있습니다. 설정 페이지에서 가장 위에 있는, 해당 제작사를 찾을 수 있는 출처를 답변으로 제공하며, 차단되거나 닫히면 다음 출처를 묻습니다 (더 보기 시 출처 변경 없음)",
       "drag_auto": "비디오 파일을 창으로 드래그하면 자동으로 번호를 추출하여 검색합니다",
       "drag_batch": "다중 파일 일괄 처리 지원",
@@ -2016,8 +2125,8 @@
       "h6_advanced_picker": "고급 검색 선택기",
       "picker_longpress": "① 검색창에 번호를 입력한 후, '자동' 캡슐을 클릭하면 단일 출처 검색을 선택할 수 있습니다.",
       "picker_panel_switch": "② 결과 패널에서 현재 소스 캡슐을 클릭하면 소스를 변경할 수 있습니다 (피커 내 '자동' = 다음 소스로 순환)",
-      "picker_showcase_enrich": "③④ 브라우징 페이지 표지 또는 램프 박스에서 자료 보충 버튼(🔍)을 클릭하면 자동으로 누락된 자료가 보충됩니다.",
-      "picker_lightbox_gear": "⑤ 브라우징 페이지 램프 박스에서 번호 옆 ⚙을 클릭하면 고급 재스캔 및 소스 지정이 가능합니다."
+      "picker_showcase_enrich": "③④ 탐색 페이지의 커버 월이나 라이트박스에서 보완 버튼(🔍)을 누르면 빠진 정보를 자동으로 채웁니다. 라이트박스에서는 커버 위에 마우스를 올려야 보입니다. 돋보기로 번호를 찾지 못하면 영상 화면을 한 장 캡처해 avscan.cc로 보내 번호를 찾고, 미리보기로 확인할 수 있습니다.",
+      "picker_lightbox_gear": "⑤ 탐색 페이지의 라이트박스에서 제목 오른쪽 \"⋯\" → \"재스크래핑\"을 누르면 소스를 지정해 다시 가져올 수 있습니다"
     },
     "batch": {
       "title": "배치 파일 검색",
@@ -2186,7 +2295,8 @@
       "h6_toggle": "모드 전환",
       "h6_format": "번호 형식 예시",
       "censored_dmm": "<strong>DMM</strong>: <strong>로 설정된 페이지에서 </strong>의 출처 캡슐 스위치를 사용합니다 (프록시 필드는 스위치가 아닙니다). 일부 지역에서 연결이 거부될 때만 일본 IP 프록시를 고려해야 합니다.",
-      "censored_others": "<strong>JavBus</strong>, <strong>Jav321</strong>, <strong>JavDB</strong>: 바로 사용 가능",
+      "censored_others": "<strong>JavBus</strong>, <strong>Jav321</strong>: 바로 사용 가능",
+      "censored_javdb": "<strong>JavDB</strong>: 로그인하지 않아도 사용할 수 있습니다(웹 버전, 커버 중앙에 javdb 워터마크가 들어갑니다). 설정 페이지에서 로그인하면, 화면에서 작품을 한 편씩 직접 조작할 때(번호 하나 검색, 라이트박스의 보완, ⋯ → 재스크래핑, ⋯ 스틸컷 추가)만 로그인을 사용하며 커버는 보통 워터마크 없는 전체 화면입니다. 일괄 검색, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 항상 로그인을 사용하지 않습니다(대부분 찾아지지만 커버에 워터마크가 있고, javdb가 가끔 로그인을 요구하면 못 찾을 수 있습니다). javdb가 조회가 너무 잦은 계정을 정지시키기 때문입니다. javdb가 이 로그인을 거부하면 사용을 중단하고 설정 페이지의 작은 점이 빨갛게 바뀝니다. 설정 페이지에서 다시 로그인하면 복구됩니다(정지된 계정은 다음 날까지 기다려야 합니다). 따로 가입한 계정을 쓰시기를 권합니다",
       "uncensored_d2pass": "<strong>D2Pass</strong>: 1Pondo / Caribbeancom / 10musume 세 사이트를 포함",
       "uncensored_heyzo": "<strong>HEYZO</strong>: 독립 출처",
       "uncensored_fc2": "<strong>FC2</strong>: FC2-PPV 전용, FC2 공식 사이트에서 직접 검색합니다. 번호는 <code>FC2-PPV-1234567</code> 형식이어야 합니다.",
@@ -2209,9 +2319,9 @@
       "probe_not_data": "'통'이라고 표시되어도 데이터를 가져올 수 있다는 보장은 없습니다: 사이트 개편, 필드 캡처 실패 등은 테스트 범위에 포함되지 않습니다.",
       "probe_no_images": "데이터베이스만 확인하며, 커버 이미지나 스틸컷 호스팅 사이트는 확인하지 않습니다. '모든 소스'를 선택해도 프록시로 차단된 호스팅 사이트는 표시될 수 있지만, 커버 이미지는 로드되지 않을 수 있습니다.",
       "probe_verifier": "Windows 데스크톱 버전은 JavLibrary, FC2-javten을 실제로 테스트합니다. Cloudflare 인증 페이지에 연결되는 것은 '연결됨'으로 표시되지만, 인증 창이 반드시 통과했다는 의미는 아닙니다. 인증 창이 뜨지 않거나 인증 정보가 포함된 socks5를 사용하는 경우 '테스트 안 됨'으로 표시되고 이유가 설명됩니다. 주소 해석이 불가능한 경우 평소처럼 테스트하여 연결할 수 없음을 표시합니다.",
-      "probe_skipped": "테스트되지 않은 항목: JavLibrary, FC2-javten (Windows 인증 창 필요) 및 metatube (자체 호스팅, 이 프록시를 통하지 않음). JavDB는 앱 데이터 채널만 테스트하며, 웹 백업은 테스트하지 않습니다.",
-      "probe_skipped_mac": "테스트되지 않은 항목: JavLibrary, FC2-javten (macOS 버전은 시스템 프록시 사용) 및 metatube (자체 호스팅, 이 프록시를 통하지 않음). JavDB는 앱 데이터 채널만 테스트하며, 웹 백업은 테스트하지 않습니다.",
-      "probe_skipped_windows": "테스트되지 않은 항목: metatube (자체 호스팅, 이 프록시를 통하지 않음). JavDB는 앱 데이터 채널만 테스트하며, 웹 백업은 테스트하지 않습니다.",
+      "probe_skipped": "테스트하지 않은 것: JavLibrary, FC2-javten(Windows 인증 창 필요), metatube(자체 구축이라 이 프록시를 거치지 않음). JavDB: 로그인되어 있으면 로그인 후 경로를, 로그인하지 않았거나 로그인이 중지되었으면 웹 버전을 테스트합니다",
+      "probe_skipped_mac": "테스트하지 않은 것: JavLibrary, FC2-javten(macOS 버전은 시스템 프록시를 따름), metatube(자체 구축이라 이 프록시를 거치지 않음). JavDB: 로그인되어 있으면 로그인 후 경로를, 로그인하지 않았거나 로그인이 중지되었으면 웹 버전을 테스트합니다",
+      "probe_skipped_windows": "테스트하지 않은 것: metatube(자체 구축이라 이 프록시를 거치지 않음). JavDB: 로그인되어 있으면 로그인 후 경로를, 로그인하지 않았거나 로그인이 중지되었으면 웹 버전을 테스트합니다",
       "toggle_uncensored": "<strong> 설정 페이지에서 </strong>의 '무코드 모드' 토글을 켜면 검색 시 무코드 소스를 우선적으로 사용합니다.",
       "col_source": "소스",
       "col_format": "형식",
