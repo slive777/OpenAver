@@ -139,10 +139,10 @@ The first time you open it, an onboarding tour walks you through picking a folde
 
 ### 🔍 Search: where new titles come in
 
-- **Queries all 8 sources at once**: matched against your library, collected titles are flagged; JavDB goes through its official app's data channel, so it still works even when blocked, and covers come back without a watermark.
+- **Queries all 8 sources at once**: matched against your library, collected titles are flagged.
 - **Drag in files or a folder**: IDs are recognized automatically, metadata is looked up in batch, and covers and stills are pulled in. UC/LEAK/4K in a filename becomes a tag.
 - **Dropping a folder reads only that top level, not subfolders**: for your whole library, add it with "Scan Folders" on the Library Manager page.
-- **Fuzzy search relays across three sources**: type an actress, series, director, maker, or ID prefix and it lists their titles. JavBus, DMM, and JavDB take turns in your order; DMM includes pre-orders.
+- **Fuzzy search relays across two sources**: type an actress, series, director, maker, or ID prefix and it lists their titles. JavBus and DMM take turns in your order; DMM includes pre-orders.
 - **Latest works from makers**: before you search, the makers you've collected from most recently are listed under the search box; click one to see what it released lately.
 - **Look before you organize**: check the cover, cast, and tags in the detail view first; only when you press "Organize" does it rename, create the folder, write the NFO, and download the cover.
 - **Wishlist**: save a title you want but don't own yet. Its cover is stored locally so it won't break if the source site goes down, and it disappears once the title is collected.
@@ -244,7 +244,7 @@ Yes. Run OpenAver on the NAS (Synology package or Linux) or another computer, th
 Yes. On the same Wi-Fi, turn on "Server" in Settings and open the URL in your phone's browser.
 
 **What if one of the built-in scrape sources stops working?**
-The 8 sources fill in for each other, so if one fails the rest can still find the title. JavDB also has an app channel, so it usually still works even when blocked. You can also connect Metatube, or ask an AI to add a source.
+The 8 sources fill in for each other, so if one fails the rest can still find the title. You can also connect Metatube, or ask an AI to add a source.
 
 **Can I get metadata for titles the built-in sources don't have (Chinese-language videos, anime)?**
 Yes. If each title on that site has its own ID page and needs no login, ask an AI to add it as a custom source. After the title is in your library, pick it when you re-scrape with ⚙ in the lightbox.
