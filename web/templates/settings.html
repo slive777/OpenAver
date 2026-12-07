@@ -16,6 +16,7 @@
         <div class="settings-header-left">
             <!-- Server Mode Toggle (80a-T3) — 81b-T1: 從 actions 末尾搬到標題側 -->
             {% if not is_headless_server %}
+            <span class="settings-hint">{{ t('settings.mode.label') }}</span>
             <div class="settings-server-mode">
                 <div class="settings-sources-segmented" role="group" :aria-label="window.t('settings.mode.label')">
                     <button type="button"
@@ -1903,7 +1904,7 @@
                             <option value="showcase">{{ t('nav.showcase') }}</option>
                         </select>
                     </div>
-                    {% if shell_mode == 'client' %}<div class="settings-group local-machine-group"><p class="settings-tier-label">{{ t('settings.system.this_computer') }}</p><small class="settings-hint">{{ t('settings.system.this_computer_hint') }}</small>{% endif %}
+                    {% if shell_mode == 'client' %}<div class="settings-group local-machine-group"><p class="settings-tier-label">{{ t('settings.system.this_computer') }}</p><small class="settings-hint block mb-3">{{ t('settings.system.this_computer_hint') }}</small>{% endif %}
                     {% if is_windows_desktop %}
                     <div class="settings-form-row">
                         <label class="row-label">{{ t('settings.system.close_action_label') }}</label>

@@ -525,7 +525,7 @@
       "mt_provider_list_expand_aria": "展開 Provider 清單",
       "mt_provider_list_collapse_aria": "收合 Provider 清單",
       "mt_promote_hint": "點擊可加入 Active Row",
-      "mt_disconnect_toast": "Metatube 已中斷，請至下方 Section 3 重新連線。",
+      "mt_disconnect_toast": "Metatube 已中斷，請到下方「自架 Metatube」連線。",
       "mt_enable_label": "啟用 Metatube 連線",
       "mt_enable_help": "開啟後在下方展開 Metatube 連線設定，可填入自架 metatube server 串接 30+ 來源。",
       "mt_lan_mode_label": "LAN 自架（允許區網位址）",
@@ -574,7 +574,7 @@
       "locale_prefix": "語系"
     },
     "mode": {
-      "label": "連線模式：單機或伺服器",
+      "label": "連線方式",
       "local": "單機",
       "server": "伺服器"
     },
@@ -585,7 +585,7 @@
       "public_exposure": "偵測到本機目前使用的網路位址並非區網私有位址，可能已直接暴露在公開網路上。4 位密碼在這種情況下不足以保護，請確認你的網路架構，或改用 VPN（如 Tailscale）連線。",
       "no_lan_ip": "無法自動取得本機區網 IP，請於系統網路設定查看本機 IP 後手動連線。",
       "no_lan_ip_with_port": "無法自動取得本機區網 IP，請於系統網路設定查看本機 IP，再以「該 IP:{port}」連線。",
-      "listener_down": "LAN 伺服器未啟動，請切回單機後重新開啟伺服器模式。",
+      "listener_down": "區網伺服器沒開成功，請先切到「單機」，再切回「伺服器」。",
       "toggle_failed": "無法啟動 LAN 伺服器，請稍後再試。",
       "disable_failed": "無法關閉 LAN 伺服器，請稍後再試。",
       "remote_only": "伺服器模式只能在執行 OpenAver 的主機電腦上切換。",
@@ -605,9 +605,9 @@
       "label": "需要密碼才能連線",
       "pin_prefix": "密碼",
       "pin_label": "密碼（4 位英文或數字，區分大小寫）",
-      "save": "儲存",
+      "save": "儲存密碼",
       "reveal": "顯示密碼",
-      "saved": "密碼設定已儲存",
+      "saved": "密碼已儲存",
       "save_failed": "密碼設定儲存失敗，請稍後再試。",
       "pin_invalid": "密碼必須是 4 位英文或數字",
       "unset_hint": "目前沒有密碼保護，你可以在這裡設定",
@@ -636,8 +636,8 @@
     "favorite_folder": {
       "pick_from_scanner": "從片庫管理資料夾選取",
       "no_directories": "尚未設定片庫管理資料夾",
-      "linked_text": "✓ 已連動片庫管理",
-      "not_linked_text": "⚠ 未連動片庫管理"
+      "linked_text": "✓ 在片庫內",
+      "not_linked_text": "⚠ 不在片庫內，整理後瀏覽頁看不到"
     },
     "search": {
       "uncensored_mode": "無碼模式",
@@ -650,7 +650,7 @@
       "proxy_scope_all_hint_mac": "所有來源都走這個代理（JavLibrary／FC2-javten 除外）",
       "proxy_restart_hint": "JavLibrary／FC2-javten 重開 OpenAver 後才會改走新設定",
       "favorite_folder_label": "待整理資料夾",
-      "favorite_folder_hint": "一鍵載入常用資料夾。請指向下載器的完成資料夾，不要指到下載中的資料夾",
+      "favorite_folder_hint": "一鍵載入常用資料夾。請選下載器的完成資料夾，別選下載中的",
       "favorite_folder_placeholder": "留空 = 系統下載資料夾",
       "favorite_folder_placeholder_server": "留空 = 不使用待整理資料夾",
       "favorite_folder_example_prefix": "範例：C:\\Users\\&lt;你的使用者名稱&gt;\\下載",
@@ -678,7 +678,7 @@
       "title": "AI 功能",
       "tab_translate": "翻譯",
       "tab_similar": "圖片相似",
-      "help_body": "這張卡集中管理翻譯與圖片相似。金鑰與網址放在下方連線區；翻譯分頁只選引擎與模型。圖片相似需要自架向量端點，沒有可略過。",
+      "help_body": "翻譯、圖片相似、人臉、AI 標籤都在這裡設定。圖片相似與人臉要自己架服務，沒有就略過。",
       "help_docs_link": "外部 AI 說明（GitHub：docs/external-ai.md）",
       "connections_title": "連線",
       "backfill": {
@@ -779,7 +779,7 @@
       "tags": {
         "enabled_label": "啟用 AI 標籤",
         "empty_desc": "AI 會看每部片的海報，從固定詞表裡挑出服裝、襪類、外觀、場景，加進你的標籤。雲端服務會產生費用；也可以用自己電腦上的模型。",
-        "provider_label": "連線",
+        "provider_label": "標籤服務",
         "provider_placeholder": "請選擇",
         "model_label": "模型",
         "model_hint": "要選看得懂圖的模型",
@@ -862,7 +862,7 @@
       "nfo_title_format_label": "NFO 標題格式",
       "nfo_title_format_help": "這一列只決定 NFO 裡的標題（Jellyfin／Emby／Kodi 海報牆上看到的名字），不影響檔名、資料夾，也不影響 OpenAver 自己畫面上顯示的片名。",
       "nfo_title_format_help_aria": "NFO 標題格式說明",
-      "nfo_title_format_preview_actor_missing_label": "演員資料缺失",
+      "nfo_title_format_preview_actor_missing_label": "女優資料缺失",
       "max_title_length_label": "標題長度限制",
       "unit_chars": "字元",
       "max_filename_length_label": "檔名長度限制",
@@ -921,7 +921,7 @@
       "sort_mdate": "修改日期",
       "sort_num": "番號",
       "sort_title": "片名",
-      "sort_actor": "演員",
+      "sort_actor": "女優",
       "sort_maker": "片商",
       "sort_size": "檔案大小",
       "order_desc": "遞減",
@@ -967,7 +967,7 @@
       "this_computer_unavailable": "暫時讀不到這台電腦的設定，這兩項先不能改",
       "player_placeholder": "留空使用系統預設",
       "player_hint_prefix": "例如:",
-      "reset_hint": "刪除所有自訂設定，恢復預設值",
+      "reset_hint": "清掉所有設定，恢復預設值",
       "launcher_entry_label_win": "加入 Windows 開始功能表",
       "launcher_entry_label_mac": "加入 Mac 應用程式資料夾",
       "launcher_entry_btn_add": "加入",
@@ -1012,7 +1012,7 @@
     },
     "reset_modal": {
       "title": "重置所有設定",
-      "body": "確定要重置所有設定嗎？此操作將刪除所有自訂設定，無法復原。",
+      "body": "會清掉所有設定，含片庫資料夾清單與 API Key，無法復原。",
       "confirm": "確認重置"
     },
     "status": {
