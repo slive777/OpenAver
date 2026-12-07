@@ -14,9 +14,10 @@ pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
 
 
 @pytest.fixture(autouse=True)
-def _javdb_logged_in(monkeypatch):
+def _javdb_logged_in(javdb_logged_in):
     from core.scrapers import javdb_auth
-    monkeypatch.setattr(javdb_auth, "get_credential", lambda: ("aaa.bbb.ccc", "user"))
+    with javdb_auth.login_scope(True):
+        yield
 
 
 def test_search_jav_skip_format_check_gates_by_source(monkeypatch):

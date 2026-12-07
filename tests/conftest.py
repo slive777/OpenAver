@@ -776,6 +776,15 @@ def isolate_secret_store(tmp_path, monkeypatch):
     _secret_store.reset_state_for_tests()
 
 
+@pytest.fixture
+def javdb_logged_in(isolate_secret_store):
+    from core.scrapers import javdb_auth
+
+    token, username = "aaa.bbb.ccc", "user"
+    javdb_auth.save_login(username, token)
+    return token, username
+
+
 # ============ TASK-206a-T3：lifespan 啟動接線的測試隔離（autouse）====
 #
 # 形狀照 `_no_startup_update_network`：sys.modules 有 web.app 才 patch，

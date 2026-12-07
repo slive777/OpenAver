@@ -163,19 +163,19 @@ def provider(tmp_path_factory):
     try:  # whatever is raised below (even an unlisted exception), the global patches must be undone
         store.__enter__()
         _install_counter(mp)
-        javdb_creds.use_test_login(mp, proxies=_PROXIES)
-        scraper = JavDBScraper(ScraperConfig(proxy_settings=ProxySettings(url=_PROXY, scope="all")))
-        p = JavDBProvider(scraper=scraper)
-        assert p._proxies() == _PROXIES, p._proxies()  # fail-closed: not the proxy -> never reach the probe
-        _STATE["proxies"] = p._proxies()
-        try:
-            ref = p.resolve(Kind.ACTOR, "三上悠亞")
-        except (SourceBlocked, SourceUnreachable, ConnectionError, TimeoutError, OSError) as exc:
-            _STATE["stopped"] = None  # blocked/unreachable at the probe is the UNVERIFIED skip (nothing was verified), not a mid-run block
-            pytest.skip(f"UNVERIFIED: JavDB unreachable, probe resolve raised {type(exc).__name__}: {exc}")
-        _ERRORS.clear()  # only post-probe errors count
-        assert ref is not None, "探針 resolve(ACTOR,'三上悠亞') 查無（站可達但實體查詢失效）"
-        yield p
+        with javdb_creds.use_test_login(proxies=_PROXIES):
+            scraper = JavDBScraper(ScraperConfig(proxy_settings=ProxySettings(url=_PROXY, scope="all")))
+            p = JavDBProvider(scraper=scraper)
+            assert p._proxies() == _PROXIES, p._proxies()  # fail-closed: not the proxy -> never reach the probe
+            _STATE["proxies"] = p._proxies()
+            try:
+                ref = p.resolve(Kind.ACTOR, "三上悠亞")
+            except (SourceBlocked, SourceUnreachable, ConnectionError, TimeoutError, OSError) as exc:
+                _STATE["stopped"] = None  # blocked/unreachable at the probe is the UNVERIFIED skip (nothing was verified), not a mid-run block
+                pytest.skip(f"UNVERIFIED: JavDB unreachable, probe resolve raised {type(exc).__name__}: {exc}")
+            _ERRORS.clear()  # only post-probe errors count
+            assert ref is not None, "探針 resolve(ACTOR,'三上悠亞') 查無（站可達但實體查詢失效）"
+            yield p
     finally:
         mp.undo()
         store.__exit__(None, None, None)

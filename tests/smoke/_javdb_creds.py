@@ -33,10 +33,12 @@ def session_login(proxies=None):
     return _LOGIN
 
 
-def use_test_login(monkeypatch, proxies=None):
+@contextmanager
+def use_test_login(proxies=None):
     token, username = session_login(proxies=proxies)
-    monkeypatch.setattr(javdb_auth, "get_credential", lambda: (token, username))
-    return token, username
+    javdb_auth.save_login(username, token)
+    with javdb_auth.login_scope(True):
+        yield token, username
 
 
 @contextmanager
