@@ -179,7 +179,7 @@ For titles the built-in sources don't cover — Chinese-language videos, anime, 
 
 - **Just tell an AI**: "Add https://… as a custom source for OpenAver." The AI writes the rule file, uploads it, runs the check, and turns it on if it passes.
 - **The rule file is only settings**: it just says where the title, cover, and actress are, and runs no code. To write one by hand, see [`docs/custom-sources.md`](docs/custom-sources.md).
-- **How to use it**: after a title is in your library, pick it when you re-scrape with ⚙ in the lightbox. New-title import and automatic search don't use it. If the site changes its layout, run the check again.
+- **How to use it**: after a title is in your library, pick it when you use ⋯ → Re-scrape in the lightbox. New-title import and automatic search don't use it. If the site changes its layout, run the check again.
 
 Want the wand's similar-title orbit to also compare how covers look? Ask an AI assistant to set up image-similarity and face-focus endpoints from [`docs/external-ai.md`](docs/external-ai.md); without them, OpenAver keeps its built-in methods.
 
@@ -247,7 +247,7 @@ Yes. On the same Wi-Fi, turn on "Server" in Settings and open the URL in your ph
 The 8 sources fill in for each other, so if one fails the rest can still find the title. You can also connect Metatube, or ask an AI to add a source.
 
 **Can I get metadata for titles the built-in sources don't have (Chinese-language videos, anime)?**
-Yes. If each title on that site has its own ID page and needs no login, ask an AI to add it as a custom source. After the title is in your library, pick it when you re-scrape with ⚙ in the lightbox.
+Yes. If each title on that site has its own ID page and needs no login, ask an AI to add it as a custom source. After the title is in your library, pick it when you use ⋯ → Re-scrape in the lightbox.
 
 **Can I still get metadata for titles the official sites have taken down?**
 Yes. In the desktop app, JavLibrary and FC2-javten open a window for you to click once, then the result is filled in automatically. Manual exact-ID lookup only: no batch search, and not available to AI.
