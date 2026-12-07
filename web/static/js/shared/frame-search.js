@@ -20,6 +20,7 @@ export async function captureMidFrame(path, deps = {}) {
     if (res.status === 403) return { kind: 'unsupported' };
     if (!res.ok) return { kind: 'unreadable' };
     let video;
+    let active = true;
     try {
         video = (deps.createVideo || (() => document.createElement('video')))();
         video.preload = 'metadata';
@@ -35,7 +36,11 @@ export async function captureMidFrame(path, deps = {}) {
                 }
                 video.currentTime = video.duration / 2;
             };
-            video.onseeked = () => {
+            const drawFrame = () => {
+                if (!active) return;
+                active = false;
+                video.onloadeddata = null;
+                video.oncanplay = null;
                 try {
                     const canvas = (deps.createCanvas || (() => document.createElement('canvas')))();
                     const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
@@ -45,6 +50,14 @@ export async function captureMidFrame(path, deps = {}) {
                     canvas.toBlob((blob) => resolve(blob ? { kind: 'ok', blob } : { kind: 'unsupported' }), 'image/jpeg', 0.85);
                 } catch (error) { reject(error); }
             };
+            video.onseeked = () => {
+                if (video.readyState >= 2) {
+                    drawFrame();
+                } else {
+                    video.onloadeddata = drawFrame;
+                    video.oncanplay = drawFrame;
+                }
+            };
             video.src = url;
         });
         return await Promise.race([capture, new Promise((_, reject) => { timer = schedule(() => reject(new Error('timeout')), 15000); })]);
@@ -52,9 +65,12 @@ export async function captureMidFrame(path, deps = {}) {
         return { kind: 'unsupported' };
     } finally {
         cancel(timer);
+        active = false;
         if (video) {
             video.onloadedmetadata = null;
             video.onseeked = null;
+            video.onloadeddata = null;
+            video.oncanplay = null;
             video.onerror = null;
             video.removeAttribute('src');
             video.load();
