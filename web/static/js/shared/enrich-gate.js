@@ -6,5 +6,5 @@
 
 export function shouldShowEnrichButton(video) {
     if (!video) return false;
-    return !!video.number && (!video.has_cover || !video.has_nfo);
+    return !video.has_cover || !video.has_nfo;
 }

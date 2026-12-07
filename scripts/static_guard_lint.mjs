@@ -94,6 +94,15 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  ...['scanner', 'search', 'settings'].map((page) => ({
+    file: { dir: `web/static/js/pages/${page}`, ext: ['.js'], recursive: true },
+    kind: 'forbidden-string', pattern: /frame-search|frameSearch/,
+    note: '[lint-guard:216b-no-batch] 批次整理會把影片畫面傳到外站',
+  })),
+  ...['web/static/js/shared/frame-search.js', 'web/static/js/shared/state-frame-search.js'].map((file) => ({
+    file, kind: 'forbidden-string', pattern: 'enrich-single', stripLineComments: true,
+    note: '[lint-guard:216b-capture-no-write] 截圖流程自行寫入會覆蓋影片資料',
+  })),
   { file: { dir: 'web/static/js', ext: ['.js'], recursive: true, exclude: [
     'pages/search/search-url.js', 'pages/search/state/file-list.js', 'pages/search/state/navigation.js',
     'pages/search/state/advanced-picker.js', 'pages/search/ui.js', 'pages/search/state/image-search.js',
