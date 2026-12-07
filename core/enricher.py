@@ -636,7 +636,7 @@ def _run_write_phase(fs_path, number, meta, write_nfo, write_cover, overwrite_ex
 
 
 def _enrich_not_found(repo, fs_path_for_db, number, result, trace):
-    repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())
+    repo.update_scrape_attempted_at(to_file_uri(fs_path_for_db), time.time())  # db-ns-ok: fs_path_for_db, DB round-trip value, no reverse mapping applied
     result.error = f"找不到 {number} 的資料"
     result.reason = "not_found"
     result.lookup = trace.get('lookup')
