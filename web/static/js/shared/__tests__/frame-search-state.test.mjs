@@ -46,3 +46,20 @@ test('frame search single flight, zero write on failure, stale generation droppe
         assert.equal(failed.rescrapeFrame, null);
     }
 });
+
+test('magnifier result does not hijack an already-open rescrape window', async () => {
+    const calls = [];
+    const make = (open) => mergeState(
+        frameSearchState({ capture: async () => ({ kind: 'ok', blob: new Blob(['x']) }), fetch: async () => ({ status: 200, json: async () => ({ candidates: [{ searchable: true, number: 'NEW' }], clear_hit: true }) }), url: { createObjectURL: () => { calls.push('url'); return 'blob:test'; }, revokeObjectURL: () => {} } }),
+        { rescrapeOpen: open, rescrapeNumber: 'B-001', openRescrape: (...args) => calls.push(['open', ...args]), rescrapeWithSource: (source) => calls.push(source), showToast: () => {} });
+    const open = make(true);
+    const result = await open.frameSearchRun({ path: '/a', number: 'OLD' }, { origin: 'magnifier' });
+    assert.equal(result.kind, 'found');
+    assert.deepEqual(calls, []);
+    assert.equal(open.rescrapeFrame, null);
+    assert.equal(open.rescrapeNumber, 'B-001');
+    const closed = make(false);
+    await closed.frameSearchRun({ path: '/a', number: 'OLD' }, { origin: 'magnifier' });
+    assert.equal(calls.filter(Array.isArray).length, 1);
+    assert.equal(closed.rescrapeNumber, 'NEW');
+});
