@@ -1042,7 +1042,12 @@ export function stateLightbox() {
                     this.showToast(window.t('showcase.frame_search.searching'), 'info');
                     await this.frameSearchRun(video, { origin: 'magnifier' });
                 } else if (result.lookup === 'unreachable') {
-                    this.showToast(window.t('showcase.frame_search.sources_unreachable'), 'error');
+                    if (result.success) {
+                        await this.refreshVideoData(video);
+                        this.showToast(window.t('showcase.frame_search.sources_unreachable_partial'), 'warning');
+                    } else {
+                        this.showToast(window.t('showcase.frame_search.sources_unreachable'), 'error');
+                    }
                 } else if (result.success) {
                     await this.refreshVideoData(video);
                     this.showToast(window.t('showcase.enrich.success'), 'success');

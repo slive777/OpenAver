@@ -44,7 +44,9 @@ test('enrichVideo routes only lookup empty to frame search', async () => {
                 ['frame', video, { origin: 'magnifier' }],
             ]);
         } else if (result.lookup === 'unreachable') {
-            assert.deepEqual(events.slice(1), [['toast', 'showcase.frame_search.sources_unreachable', 'error']]);
+            assert.deepEqual(events.slice(1), result.success
+                ? [['refresh', video], ['toast', 'showcase.frame_search.sources_unreachable_partial', 'warning']]
+                : [['toast', 'showcase.frame_search.sources_unreachable', 'error']]);
         } else if (result.success) {
             assert.deepEqual(events.slice(1), [['refresh', video], ['toast', 'showcase.enrich.success', 'success']]);
         } else {

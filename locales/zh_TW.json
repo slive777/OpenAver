@@ -1466,6 +1466,7 @@
     "frame_search": {
       "searching": "番號查不到，改用截圖找…",
       "sources_unreachable": "部分來源連不上，這次沒查到資料",
+      "sources_unreachable_partial": "已補上部分資料，部分來源連不上",
       "unsupported": "這個格式截不到畫面，可以自己截圖到搜尋頁用畫面查番號",
       "unreadable": "讀不到影片檔",
       "enrich_hint": "補齊封面與資料。找不到這個番號時，會截一張影片畫面傳到 avscan.cc 試著找出番號。",
