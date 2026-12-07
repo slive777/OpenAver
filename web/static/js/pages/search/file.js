@@ -94,7 +94,8 @@ function extractChineseTitle(filename, number, actors = []) {
     name = stripSubtitleMarkers(name);
 
     const tokens = [...name.matchAll(/[^\s\-_,，、&＆·・+\[\]【】()（）「」]+/g)];
-    const originalCount = tokens.length;
+    const removed = Array(name.length).fill(false);
+    const separator = /[\s\-_,，、&＆·・+]/;
     const isActorRun = text => {
         const reachable = new Set([0]);
         for (let i = 0; i < text.length; i++) {
@@ -106,13 +107,32 @@ function extractChineseTitle(filename, number, actors = []) {
         }
         return reachable.has(text.length);
     };
-    while (tokens.length && isActorRun(tokens[0][0])) tokens.shift();
-    while (tokens.length && isActorRun(tokens[tokens.length - 1][0])) tokens.pop();
-    if (!tokens.length || tokens.every(token => /^[\u4e00-\u9fff]{2,5}$/.test(token[0]))) return null;
-    if (tokens.length !== originalCount) {
-        const last = tokens[tokens.length - 1];
-        name = name.slice(tokens[0].index, last.index + last[0].length);
+    let left = 0, right = tokens.length - 1;
+    while (left <= right && isActorRun(tokens[left][0])) {
+        const start = tokens[left].index;
+        let end = start + tokens[left][0].length;
+        while (end < name.length && separator.test(name[end])) end++;
+        removed.fill(true, start, end);
+        left++;
     }
+    while (right >= left && isActorRun(tokens[right][0])) {
+        let start = tokens[right].index;
+        const end = start + tokens[right][0].length;
+        while (start > 0 && separator.test(name[start - 1])) start--;
+        removed.fill(true, start, end);
+        right--;
+    }
+    if (removed.some(Boolean)) {
+        name = name.split('').filter((_, index) => !removed[index]).join('');
+        const emptyBrackets = /\[[\s\-_,，、&＆·・+]*\]|【[\s\-_,，、&＆·・+]*】|\([\s\-_,，、&＆·・+]*\)|（[\s\-_,，、&＆·・+]*）|「[\s\-_,，、&＆·・+]*」/g;
+        let previous;
+        do {
+            previous = name;
+            name = name.replace(emptyBrackets, '');
+        } while (name !== previous);
+    }
+    const remaining = [...name.matchAll(/[^\s\-_,，、&＆·・+\[\]【】()（）「」]+/g)];
+    if (!remaining.length || remaining.every(token => /^[\u4e00-\u9fff]{2,5}$/.test(token[0]))) return null;
 
     if (actors && actors.length > 0) {
         for (const actor of actors) {

@@ -141,14 +141,30 @@ def _is_known_actor_run(text, actors):
 
 def _strip_title_actor_tokens(name, actors):
     tokens = list(_TITLE_TOKEN_RE.finditer(name))
-    original_count = len(tokens)
-    while tokens and _is_known_actor_run(tokens[0].group(), actors):
-        tokens.pop(0)
-    while tokens and _is_known_actor_run(tokens[-1].group(), actors):
-        tokens.pop()
+    removed = [False] * len(name)
+    separators = '-_,，、&＆·・+'
+    left, right = 0, len(tokens) - 1
+    while left <= right and _is_known_actor_run(tokens[left].group(), actors):
+        start, end = tokens[left].span()
+        while end < len(name) and (name[end].isspace() or name[end] in separators):
+            end += 1
+        removed[start:end] = [True] * (end - start)
+        left += 1
+    while right >= left and _is_known_actor_run(tokens[right].group(), actors):
+        start, end = tokens[right].span()
+        while start > 0 and (name[start - 1].isspace() or name[start - 1] in separators):
+            start -= 1
+        removed[start:end] = [True] * (end - start)
+        right -= 1
+    if any(removed):
+        name = ''.join(char for char, delete in zip(name, removed, strict=True) if not delete)
+        empty_brackets = r'\[[\s\-_,，、&＆·・+]*\]|【[\s\-_,，、&＆·・+]*】|\([\s\-_,，、&＆·・+]*\)|（[\s\-_,，、&＆·・+]*）|「[\s\-_,，、&＆·・+]*」'
+        while re.search(empty_brackets, name):
+            name = re.sub(empty_brackets, '', name)
+    tokens = list(_TITLE_TOKEN_RE.finditer(name))
     if not tokens or all(_SHORT_HAN_NAME_RE.fullmatch(token.group()) for token in tokens):
         return ''
-    return name[tokens[0].start():tokens[-1].end()] if len(tokens) != original_count else name
+    return name
 
 
 def extract_chinese_title(filename: str, number: str, actors: List[str] = None) -> Optional[str]:

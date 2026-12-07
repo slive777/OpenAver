@@ -333,6 +333,30 @@
    "number": "SSIS-001",
    "actors": [],
    "expected": "「在雨夜重逢的兩個人 前篇」"
+  },
+  {
+   "filename": "三上悠亜 【在雨夜重逢的兩個人 後篇】 SSIS-001.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "【在雨夜重逢的兩個人 後篇】"
+  },
+  {
+   "filename": "【在雨夜重逢的兩個人 後篇】 三上悠亜 SSIS-001.mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "【在雨夜重逢的兩個人 後篇】"
+  },
+  {
+   "filename": "SSIS-001 三上悠亜 [在雨夜重逢的兩個人 完全版].mp4",
+   "number": "SSIS-001",
+   "actors": [
+    "三上悠亜"
+   ],
+   "expected": "[在雨夜重逢的兩個人 完全版]"
   }
  ]
 }
