@@ -2019,6 +2019,7 @@
       "client_update_available_suffix": "사용 가능",
       "auto_check_toggle": "시작 시 업데이트 확인",
       "auto_check_save_failed": "설정 저장 실패, 나중에 다시 시도해 주세요",
+      "website": "공식 사이트",
       "ai_instruction": "AI 에이전트에게 붙여넣으면 OpenAver를 조작할 수 있습니다",
       "ai_hint_unsupported": "웹 채팅 버전은 지원하지 않습니다",
       "ai_tools": "지원: Claude Code · Cursor · Codex 등 AI 에이전트",

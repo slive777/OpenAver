@@ -2019,6 +2019,7 @@
       "client_update_available_suffix": "可用",
       "auto_check_toggle": "启动时检查更新",
       "auto_check_save_failed": "设置保存失败，请稍后再试",
+      "website": "官网",
       "ai_instruction": "粘贴给 AI 智能体即可操作 OpenAver",
       "ai_hint_unsupported": "不适用网页版聊天",
       "ai_tools": "贴给 AI agent 就能操作 OpenAver — Claude Code · Cursor · Codex 等",

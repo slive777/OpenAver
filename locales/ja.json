@@ -2019,6 +2019,7 @@
       "client_update_available_suffix": "があります",
       "auto_check_toggle": "起動時に更新を確認",
       "auto_check_save_failed": "設定の保存に失敗しました。しばらくしてから再試行してください",
+      "website": "公式サイト",
       "ai_instruction": "AIエージェントに貼り付けるだけでOpenAverを操作できます",
       "ai_hint_unsupported": "ウェブ版チャットには非対応",
       "ai_tools": "AI エージェントに貼り付けて OpenAver を操作 — Claude Code · Cursor · Codex など",

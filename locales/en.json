@@ -2019,6 +2019,7 @@
       "client_update_available_suffix": "available",
       "auto_check_toggle": "Check for updates on startup",
       "auto_check_save_failed": "Failed to save setting, please try again later",
+      "website": "Website",
       "ai_instruction": "Paste to AI agent to control OpenAver",
       "ai_hint_unsupported": "Not supported in web chat",
       "ai_tools": "Paste to any AI agent to operate OpenAver — Claude Code · Cursor · Codex etc.",
