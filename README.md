@@ -35,7 +35,7 @@ Jellyfin/Emby/Kodi. AI-operable REST API, 3,300+ tests, MIT. -->
 
 **100% 本地運行** — 不蒐集資料、不上傳任何檔案資訊，網路請求僅用於刮削公開元數據。
 
-⚡ **[Live Demo → openaver.slive.uk](https://openaver.slive.uk/)**
+⚡ **官網 openaver.slive.uk**：[介紹](https://openaver.slive.uk/about) · [圖解安裝](https://openaver.slive.uk/install) · [展示片庫](https://openaver.slive.uk/)
 
 *裡面只有 mecha 反派與虛構電影海報，零 NSFW。老闆從你身後走過也沒事。*
 
@@ -79,6 +79,8 @@ Jellyfin/Emby/Kodi. AI-operable REST API, 3,300+ tests, MIT. -->
 
 ## 安裝
 
+第一次裝？Windows、Mac 都有[圖解步驟](https://openaver.slive.uk/install)，照著做就好。
+
 ### 一行安裝
 
 **macOS／Linux**（打開「終端機」貼上）:
@@ -91,21 +93,9 @@ curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh |
 irm https://raw.githubusercontent.com/slive777/OpenAver/main/install.ps1 | iex
 ```
 
-> 💡 不想開 PowerShell：到 [Releases](https://github.com/slive777/OpenAver/releases/latest) 下載 `OpenAver-Windows-Setup.bat` 雙擊安裝。
+> 💡 不想開 PowerShell：下載 [`OpenAver-Windows-Setup.bat`](https://github.com/slive777/OpenAver/releases/latest) 雙擊安裝。
 
-安裝指令會自己下載最新版、解除系統的安全限制，Windows 還會建立桌面捷徑。升級會保留你的設定，安裝畫面跟著系統語言走。
-
-### 手動下載 ZIP
-
-從 [GitHub Releases](https://github.com/slive777/OpenAver/releases/latest) 下載：
-
-| 平台 | 檔案 |
-|------|------|
-| **Windows x64** | `OpenAver-vX.X.X-Windows-x64.zip` |
-| **macOS arm64** | `OpenAver-vX.X.X-macOS-arm64.zip` |
-| **Linux x86_64** | 請用一行安裝，見 [說明](docs/linux-server.md) |
-
-> ⚠️ 手動 ZIP 需多一步解除安全限制，詳見內附文件；macOS 限 Apple 晶片。
+安裝指令會自己下載最新版、解除系統的安全限制，Windows 還會建立桌面捷徑。升級會保留你的設定，安裝畫面跟著系統語言走。想自己下載 ZIP 也可以到 [Releases](https://github.com/slive777/OpenAver/releases/latest)，要多一步解除安全限制，見內附文件。
 
 第一次打開會有新手導覽，帶你指定資料夾、按「更新片庫」，不必先讀文件。
 

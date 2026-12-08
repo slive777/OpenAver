@@ -35,7 +35,7 @@ Point OpenAver at the folder where you keep your videos and it turns them into a
 
 **100% local** — no data collection, no uploaded file info. Network requests are only used to scrape publicly available metadata.
 
-⚡ **[Live Demo → openaver.slive.uk](https://openaver.slive.uk/)**
+⚡ **Website openaver.slive.uk**: [About](https://openaver.slive.uk/about) · [Install guide](https://openaver.slive.uk/install) · [Live demo](https://openaver.slive.uk/)
 
 *Just mecha villains and fictional movie posters inside — zero NSFW. Safe even if your boss walks by.*
 
@@ -79,6 +79,8 @@ Point OpenAver at the folder where you keep your videos and it turns them into a
 
 ## Installation
 
+First time? Follow the [illustrated guide](https://openaver.slive.uk/install) for Windows and Mac.
+
 ### One-Line Install
 
 **macOS / Linux** (open "Terminal" and paste this):
@@ -91,21 +93,9 @@ curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh |
 irm https://raw.githubusercontent.com/slive777/OpenAver/main/install.ps1 | iex
 ```
 
-> 💡 Don't want to open PowerShell? Download `OpenAver-Windows-Setup.bat` from [Releases](https://github.com/slive777/OpenAver/releases/latest) and double-click to install.
+> 💡 Don't want to open PowerShell? Download [`OpenAver-Windows-Setup.bat`](https://github.com/slive777/OpenAver/releases/latest) and double-click to install.
 
-The install command downloads the latest version and clears the system's security restrictions. On Windows it also creates a desktop shortcut. Upgrading keeps your settings, and the installer follows your system language.
-
-### Manual ZIP Download
-
-Download from [GitHub Releases](https://github.com/slive777/OpenAver/releases/latest):
-
-| Platform | File |
-|----------|------|
-| **Windows x64** | `OpenAver-vX.X.X-Windows-x64.zip` |
-| **macOS arm64** | `OpenAver-vX.X.X-macOS-arm64.zip` |
-| **Linux x86_64** | One-line install, see [guide](docs/linux-server.md) |
-
-> ⚠️ The manual ZIP needs one extra step to clear security restrictions — see the included document. macOS is Apple Silicon only.
+The install command downloads the latest version and clears the system's security restrictions. On Windows it also creates a desktop shortcut. Upgrading keeps your settings, and the installer follows your system language. Prefer a manual ZIP? Get it from [Releases](https://github.com/slive777/OpenAver/releases/latest); it needs one extra step to clear security restrictions — see the included document.
 
 The first time you open it, an onboarding tour walks you through picking a folder and pressing "Update Library" — no need to read the docs first.
 
