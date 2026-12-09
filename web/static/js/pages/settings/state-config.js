@@ -111,6 +111,7 @@ export function stateConfig() {
 
         // ===== Server Mode State (80a-T3) =====
         serverMode: false,
+        _serverModeRevision: 0,
         lanIp: '',
         // 168c-T4：「這台電腦」兩格（viewerPlayer／closeAction）的讀寫路由。
         // localMachineState：off（非 client）／legacy（舊殼）／unavailable（讀不到）／ready。
@@ -491,6 +492,7 @@ export function stateConfig() {
                 });
                 const result = await resp.json();
                 if (result.success) {
+                    this._serverModeRevision += 1;
                     this.serverMode = !!val;
                     this.lanPort = result.lan_port ?? null;
                     this.lanIp = result.lan_ip ?? null;
@@ -692,6 +694,7 @@ export function stateConfig() {
         },
 
         async loadConfig() {
+            const serverModeRevision = this._serverModeRevision;
             let configApplied = false;
             let configSettledTimer = null;
             let revealScheduled = false;
@@ -891,10 +894,12 @@ export function stateConfig() {
                     }
 
                     // 同步套用標題狀態，避免 serverMode 先顯示過時的存取提示。
-                    this.lanPort = j?.lan_port ?? null;
-                    if (j) this.lanIp = j.lan_ip ?? null;
-                    this.publicExposure = j?.public_exposure ?? false;
-                    this.serverMode = loadedServerMode;
+                    if (this._serverModeRevision === serverModeRevision) {
+                        this.lanPort = j?.lan_port ?? null;
+                        if (j) this.lanIp = j.lan_ip ?? null;
+                        this.publicExposure = j?.public_exposure ?? false;
+                        this.serverMode = loadedServerMode;
+                    }
                     revealAfterHeader();
 
                     // Sources（61c-2）：讀 config.sources 段填入 unified scope。
