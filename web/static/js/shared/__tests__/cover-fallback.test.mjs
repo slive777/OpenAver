@@ -20,7 +20,7 @@ globalThis.window.t = (key) => key;
 // pages/search/__tests__/confirm-edit-identity-guard.test.mjs 的先例，用同一顆
 // alias-loader.mjs（scope 僅本測試檔的 module graph，不動 package.json）。
 register(new URL('../../pages/search/__tests__/alias-loader.mjs', import.meta.url), import.meta.url);
-const { resolveResultCoverUrl, shouldFallbackToCover, isStaleCoverError } = await import('../cover-fallback.js');
+const { resolveResultCoverUrl, shouldFallbackToCover, isStaleCoverError, toThumbUrl, wallRawUrl, thumbApplies } = await import('../cover-fallback.js');
 
 // ===== resolveResultCoverUrl =====
 
@@ -76,3 +76,15 @@ test('isStaleCoverError: src 是上一張候選的（使用者已切走）→ �
 });
 
 
+
+const dmm = 'https://awsimgsrc.dmm.co.jp/pics_dig/example.jpg';
+test('thumb-url: only DMM without query and failed flag', () => {
+  for (const [url, expected] of [[dmm, `${dmm}?w=800`], ['https://example.com/a', 'https://example.com/a'], [`${dmm}?x=1`, `${dmm}?x=1`]]) assert.equal(toThumbUrl(url), expected);
+  assert.equal(wallRawUrl({cover: dmm}), `${dmm}?w=800`);
+  assert.equal(wallRawUrl({cover: dmm, _thumbFailed: true}), dmm);
+});
+test('thumb-applies: eligible until thumbnail fails', () => {
+  assert.equal(thumbApplies({cover: dmm}), true);
+  assert.equal(thumbApplies({cover: dmm, _thumbFailed: true}), false);
+  assert.equal(thumbApplies({cover: 'https://example.com/a'}), false);
+});

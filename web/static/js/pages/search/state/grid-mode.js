@@ -8,7 +8,7 @@ import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackTo
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-113c-T7: preview 失敗時決定要不要改試 cover（同一顆純函式供 hero/grid 共用，
 // 見 result-card.js 頂部 export，裁決 2：純函式回傳原始 URL，proxy 包裹留在呼叫點）。
-import { isStaleCoverError, shouldFallbackToCover } from '@/shared/cover-fallback.js';
+import { isStaleCoverError, shouldFallbackToCover, thumbApplies } from '@/shared/cover-fallback.js';
 import { isLightboxSkippable } from '../image-search-rules.js';
 
 export function searchStateGridMode() {
@@ -545,6 +545,10 @@ export function searchStateGridMode() {
      * @param {object} result - 該卡片對應的候選物件
      */
     markImageError(index, result) {
+        if (thumbApplies(result)) {
+            result._thumbFailed = true;
+            return;
+        }
         if (shouldFallbackToCover(result)) {
             result._previewFailed = true;
             return;

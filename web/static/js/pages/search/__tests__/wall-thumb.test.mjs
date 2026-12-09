@@ -1,0 +1,30 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+globalThis.window = globalThis;
+register(new URL('./alias-loader.mjs', import.meta.url), import.meta.url);
+const { searchStateGridMode } = await import('../state/grid-mode.js');
+const { searchStateNavigation } = await import('../state/navigation.js');
+test('wall-thumb-retry: thumbnail then original', () => {
+    const result = { cover: 'https://awsimgsrc.dmm.co.jp/pics_dig/a.jpg' };
+    const fake = { _gridImageErrors: new Set() };
+    const mark = searchStateGridMode().markImageError;
+    mark.call(fake, 0, result);
+    assert.equal(result._thumbFailed, true);
+    assert.equal(fake._gridImageErrors.size, 0);
+    mark.call(fake, 0, result);
+    assert.equal(fake._gridImageErrors.has(0), true);
+});
+test('no-preload-in-wall: detail alone creates images', (t) => {
+    const previous = globalThis.Image;
+    t.after(() => { globalThis.Image = previous; });
+    let count = 0;
+    globalThis.Image = class { constructor() { count++; } };
+    const fake = { displayMode: 'grid', searchResults: [{ cover: 'https://example.com/a' }] };
+    const preload = searchStateNavigation().preloadImages;
+    preload.call(fake, 0);
+    assert.equal(count, 0);
+    fake.displayMode = 'detail';
+    preload.call(fake, 0);
+    assert.equal(count, 1);
+});
