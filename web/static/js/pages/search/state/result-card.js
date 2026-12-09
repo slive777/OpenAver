@@ -183,6 +183,19 @@ export function searchStateResultCard() {
         return this.stagingCover ? `/api/proxy-image?url=${encodeURIComponent(toThumbUrl(this.stagingCover))}` : '';
     },
 
+    lbBaseSrc() {
+        const video = this.currentLightboxVideo();
+        const url = this.displayMode === 'grid' ? wallRawUrl(video) : this.resolveCoverUrl(video);
+        return url ? `/api/proxy-image?url=${encodeURIComponent(url)}` : '';
+    },
+    lbFullSrc() {
+        const url = this.resolveCoverUrl(this.currentLightboxVideo());
+        return url ? `/api/proxy-image?url=${encodeURIComponent(url)}` : '';
+    },
+    lbFullShown() {
+        return this.lbFullLoadedUrl !== '' && this.lbFullLoadedUrl === new URL(this.lbFullSrc(), location.href).href;
+    },
+
     coverUrl() {
         const c = this.current();
         // TASK-113c-T3b/T7: preview_cover_url 優先（破圖修復），_previewFailed 為 true

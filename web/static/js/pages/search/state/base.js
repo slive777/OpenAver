@@ -181,6 +181,7 @@ export function searchStateBase() {
 
         // ===== T2a: Display Mode State =====
         displayMode: 'detail',     // 'detail' | 'grid'
+        lbFullLoadedUrl: '',
         lightboxOpen: false,       // Lightbox 顯示狀態
         lightboxIndex: 0,          // Lightbox 當前索引（-1 = 女優頭像）
         _lightboxAnimating: false, // D2: Lightbox 動畫進行中 guard

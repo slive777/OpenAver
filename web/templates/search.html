@@ -38,11 +38,14 @@
             <template x-if="lbxOwner() === 'search' && lightboxIndex >= 0 && lbxView()"><div class="lb-video-branch" style="display:contents">
             <!-- Cover Image -->
             <div class="lightbox-cover" :class="{'has-cover': !!resolveCoverUrl(currentLightboxVideo()) && !_heroLightboxImageError}">
-                <img :src="resolveCoverUrl(currentLightboxVideo()) ? `/api/proxy-image?url=${encodeURIComponent(resolveCoverUrl(currentLightboxVideo()))}` : ''"
+                <img :src="lbBaseSrc()"
                      :alt="currentLightboxVideo()?.number"
                      x-show="!_heroLightboxImageError"
                      @error="handleHeroLightboxError($event)"
                      @load="_setCoverAspect($event)">
+                <img class="lb-full" alt="" aria-hidden="true" :src="lbFullSrc() || null"
+                     @load="lbFullLoadedUrl = $event.target.currentSrc; _setCoverAspect($event)"
+                     :class="{'lb-full-shown': lbFullShown()}">
                 <!-- A6-1: Lightbox fallback placeholder -->
                 <div x-show="_heroLightboxImageError"
                      class="cover-error-placeholder">
