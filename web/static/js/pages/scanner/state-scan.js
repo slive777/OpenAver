@@ -36,6 +36,7 @@ export function stateScan() {
         showDragOverlay: false,
 
         // ===== Stats State =====
+        pageSettled: false,
         statsVisible: false,
         statTotal: 0,
         statLastRun: '',
@@ -166,7 +167,13 @@ export function stateScan() {
         },
 
         // ===== Lifecycle =====
+        async settleInitialRequests() {
+            await Promise.allSettled([this.loadStats(), this.checkMissing()]);
+            this.pageSettled = true;
+        },
+
         async init() {
+            setTimeout(() => { this.pageSettled = true; }, Math.max(0, 2000 - performance.now()));
             // 168e-T5: 殼模式由 SSR data-shell-mode 提供；init() 內 $el 才是根節點（點擊 handler 內是按鈕）
             this.shellMode = this.$el?.dataset?.shellMode || '';
             // 覆蓋全域函數為 Alpine 版本
@@ -239,14 +246,11 @@ export function stateScan() {
 
             // 初始載入
             await this.loadConfig();
-            this.loadStats();
+            this.settleInitialRequests();
 
             // T7b: 恢復日誌（logOutput 為 scanner.html 靜態 x-ref 元素，
             // init 時早已 mount，直接同步還原、無需等 $nextTick）
             this.restoreLogs();
-
-            // T10: 觸發 missing check（loadStats 後）
-            this.checkMissing();
 
             // T10: restore pending enrich
             const pending = localStorage.getItem('avlist_enrich_pending');

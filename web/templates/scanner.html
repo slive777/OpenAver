@@ -52,7 +52,7 @@
 
         <div class="avlist-card-body">
             <!-- Manual Input (hidden by default) -->
-            <div class="manual-input" :style="{ display: manualInputVisible ? 'flex' : 'none' }">
+            <div class="manual-input" x-cloak :style="{ display: manualInputVisible ? 'flex' : 'none' }">
                 <input type="text" class="input input-bordered input-sm" id="manualPath"
                        x-ref="manualPathInput"
                        x-model="manualPath" placeholder="{{ t('scanner.folder.placeholder') }}"
@@ -127,10 +127,9 @@
             <button class="btn-hero btn-hero-primary" id="btnGenerate"
                     @click="generate()"
                     x-bind:disabled="isBusy"
-                    x-html="generateButtonText">
-            </button>
+                    x-html="generateButtonText"><i class="bi bi-play-fill"></i> {{ t('scanner.stats.generate_idle') }}</button>
             <!-- Done Actions (hidden until complete) -->
-            <div id="doneActions" class="done-actions" :style="{ display: doneActionsVisible ? 'flex' : 'none' }">
+            <div id="doneActions" class="done-actions" x-cloak :style="{ display: doneActionsVisible ? 'flex' : 'none' }">
                 <button class="btn-hero btn-hero-secondary" id="btnCopyPath"
                         @click="copyOutputPath()" title="{{ t('scanner.folder.copy_path') }}">
                     <i class="bi bi-clipboard"></i> {{ t('scanner.folder.copy_path') }}
@@ -182,7 +181,7 @@
     </div>
 
     <!-- Mini Terminal (hidden by default) -->
-    <div class="mini-terminal" id="progressSection" x-show="progressSectionVisible">
+    <div class="mini-terminal" id="progressSection" x-cloak x-show="progressSectionVisible">
         <div class="mini-terminal-header">
             <span class="title" x-text="progressStatus"></span>
 
@@ -259,7 +258,7 @@
     </div>
 
     <!-- Stats Card -->
-    <div class="stats-card" id="statsCard" x-show="statsVisible">
+    <div class="stats-card" id="statsCard" x-cloak x-show="statsVisible">
         <div class="stats-row">
             <div class="stat-item">
                 <i class="bi bi-collection-play"></i>
@@ -454,7 +453,7 @@
     </div>
 
     <!-- Actress Alias Management -->
-    <div class="actress-alias-card" id="actressAliasCard">
+    <div class="actress-alias-card" id="actressAliasCard" data-page-pending :data-page-pending="pageSettled ? null : ''">
         <!-- 53a-T5fix: header 整列點擊展開（對齊 settings collapsible-trigger pattern） -->
         <div class="actress-alias-header"
              role="button"
@@ -468,11 +467,11 @@
                 <i class="bi bi-person-circle"></i> <span>{{ t('scanner.alias.section_title') }}</span>
             </div>
             <span class="btn-collapse" aria-hidden="true">
-                <i class="bi" :class="aliasCardCollapsed ? 'bi-chevron-down' : 'bi-chevron-up'"></i>
+                <i class="bi bi-chevron-down" :class="{ 'bi-chevron-down': aliasCardCollapsed, 'bi-chevron-up': !aliasCardCollapsed }"></i>
             </span>
         </div>
 
-        <div class="actress-alias-body" x-show="!aliasCardCollapsed" x-collapse>
+        <div class="actress-alias-body" x-cloak x-show="!aliasCardCollapsed" x-collapse>
             <!-- 單一輸入框：篩選 + 新增 -->
             <div class="alias-toolbar">
                 <div class="alias-input-wrap">
@@ -585,7 +584,7 @@
     </div>
 
     <!-- Tag Alias Management (A3-3) -->
-    <div class="actress-alias-card" id="tagAliasCard">
+    <div class="actress-alias-card" id="tagAliasCard" data-page-pending :data-page-pending="pageSettled ? null : ''">
         <div class="actress-alias-header"
              role="button" tabindex="0"
              :aria-expanded="(!tagAliasCardCollapsed).toString()"
@@ -625,11 +624,11 @@
                 </template>
             </div>
             <span class="btn-collapse" aria-hidden="true">
-                <i class="bi" :class="tagAliasCardCollapsed ? 'bi-chevron-down' : 'bi-chevron-up'"></i>
+                <i class="bi bi-chevron-down" :class="{ 'bi-chevron-down': tagAliasCardCollapsed, 'bi-chevron-up': !tagAliasCardCollapsed }"></i>
             </span>
         </div>
 
-        <div class="actress-alias-body" x-show="!tagAliasCardCollapsed" x-collapse>
+        <div class="actress-alias-body" x-cloak x-show="!tagAliasCardCollapsed" x-collapse>
             <button type="button" class="btn btn-sm btn-ghost" @click="copyTagAliasAiPrompt()"><i class="bi bi-clipboard"></i> {{ t('scanner.tag_alias.copy_prompt_button') }}</button>
             <!-- 新增 group 輸入 -->
             <div class="alias-toolbar">
@@ -710,7 +709,7 @@
         </div>
     </div>
 
-    <div class="actress-alias-card" id="tagBlacklistCard"
+    <div class="actress-alias-card" id="tagBlacklistCard" data-page-pending :data-page-pending="pageSettled ? null : ''"
          x-data="tagBlacklist"
          x-cloak>
         <div class="actress-alias-header" role="button" tabindex="0"
@@ -744,9 +743,9 @@
                     </div>
                 </template>
             </div>
-            <span class="btn-collapse" aria-hidden="true"><i class="bi" :class="tbCollapsed ? 'bi-chevron-down' : 'bi-chevron-up'"></i></span>
+            <span class="btn-collapse" aria-hidden="true"><i class="bi bi-chevron-down" :class="{ 'bi-chevron-down': tbCollapsed, 'bi-chevron-up': !tbCollapsed }"></i></span>
         </div>
-        <div class="actress-alias-body" x-show="!tbCollapsed" x-collapse>
+        <div class="actress-alias-body" x-cloak x-show="!tbCollapsed" x-collapse>
             <div class="alias-toolbar">
                 <div class="alias-input-wrap">
                     <input type="text" class="input input-bordered input-sm" x-model="tbInput"

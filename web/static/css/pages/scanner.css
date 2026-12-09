@@ -365,3 +365,8 @@
     border-radius: var(--fluent-radius-md);
     color: var(--text-default, currentColor);
 }
+
+/* Keep the final card geometry while initial statistics settle. */
+[data-page-pending] {
+    visibility: hidden;
+}
