@@ -139,6 +139,10 @@ const RULES = [
     note: '[lint-guard:205a-T4-copy-fail-listener] 浮層複製失敗時顯示全文' },
   { file: 'web/templates/scanner.html', kind: 'structure-count', pattern: /(?<![\w:-])x-data="mediaProbeReminder"/g, count: 1,
     note: '[lint-guard:205a-T6b-block-single] 影片資訊區塊恰有一份' },
+  { file: 'web/templates/base.html', kind: 'order', items: [
+    { pattern: '<link href="/static/css/fonts.css" rel="stylesheet">' },
+    { pattern: '<link href="/static/css/theme.css" rel="stylesheet">' },
+  ], note: '[lint-guard:217-T1-fonts-link] 字型樣式必須在主題樣式之前載入' },
   { file: 'web/templates/scanner.html', kind: 'order', items: [
     { pattern: /(?<![\w:-])id="btnGenerate"/ },
     { pattern: /(?<![\w:-])x-data="mediaProbeReminder"/, occurrence: 'last' },

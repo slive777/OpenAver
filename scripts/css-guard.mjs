@@ -3317,6 +3317,21 @@ const RULES = [
     },
   },
 
+  {
+    id: 'CG-217-NO-EXTERNAL-FONT',
+    file: 'theme.css',
+    kind: 'fn',
+    check(ctx) {
+      for (const file of ['theme.css', 'tailwind.css', 'fonts.css']) {
+        const raw = file === 'theme.css' ? ctx.raw : ctx.load(file).raw;
+        if (['fonts.googleapis.com', 'fonts.gstatic.com'].some((host) => raw.includes(host))) {
+          ctx.fail(`CG-217-NO-EXTERNAL-FONT: ${file} 含外部字型網址`);
+          return;
+        }
+      }
+    },
+  },
+
   // 213a-T1 CD-1／CD-5：tailwind.css 不得殘留 :root:has(（整頁重算元兇）
   // 整檔字串比對、不走 block 解析（FE-GUARD-14）。
   {

@@ -11,7 +11,7 @@
 **重新取得任何一個檔案**——每個檔案的上游 URL 都在 manifest 裡，所以不必逐檔抄指令：
 
 ```bash
-# 重新下載全部 17 個第三方檔案（含 core/focal/facefinder）到原位
+# 重新下載全部 26 個第三方檔案（含 core/focal/facefinder）到原位
 python3 -c "
 import json, urllib.request
 m = json.load(open('web/static/vendor/manifest.json'))
@@ -27,16 +27,23 @@ for e in m['vendor'] + [m['facefinder']]:
 
 三個區塊：
 
-1. [前端 vendor（16 檔）](#1-前端-vendor16-檔)
+1. [前端 vendor（25 檔）](#1-前端-vendor25-檔)
 2. [`core/focal/` 的第三方物件（4 個）](#2-corefocal-的第三方物件4-個)
 3. [生成物：`tailwind.css`](#3-生成物tailwindcss)
 
 ---
 
-## 1. 前端 vendor（16 檔）
+## 1. 前端 vendor（25 檔）
 
-全部位於 `web/static/vendor/`，以 `<script>` / `<link>` 直接載入（無打包步驟）：除 ECharts 只由 `web/templates/insights.html` 載入外，其餘都由 `web/templates/base.html` 載入。
-16 檔**全部與上游逐位元組相同**，唯一的例外是我們替 Alpine 六檔加的一行檔頭註解（見下方說明）。
+全部位於 `web/static/vendor/`：前端程式庫以 `<script>` / `<link>` 直接載入（無打包步驟），ECharts 只由 `web/templates/insights.html` 載入；字型由 `fonts.css` 載入，授權文字隨程式散布。
+25 檔**全部與上游逐位元組相同**，唯一的例外是我們替 Alpine 六檔加的一行檔頭註解（見下方說明）。
+
+### Plus Jakarta Sans 與 Space Grotesk — OFL 1.1
+
+- Plus Jakarta Sans：Copyright 2020 The Plus Jakarta Sans Project Authors
+- Space Grotesk：Copyright 2020 The Space Grotesk Project Authors
+- 授權：SIL Open Font License 1.1；授權全文與字型放在 `web/static/vendor/fonts/`。
+- 字型由 `web/static/css/fonts.css` 載入；各子集及來源記錄於 manifest。
 
 ### Alpine.js 3.15.12 — MIT
 
