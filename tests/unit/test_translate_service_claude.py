@@ -131,3 +131,200 @@ async def test_build_cloud_translate_prompt_matches_openai(lang):
     assert sent == expected
 
 
+
+
+# ============ 218-T1 freeze: Claude 標題 payload + 錯誤分類 ============
+
+from core.cloud_translate import TranslateError
+
+_FROZEN_TITLE = '新人女優デビュー'
+
+_FROZEN_CLAUDE_TITLE = {'en': {'json': {'max_tokens': 1024,
+                 'messages': [{'content': '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，Translate the '
+                                          'following title to English。\n'
+                                          '\n'
+                                          '原文：\n'
+                                          '新人女優デビュー\n'
+                                          '\n'
+                                          '翻譯要求：\n'
+                                          '1. This is a database translation task, do not generate '
+                                          'new content\n'
+                                          '2. Use natural English\n'
+                                          '3. Keep it concise, under 80 characters\n'
+                                          '4. Output only the translation, no explanations\n',
+                               'role': 'user'}],
+                 'model': 'claude-haiku-5-5',
+                 'output_config': {'effort': 'low'}},
+        'timeout': 30,
+        'url': 'https://api.anthropic.com/v1/messages'},
+ 'ko': {'json': {'max_tokens': 1024,
+                 'messages': [{'content': '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，다음 제목을 한국어로 번역하세요。\n'
+                                          '\n'
+                                          '原文：\n'
+                                          '新人女優デビュー\n'
+                                          '\n'
+                                          '翻譯要求：\n'
+                                          '1. 기존 데이터베이스 문장의 번역이며 새로운 내용을 만들지 않습니다\n'
+                                          '2. 자연스러운 한국어를 사용합니다\n'
+                                          '3. 간결하게 번역하고 80자 이내로 작성합니다\n'
+                                          '4. 번역 결과만 출력하고 설명은 덧붙이지 않습니다\n'
+                                          '5. 인명, 브랜드명, 작품 고유명사는 원문을 유지합니다\n',
+                               'role': 'user'}],
+                 'model': 'claude-haiku-5-5',
+                 'output_config': {'effort': 'low'}},
+        'timeout': 30,
+        'url': 'https://api.anthropic.com/v1/messages'},
+ 'zh-CN': {'json': {'max_tokens': 1024,
+                    'messages': [{'content': '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，请将以下标题翻译为简体中文。\n'
+                                             '\n'
+                                             '原文：\n'
+                                             '新人女優デビュー\n'
+                                             '\n'
+                                             '翻譯要求：\n'
+                                             '1. 这是纯粹的资料库翻译任务，不生成新内容\n'
+                                             '2. 使用简体中文\n'
+                                             '3. 保持简洁，不超过50字\n'
+                                             '4. 只输出翻译结果，不要额外说明\n'
+                                             '5. 人名、品牌名保留原文\n',
+                                  'role': 'user'}],
+                    'model': 'claude-haiku-5-5',
+                    'output_config': {'effort': 'low'}},
+           'timeout': 30,
+           'url': 'https://api.anthropic.com/v1/messages'},
+ 'zh-TW': {'json': {'max_tokens': 1024,
+                    'messages': [{'content': '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，請將以下標題翻譯為繁體中文。\n'
+                                             '\n'
+                                             '原文：\n'
+                                             '新人女優デビュー\n'
+                                             '\n'
+                                             '翻譯要求：\n'
+                                             '1. 這是純粹的資料庫翻譯任務，不生成新內容\n'
+                                             '2. 使用繁體中文\n'
+                                             '3. 保持簡潔，不超過50字\n'
+                                             '4. 只輸出翻譯結果，不要額外說明\n'
+                                             '5. 人名、品牌名保留原文\n',
+                                  'role': 'user'}],
+                    'model': 'claude-haiku-5-5',
+                    'output_config': {'effort': 'low'}},
+           'timeout': 30,
+           'url': 'https://api.anthropic.com/v1/messages'}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lang", ["zh-TW", "zh-CN", "en", "ko"])
+async def test_claude_title_request_frozen(lang):
+    expected = _FROZEN_CLAUDE_TITLE[lang]
+    captured = {}
+
+    def AsyncClient(*args, **kwargs):
+        captured["timeout"] = kwargs.get("timeout")
+        client = _mock_client(post_return=_ok_response("譯文"))
+        captured["client"] = client
+        return client
+
+    svc = ClaudeTranslateService({"api_key": FAKE_KEY, "model": "claude-haiku-5-5"}, lang)
+    with patch("core.anthropic_client.httpx.AsyncClient", side_effect=AsyncClient):
+        await svc.translate_or_raise(_FROZEN_TITLE)
+
+    call = captured["client"].post.await_args
+    assert captured["timeout"] == expected["timeout"]
+    assert call.args[0] == expected["url"]
+    assert call.kwargs["json"] == expected["json"]
+    assert call.kwargs["json"]["max_tokens"] == 1024
+    assert call.kwargs["json"]["output_config"] == {"effort": "low"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name,data,expect_kind",
+    [
+        (
+            "max_tokens",
+            {"stop_reason": "max_tokens", "content": [{"type": "text", "text": "半截"}]},
+            "truncated",
+        ),
+        (
+            "refusal",
+            {"stop_reason": "refusal", "content": [{"type": "text", "text": "no"}]},
+            "refused",
+        ),
+        (
+            "empty",
+            {"stop_reason": "end_turn", "content": [{"type": "text", "text": ""}]},
+            "empty_response",
+        ),
+    ],
+)
+async def test_claude_title_error_kinds_frozen(name, data, expect_kind):
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.reason_phrase = "OK"
+    resp.json.return_value = data
+    client = _mock_client(post_return=resp)
+    svc = ClaudeTranslateService({"api_key": FAKE_KEY}, "zh-TW")
+    with patch("core.anthropic_client.httpx.AsyncClient", return_value=client):
+        with pytest.raises(TranslateError) as ei:
+            await svc.translate_or_raise(_FROZEN_TITLE)
+    assert ei.value.kind == expect_kind
+
+
+# ============ 218-T1：簡介 payload max_tokens／截斷／ja ============
+
+_PLOT_TEXT = "第一段のあらすじです。\n第二段が続きます。"
+
+
+@pytest.mark.asyncio
+async def test_claude_plot_payload_max_tokens():
+    """簡介 max_tokens=4096、timeout=60；標題路徑仍 1024／30。"""
+    from core.translate_service import build_cloud_plot_prompt
+
+    captured = {}
+
+    def AsyncClient(*args, **kwargs):
+        captured.setdefault("timeouts", []).append(kwargs.get("timeout"))
+        client = _mock_client(post_return=_ok_response("簡介譯文"))
+        captured.setdefault("clients", []).append(client)
+        return client
+
+    svc = ClaudeTranslateService({"api_key": FAKE_KEY, "model": "claude-haiku-5-5"}, "zh-TW")
+    with patch("core.anthropic_client.httpx.AsyncClient", side_effect=AsyncClient):
+        plot_result = await svc.translate_plot_or_raise(_PLOT_TEXT)
+        title_result = await svc.translate_or_raise("新人女優デビュー")
+
+    assert plot_result == "簡介譯文"
+    assert title_result == "簡介譯文"
+    plot_json = captured["clients"][0].post.await_args.kwargs["json"]
+    title_json = captured["clients"][1].post.await_args.kwargs["json"]
+    assert plot_json["max_tokens"] == 4096
+    assert title_json["max_tokens"] == 1024
+    assert captured["timeouts"][0] == 60
+    assert captured["timeouts"][1] == 30
+    assert plot_json["messages"][0]["content"] == build_cloud_plot_prompt(_PLOT_TEXT, "zh-TW")
+    assert plot_json["output_config"] == {"effort": "low"}
+
+
+@pytest.mark.asyncio
+async def test_claude_plot_stop_reason_max_tokens_is_truncated():
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.reason_phrase = "OK"
+    resp.json.return_value = {
+        "stop_reason": "max_tokens",
+        "content": [{"type": "text", "text": "半截"}],
+    }
+    client = _mock_client(post_return=resp)
+    svc = ClaudeTranslateService({"api_key": FAKE_KEY}, "zh-TW")
+    with patch("core.anthropic_client.httpx.AsyncClient", return_value=client):
+        with pytest.raises(TranslateError) as ei:
+            await svc.translate_plot_or_raise(_PLOT_TEXT)
+    assert ei.value.kind == "truncated"
+
+
+@pytest.mark.asyncio
+async def test_claude_plot_ja_zero_calls():
+    client = _mock_client(post_return=_ok_response())
+    svc = ClaudeTranslateService({"api_key": FAKE_KEY}, "ja")
+    with patch("core.anthropic_client.httpx.AsyncClient", return_value=client):
+        result = await svc.translate_plot_or_raise(_PLOT_TEXT)
+    assert result == _PLOT_TEXT
+    client.post.assert_not_called()
