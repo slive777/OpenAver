@@ -8,7 +8,7 @@
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 import asyncio
 import threading
 import httpx
@@ -16,6 +16,7 @@ import httpx
 from core.config import load_config
 from core.cloud_translate import TranslateError, failure_category
 from core.translate_service import create_translate_service
+from core.translation_judge import is_bad_plot_translation
 from core.scrapers.utils import has_japanese
 from core.logger import get_logger
 
@@ -29,6 +30,7 @@ class TranslateRequest(BaseModel):
     mode: str = "translate"  # "translate" (日文→中文) 或 "optimize" (清理中文)
     actors: Optional[List[str]] = None
     number: Optional[str] = None
+    kind: Literal["title", "plot"] = "title"
 
 
 class BatchTranslateRequest(BaseModel):
@@ -109,7 +111,14 @@ async def translate_title(request: TranslateRequest) -> dict:
                 "actors": request.actors or [],
                 "number": request.number or ""
             }
-            result = await translate_service.translate_or_raise(request.text, context)
+            is_plot = request.kind == "plot"
+            if is_plot:
+                result = await translate_service.translate_plot_or_raise(request.text, context)
+                if is_bad_plot_translation(request.text, result or ""):
+                    logger.warning("[translate] 簡介譯文被拒收 number=%s", request.number or "-")
+                    return {"success": False, "error": "翻譯失敗", "reason": "other"}
+            else:
+                result = await translate_service.translate_or_raise(request.text, context)
 
             if not result:
                 return {"success": False, "error": "翻譯結果為空", "reason": "other"}

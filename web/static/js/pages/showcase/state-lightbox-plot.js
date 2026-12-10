@@ -116,6 +116,7 @@ export function stateLightboxPlot() {
                             mode: 'translate',
                             actors: (video.actresses || '').split(',').map((a) => a.trim()).filter(Boolean),
                             number: video.number || '',
+                            kind: 'plot',
                         }),
                     });
                     if (!trResp.ok) throw new Error(`HTTP ${trResp.status}`);

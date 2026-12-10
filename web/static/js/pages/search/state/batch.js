@@ -175,17 +175,21 @@ export function searchStateBatch() {
         return translateBatchHelper(titles);
     },
 
-    async translateWithOllama(text, mode, metadata = {}) {
+    async translateWithOllama(text, mode, metadata = {}, kind = 'title') {
         try {
+            const body = {
+                text: text,
+                mode: mode,
+                actors: metadata.actors || [],
+                number: metadata.number || ''
+            };
+            if (kind === 'plot') {
+                body.kind = 'plot';
+            }
             const resp = await fetch('/api/translate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    text: text,
-                    mode: mode,
-                    actors: metadata.actors || [],
-                    number: metadata.number || ''
-                })
+                body: JSON.stringify(body)
             });
             return await resp.json();
         } catch (e) {

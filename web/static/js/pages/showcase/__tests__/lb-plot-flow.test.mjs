@@ -352,6 +352,73 @@ test('test_translate_lock_capture_undo', async () => {
     });
 });
 
+test('test_lb_plot_translate_sends_kind_plot', async () => {
+    await withEnv(async ({ c, f }) => {
+        const pLoad = c._lbPlotLoad();
+        f.pending.plotGet[0]({
+            success: true,
+            plot: '日本語あらすじ',
+            original_plot: '',
+            has_original: false,
+        });
+        await pLoad;
+
+        const pTr = c.lbPlotTranslate();
+        assert.equal(f.count('translate'), 1);
+        const firstBody = f.calls.filter((x) => x.kind === 'translate').at(-1).body;
+        assert.equal(firstBody.kind, 'plot');
+        f.pending.translate[0]({ success: true, result: '中文簡介' });
+        await tick();
+        f.pending.plotPost[0]({
+            success: true,
+            plot: '中文簡介',
+            original_plot: '日本語あらすじ',
+            has_original: true,
+        });
+        await pTr;
+
+        // 重新翻譯同樣送 kind:'plot'
+        const pRe = c.lbPlotTranslate();
+        assert.equal(f.count('translate'), 2);
+        const reBody = f.calls.filter((x) => x.kind === 'translate').at(-1).body;
+        assert.equal(reBody.kind, 'plot');
+        assert.equal(reBody.text, '日本語あらすじ');
+        f.pending.translate[1]({ success: true, result: '新中文' });
+        await tick();
+        f.pending.plotPost[1]({
+            success: true,
+            plot: '新中文',
+            original_plot: '日本語あらすじ',
+            has_original: true,
+        });
+        await pRe;
+    });
+});
+
+test('test_lb_plot_translate_refusal_keeps_view', async () => {
+    await withEnv(async ({ c, f, toasts }) => {
+        const pLoad = c._lbPlotLoad();
+        f.pending.plotGet[0]({
+            success: true,
+            plot: '日本語あらすじ',
+            original_plot: '',
+            has_original: false,
+        });
+        await pLoad;
+        assert.equal(c._lbPlotView.plot, '日本語あらすじ');
+        assert.equal(c._lbPlotView.original, '');
+
+        const pTr = c.lbPlotTranslate();
+        f.pending.translate[0]({ success: false, error: '翻譯失敗', reason: 'other' });
+        await pTr;
+
+        assert.equal(f.count('plotPost'), 0);
+        assert.equal(c._lbPlotView.plot, '日本語あらすじ');
+        assert.equal(c._lbPlotView.original, '');
+        assert.equal(toasts.at(-1)[1], 'error');
+    });
+});
+
 test('test_undo_ignored_while_retranslate_in_flight', async () => {
     await withEnv(async ({ A, c, f, toasts }) => {
         const pLoad = c._lbPlotLoad();
