@@ -40,3 +40,17 @@ class TestCheckSubtitleNoRegression:
     def test_check_subtitle(self, filename, expected):
         from core.scrapers.utils import check_subtitle
         assert check_subtitle(filename) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("a<br>b", "a\nb"),
+    ("a<BR/>b", "a\nb"),
+    ("a<br />b", "a\nb"),
+    ("a<br><br>b", "a\n\nb"),
+    ("  <br>a<br>  ", "a"),
+    ("", ""),
+    (None, ""),
+])
+def test_br_to_newline(text, expected):
+    from core.scrapers.utils import br_to_newline
+    assert br_to_newline(text) == expected

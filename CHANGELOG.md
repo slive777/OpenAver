@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - 用女優名、片商搜尋，結果來自 DMM 時，卡片不再沒有簡介與評分；詳細模式與燈箱看得到簡介，整理後的 NFO 也有簡介與評分。
+- 來自 DMM 的簡介不再出現「<br>」字樣，改成換行；已經整理過的片，要在燈箱 ⋯ 重新刮削才會更新。
 
 ### 已知限制
 
