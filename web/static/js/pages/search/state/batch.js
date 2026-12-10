@@ -4,7 +4,8 @@
  */
 import { isCloudTranslateProvider, translateAllSummary } from '../../../shared/translate-provider.js';
 import { isDetailEmpty, shouldAutoJump } from '../batch-search-rules.js';
-import { organizeState, skipAutoTranslate } from '../blank-card-rules.js';
+import { organizeState, skipAutoTranslate, shouldAutoTranslateSummary } from '../blank-card-rules.js';
+import { sameAfterNormalize } from '../../showcase/lb-plot-logic.js';
 
 // T4: 追蹤正在批次翻譯的片索引（從 core.js 搬移）
 const batchTranslatingIndices = new Set();
@@ -417,6 +418,16 @@ export function searchStateBatch() {
         ts.total = 0;
     },
 
+    async _autoTranslateSummary(metadata) {
+        try {
+            if (!shouldAutoTranslateSummary(metadata, this.appConfig?.translate?.enabled, this.hasJapanese(metadata._summary))) return;
+            const tr = await this.translateWithOllama(metadata._summary, 'translate', metadata, 'plot');
+            if (tr?.success === true && !tr.skipped && typeof tr.result === 'string' && tr.result.trim() && !sameAfterNormalize(tr.result, metadata._summary)) {
+                metadata.translated_summary = tr.result;
+            }
+        } catch (e) { return; }
+    },
+
     async scrapeAll() {
         // CD-106-5 snapshot 點 (2)：整理觸發時存目前檢視檔的候選 index（迴圈前，僅一次）
         if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
@@ -488,6 +499,7 @@ export function searchStateBatch() {
                     if (tr.success) metadata.translated_title = tr.result;
                 }
 
+                await this._autoTranslateSummary(metadata);
                 const result = await window.SearchFile.scrapeFile(file, metadata);
                 if (result.duplicate) {
                     file.scrapeStatus = 'duplicate';
@@ -590,6 +602,7 @@ export function searchStateBatch() {
                 if (tr.success) metadata.translated_title = tr.result;
             }
 
+            await this._autoTranslateSummary(metadata);
             const result = await window.SearchFile.scrapeFile(file, metadata);
             if (result.duplicate) {
                 this.duplicateTarget = result.duplicate_target || '';
