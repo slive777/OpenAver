@@ -319,3 +319,35 @@ def test_first_ingest_entry_off_skip_run_and_never_raises(monkeypatch, caplog, c
             assert "skip(row_missing)" in caplog.text
         else:
             assert ("translate=run" if case == "run" else "translate=skip(title_in_target_language)") in caplog.text
+
+
+def test_title_due_truth_table():
+    """_title_due／_fresh_site_title 真值表（T6a；不接線）。"""
+    assert post_ingest._fresh_site_title("enrich_rescrape") is True
+    assert post_ingest._fresh_site_title("readonly_rescrape") is True
+    assert post_ingest._fresh_site_title("scrape") is False
+    assert post_ingest._fresh_site_title("organize") is False
+
+    # 標題已中文 → 假
+    assert post_ingest._title_due(
+        _row(title="中文標題", original_title="", nfo_mtime=1.0),
+        skip_title=False, fresh_site_title=False,
+    ) is False
+
+    # skip_title 真 → 假（即使標題含假名）
+    assert post_ingest._title_due(
+        _row(title="これはテスト", original_title="これはテスト", nfo_mtime=1.0),
+        skip_title=True, fresh_site_title=False,
+    ) is False
+
+    # fresh_site_title 真：忽略舊 original_title（日文標題＋舊原文非空且不同 → 真）
+    assert post_ingest._title_due(
+        _row(title="新しいタイトル", original_title="古いタイトル", nfo_mtime=1.0),
+        skip_title=False, fresh_site_title=True,
+    ) is True
+
+    # 非 fresh、original_title 非空且不同於標題 → 假
+    assert post_ingest._title_due(
+        _row(title="新しいタイトル", original_title="古いタイトル", nfo_mtime=1.0),
+        skip_title=False, fresh_site_title=False,
+    ) is False

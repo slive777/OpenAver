@@ -73,11 +73,20 @@ class IngestContext:
     notify: bool
     cfg: dict
     row: object
+    skip_title: bool = False
 
 
 def title_needs_translation(row, *, fresh_site_title: bool = False) -> bool:
     original = "" if fresh_site_title else row.original_title
     return needs_translate(row.title, original, row.nfo_mtime, row.number or "")
+
+
+def _title_due(row, *, skip_title, fresh_site_title):
+    return (not skip_title) and title_needs_translation(row, fresh_site_title=fresh_site_title)
+
+
+def _fresh_site_title(route):
+    return route in _RESCRAPE_ROUTES
 
 
 def video_label(row) -> str:

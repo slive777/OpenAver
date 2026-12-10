@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from core.database import Video, VideoRepository, init_db
 from core.path_utils import to_file_uri
+from core.user_tags_write import hold_nfo_write
 
 import test_readonly_offflavor_e2e as _e2e
 import test_title_writeback_api as _title
@@ -262,3 +264,62 @@ def test_error_codes_and_db_untouched(monkeypatch, tmp_db, tmp_path):
     data = resp.json()
     assert data["success"] is False and data["error"] == "nfo_ambiguous"
     assert _row_plot(repo2, uri2) == before2
+
+
+def test_write_video_plot_waits_for_nfo_write_lock(monkeypatch, tmp_db, tmp_path):
+    """燈箱寫簡介必須等 hold_nfo_write；鎖釋放前不讀 NFO、不改檔。"""
+    import core.user_tags_write as utw
+    import web.routers.showcase_plot as showcase_plot
+
+    client, repo, uri, nfo = _plain_env(monkeypatch, tmp_db, tmp_path)
+    before_bytes = nfo.read_bytes()
+    before_row = repo.get_by_path(uri)
+
+    arrived = threading.Event()
+    # 使用端 binding；未加 import 時 fallback 到來源，讓 RED 落在「未等鎖」斷言
+    real_hold = getattr(showcase_plot, "hold_nfo_write", utw.hold_nfo_write)
+
+    def wrapped_hold():
+        arrived.set()
+        return real_hold()
+
+    monkeypatch.setattr(showcase_plot, "hold_nfo_write", wrapped_hold, raising=False)
+
+    read_calls = []
+    real_read = showcase_plot._read_plots_from_disk
+
+    def spy_read(*a, **k):
+        read_calls.append(1)
+        return real_read(*a, **k)
+
+    monkeypatch.setattr(showcase_plot, "_read_plots_from_disk", spy_read)
+
+    results = []
+    req_thread = threading.Thread(
+        target=lambda: results.append(_post(client, uri, ZH_PLOT)),
+    )
+    try:
+        with hold_nfo_write():
+            req_thread.start()
+            # 未加鎖時 POST 不進 hold → arrived 不亮；或已進讀路徑 → read_calls>0／thread 已死
+            saw_arrive = arrived.wait(timeout=2)
+            req_thread.join(timeout=0.5)
+            assert saw_arrive, "POST 應在取鎖前抵達 hold_nfo_write"
+            assert len(read_calls) == 0
+            assert nfo.read_bytes() == before_bytes
+            assert repo.get_by_path(uri) == before_row
+            assert req_thread.is_alive()
+    finally:
+        if req_thread.ident is not None:
+            req_thread.join(timeout=10)
+
+    assert not req_thread.is_alive()
+    assert len(results) == 1
+    data = results[0].json()
+    assert data["success"] is True and data["unchanged"] is False
+    assert data["plot"] == ZH_PLOT
+    assert _nfo_texts(nfo)["plot"] == ZH_PLOT
+    assert _nfo_texts(nfo)["originalplot"] == JP_PLOT
+    row = repo.get_by_path(uri)
+    assert row.has_plot in (True, 1)
+    assert row.nfo_mtime == nfo.stat().st_mtime
