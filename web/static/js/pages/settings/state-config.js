@@ -111,6 +111,7 @@ export function stateConfig() {
 
         // ===== Server Mode State (80a-T3) =====
         serverMode: false,
+        _serverModeRevision: 0,
         lanIp: '',
         // 168c-T4：「這台電腦」兩格（viewerPlayer／closeAction）的讀寫路由。
         // localMachineState：off（非 client）／legacy（舊殼）／unavailable（讀不到）／ready。
@@ -149,6 +150,8 @@ export function stateConfig() {
         // 存規則後：若映射變更 && media-server && 有既有 strm → heads-up 確認再改寫既有 .strm
         rewriteStrmConfirmOpen: false,
         pendingRewriteCount: 0,
+
+        configFirstLoadDone: false,
 
         // ===== Dirty Check State =====
         savedState: null,
@@ -489,6 +492,7 @@ export function stateConfig() {
                 });
                 const result = await resp.json();
                 if (result.success) {
+                    this._serverModeRevision += 1;
                     this.serverMode = !!val;
                     this.lanPort = result.lan_port ?? null;
                     this.lanIp = result.lan_ip ?? null;
@@ -690,6 +694,29 @@ export function stateConfig() {
         },
 
         async loadConfig() {
+            const serverModeRevision = this._serverModeRevision;
+            let configApplied = false;
+            let configSettledTimer = null;
+            let revealScheduled = false;
+            const firstLoadTimer = this.configFirstLoadDone ? null : setTimeout(() => {
+                this.configFirstLoadDone = true; // 首次載入絕對上限
+            }, Math.max(0, 8000 - performance.now()));
+            const revealAfterHeader = () => {
+                if (this.configFirstLoadDone || revealScheduled) return;
+                revealScheduled = true;
+                clearTimeout(configSettledTimer);
+                void (async () => {
+                    try {
+                        if (this.$nextTick) await this.$nextTick();
+                        await new Promise((resolve) => requestAnimationFrame(resolve));
+                    } catch (e) {
+                        console.error('設定頁首次顯示失敗:', e);
+                    } finally {
+                        clearTimeout(firstLoadTimer);
+                        this.configFirstLoadDone = true; // Alpine 更新後顯示
+                    }
+                })();
+            };
             // 鎖定表單（載入期間不可操作）
             this._configLoading = true;
             this.modelAutoLoad = { attempted: {}, inflight: {}, seeded: {} };
@@ -708,8 +735,15 @@ export function stateConfig() {
                 await this._loadCoverBadgeRules();
                 naming.ready = true;
 
-                const resp = await fetch('/api/config');
-                const result = await resp.json();
+                let result;
+                try {
+                    const resp = await fetch('/api/config');
+                    result = await resp.json();
+                } finally {
+                    if (!this.configFirstLoadDone) {
+                        configSettledTimer = setTimeout(revealAfterHeader, 600);
+                    }
+                }
                 if (result.success) {
                     this.cfWindowProxyRestartNeeded = result.cf_window_proxy_restart_needed === true;
                     const config = result.data;
@@ -832,21 +866,15 @@ export function stateConfig() {
                     // sidebar_collapsed 已移除（由 Alpine $persist + localStorage 驅動）
 
                     // 80a-T3: Server Mode（?? false：缺 key→false；不用 ||，守 CD#3 慣例）
-                    this.serverMode = config.general?.server_mode ?? false;
-                    if (this.serverMode) {
+                    const loadedServerMode = config.general?.server_mode ?? false;
+                    let j = null;
+                    if (loadedServerMode) {
                         try {
                             const r = await fetch('/api/config/general/lan-port');
-                            const j = await r.json();
-                            this.lanPort = j.lan_port ?? null;
-                            this.lanIp = j.lan_ip ?? null;
-                            this.publicExposure = j.public_exposure ?? false;
+                            j = await r.json();
                         } catch (_e) {
-                            this.lanPort = null;
-                            this.publicExposure = false;
+                            j = null;
                         }
-                    } else {
-                        this.lanPort = null;
-                        this.publicExposure = false;
                     }
 
                     // 114a-T5: 存取密碼保護 —— GET 無 loopback 限制，無論 serverMode 開關都嘗試讀取
@@ -864,6 +892,15 @@ export function stateConfig() {
                     } catch (e) {
                         console.warn('[accessAuth] loadConfig: GET /api/access/settings failed:', e);
                     }
+
+                    // 同步套用標題狀態，避免 serverMode 先顯示過時的存取提示。
+                    if (this._serverModeRevision === serverModeRevision) {
+                        this.lanPort = j?.lan_port ?? null;
+                        if (j) this.lanIp = j.lan_ip ?? null;
+                        this.publicExposure = j?.public_exposure ?? false;
+                        this.serverMode = loadedServerMode;
+                    }
+                    revealAfterHeader();
 
                     // Sources（61c-2）：讀 config.sources 段填入 unified scope。
                     // FIELD-NAME TRAP：後端用 display_name_key / display_name_raw；
@@ -894,6 +931,7 @@ export function stateConfig() {
                     await this._applyLocalMachine();
                     // 解鎖表單（config hydrate 完成）
                     this._configLoading = false;
+                    configApplied = true;
 
                     // 命名區膠囊 hydrate（95a-T8）：
                     // - filename：namingConfigReady 翻 true 觸發 #filenameFormat host 的
@@ -922,6 +960,17 @@ export function stateConfig() {
                 console.error('載入設定失敗:', e);
             } finally {
                 this._configLoading = false;
+                if (!configApplied) {
+                    clearTimeout(configSettledTimer);
+                    try {
+                        if (this.$nextTick) await this.$nextTick();
+                        await new Promise((resolve) => requestAnimationFrame(resolve));
+                    } catch (e) {
+                        console.error('設定頁首次顯示失敗:', e);
+                    }
+                    clearTimeout(firstLoadTimer);
+                    this.configFirstLoadDone = true;  // finally：失敗也要出現
+                }
             }
         },
 

@@ -4231,8 +4231,6 @@
   --color-neutral-content: oklch(98% 0 0);
   --color-base-100: oklch(98.5% 0.005 85);
 }
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap');
 :root {
   --font-display: 'Space Grotesk', 'Plus Jakarta Sans', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
   --color-error: #ff3b30;

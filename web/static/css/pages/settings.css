@@ -11,6 +11,10 @@
     padding-inline: var(--layer-inset);
 }
 
+form#settingsForm:not([data-config-ready]) {
+    visibility: hidden;
+}
+
 /* Modern Card Styling（theme.css 未納入 #settings-components scope）*/
 #settings-components .card {
     border: 1px solid var(--stroke-default);

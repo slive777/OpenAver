@@ -114,6 +114,7 @@
     <meta name="theme-color" content="{{ '#2a303c' if theme == 'dim' else '#ffffff' }}">
 
     <!-- Theme CSS -->
+    <link href="/static/css/fonts.css" rel="stylesheet">
     <link href="/static/css/theme.css" rel="stylesheet">
     <!-- Tailwind + DaisyUI CSS -->
     <link href="/static/css/tailwind.css" rel="stylesheet">
@@ -783,8 +784,8 @@
                         :aria-label="notifBell.drawerOpen ? (window.t ? window.t('notif.close') : '關閉通知') : (window.t ? window.t('notif.open') : '開啟通知')" {# cjk-exempt(關閉通知|開啟通知): window.t() fallback，已是 i18n 路徑 — TASK-103-T7 §B #}
                         aria-haspopup="dialog"
                         :aria-expanded="notifBell.drawerOpen.toString()">
-                    <i :class="notifBell.unreadCount > 0 ? 'bi bi-bell-fill' : 'bi bi-bell'"></i>
-                    <span class="nav-text" x-text="window.t ? window.t('notif.title') : '通知'"></span> {# cjk-exempt(通知): window.t() fallback，已是 i18n 路徑 — TASK-103-T7 §B #}
+                    <i class="bi bi-bell" :class="{ 'bi-bell': !(notifBell.unreadCount > 0), 'bi-bell-fill': notifBell.unreadCount > 0 }"></i>
+                    <span class="nav-text" x-text="window.t ? window.t('notif.title') : '通知'">{{ t('notif.title') }}</span> {# cjk-exempt(通知): window.t() fallback，已是 i18n 路徑 — TASK-103-T7 §B #}
                     <template x-if="notifBell.highestLevel">
                         <span class="nav-link__unread-dot"
                               :class="{

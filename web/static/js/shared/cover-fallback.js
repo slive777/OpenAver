@@ -42,3 +42,19 @@ export function shouldFallbackToCover(result) {
     const cover = result.cover;
     return !!preview && !!cover && preview !== cover;
 }
+
+// 牆與燈箱共用的縮圖決策放在 shared。
+export const WALL_THUMB_WIDTH = 800;
+const DMM_PICS_DIG_RE = /^https:\/\/awsimgsrc\.dmm\.co\.jp\/pics_dig\/[^?#]*$/;
+export function toThumbUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !DMM_PICS_DIG_RE.test(rawUrl)) return rawUrl;
+    return `${rawUrl}?w=${WALL_THUMB_WIDTH}`;
+}
+export function wallRawUrl(result) {
+    const rawUrl = resolveResultCoverUrl(result);
+    return result?._thumbFailed ? rawUrl : toThumbUrl(rawUrl);
+}
+export function thumbApplies(result) {
+    const rawUrl = resolveResultCoverUrl(result);
+    return !result?._thumbFailed && toThumbUrl(rawUrl) !== rawUrl;
+}

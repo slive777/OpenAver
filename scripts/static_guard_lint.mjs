@@ -139,6 +139,10 @@ const RULES = [
     note: '[lint-guard:205a-T4-copy-fail-listener] 浮層複製失敗時顯示全文' },
   { file: 'web/templates/scanner.html', kind: 'structure-count', pattern: /(?<![\w:-])x-data="mediaProbeReminder"/g, count: 1,
     note: '[lint-guard:205a-T6b-block-single] 影片資訊區塊恰有一份' },
+  { file: 'web/templates/base.html', kind: 'order', items: [
+    { pattern: '<link href="/static/css/fonts.css" rel="stylesheet">' },
+    { pattern: '<link href="/static/css/theme.css" rel="stylesheet">' },
+  ], note: '[lint-guard:217-T1-fonts-link] 字型樣式必須在主題樣式之前載入' },
   { file: 'web/templates/scanner.html', kind: 'order', items: [
     { pattern: /(?<![\w:-])id="btnGenerate"/ },
     { pattern: /(?<![\w:-])x-data="mediaProbeReminder"/, occurrence: 'last' },
@@ -11229,6 +11233,10 @@ const RULES = [
   { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('javdbLogin'", note: '[lint-guard:210b-T5-register] 註冊登入元件。' },
   { file: 'core/scrapers/javdb_api.py', kind: 'structure-count', pattern: /requests\.(get|post)\(/g, count: 2, id: '210b-T1-api-count', note: '[lint-guard 210b-T1-api-count] S1 GET 與 S3 POST： 新增繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
   { file: 'core/scrapers/javdb.py', kind: 'structure-count', pattern: /curl_requests\.get\(/g, count: 1, id: '210b-T1-html-count', note: '[lint-guard 210b-T1-html-count] 新增繞過關卡的直發請求會讓站方看到同時或高頻請求，導致帳號被封。' },
+  ...['batch', 'wishlist', 'search-flow'].map(name => ({
+    file: `web/static/js/pages/search/state/${name}.js`, kind: 'forbidden-string',
+    pattern: /toThumbUrl|wallRawUrl|wallCoverSrc|stagingCoverSrc|lbBaseSrc/,
+    stripLineComments: true, note: '[lint-guard:217-T5-thumb-never-saved] 縮圖不可寫入資料。' })),
 ];
 
 // ---- helpers ----

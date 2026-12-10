@@ -46,8 +46,8 @@
                     <button class="btn btn-outline btn-neutral btn-sm"
                             @click="checkUpdate()"
                             :disabled="checkUpdateLoading">
-                        <span x-show="checkUpdateLoading" class="loading loading-spinner loading-sm"></span>
-                        <span x-show="checkUpdateLoading">{{ t('help.hero.btn_check_update') }}</span>
+                        <span x-show="checkUpdateLoading" x-cloak class="loading loading-spinner loading-sm"></span>
+                        <span x-show="checkUpdateLoading" x-cloak>{{ t('help.hero.btn_check_update') }}</span>
                         <span x-show="!checkUpdateLoading"><i class="bi bi-cloud-download"></i></span>
                         <span x-show="!checkUpdateLoading">{{ t('help.hero.btn_check_update_idle') }}</span>
                     </button>
@@ -115,7 +115,8 @@
                 <div class="hero-terminal relative" data-capabilities-base="{{ base_url }}">
                     <span class="terminal-prompt">$</span>
                     {%- if show_agent_auth %}
-                    <span x-text="curlDisplayText()"></span>
+                    {# Mask matches the constant in help.js:41. #}
+                    <span x-text="curlDisplayText()">{% if agent_token %}curl -s -H "Authorization: Bearer oav_••••••••" {{ base_url }}/api/capabilities{% else %}curl -s {{ base_url }}/api/capabilities{% endif %}</span>
                     {%- else %}
                     curl -s {{ base_url }}/api/capabilities
                     {%- endif %}

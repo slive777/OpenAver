@@ -8,7 +8,7 @@ import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackTo
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-113c-T7: preview 失敗時決定要不要改試 cover（同一顆純函式供 hero/grid 共用，
 // 見 result-card.js 頂部 export，裁決 2：純函式回傳原始 URL，proxy 包裹留在呼叫點）。
-import { isStaleCoverError, shouldFallbackToCover } from '@/shared/cover-fallback.js';
+import { isStaleCoverError, shouldFallbackToCover, thumbApplies, wallRawUrl } from '@/shared/cover-fallback.js';
 import { isLightboxSkippable } from '../image-search-rules.js';
 
 export function searchStateGridMode() {
@@ -545,6 +545,10 @@ export function searchStateGridMode() {
      * @param {object} result - 該卡片對應的候選物件
      */
     markImageError(index, result) {
+        if (thumbApplies(result)) {
+            result._thumbFailed = true;
+            return;
+        }
         if (shouldFallbackToCover(result)) {
             result._previewFailed = true;
             return;
@@ -572,6 +576,10 @@ export function searchStateGridMode() {
         // 那一筆會整個 session 停在 cover。src 對不上 → 這發 error 不描述當前這張，
         // 直接忽略（Alpine 已經把 :src 換成新的了，新的失敗會再送一發對得上的）。
         const actualSrc = event?.target?.getAttribute?.('src') || '';
+        if (thumbApplies(video) && actualSrc === `/api/proxy-image?url=${encodeURIComponent(wallRawUrl(video))}`) {
+            video._thumbFailed = true;
+            return;
+        }
         if (isStaleCoverError(actualSrc, this.resolveCoverUrl(video))) return;
         if (shouldFallbackToCover(video)) {
             video._previewFailed = true;

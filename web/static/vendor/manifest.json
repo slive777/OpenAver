@@ -176,6 +176,105 @@
       "license": "Apache-2.0",
       "vendored_date": "2026-09-25",
       "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/plus-jakarta-sans-cyrillic-ext.woff2",
+      "package": "Plus Jakarta Sans",
+      "version": "v12",
+      "upstream_url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIoaomQNQcsA88c7O9yZ4KMCoOg4Ko70yyygA.woff2",
+      "upstream_sha256": "c46a510ab43925a55ecfe6c2d5fad0ce1902cd48ab276621d41f7afa42e4daee",
+      "local_sha256": "c46a510ab43925a55ecfe6c2d5fad0ce1902cd48ab276621d41f7afa42e4daee",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/plus-jakarta-sans-vietnamese.woff2",
+      "package": "Plus Jakarta Sans",
+      "version": "v12",
+      "upstream_url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIoaomQNQcsA88c7O9yZ4KMCoOg4Ko50yyygA.woff2",
+      "upstream_sha256": "b275d1258601dda240fc6a1d4a6cad56e691d898f5cdf1b0e4fd6ca0022d8e40",
+      "local_sha256": "b275d1258601dda240fc6a1d4a6cad56e691d898f5cdf1b0e4fd6ca0022d8e40",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/plus-jakarta-sans-latin-ext.woff2",
+      "package": "Plus Jakarta Sans",
+      "version": "v12",
+      "upstream_url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIoaomQNQcsA88c7O9yZ4KMCoOg4Ko40yyygA.woff2",
+      "upstream_sha256": "38e3b8fd8045048eb311d90170a4429ed2c8f405852dc3d91b5af8452758703f",
+      "local_sha256": "38e3b8fd8045048eb311d90170a4429ed2c8f405852dc3d91b5af8452758703f",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/plus-jakarta-sans-latin.woff2",
+      "package": "Plus Jakarta Sans",
+      "version": "v12",
+      "upstream_url": "https://fonts.gstatic.com/s/plusjakartasans/v12/LDIoaomQNQcsA88c7O9yZ4KMCoOg4Ko20yw.woff2",
+      "upstream_sha256": "153fc85b70298beeb1d61a5f723331649e7f23bb77302a66e61cb3e2fbdb5e79",
+      "local_sha256": "153fc85b70298beeb1d61a5f723331649e7f23bb77302a66e61cb3e2fbdb5e79",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/space-grotesk-vietnamese.woff2",
+      "package": "Space Grotesk",
+      "version": "v22",
+      "upstream_url": "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPb54C-s0.woff2",
+      "upstream_sha256": "8895e3d49825128bfa5238e4c96e9b432d7a3dadbe5c17c6081267398305dc71",
+      "local_sha256": "8895e3d49825128bfa5238e4c96e9b432d7a3dadbe5c17c6081267398305dc71",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/space-grotesk-latin-ext.woff2",
+      "package": "Space Grotesk",
+      "version": "v22",
+      "upstream_url": "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPb94C-s0.woff2",
+      "upstream_sha256": "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+      "local_sha256": "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/space-grotesk-latin.woff2",
+      "package": "Space Grotesk",
+      "version": "v22",
+      "upstream_url": "https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPbF4Cw.woff2",
+      "upstream_sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+      "local_sha256": "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/OFL-PlusJakartaSans.txt",
+      "package": "Plus Jakarta Sans",
+      "version": "main",
+      "upstream_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/OFL.txt",
+      "upstream_sha256": "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99",
+      "local_sha256": "995c7199cab65954f545996326755daee7b63cc6b42b06c13da1f9502ab08a99",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/fonts/OFL-SpaceGrotesk.txt",
+      "package": "Space Grotesk",
+      "version": "main",
+      "upstream_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/OFL.txt",
+      "upstream_sha256": "564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72",
+      "local_sha256": "564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72",
+      "license": "OFL-1.1",
+      "vendored_date": "2026-12-09",
+      "banner_added": false
     }
   ],
   "facefinder": {

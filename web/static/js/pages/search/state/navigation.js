@@ -32,6 +32,7 @@ export function searchStateNavigation() {
      * 預載下幾張圖片（從 ui.js 搬移）
      */
     preloadImages(startIndex, count = 5) {
+        if (this.displayMode !== 'detail') return;
         for (let i = startIndex; i < Math.min(startIndex + count, this.searchResults.length); i++) {
             // TASK-113c-T3b: preview_cover_url 優先（破圖修復），FE-JS-01 || fallback
             const result = this.searchResults[i];

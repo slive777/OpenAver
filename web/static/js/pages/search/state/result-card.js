@@ -11,7 +11,7 @@ import { parseActorsInput } from '@/shared/parse-actors-input.js';
 // TASK-113c-T8：三顆純函式已搬至 shared/cover-fallback.js（單一所有者）。
 // 刻意**不 re-export**——re-export 等於留第二條取得同一個決策的路徑，
 // 與本 branch 的主張相反。各 consumer 一律直接 import 那個唯一所有者。
-import { resolveResultCoverUrl, shouldFallbackToCover } from '@/shared/cover-fallback.js';
+import { resolveResultCoverUrl, shouldFallbackToCover, wallRawUrl, toThumbUrl } from '@/shared/cover-fallback.js';
 
 // ---- 131b-T2: 三組行內編輯的共用實作（module-level，不進頂層 return）----
 // 收斂理由：下面這個 identity guard 曾被 Codex PR#115 / PR#116 在四份重複實作裡各修一次。
@@ -172,6 +172,28 @@ export function searchStateResultCard() {
     // 契約：回傳「原始圖片 URL」，proxy 包裹留在各呼叫點（裁決 2）。
     resolveCoverUrl(result) {
         return resolveResultCoverUrl(result);
+    },
+
+    wallCoverSrc(result) {
+        const url = wallRawUrl(result);
+        return url ? `/api/proxy-image?url=${encodeURIComponent(url)}` : '';
+    },
+
+    stagingCoverSrc() {
+        return this.stagingCover ? `/api/proxy-image?url=${encodeURIComponent(toThumbUrl(this.stagingCover))}` : '';
+    },
+
+    lbBaseSrc() {
+        const video = this.currentLightboxVideo();
+        const url = this.displayMode === 'grid' ? wallRawUrl(video) : this.resolveCoverUrl(video);
+        return url ? `/api/proxy-image?url=${encodeURIComponent(url)}` : '';
+    },
+    lbFullSrc() {
+        const url = this.resolveCoverUrl(this.currentLightboxVideo());
+        return url ? `/api/proxy-image?url=${encodeURIComponent(url)}` : '';
+    },
+    lbFullShown() {
+        return this.lbFullLoadedUrl !== '' && this.lbFullLoadedUrl === new URL(this.lbFullSrc(), location.href).href;
     },
 
     coverUrl() {
