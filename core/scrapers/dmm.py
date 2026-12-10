@@ -12,7 +12,7 @@ logger = get_logger(__name__)
 from .base import BaseScraper
 from .errors import SourceBlocked, SourceUnreachable
 from .models import Video, Actress, ScraperConfig
-from .utils import rate_limit
+from .utils import rate_limit, br_to_newline
 from . import site_gate
 from core.source_probe import ProbePlan, ProbeTarget
 
@@ -696,7 +696,7 @@ class DMMScraper(BaseScraper):
                 label=label,
                 series=series,
                 sample_images=sample_images,
-                summary=item.get('description') or '',
+                summary=br_to_newline(item.get('description') or ''),
                 rating=rating,
             )
 

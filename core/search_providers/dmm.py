@@ -358,8 +358,16 @@ class DMMProvider:
     def enrich(self, item: WorkItem, ref=None) -> Enriched:
         """ref＝實體參照（梯子／片商路徑）或 None（KEYWORD）。卡片沿用 _fetch_by_id；belongs 全由 item.ref 的
         列表事實算出（零網路）；卡的 number 為空時補 item.number；只有實體路徑自補 _source（梯子沒有 run 的收尾補）。"""
+        from core.scraper import internal_nfo_carriers
+
         content_id, shallow, facts, actress_ids, maker_id = item.ref
-        card = self._detail_or_shallow(content_id, shallow).to_legacy_dict()
+        video = self._detail_or_shallow(content_id, shallow)
+        card = video.to_legacy_dict()
+        carriers = internal_nfo_carriers(video)
+        if video.summary:
+            card["_summary"] = carriers["_summary"]
+        if video.rating is not None:
+            card["_rating"] = carriers["_rating"]
         if not card.get("number"):
             card["number"] = item.number
         if ref is None:

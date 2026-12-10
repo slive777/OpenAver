@@ -140,6 +140,16 @@ def extract_number(filename: str) -> Optional[str]:
     return None
 
 
+def br_to_newline(text: str) -> str:
+    """把 <br> / <br/> / <br />（大小寫不拘）換成換行，結果 strip。
+
+    不處理其他 HTML 標籤或實體。None／空字串回 ''。
+    """
+    if not text:
+        return ''
+    return re.sub(r'(?i)<br\s*/?>', '\n', text).strip()
+
+
 def rate_limit(delay: float = 0.3) -> None:
     """請求節流（避免被封禁）"""
     time.sleep(delay)

@@ -29,6 +29,7 @@ from core import gemini_client, openai_client
 from core.openai_groups import parse_openai_provider
 from core.anthropic_client import (
     DEFAULT_CLAUDE_MODEL,
+    PLOT_MAX_TOKENS,
     request_translation,
 )
 from core.cloud_translate import CLOUD_TRANSLATE_TIMEOUT, TranslateError, build_error
@@ -43,6 +44,21 @@ LANGUAGE_PROMPTS = {
         "ollama_example": "義父の隣で夫に電話させながら人妻を寝取る → 在公公旁邊讓人妻一邊打電話給丈夫一邊被睡走",
         "gemini_instruction": "請將以下標題翻譯為繁體中文",
         "gemini_rules": "1. 這是純粹的資料庫翻譯任務，不生成新內容\n2. 使用繁體中文\n3. 保持簡潔，不超過50字\n4. 只輸出翻譯結果，不要額外說明\n5. 人名、品牌名保留原文",
+        "plot_instruction": "請將以下簡介翻譯為繁體中文",
+        "plot_rules": (
+            "1. 這是純粹的資料庫翻譯任務，不生成新內容\n"
+            "2. 使用繁體中文\n"
+            "3. 逐句完整翻譯，不省略、不摘要、不合併句子、不加原文沒有的內容\n"
+            "4. 原文有換行處，譯文同樣換行，保留分段\n"
+            "5. 只輸出翻譯結果，不要額外說明\n"
+            "6. 人名、品牌名保留原文"
+        ),
+        "ollama_plot_system": (
+            "你是日翻中翻譯機。輸入日文簡介，輸出繁體中文。"
+            "逐句完整翻譯，不省略、不摘要。原文有換行處譯文同樣換行，保留分段。"
+            "禁止輸出任何日文假名（の、は、が、で、に等；人名、品牌名除外）。"
+            "人名、品牌名保留原文。只輸出譯文。"
+        ),
     },
     "zh-CN": {
         "name": "簡體中文",
@@ -50,6 +66,21 @@ LANGUAGE_PROMPTS = {
         "ollama_example": "義父の隣で夫に電話させながら人妻を寝取る → 在公公旁边让人妻一边打电话给丈夫一边被睡走",
         "gemini_instruction": "请将以下标题翻译为简体中文",
         "gemini_rules": "1. 这是纯粹的资料库翻译任务，不生成新内容\n2. 使用简体中文\n3. 保持简洁，不超过50字\n4. 只输出翻译结果，不要额外说明\n5. 人名、品牌名保留原文",
+        "plot_instruction": "请将以下简介翻译为简体中文",
+        "plot_rules": (
+            "1. 这是纯粹的资料库翻译任务，不生成新内容\n"
+            "2. 使用简体中文\n"
+            "3. 逐句完整翻译，不省略、不摘要、不合并句子、不加原文没有的内容\n"
+            "4. 原文有换行处，译文同样换行，保留分段\n"
+            "5. 只输出翻译结果，不要额外说明\n"
+            "6. 人名、品牌名保留原文"
+        ),
+        "ollama_plot_system": (
+            "你是日翻中翻译机。输入日文简介，输出简体中文。"
+            "逐句完整翻译，不省略、不摘要。原文有换行处译文同样换行，保留分段。"
+            "禁止输出任何日文假名（の、は、が、で、に等；人名、品牌名除外）。"
+            "人名、品牌名保留原文。只输出译文。"
+        ),
     },
     "en": {
         "name": "English",
@@ -57,6 +88,21 @@ LANGUAGE_PROMPTS = {
         "ollama_example": "義父の隣で夫に電話させながら人妻を寝取る → Seducing a Married Woman While She Calls Her Husband Next to Her Father-in-Law",
         "gemini_instruction": "Translate the following title to English",
         "gemini_rules": "1. This is a database translation task, do not generate new content\n2. Use natural English\n3. Keep it concise, under 80 characters\n4. Output only the translation, no explanations",
+        "plot_instruction": "Translate the following synopsis to English",
+        "plot_rules": (
+            "1. This is a database translation task, do not generate new content\n"
+            "2. Use natural English\n"
+            "3. Translate every sentence fully; do not omit, summarize, merge sentences, or add content not in the source\n"
+            "4. Where the source has line breaks, keep the same line breaks and paragraph structure\n"
+            "5. Output only the translation, no explanations\n"
+            "6. Keep proper nouns (names, brands) in the original form"
+        ),
+        "ollama_plot_system": (
+            "You are a Japanese-to-English translator for video plot synopses. "
+            "Translate every sentence fully without summarizing. "
+            "Keep line breaks and paragraph structure. Keep proper nouns. "
+            "Output only the translation."
+        ),
     },
     "ko": {
         "name": "한국어",
@@ -64,6 +110,22 @@ LANGUAGE_PROMPTS = {
         "ollama_example": "義父の隣で夫に電話させながら人妻を寝取る → 시아버지 옆에서 남편과 통화하게 하며 유부녀를 빼앗다",
         "gemini_instruction": "다음 제목을 한국어로 번역하세요",
         "gemini_rules": "1. 기존 데이터베이스 문장의 번역이며 새로운 내용을 만들지 않습니다\n2. 자연스러운 한국어를 사용합니다\n3. 간결하게 번역하고 80자 이내로 작성합니다\n4. 번역 결과만 출력하고 설명은 덧붙이지 않습니다\n5. 인명, 브랜드명, 작품 고유명사는 원문을 유지합니다",
+        "plot_instruction": "다음 줄거리를 한국어로 번역하세요",
+        "plot_rules": (
+            "1. 기존 데이터베이스 문장의 번역이며 새로운 내용을 만들지 않습니다\n"
+            "2. 자연스러운 한국어를 사용합니다\n"
+            "3. 문장마다 빠짐없이 번역하고, 생략·요약·문장 병합·원문에 없는 내용 추가를 하지 않습니다\n"
+            "4. 원문에 줄바꿈이 있으면 번역문에도 같은 줄바꿈을 유지하고 단락을 보존합니다\n"
+            "5. 번역 결과만 출력하고 설명은 덧붙이지 않습니다\n"
+            "6. 인명, 브랜드명, 작품 고유명사는 원문을 유지합니다"
+        ),
+        "ollama_plot_system": (
+            "일본어 영상 줄거리를 자연스러운 한국어로 번역하세요. "
+            "문장마다 빠짐없이 번역하고 요약하지 마세요. "
+            "줄바꿈과 단락을 유지하세요. "
+            "인명, 브랜드명, 작품 고유명사는 원문을 유지하세요. "
+            "번역문만 출력하세요."
+        ),
     },
 }
 
@@ -94,6 +156,10 @@ class TranslateService(ABC):
         if not result:
             raise TranslateError("empty_response", None, "", "translation is empty")
         return result
+
+    async def translate_plot_or_raise(self, text: str, context: Optional[Dict] = None) -> str:
+        """翻譯簡介；失敗拋 TranslateError。基底預設未實作。"""
+        raise NotImplementedError
 
     @abstractmethod
     async def translate_batch(self, titles: List[str], context: Optional[Dict] = None) -> List[str]:
@@ -167,6 +233,58 @@ class OllamaTranslateService(TranslateService):
             result = data.get("message", {}).get("content", "").strip()
 
             # 清理輸出
+            result = self._clean_output(result)
+        except TranslateError:
+            raise
+        except httpx.TimeoutException as e:
+            raise build_error(
+                "Ollama", "connection_timeout", None, type(e).__name__, "request timed out"
+            ) from None
+        except httpx.ConnectError as e:
+            raise build_error(
+                "Ollama", "connection_failed", None, type(e).__name__, "cannot connect"
+            ) from None
+        except Exception as e:
+            raise build_error(
+                "Ollama", "api_error", None, type(e).__name__, str(e)
+            ) from None
+
+        if not result:
+            raise build_error("Ollama", "empty_response", None, "", "translation is empty")
+        return result
+
+    async def translate_plot_or_raise(self, text: str, context: Optional[Dict] = None) -> str:
+        """簡介翻譯；ja 短路；失敗拋 TranslateError。"""
+        if self.target_language == "ja":
+            return text
+
+        messages = build_ollama_plot_messages(text, self.target_language)
+
+        try:
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                resp = await client.post(
+                    f"{self.ollama_url}/api/chat",
+                    json={
+                        "model": self.model,
+                        "messages": messages,
+                        "stream": False,
+                        "options": {
+                            "num_predict": 4096,
+                            "temperature": 0.3
+                        }
+                    }
+                )
+
+            if resp.status_code != 200:
+                raise Exception(f"Ollama API error: {resp.status_code}")
+
+            data = resp.json()
+            if data.get("done_reason") == "length":
+                raise build_error(
+                    "Ollama", "truncated", None, "length", "response truncated by length"
+                )
+
+            result = data.get("message", {}).get("content", "").strip()
             result = self._clean_output(result)
         except TranslateError:
             raise
@@ -288,6 +406,27 @@ class GeminiTranslateService(TranslateService):
                 "Gemini", "api_error", None, type(e).__name__, "translation request failed"
             ) from None
 
+    async def translate_plot_or_raise(self, text: str, context: Optional[Dict] = None) -> str:
+        """簡介翻譯；ja 短路；失敗拋 TranslateError。"""
+        if self.target_language == "ja":
+            return text
+
+        prompt = build_cloud_plot_prompt(text, self.target_language)
+
+        try:
+            return await gemini_client.request_translation(
+                self.api_key,
+                self.model,
+                prompt,
+                timeout=CLOUD_TRANSLATE_TIMEOUT,
+            )
+        except TranslateError:
+            raise
+        except Exception as e:
+            raise build_error(
+                "Gemini", "api_error", None, type(e).__name__, "translation request failed"
+            ) from None
+
     async def translate_single(self, title: str, context: Optional[Dict] = None) -> str:
         """單片翻譯（用戶手動點擊）；任何失敗回空字串。"""
         try:
@@ -362,6 +501,28 @@ class OpenAICompatibleTranslateService(TranslateService):
                 "OpenAI", "api_error", None, type(e).__name__, "translation request failed"
             ) from None
 
+    async def translate_plot_or_raise(self, text: str, context: Optional[Dict] = None) -> str:
+        """簡介翻譯；ja 短路；失敗拋 TranslateError。"""
+        if self.target_language == "ja":
+            return text
+
+        prompt = build_cloud_plot_prompt(text, self.target_language)
+
+        try:
+            return await openai_client.request_translation(
+                self.base_url,
+                self.api_key,
+                self.model,
+                prompt,
+                timeout=CLOUD_TRANSLATE_TIMEOUT,
+            )
+        except TranslateError:
+            raise
+        except Exception as e:
+            raise build_error(
+                "OpenAI", "api_error", None, type(e).__name__, "translation request failed"
+            ) from None
+
     async def translate_single(self, title: str, context: Optional[Dict] = None) -> str:
         """單片翻譯；任何失敗回空字串。"""
         try:
@@ -397,6 +558,40 @@ def build_cloud_translate_prompt(title: str, target_language: str) -> str:
 翻譯要求：
 {rules}
 """
+
+
+def build_cloud_plot_prompt(text: str, target_language: str) -> str:
+    """組出簡介用雲端翻譯 prompt（外框同標題，規則用 plot_*）。"""
+    lang_data = LANGUAGE_PROMPTS.get(target_language, LANGUAGE_PROMPTS["zh-TW"])
+    instruction = lang_data["plot_instruction"]
+    rules = lang_data["plot_rules"]
+    return f"""你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，{instruction}。
+
+原文：
+{text}
+
+翻譯要求：
+{rules}
+"""
+
+
+_OLLAMA_PLOT_USER_PREFIX = {
+    "zh-TW": "請翻譯以下簡介：",
+    "zh-CN": "请翻译以下简介：",
+    "en": "Please translate the following synopsis:",
+    "ko": "다음 줄거리를 번역하세요:",
+}
+
+
+def build_ollama_plot_messages(text: str, target_language: str) -> list:
+    """組出 Ollama 簡介翻譯的 system／user messages。"""
+    lang = target_language if target_language in LANGUAGE_PROMPTS else "zh-TW"
+    lang_data = LANGUAGE_PROMPTS[lang]
+    prefix = _OLLAMA_PLOT_USER_PREFIX.get(lang, _OLLAMA_PLOT_USER_PREFIX["zh-TW"])
+    return [
+        {"role": "system", "content": lang_data["ollama_plot_system"]},
+        {"role": "user", "content": f"{prefix}\n{text}"},
+    ]
 
 
 class ClaudeTranslateService(TranslateService):
@@ -437,6 +632,28 @@ class ClaudeTranslateService(TranslateService):
             raise
         except Exception as e:
             # 只記型別名：例外字串可能含金鑰
+            raise build_error(
+                "Claude", "api_error", None, type(e).__name__, "translation request failed"
+            ) from None
+
+    async def translate_plot_or_raise(self, text: str, context: Optional[Dict] = None) -> str:
+        """簡介翻譯；ja 短路；失敗拋 TranslateError。"""
+        if self.target_language == "ja":
+            return text
+
+        prompt = build_cloud_plot_prompt(text, self.target_language)
+
+        try:
+            return await request_translation(
+                self.api_key,
+                self.model,
+                prompt,
+                timeout=CLOUD_TRANSLATE_TIMEOUT,
+                max_tokens=PLOT_MAX_TOKENS,
+            )
+        except TranslateError:
+            raise
+        except Exception as e:
             raise build_error(
                 "Claude", "api_error", None, type(e).__name__, "translation request failed"
             ) from None

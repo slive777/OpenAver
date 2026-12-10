@@ -72,3 +72,8 @@ export function organizeState(file) {
 export function skipAutoTranslate(metadata) {
     return metadata.manual_entry === true && hasText(metadata.translated_title);
 }
+
+export function shouldAutoTranslateSummary(metadata, translateEnabled, hasJapanese) {
+    if (hasText(metadata.translated_summary)) return false;
+    return Boolean(translateEnabled && hasText(metadata._summary) && hasJapanese && metadata.manual_entry !== true);
+}

@@ -28,6 +28,7 @@ from core.title_writeback import (
     NfoParseError,
     strip_illegal_xml_chars,
 )
+from core.user_tags_write import hold_nfo_write
 from core.video_nfo_locate import locate_video_nfo
 
 logger = get_logger(__name__)
@@ -164,71 +165,72 @@ def write_video_plot(req: PlotWritebackRequest):
         if not Path(nfo_path).exists():
             return _plot_fail("no_nfo")
 
-        cur_plot, cur_original, err = _read_plots_from_disk(nfo_path)
-        if err is not None:
-            return err
-        if not cur_plot:
-            return _plot_fail("plot_empty")
+        with hold_nfo_write():
+            cur_plot, cur_original, err = _read_plots_from_disk(nfo_path)
+            if err is not None:
+                return err
+            if not cur_plot:
+                return _plot_fail("plot_empty")
 
-        new_plot = strip_illegal_xml_chars(req.plot)
-        if not new_plot.strip():
-            return _plot_fail("plot_empty")
+            new_plot = strip_illegal_xml_chars(req.plot)
+            if not new_plot.strip():
+                return _plot_fail("plot_empty")
 
-        req_original = (
-            strip_illegal_xml_chars(req.original_plot)
-            if req.original_plot is not None
-            else None
-        )
-        target_original = _resolve_target_original(
-            req_original, cur_plot, cur_original, new_plot,
-        )
+            req_original = (
+                strip_illegal_xml_chars(req.original_plot)
+                if req.original_plot is not None
+                else None
+            )
+            target_original = _resolve_target_original(
+                req_original, cur_plot, cur_original, new_plot,
+            )
 
-        # 不變式：最終 plot＋originalplot 正規化後皆等於現值 → 零寫入
-        if (
-            _norm(new_plot) == _norm(cur_plot)
-            and _norm(target_original) == _norm(cur_original)
-        ):
+            # 不變式：最終 plot＋originalplot 正規化後皆等於現值 → 零寫入
+            if (
+                _norm(new_plot) == _norm(cur_plot)
+                and _norm(target_original) == _norm(cur_original)
+            ):
+                return {
+                    "success": True,
+                    "plot": cur_plot,
+                    "original_plot": cur_original,
+                    "has_original": bool(cur_original),
+                    "unchanged": True,
+                }
+
+            # new_original 傳給 helper：""＝清除；否則設定（已解算，不再傳 None）
+            try:
+                rewrite_nfo_plot(
+                    nfo_path, new_plot=new_plot, new_original=target_original,
+                )
+            except NfoNotFoundError:
+                return _plot_fail("no_nfo")
+            except PlotEmptyError:
+                return _plot_fail("plot_empty")
+            except NfoParseError:
+                return _plot_fail("nfo_unreadable")
+            except Exception as e:
+                logger.error("[plot] NFO 寫入失敗: %s", e)
+                return _plot_fail("nfo_write_failed")
+
+            new_mtime = nfo_mtime_or_none(Path(nfo_path))
+            if new_mtime is None:
+                new_mtime = video.nfo_mtime
+            try:
+                written = repo.update_plot_flag(video.path, True, new_mtime)
+            except Exception as e:
+                logger.error("[plot] DB 寫入失敗: %s", e)
+                return _plot_fail("db_write_failed")
+            if not written:
+                return _plot_fail("not_found")
+
             return {
                 "success": True,
-                "plot": cur_plot,
-                "original_plot": cur_original,
-                "has_original": bool(cur_original),
-                "unchanged": True,
+                "plot": new_plot,
+                "original_plot": target_original,
+                "has_original": bool(target_original),
+                "unchanged": False,
             }
-
-        # new_original 傳給 helper：""＝清除；否則設定（已解算，不再傳 None）
-        try:
-            rewrite_nfo_plot(
-                nfo_path, new_plot=new_plot, new_original=target_original,
-            )
-        except NfoNotFoundError:
-            return _plot_fail("no_nfo")
-        except PlotEmptyError:
-            return _plot_fail("plot_empty")
-        except NfoParseError:
-            return _plot_fail("nfo_unreadable")
-        except Exception as e:
-            logger.error("[plot] NFO 寫入失敗: %s", e)
-            return _plot_fail("nfo_write_failed")
-
-        new_mtime = nfo_mtime_or_none(Path(nfo_path))
-        if new_mtime is None:
-            new_mtime = video.nfo_mtime
-        try:
-            written = repo.update_plot_flag(video.path, True, new_mtime)
-        except Exception as e:
-            logger.error("[plot] DB 寫入失敗: %s", e)
-            return _plot_fail("db_write_failed")
-        if not written:
-            return _plot_fail("not_found")
-
-        return {
-            "success": True,
-            "plot": new_plot,
-            "original_plot": target_original,
-            "has_original": bool(target_original),
-            "unchanged": False,
-        }
     except ValueError:
         return _plot_fail("invalid_path")
     except Exception as e:

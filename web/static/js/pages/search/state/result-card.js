@@ -405,7 +405,7 @@ export function searchStateResultCard() {
         if (!source || !this.hasJapanese(source)) return;
         this.isTranslatingSummary = true;
         try {
-            const trData = await this.translateWithOllama(source, 'translate', target);
+            const trData = await this.translateWithOllama(source, 'translate', target, 'plot');
             if (trData.skipped === true || sameAfterNormalize(trData.result, source)) {
                 this.showToast(window.t('search.toast.summary_already_zh'), 'info');
                 return;

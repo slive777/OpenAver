@@ -3,12 +3,34 @@
 """
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import patch, AsyncMock
 from web.app import app
 
 
 client = TestClient(app)
+
+CFG = {"translate": {"enabled": True}}
+
+# ≥60 非空白字元、含日文假名——拒收分支用（長度下限才適用）
+_PLOT_JP = (
+    "これはテスト用の長い日本語あらすじです。"
+    "判定の長さ下限を満たすために六十文字以上必要です。"
+    "あいうえおかきくけこさしすせそたちつてと。"
+)
+_PLOT_GOOD = (
+    "這是一段足夠長的繁體中文譯文，用來通過簡介壞譯判定的長度下限檢查。"
+    "這是一段足夠長的繁體中文譯文，用來通過簡介壞譯判定的長度下限檢查。"
+)
+_PLOT_REFUSAL = "抱歉，我無法翻譯這段內容。"
+
+
+def _svc(title_return="標題譯文", plot_return=_PLOT_GOOD):
+    svc = AsyncMock()
+    svc.translate_or_raise = AsyncMock(return_value=title_return)
+    svc.translate_plot_or_raise = AsyncMock(return_value=plot_return)
+    return svc
 
 
 class TestTranslateSkipNonJapanese:
@@ -96,5 +118,88 @@ class TestTranslateDisabled:
         data = response.json()
         assert data["success"] is False
         assert "翻譯功能未啟用" in data["error"]
+
+
+# ============ 218-T2：kind 分流＋簡介拒收 ============
+
+@pytest.mark.parametrize("payload_extra", [
+    {},                          # kind 省略 → 預設 title
+    {"kind": "title"},           # 明帶 title
+    {"kind": "plot", "mode": "optimize"},  # optimize 忽略 kind
+])
+def test_translate_kind_title_never_calls_plot_method(payload_extra):
+    """標題路徑／optimize：translate_or_raise 走原路，translate_plot_or_raise 零呼叫。"""
+    svc = _svc()
+    mode = payload_extra.get("mode", "translate")
+    body = {
+        "text": "テストタイトル",
+        "mode": mode,
+        "actors": ["女優A"],
+        "number": "X-1",
+    }
+    body.update(payload_extra)
+
+    if mode == "optimize":
+        # optimize 走 Ollama HTTP；mock 掉避免真連外空等
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(side_effect=httpx.ConnectError("no ollama"))
+        with patch("web.routers.translate.load_config", return_value={
+                 "translate": {"enabled": True, "ollama": {"url": "http://localhost:11434", "model": "test"}}}), \
+             patch("web.routers.translate.get_translate_service", return_value=svc), \
+             patch("web.routers.translate.httpx.AsyncClient") as mock_async_client:
+            mock_async_client.return_value.__aenter__.return_value = mock_client
+            resp = client.post("/api/translate", json=body)
+        assert resp.json().get("skipped") is not True
+        svc.translate_plot_or_raise.assert_not_called()
+        assert svc.translate_plot_or_raise.await_count == 0
+        return
+
+    with patch("web.routers.translate.load_config", return_value=CFG), \
+         patch("web.routers.translate.get_translate_service", return_value=svc):
+        data = client.post("/api/translate", json=body).json()
+
+    assert data == {"success": True, "result": "標題譯文", "mode": "translate"}
+    svc.translate_or_raise.assert_awaited_once_with(
+        "テストタイトル", {"actors": ["女優A"], "number": "X-1"}
+    )
+    svc.translate_plot_or_raise.assert_not_called()
+    assert svc.translate_plot_or_raise.await_count == 0
+
+
+@pytest.mark.parametrize("bad_result,number,expect_number", [
+    (_PLOT_REFUSAL, "X-1", "X-1"),
+    ("", None, "-"),
+])
+def test_translate_kind_plot_rejects_bad_translation(bad_result, number, expect_number, caplog):
+    """kind=plot：壞譯（拒答短句／空）→ success:false + WARNING；正常譯文放行且無 WARNING。"""
+    svc = _svc(plot_return=bad_result)
+    body = {"text": _PLOT_JP, "mode": "translate", "kind": "plot"}
+    if number is not None:
+        body["number"] = number
+
+    with patch("web.routers.translate.load_config", return_value=CFG), \
+         patch("web.routers.translate.get_translate_service", return_value=svc), \
+         caplog.at_level("WARNING"):
+        data = client.post("/api/translate", json=body).json()
+
+    assert data == {"success": False, "error": "翻譯失敗", "reason": "other"}
+    svc.translate_plot_or_raise.assert_awaited_once()
+    svc.translate_or_raise.assert_not_called()
+    assert "簡介譯文被拒收" in caplog.text
+    assert f"number={expect_number}" in caplog.text
+
+    # 正常譯文放行格：無該 WARNING
+    svc_ok = _svc(plot_return=_PLOT_GOOD)
+    with patch("web.routers.translate.load_config", return_value=CFG), \
+         patch("web.routers.translate.get_translate_service", return_value=svc_ok), \
+         caplog.at_level("WARNING"):
+        caplog.clear()
+        ok = client.post("/api/translate", json={
+            "text": _PLOT_JP, "mode": "translate", "kind": "plot", "number": "Y-2",
+        }).json()
+    assert ok == {"success": True, "result": _PLOT_GOOD, "mode": "translate"}
+    assert "簡介譯文被拒收" not in caplog.text
+    svc_ok.translate_plot_or_raise.assert_awaited_once()
+    svc_ok.translate_or_raise.assert_not_called()
 
 

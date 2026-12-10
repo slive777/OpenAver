@@ -5,6 +5,8 @@ create_translate_service / reconcile_wishlist，DB 用 tmp db 隔離；唯讀 gu
 is_path_readonly 的回傳值，用真實唯讀前綴驗（見 DoD-3/4）。
 """
 import hashlib
+import logging
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,7 +14,87 @@ import pytest
 from core.auto_organize import run_one_round
 from core.database import organize_failures
 from core.database.connection import init_db, get_connection
+from core.plot_writeback import read_nfo_plots
 from core.readonly_source import is_path_readonly as real_is_path_readonly
+
+
+# TASK-218-T5：日文簡介樣本（≥60 非空白字，供壞譯長度比判定）
+_JP_PLOT = (
+    "これは日本語のあらすじです。"
+    "十分に長い内容になっており品質判定の長さ下限を確実に超えます。"
+    "追加の文章を入れて六十文字以上にします。"
+)
+_ZH_PLOT = "這是完整的中文譯文簡介，內容足夠長且品質良好，適合寫入 NFO。"
+_ROUND_KEYS = {
+    "added", "cover_missing", "failed", "skipped",
+    "newly_recorded", "wishlist_removed", "wishlist_reconcile_failed", "aborted_after",
+}
+
+
+def _scraper_for_real_organize():
+    """真 organize_file 路徑：寫 NFO、不建子夾、不下載封面／sample（不連網）。"""
+    return {
+        "video_extensions": [".mp4"],
+        "create_folder": False,
+        "download_cover": False,
+        "download_sample_images": False,
+        "filename_format": "[{num}] {title}",
+        "max_title_length": 50,
+        "max_filename_length": 60,
+        "suffix_keywords": [],
+        "create_nfo": True,
+    }
+
+
+def _find_nfo(fav_dir):
+    nfos = list(Path(fav_dir).rglob("*.nfo"))
+    assert len(nfos) == 1, f"expected one nfo, got {nfos}"
+    return nfos[0]
+
+
+def _run_with_plot_translation_mock(
+    fav_dir, config, mocker, filename, summary, title="Some Title",
+    plot_return=_ZH_PLOT, plot_side_effect=None, real_organize=True,
+):
+    """自設 AsyncMock 掛在 translate_plot_or_raise（不沿用 _run_with_translation_mock）。"""
+    write_video(fav_dir, filename)
+    number = filename.rsplit(".", 1)[0].split(" ")[0]
+    meta = {
+        "number": number,
+        "title": title,
+        "actors": [],
+        "tags": [],
+        "maker": "S1",
+        "date": "2024-01-15",
+        "cover": "",
+        "url": "",
+    }
+    if summary is not None:
+        meta["_summary"] = summary
+
+    mocker.patch("core.auto_organize.smart_search", return_value=[meta])
+    mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
+    if real_organize:
+        config = {**config, "scraper": {**config.get("scraper", {}), **_scraper_for_real_organize()}}
+    else:
+        mocker.patch(
+            "core.auto_organize.organize_file",
+            return_value=default_organize_success(),
+        )
+
+    fake_service = mocker.MagicMock()
+    fake_service.translate_single = AsyncMock(return_value="")
+    if plot_side_effect is not None:
+        fake_service.translate_plot_or_raise = AsyncMock(side_effect=plot_side_effect)
+    else:
+        fake_service.translate_plot_or_raise = AsyncMock(return_value=plot_return)
+    mocker.patch(
+        "core.auto_organize.create_translate_service",
+        return_value=fake_service,
+    )
+
+    result = run_one_round(config)
+    return result, fake_service, number
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +169,7 @@ class TestFourFileRoundStatistics:
 
         dup_file = write_video(fav_dir, "DUP-001.mp4")
         dup4k_file = write_video(fav_dir, "DUP-001-4K.mp4")
-        nfo_file = write_video(fav_dir, "NFO-001.mp4")
+        write_video(fav_dir, "NFO-001.mp4")
         write_video(fav_dir, "NFO-001.nfo", size=10)
         normal_file = write_video(fav_dir, "NORMAL-001.mp4")
 
@@ -641,3 +723,199 @@ class TestClearOnSuccessBestEffort:
             "clear_on_success 拋例外不該讓已經整理好的片漏掉 added 統計"
         )
         stub_inflow.assert_called_once()
+
+
+# ===========================================================================
+# TASK-218-T5：定時整理——整理前翻簡介
+# ===========================================================================
+
+
+class TestPlotTranslationInAutoOrganize:
+    """簡介翻譯進 NFO／失敗不擋／資格不符不呼叫（CD-218-4／7）。"""
+
+    def test_plot_translation_written_to_nfo(self, tmp_path, isolated_db, mocker):
+        fav_dir = tmp_path / "fav"
+        fav_dir.mkdir()
+        config = make_config(fav_dir, translate_enabled=True)
+
+        result, fake_service, number = _run_with_plot_translation_mock(
+            fav_dir, config, mocker, "PLT-001.mp4", _JP_PLOT,
+            plot_return=_ZH_PLOT, real_organize=True,
+        )
+
+        assert fake_service.translate_plot_or_raise.await_count == 1
+        assert fake_service.translate_plot_or_raise.await_args.args[0] == _JP_PLOT
+        assert number not in result["failed"]
+        plot, original = read_nfo_plots(_find_nfo(fav_dir))
+        assert plot == _ZH_PLOT
+        assert original == _JP_PLOT
+
+    @pytest.mark.parametrize(
+        ("case", "plot_return", "plot_side_effect", "expect_warning"),
+        [
+            ("exception", None, RuntimeError("translation service down"), True),
+            (
+                "refusal_bad",
+                "I’m unable to translate this content.",
+                None,
+                True,
+            ),
+            ("compressed_bad", "短摘要", None, True),
+            ("unchanged", _JP_PLOT, None, False),
+        ],
+        ids=["exception", "refusal_bad", "compressed_bad", "unchanged"],
+    )
+    def test_plot_translation_failure_never_blocks_organize(
+        self, tmp_path, isolated_db, mocker, caplog,
+        case, plot_return, plot_side_effect, expect_warning,
+    ):
+        fav_dir = tmp_path / "fav"
+        fav_dir.mkdir()
+        config = make_config(fav_dir, translate_enabled=True)
+
+        case_num = {
+            "exception": "PLT-201",
+            "refusal_bad": "PLT-202",
+            "compressed_bad": "PLT-203",
+            "unchanged": "PLT-204",
+        }[case]
+        with caplog.at_level(logging.WARNING, logger="OpenAver.core.auto_organize"):
+            result, fake_service, number = _run_with_plot_translation_mock(
+                fav_dir, config, mocker, f"{case_num}.mp4", _JP_PLOT,
+                plot_return=plot_return, plot_side_effect=plot_side_effect,
+                real_organize=True,
+            )
+
+        assert fake_service.translate_plot_or_raise.await_count == 1, (
+            "假綠陷阱：helper 沒被呼叫時整理也會成功"
+        )
+        assert fake_service.translate_plot_or_raise.await_args.args[0] == _JP_PLOT
+        assert number not in result["failed"]
+        assert set(result.keys()) == _ROUND_KEYS
+        plot, original = read_nfo_plots(_find_nfo(fav_dir))
+        assert plot == _JP_PLOT
+        assert original == ""
+        warn_msgs = [
+            r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING
+        ]
+        if expect_warning:
+            assert any(number in m for m in warn_msgs), warn_msgs
+        else:
+            assert not any(number in m and "簡介" in m for m in warn_msgs), warn_msgs
+
+    @pytest.mark.parametrize(
+        ("case", "summary", "translate_enabled", "locale", "filename", "title", "expect_call"),
+        [
+            ("no_summary", None, True, None, "PLT-301.mp4", "Some Title", False),
+            (
+                "chinese_summary",
+                "這是已經是中文的簡介內容，不需要再翻譯。",
+                True, None, "PLT-302.mp4", "Some Title", False,
+            ),
+            ("translate_off", _JP_PLOT, False, None, "PLT-303.mp4", "Some Title", False),
+            ("locale_ja", _JP_PLOT, True, "ja", "PLT-304.mp4", "Some Title", "ja_zero_http"),
+            (
+                "zh_title_still_translates",
+                _JP_PLOT, True, None,
+                "PLT-305 中文標題在檔名.mp4", "日本語タイトル", True,
+            ),
+        ],
+        ids=[
+            "no_summary", "chinese_summary", "translate_off",
+            "locale_ja", "zh_title_still_translates",
+        ],
+    )
+    def test_plot_translation_skipped_when_ineligible(
+        self, tmp_path, isolated_db, mocker,
+        case, summary, translate_enabled, locale, filename, title, expect_call,
+    ):
+        fav_dir = tmp_path / "fav"
+        fav_dir.mkdir()
+        config = make_config(
+            fav_dir, translate_enabled=translate_enabled, locale=locale,
+        )
+
+        if expect_call == "ja_zero_http":
+            # 真 create_translate_service(ja)＋mock httpx：provider 零請求（主 session 裁決）
+            write_video(fav_dir, filename)
+            number = filename.rsplit(".", 1)[0].split(" ")[0]
+            meta = {
+                "number": number, "title": title, "actors": [], "tags": [],
+                "maker": "S1", "date": "2024-01-15", "cover": "", "url": "",
+                "_summary": summary,
+            }
+            mocker.patch("core.auto_organize.smart_search", return_value=[meta])
+            mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
+            organize_mock = mocker.patch(
+                "core.auto_organize.organize_file",
+                return_value=default_organize_success(),
+            )
+            http_client = mocker.patch("core.translate_service.httpx.AsyncClient")
+            config["translate"] = {
+                "enabled": True,
+                "provider": "ollama",
+                "ollama": {"url": "http://127.0.0.1:9", "model": "dummy"},
+            }
+            result = run_one_round(config)
+            http_client.assert_not_called()
+            assert number not in result["failed"]
+            # ja 短路回原文 → 等同「沒變」，不寫 translated_summary
+            organized_meta = organize_mock.call_args[0][1]
+            assert "translated_summary" not in organized_meta
+            return
+
+        result, fake_service, number = _run_with_plot_translation_mock(
+            fav_dir, config, mocker, filename, summary, title=title,
+            plot_return=_ZH_PLOT, real_organize=False,
+        )
+        if expect_call:
+            assert fake_service.translate_plot_or_raise.await_count == 1
+            assert fake_service.translate_plot_or_raise.await_args.args[0] == summary
+        else:
+            fake_service.translate_plot_or_raise.assert_not_awaited()
+        assert number not in result["failed"]
+
+    def test_abort_before_plot_translation_skips_file(
+        self, tmp_path, isolated_db, mocker,
+    ):
+        """叫停發生在標題翻完、簡介翻之前 → 這部片不做、直接收（aborted_after=completed）。"""
+        fav_dir = tmp_path / "fav"
+        fav_dir.mkdir()
+        config = make_config(fav_dir, translate_enabled=True)
+        write_video(fav_dir, "PLT-401.mp4")
+        meta = {
+            "number": "PLT-401",
+            "title": "Some Title",
+            "actors": [],
+            "tags": [],
+            "maker": "S1",
+            "date": "2024-01-15",
+            "cover": "",
+            "url": "",
+            "_summary": _JP_PLOT,
+        }
+        mocker.patch("core.auto_organize.smart_search", return_value=[meta])
+        mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
+        organize_mock = mocker.patch(
+            "core.auto_organize.organize_file",
+            return_value=default_organize_success(),
+        )
+        fake_service = mocker.MagicMock()
+        fake_service.translate_single = AsyncMock(return_value="")
+        fake_service.translate_plot_or_raise = AsyncMock(return_value=_ZH_PLOT)
+        mocker.patch(
+            "core.auto_organize.create_translate_service",
+            return_value=fake_service,
+        )
+
+        call_count = {"n": 0}
+
+        def should_abort():
+            call_count["n"] += 1
+            return call_count["n"] >= 2  # 第 1 次（迴圈頂）False；第 2 次起 True
+
+        result = run_one_round(config, should_abort=should_abort)
+
+        fake_service.translate_plot_or_raise.assert_not_awaited()
+        organize_mock.assert_not_called()
+        assert result["aborted_after"] == 0

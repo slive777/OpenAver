@@ -1,4 +1,4 @@
-# Changelog Archive (v0.1.0 ~ v0.19.9)
+# Changelog Archive (v0.1.0 ~ v0.19.10)
 
 All notable changes to this project will be documented in this file.
 
@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 0.19.x
 
+- [0.19.10] 2026-12-03 — AVSOX、HEYZO 重新查得到、gfriends 照片改走更穩線路、JavLibrary 評分不再超過 10 分、javdb 可在設定頁登入
 - [0.19.9] 2026-12-01 — 女優精選（金銀銅）與篩選、隨機排序、展開資訊、女優牆分頁、可抓取女優頭像
 - [0.19.8] 2026-11-29 — 開關燈箱、換片、翻頁、切換檢視與搜尋時不再先閃一下，背景一起淡出
 - [0.19.7] 2026-11-27 — 收藏女優頭像改臉部特寫、搜尋頁燈箱換成片庫牆版面、搜尋結果顯示簡介、升級後自動補算
@@ -276,6 +277,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [0.1.3] 2026-01-17 — path_utils 集中化路徑處理，NFO updater / image proxy 全部改用
 - [0.1.1] 2026-01-17 — 圖片 proxy Windows 路徑修正 + Settings 手動更新檢查按鈕
 - [0.1.0] 2026-01-15 — 初始版本（Spotlight Search + Gallery Generator + Ollama 翻譯 + PyWebView）
+
+## [0.19.10] - 2026-12-03
+
+> 修好兩個因站方改版而查不到資料的來源（AVSOX、HEYZO），收藏女優時的 gfriends 照片改走更穩的線路，也修正 Windows 版用 JavLibrary 整理的片，NFO（記著片名、女優、評分的資料檔）評分會超過 10 分的問題；javdb 也可以在設定頁登入，你親手對一部片操作時封面無浮水印、FC2 片也查得到。
+
+### Added
+
+- **javdb 可以登入了**：在設定頁的 javdb 來源登入你的 javdb 帳號後，你在畫面上對一部片操作（搜尋一個番號、燈箱補完／進階重刮／補劇照）時，javdb 會走官方 App 的資料通道：封面通常沒有浮水印、是完整的全框，FC2 片也查得到。批次搜尋、一鍵補完、定時整理與 AI 助理不使用登入。**建議用另外註冊的帳號**，不要用主帳號——javdb 公告自動化高頻擷取會永久封號，OpenAver 已限制查詢速度，但無法保證站方規則。密碼不保存，只保存登入後的憑證，並加密存放。
+
+### Changed
+
+- **AI 助理查片說明**：連線說明現在寫明所有來源的評分一律是 0–5 分，AI 不必再依來源猜滿分。
+- **javdb 查詢統一限速**：官方 App 的資料通道與網頁備援共用同一個查詢速度上限，一次批次查大量 javdb 的片會變慢，但能降低 javdb 帳號被站方封鎖的風險。
+
+### Fixed
+
+- **AVSOX 重新可用**：站方換了網域，之前查不到資料；現在無碼片、FC2 等 AVSOX 擅長的番號又能查到。
+- **HEYZO 重新查得到官方資料**：站方改版後 HEYZO 番號一直查不到；現在又能拿到標題、簡介、女優、劇照。標題與女優名改為日文（官方日文頁的寫法）；HEYZO 官網不再提供片長，影片實際的片長照樣讀得到。
+- **收藏女優時 gfriends 照片更穩定**：改走更穩的線路，gfriends 的照片比較不會偶爾抓不到。
+- **JavLibrary 評分不再超過 10 分**：Windows 版用 JavLibrary 整理的片，NFO 評分以前會多乘一次（站上 7.9 分的片，Jellyfin／Emby／Kodi 會顯示 15.8，依評分排序時全擠到最前面）；現在寫出的是 7.9。
+
+### 已知限制
+
+- 升級前用 JavLibrary 整理過的片，NFO 裡的舊分數（例如 15.8）不會自動修正。要修的話，在該片的燈箱按 ⚙ 進階重刮，並選 JavLibrary 來源。
+- 網路連不上 GitHub 時，收藏女優會抓不到 gfriends 的照片，只能靠其他來源；Proxy 的代理範圍選「所有來源」時，會經由 Proxy 連線。
+- javdb 拒絕這個登入（被登出或帳號被停用）時，OpenAver 會停止使用這個登入，設定頁 javdb 旁的點會變紅；要到設定頁重新登入才會恢復（帳號被暫停時重新登入會失敗，請隔天再試）。停用期間番號查詢走網頁版：封面會帶浮水印，javdb 網頁版要求登入時也可能查不到。
 
 ## [0.19.9] - 2026-12-01
 

@@ -12,6 +12,7 @@ from typing import Optional, Tuple, Union
 
 from core.nfo_read import nfo_text
 from core.nfo_utils import sanitize_nfo_bytes, strip_illegal_xml_chars
+from core.scrapers.utils import has_japanese
 
 
 def plot_present(text: Optional[str]) -> bool:
@@ -54,3 +55,8 @@ def resolve_plot_pair(source_summary, translated_summary) -> Tuple[str, str]:
     if plot_norm(translated) == plot_norm(source):
         return source, ""
     return translated, (source if plot_norm(source) else "")
+
+
+def plot_needs_translation(plot, original) -> bool:
+    """True iff <plot> 含假名且 original 為空（全系統唯一簡介待翻判準）。"""
+    return has_japanese(plot) and not (original or "").strip()

@@ -17,15 +17,56 @@ from core.logger import get_logger
 from core.media_probe_trigger import maybe_submit_media_probe
 from core.organizer import organize_file, pick_filename_title
 from core.path_utils import coerce_to_file_uri, to_file_uri
+from core.plot_nfo import plot_norm
 from core.readonly_source import is_path_readonly, readonly_source_prefixes, writable_source_prefixes
 from core.scraper import smart_search, search_jav, is_number_format
 from core.scrapers.utils import extract_number, has_japanese
 from core.source_settings import is_uncensored_mode_effective
 from core.translate_service import create_translate_service
-from core.translation_judge import is_bad_translation
+from core.translation_judge import is_bad_plot_translation, is_bad_translation
 from core.wishlist_reconcile import reconcile_wishlist
 
 logger = get_logger(__name__)
+
+
+def _maybe_translate_title(metadata: dict, number: str, chinese_title, translate_service) -> None:
+    """標題翻譯區塊（從 run_one_round 原樣抽出；行為不變）。"""
+    if not chinese_title and translate_service is not None and has_japanese(metadata.get('title', '')):
+        try:
+            translated = asyncio.run(translate_service.translate_single(metadata['title']))
+        except Exception:
+            # 不擋、不計 failed（DoD-8），但要留痕（Codex PR #181 二審 P3）：
+            # 無人值守跑完只會回報「成功」，沒有這一行就查不出為什麼標題沒翻。
+            logger.warning(
+                "[auto_organize] 翻譯失敗，%s 沿用原標題", number, exc_info=True,
+            )
+            translated = ""
+        if translated and not is_bad_translation(metadata['title'], translated):
+            metadata['translated_title'] = translated
+
+
+def _maybe_translate_plot(metadata: dict, number: str, translate_service) -> None:
+    """簡介翻譯（CD-218-4／7）：條件不看 chinese_title；失敗／壞譯／沒變都不擋整理。"""
+    if translate_service is None:
+        return
+    summary = metadata.get('_summary') or ''
+    if not has_japanese(summary):
+        return
+    try:
+        translated = asyncio.run(translate_service.translate_plot_or_raise(summary))
+    except Exception:
+        logger.warning(
+            "[auto_organize] 簡介翻譯失敗，%s 沿用原文", number, exc_info=True,
+        )
+        return
+    if is_bad_plot_translation(summary, translated):
+        logger.warning(
+            "[auto_organize] 簡介翻譯品質不佳，%s 沿用原文", number,
+        )
+        return
+    if plot_norm(translated) == plot_norm(summary):
+        return
+    metadata['translated_summary'] = translated
 
 
 # ---------------------------------------------------------------------------
@@ -220,18 +261,13 @@ def run_one_round(
         metadata = dict(results[0])  # CD-144-5：原樣，不加不減（不覆蓋 number）
 
         chinese_title = pick_filename_title(filename, number, metadata.get('actors'), metadata, scraper_config)
-        if not chinese_title and translate_service is not None and has_japanese(metadata.get('title', '')):
-            try:
-                translated = asyncio.run(translate_service.translate_single(metadata['title']))
-            except Exception:
-                # 不擋、不計 failed（DoD-8），但要留痕（Codex PR #181 二審 P3）：
-                # 無人值守跑完只會回報「成功」，沒有這一行就查不出為什麼標題沒翻。
-                logger.warning(
-                    "[auto_organize] 翻譯失敗，%s 沿用原標題", number, exc_info=True,
-                )
-                translated = ""
-            if translated and not is_bad_translation(metadata['title'], translated):
-                metadata['translated_title'] = translated
+        _maybe_translate_title(metadata, number, chinese_title, translate_service)
+        # 簡介翻譯前再查一次停止：避免叫停後還等 LLM（最壞約 150 秒）才收；
+        # 僅在翻譯開時多查（translate_service is not None），免動既有 abort 計數。
+        if translate_service is not None and should_abort is not None and should_abort():
+            aborted_after = completed
+            break
+        _maybe_translate_plot(metadata, number, translate_service)
 
         organize_result = organize_file(path, metadata, scraper_config)
 

@@ -36,9 +36,12 @@ from core.focal import requires_face_detection
 from core.focal_trigger import maybe_submit_video_focal
 from core.logger import get_logger
 from core.path_utils import uri_to_local_fs_path
+from core.plot_nfo import plot_needs_translation
+from core.plot_writeback import apply_plot_translation_writeback, read_nfo_plots
+from core.video_nfo_locate import locate_video_nfo
 from core.title_writeback import apply_title_writeback, needs_translate
 from core.translate_service import create_translate_service
-from core.translation_judge import is_bad_translation
+from core.translation_judge import is_bad_plot_translation, is_bad_translation
 from core.user_tags_write import hold_nfo_write
 
 logger = get_logger(__name__)
@@ -73,11 +76,20 @@ class IngestContext:
     notify: bool
     cfg: dict
     row: object
+    skip_title: bool = False
 
 
 def title_needs_translation(row, *, fresh_site_title: bool = False) -> bool:
     original = "" if fresh_site_title else row.original_title
     return needs_translate(row.title, original, row.nfo_mtime, row.number or "")
+
+
+def _title_due(row, *, skip_title, fresh_site_title):
+    return (not skip_title) and title_needs_translation(row, fresh_site_title=fresh_site_title)
+
+
+def _fresh_site_title(route):
+    return route in _RESCRAPE_ROUTES
 
 
 def video_label(row) -> str:
@@ -116,9 +128,11 @@ def _locale_is_source_language(locale: str) -> bool:
 def _decide_translate(cfg: dict, row, skip_translate: bool = False, *, fresh_site_title: bool = False) -> Verdict:
     if not _flag_on(cfg, "translate", "enabled"):
         return Verdict(False, "off")
+    locale = (cfg.get("general") or {}).get("locale") or "zh-TW"
+    if row.has_plot is True and not _locale_is_source_language(locale):
+        return Verdict(True)
     if skip_translate:
         return Verdict(False, "preserve_title")
-    locale = (cfg.get("general") or {}).get("locale") or "zh-TW"
     if _locale_is_source_language(locale) or not title_needs_translation(row, fresh_site_title=fresh_site_title):
         return Verdict(False, "title_in_target_language")
     return Verdict(True)
@@ -241,6 +255,67 @@ def _row_stale(fresh, row) -> bool:
     )
 
 
+def _translate_title(ctx, service):
+    try:
+        translated = asyncio.run(service.translate_or_raise(
+            ctx.row.title, {"actors": ctx.row.actresses or [], "number": ctx.row.number or ""},
+        ))
+        if is_bad_translation(ctx.row.title, translated):
+            return None, "bad_translation"
+        return translated, None
+    except Exception as exc:
+        return None, type(exc).__name__
+
+
+def _translate_plot(ctx, service, nfo_path, snap_plot):
+    try:
+        translated_plot = asyncio.run(service.translate_plot_or_raise(
+            snap_plot, {"actors": ctx.row.actresses or [], "number": ctx.row.number or ""},
+        ))
+        if is_bad_plot_translation(snap_plot, translated_plot):
+            return None, "bad_plot_translation"
+        return translated_plot, None
+    except Exception as exc:
+        return None, type(exc).__name__
+
+
+def _plot_snapshot(ctx, mappings):
+    if ctx.row.has_plot is not True:
+        return None, "", ""
+    try:
+        nfo_path, error = locate_video_nfo(ctx.row, ctx.cfg, mappings)
+        if error or not nfo_path:
+            return None, "", ""
+        snap_plot, snap_original = read_nfo_plots(nfo_path)
+        return nfo_path, snap_plot, snap_original
+    except Exception:
+        logger.debug("[post_ingest] plot snapshot unavailable", exc_info=True)
+        return None, "", ""
+
+
+def _write_translations(ctx, mappings, title, plot, nfo_path, snap_plot):
+    with hold_nfo_write():
+        repo = VideoRepository()
+        fresh = repo.get_by_path(ctx.video_uri)
+        if _row_stale(fresh, ctx.row):
+            return "stale_row", "stale_row"
+        title_error = plot_error = None
+        if title is not None:
+            result = apply_title_writeback(repo, fresh, title, None, ctx.cfg, mappings)
+            if not result.get("success"):
+                title_error = result.get("error") or "write_failed"
+            fresh = repo.get_by_path(ctx.video_uri)
+        if plot is not None:
+            result = apply_plot_translation_writeback(
+                repo, fresh, nfo_path,
+            expect_plot=snap_plot,
+                translated=plot,
+            )
+            if not result.get("success") and result.get("error") != "stale_plot":
+                plot_error = result.get("error") or "write_failed"
+        return title_error, plot_error
+
+
 def _job_translate(ctx: IngestContext) -> Optional[str]:
     fresh_cfg = load_config()
     if not _flag_on(fresh_cfg, "translate", "enabled"):
@@ -248,25 +323,22 @@ def _job_translate(ctx: IngestContext) -> Optional[str]:
     locale = (fresh_cfg.get("general") or {}).get("locale") or "zh-TW"
     if _locale_is_source_language(locale):
         return "title_in_target_language"
-    service = create_translate_service(ctx.cfg.get("translate") or {}, locale)
-    translated = asyncio.run(service.translate_or_raise(
-        ctx.row.title,
-        {"actors": ctx.row.actresses or [], "number": ctx.row.number or ""},
-    ))
-    if is_bad_translation(ctx.row.title, translated):
-        return "bad_translation"
     mappings = _path_mappings(ctx)
-    with hold_nfo_write():
-        repo = VideoRepository()
-        fresh = repo.get_by_path(ctx.video_uri)
-        if _row_stale(fresh, ctx.row):
-            return "stale_row"
-        result = apply_title_writeback(
-            repo, fresh, translated, None, ctx.cfg, mappings,
-        )
-    if not result.get("success"):
-        return result.get("error") or "write_failed"
-    return None
+    nfo_path, snap_plot, snap_original = _plot_snapshot(ctx, mappings)
+    title_due = _title_due(ctx.row, skip_title=ctx.skip_title, fresh_site_title=_fresh_site_title(ctx.route))
+    plot_due = plot_needs_translation(snap_plot, snap_original)
+    logger.info("[post_ingest] translate parts title=%s plot=%s video=%s",
+                "run" if title_due else "skip", "run" if plot_due else "skip", video_label(ctx.row))
+    if not (title_due or plot_due):
+        return None
+    service = create_translate_service(ctx.cfg.get("translate") or {}, locale)
+    title, title_error = _translate_title(ctx, service) if title_due else (None, None)
+    plot, plot_error = _translate_plot(ctx, service, nfo_path, snap_plot) if plot_due else (None, None)
+    if title is not None or plot is not None:
+        title_write_error, plot_write_error = _write_translations(ctx, mappings, title, plot, nfo_path, snap_plot)
+        title_error = title_error or title_write_error
+        plot_error = plot_error or plot_write_error
+    return title_error or plot_error
 
 
 def _job_similar(ctx: IngestContext) -> Optional[str]:
@@ -388,11 +460,11 @@ def _run_after_ingest(
         index_ready=index_ready,
         cover_exists=cover_exists,
         skip_translate=skip_translate,
-        fresh_site_title=route in _RESCRAPE_ROUTES,
+        fresh_site_title=_fresh_site_title(route),
     )
     logger.info("%s", format_log(route, row, plan))
     ctx = IngestContext(
-        video_uri=video_uri, route=route, notify=notify, cfg=cfg, row=row,
+        video_uri=video_uri, route=route, notify=notify, cfg=cfg, row=row, skip_title=skip_translate,
     )
     for name, verdict in plan.items():
         if not verdict.run:
@@ -427,7 +499,7 @@ def _run_translate_after_first_ingest(video_uri: str, *, route: str) -> None:
             os.path.basename(video_uri),
         )
         return
-    verdict = _decide_translate(cfg, row)
+    verdict = _decide_translate(cfg, row, fresh_site_title=_fresh_site_title(route))
     outcome = "run" if verdict.run else f"skip({verdict.reason})"
     logger.info("[post_ingest] route=%s video=%s translate=%s", route, video_label(row), outcome)
     if verdict.run:

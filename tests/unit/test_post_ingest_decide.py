@@ -47,6 +47,14 @@ def _row(**kw):
 
 
 _CASES = [
+    ("tr_plot", _cfg(), _row(has_plot=True),
+     False, True, True, "translate", "run"),
+    ("tr_preserve", _cfg(), _row(has_plot=True),
+     False, True, True, "translate", "run"),
+    ("tr_plot_none", _cfg(), _row(has_plot=None),
+     False, True, True, "translate", "title_in_target_language"),
+    ("tr_plot_false", _cfg(), _row(has_plot=False),
+     False, True, True, "translate", "title_in_target_language"),
     ("tr_off", _cfg(translate_enabled=False),
      _row(title="これはテスト", original_title="orig"),
      False, True, True, "translate", "off"),

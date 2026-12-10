@@ -1682,6 +1682,10 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
         ):
             result['nfo_path'] = nfo_path
+            if original_plot:
+                logger.info(
+                    "[organize] 簡介已寫入譯文 number=%s nfo=%s", number, nfo_path,
+                )
             from core.actor_avatars import on_nfo_written
             on_nfo_written(nfo_path, config)
 

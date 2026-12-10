@@ -8,7 +8,7 @@ import pytest
 from core.scrapers.dmm import DMMScraper, ListResult
 from core.scrapers.models import Video
 from core.search_providers.dmm import DMMProvider
-from core.search_providers.types import Kind, Window
+from core.search_providers.types import EntityRef, Kind, Window, WorkItem
 
 # 175c-T8：DMM 列表多一次 fetch_facts（官方番號）；這些案只 patch list_contents，facts 換成 {}＝推導番號退路＝今天的斷言值
 pytestmark = pytest.mark.usefixtures("no_dmm_facts")
@@ -110,5 +110,54 @@ def test_dmm_detail_failure_falls_back_to_shallow_card(failure):
     assert out[0] == {**_shallow("sone00001").to_legacy_dict(), "_source": "dmm"}
     assert out[1]["title"] == "full"
     assert seen == [-1, 0, 1]
+
+
+def _enrich_item(cid, shallow):
+    """直接 enrich 用的 WorkItem；ref＝(cid, shallow, facts, actress_ids, maker_id)。"""
+    return WorkItem(
+        shallow.number, shallow.title, shallow.cover_url, shallow.date,
+        None, "dmm", ref=(cid, shallow, None, frozenset(), None),
+    )
+
+
+def test_dmm_enrich_detail_card_carries_summary_and_rating():
+    """詳情卡有簡介與評分 → 兩鍵都在；maker 空字串不被番號前綴補成片商。"""
+    cid = "sone00001"
+    shallow = _shallow(cid)
+    # maker="" 且番號 SONE-001 對得到已知片商 S1——若誤走 build_card，maker 會變 S1
+    detail = _video("SONE-001", title="full", maker="", summary="詳細簡介", rating=4.2)
+    item = _enrich_item(cid, shallow)
+    entity = EntityRef(Kind.ACTOR, "actress-1", "女優A")
+
+    with patch.object(DMMScraper, "_fetch_by_id", return_value=detail):
+        card_keyword = DMMProvider(DMMScraper()).enrich(item, None).card
+        card_entity = DMMProvider(DMMScraper()).enrich(item, entity).card
+
+    for card in (card_keyword, card_entity):
+        assert card["_summary"] == "詳細簡介"
+        assert card["_rating"] == 4.2
+        assert card["maker"] == ""
+
+
+@pytest.mark.parametrize("case", ["rating_none", "shallow_none"])
+def test_dmm_enrich_absent_fields_stay_absent(case):
+    """來源沒給的欄位維持缺鍵（評分未知／淺卡），不得補空值。"""
+    cid = "sone00001"
+    shallow = _shallow(cid)
+    item = _enrich_item(cid, shallow)
+    entity = EntityRef(Kind.ACTOR, "actress-1", "女優A")
+
+    if case == "rating_none":
+        detail = _video("SONE-001", title="full", maker="", summary="有簡介無評分", rating=None)
+        with patch.object(DMMScraper, "_fetch_by_id", return_value=detail):
+            card = DMMProvider(DMMScraper()).enrich(item, entity).card
+        assert card["_summary"] == "有簡介無評分"
+        assert "_rating" not in card
+    else:
+        with patch.object(DMMScraper, "_fetch_by_id", return_value=None):
+            card = DMMProvider(DMMScraper()).enrich(item, entity).card
+        assert card == {**_shallow(cid).to_legacy_dict(), "_source": "dmm"}
+        assert "_summary" not in card
+        assert "_rating" not in card
 
 

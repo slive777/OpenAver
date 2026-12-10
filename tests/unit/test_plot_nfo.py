@@ -1,6 +1,6 @@
 import pytest
 
-from core.plot_nfo import resolve_plot_pair
+from core.plot_nfo import plot_needs_translation, resolve_plot_pair
 
 
 @pytest.mark.parametrize("source,translated,expected", [
@@ -18,3 +18,29 @@ from core.plot_nfo import resolve_plot_pair
 ])
 def test_resolve_plot_pair_truth_table(source, translated, expected):
     assert resolve_plot_pair(source, translated) == expected
+
+
+@pytest.mark.parametrize(
+    "plot,original,expect",
+    [
+        ("これはテストの劇情です", "", True),
+        ("這是已經翻好的中文簡介", "", False),
+        ("これはテスト", "これはテスト", False),
+        ("", "", False),
+        (None, "", False),
+        ("  ", None, False),
+        # 既有譯文保留假名人名；有原文欄 → 不再翻（mutation 1 拔掉 original 條件必紅）
+        ("ミサキ與朋友的故事", "ミサキと友達の物語", False),
+    ],
+    ids=[
+        "jp_no_original",
+        "already_zh",
+        "has_original",
+        "empty_plot",
+        "none_plot",
+        "blank_plot",
+        "misaki_with_original",
+    ],
+)
+def test_plot_needs_translation_truth_table(plot, original, expect):
+    assert plot_needs_translation(plot, original) is expect

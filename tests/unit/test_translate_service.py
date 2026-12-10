@@ -196,3 +196,306 @@ class TestProperNounRule:
 
     def test_zh_tw_ollama_system_keep_proper_nouns(self):
         self._check_ollama("zh-TW", "繁體中文")
+
+
+# ============ 218-T1 freeze: Gemini／OpenAI 標題 prompt + 錯誤分類 ============
+
+_FROZEN_TITLE = '新人女優デビュー'
+
+_FROZEN_GEMINI_TITLE = {'en': {'args': ('fake-gemini-key',
+                 'gemini-flash-lite-latest',
+                 '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，Translate the following title to English。\n'
+                 '\n'
+                 '原文：\n'
+                 '新人女優デビュー\n'
+                 '\n'
+                 '翻譯要求：\n'
+                 '1. This is a database translation task, do not generate new content\n'
+                 '2. Use natural English\n'
+                 '3. Keep it concise, under 80 characters\n'
+                 '4. Output only the translation, no explanations\n'),
+        'kwargs': {'timeout': 60}},
+ 'ko': {'args': ('fake-gemini-key',
+                 'gemini-flash-lite-latest',
+                 '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，다음 제목을 한국어로 번역하세요。\n'
+                 '\n'
+                 '原文：\n'
+                 '新人女優デビュー\n'
+                 '\n'
+                 '翻譯要求：\n'
+                 '1. 기존 데이터베이스 문장의 번역이며 새로운 내용을 만들지 않습니다\n'
+                 '2. 자연스러운 한국어를 사용합니다\n'
+                 '3. 간결하게 번역하고 80자 이내로 작성합니다\n'
+                 '4. 번역 결과만 출력하고 설명은 덧붙이지 않습니다\n'
+                 '5. 인명, 브랜드명, 작품 고유명사는 원문을 유지합니다\n'),
+        'kwargs': {'timeout': 60}},
+ 'zh-CN': {'args': ('fake-gemini-key',
+                    'gemini-flash-lite-latest',
+                    '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，请将以下标题翻译为简体中文。\n'
+                    '\n'
+                    '原文：\n'
+                    '新人女優デビュー\n'
+                    '\n'
+                    '翻譯要求：\n'
+                    '1. 这是纯粹的资料库翻译任务，不生成新内容\n'
+                    '2. 使用简体中文\n'
+                    '3. 保持简洁，不超过50字\n'
+                    '4. 只输出翻译结果，不要额外说明\n'
+                    '5. 人名、品牌名保留原文\n'),
+           'kwargs': {'timeout': 60}},
+ 'zh-TW': {'args': ('fake-gemini-key',
+                    'gemini-flash-lite-latest',
+                    '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，請將以下標題翻譯為繁體中文。\n'
+                    '\n'
+                    '原文：\n'
+                    '新人女優デビュー\n'
+                    '\n'
+                    '翻譯要求：\n'
+                    '1. 這是純粹的資料庫翻譯任務，不生成新內容\n'
+                    '2. 使用繁體中文\n'
+                    '3. 保持簡潔，不超過50字\n'
+                    '4. 只輸出翻譯結果，不要額外說明\n'
+                    '5. 人名、品牌名保留原文\n'),
+           'kwargs': {'timeout': 60}}}
+
+_FROZEN_OPENAI_TITLE = {'en': {'args': ('http://localhost/v1',
+                 'fake-openai-key',
+                 'gpt-4o-mini',
+                 '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，Translate the following title to English。\n'
+                 '\n'
+                 '原文：\n'
+                 '新人女優デビュー\n'
+                 '\n'
+                 '翻譯要求：\n'
+                 '1. This is a database translation task, do not generate new content\n'
+                 '2. Use natural English\n'
+                 '3. Keep it concise, under 80 characters\n'
+                 '4. Output only the translation, no explanations\n'),
+        'kwargs': {'timeout': 60}},
+ 'ko': {'args': ('http://localhost/v1',
+                 'fake-openai-key',
+                 'gpt-4o-mini',
+                 '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，다음 제목을 한국어로 번역하세요。\n'
+                 '\n'
+                 '原文：\n'
+                 '新人女優デビュー\n'
+                 '\n'
+                 '翻譯要求：\n'
+                 '1. 기존 데이터베이스 문장의 번역이며 새로운 내용을 만들지 않습니다\n'
+                 '2. 자연스러운 한국어를 사용합니다\n'
+                 '3. 간결하게 번역하고 80자 이내로 작성합니다\n'
+                 '4. 번역 결과만 출력하고 설명은 덧붙이지 않습니다\n'
+                 '5. 인명, 브랜드명, 작품 고유명사는 원문을 유지합니다\n'),
+        'kwargs': {'timeout': 60}},
+ 'zh-CN': {'args': ('http://localhost/v1',
+                    'fake-openai-key',
+                    'gpt-4o-mini',
+                    '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，请将以下标题翻译为简体中文。\n'
+                    '\n'
+                    '原文：\n'
+                    '新人女優デビュー\n'
+                    '\n'
+                    '翻譯要求：\n'
+                    '1. 这是纯粹的资料库翻译任务，不生成新内容\n'
+                    '2. 使用简体中文\n'
+                    '3. 保持简洁，不超过50字\n'
+                    '4. 只输出翻译结果，不要额外说明\n'
+                    '5. 人名、品牌名保留原文\n'),
+           'kwargs': {'timeout': 60}},
+ 'zh-TW': {'args': ('http://localhost/v1',
+                    'fake-openai-key',
+                    'gpt-4o-mini',
+                    '你是專業的影視資料庫管理員與翻譯引擎。這是既有日文文字的逐字翻譯任務，請將以下標題翻譯為繁體中文。\n'
+                    '\n'
+                    '原文：\n'
+                    '新人女優デビュー\n'
+                    '\n'
+                    '翻譯要求：\n'
+                    '1. 這是純粹的資料庫翻譯任務，不生成新內容\n'
+                    '2. 使用繁體中文\n'
+                    '3. 保持簡潔，不超過50字\n'
+                    '4. 只輸出翻譯結果，不要額外說明\n'
+                    '5. 人名、品牌名保留原文\n'),
+           'kwargs': {'timeout': 60}}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lang", ["zh-TW", "zh-CN", "en", "ko"])
+async def test_gemini_title_request_frozen(lang):
+    expected = _FROZEN_GEMINI_TITLE[lang]
+    captured = {}
+
+    async def fake(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return "譯文"
+
+    svc = GeminiTranslateService(
+        {"api_key": "fake-gemini-key", "model": "gemini-flash-lite-latest"}, lang
+    )
+    with patch("core.translate_service.gemini_client.request_translation", side_effect=fake):
+        await svc.translate_or_raise(_FROZEN_TITLE)
+    assert captured["args"] == expected["args"]
+    assert captured["kwargs"] == expected["kwargs"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lang", ["zh-TW", "zh-CN", "en", "ko"])
+async def test_openai_title_request_frozen(lang):
+    expected = _FROZEN_OPENAI_TITLE[lang]
+    captured = {}
+
+    async def fake(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return "譯文"
+
+    svc = OpenAICompatibleTranslateService(
+        {"base_url": "http://localhost/v1", "api_key": "fake-openai-key", "model": "gpt-4o-mini"},
+        lang,
+    )
+    with patch("core.translate_service.openai_client.request_translation", side_effect=fake):
+        await svc.translate_or_raise(_FROZEN_TITLE)
+    assert captured["args"] == expected["args"]
+    assert captured["kwargs"] == expected["kwargs"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider,target,make_svc",
+    [
+        (
+            "gemini",
+            "core.translate_service.gemini_client.request_translation",
+            lambda: GeminiTranslateService({"api_key": "fake-gemini-key"}, "zh-TW"),
+        ),
+        (
+            "openai",
+            "core.translate_service.openai_client.request_translation",
+            lambda: OpenAICompatibleTranslateService(
+                {"base_url": "http://localhost/v1", "api_key": "fake-openai-key", "model": "m"},
+                "zh-TW",
+            ),
+        ),
+    ],
+    ids=["gemini", "openai"],
+)
+async def test_cloud_title_error_kinds_frozen(provider, target, make_svc):
+    from core.cloud_translate import TranslateError
+
+    te = TranslateError("auth_failed", 401, "authentication_error", "bad")
+    with patch(target, AsyncMock(side_effect=te)):
+        with pytest.raises(TranslateError) as ei:
+            await make_svc().translate_or_raise(_FROZEN_TITLE)
+    assert ei.value.kind == "auth_failed"
+
+    with patch(target, AsyncMock(side_effect=RuntimeError("boom"))):
+        with pytest.raises(TranslateError) as ei:
+            await make_svc().translate_or_raise(_FROZEN_TITLE)
+    assert ei.value.kind == "api_error"
+
+
+# ============ 218-T1：簡介 prompt 形狀＋ja 零呼叫（Gemini／OpenAI） ============
+
+_FORBIDDEN_BRIEF = (
+    "簡潔",
+    "简洁",
+    "不超過50字",
+    "不超过50字",
+    "80",
+    "concise",
+    "under 80",
+    "간결",
+    "80자",
+    "簡短",
+    "brief",
+)
+
+_PLOT_MARKERS = {
+    "zh-TW": ("繁體中文", "逐句", "換行", "人名", "品牌"),
+    "zh-CN": ("简体中文", "逐句", "换行", "人名", "品牌"),
+    "en": ("English", "sentence", "line break", "proper noun"),
+    "ko": ("한국어", "문장", "줄바꿈", "인명"),
+}
+
+_PLOT_TEXT = "第一段のあらすじです。\n第二段が続きます。"
+
+
+def _assert_no_brief(text: str):
+    lowered = text.lower()
+    for token in _FORBIDDEN_BRIEF:
+        assert token.lower() not in lowered, f"forbidden {token!r} in {text!r}"
+
+
+@pytest.mark.parametrize("lang", ["zh-TW", "zh-CN", "en", "ko"])
+def test_cloud_plot_prompt_shape(lang):
+    from core.translate_service import LANGUAGE_PROMPTS, build_cloud_plot_prompt
+
+    prompt = build_cloud_plot_prompt(_PLOT_TEXT, lang)
+    assert "你是專業的影視資料庫管理員與翻譯引擎" in prompt
+    assert "這是既有日文文字的逐字翻譯任務" in prompt
+    assert _PLOT_TEXT in prompt
+    assert "原文：" in prompt
+    assert "翻譯要求：" in prompt
+    _assert_no_brief(prompt)
+    for marker in _PLOT_MARKERS[lang]:
+        assert marker.lower() in prompt.lower(), f"missing marker {marker!r}"
+    # 六點：以編號行存在為準
+    for n in range(1, 7):
+        assert f"{n}." in prompt or f"{n}。" in prompt
+    # 新鍵存在且非空
+    data = LANGUAGE_PROMPTS[lang]
+    assert data["plot_instruction"]
+    assert data["plot_rules"]
+    assert data["ollama_plot_system"]
+    _assert_no_brief(data["plot_instruction"])
+    _assert_no_brief(data["plot_rules"])
+    _assert_no_brief(data["ollama_plot_system"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "make_svc,target",
+    [
+        (
+            lambda: GeminiTranslateService({"api_key": "fake-gemini-key"}, "ja"),
+            "core.translate_service.gemini_client.request_translation",
+        ),
+        (
+            lambda: OpenAICompatibleTranslateService(
+                {"base_url": "http://localhost/v1", "api_key": "fake-openai-key", "model": "m"},
+                "ja",
+            ),
+            "core.translate_service.openai_client.request_translation",
+        ),
+    ],
+    ids=["gemini", "openai"],
+)
+async def test_cloud_plot_ja_zero_calls(make_svc, target):
+    svc = make_svc()
+    with patch(target, AsyncMock()) as mocked:
+        result = await svc.translate_plot_or_raise(_PLOT_TEXT)
+    assert result == _PLOT_TEXT
+    mocked.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lang", ["zh-TW", "zh-CN", "en", "ko"])
+async def test_gemini_plot_sends_cloud_plot_prompt(lang):
+    from core.translate_service import build_cloud_plot_prompt
+
+    captured = {}
+
+    async def fake(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return "譯文"
+
+    svc = GeminiTranslateService(
+        {"api_key": "fake-gemini-key", "model": "gemini-flash-lite-latest"}, lang
+    )
+    with patch("core.translate_service.gemini_client.request_translation", side_effect=fake):
+        await svc.translate_plot_or_raise(_PLOT_TEXT)
+    assert captured["args"][2] == build_cloud_plot_prompt(_PLOT_TEXT, lang)
+    assert captured["kwargs"]["timeout"] == 60
+    _assert_no_brief(captured["args"][2])

@@ -52,3 +52,30 @@ test('test_translate_summary_skipped_or_same_writes_nothing', async () => {
         assert.equal(state.isTranslatingSummary, false);
     }
 });
+
+test('test_translate_summary_passes_kind_plot', async () => {
+    const candidate = { _summary: 'テスト 内容' };
+    let seenArgs = null;
+    const { state } = makeState([candidate], async function (...args) {
+        seenArgs = args;
+        return { success: true, result: '譯文' };
+    });
+    await state.translateSummary();
+    assert.ok(seenArgs, 'translateWithOllama 必須被呼叫');
+    assert.equal(seenArgs[0], 'テスト 内容');
+    assert.equal(seenArgs[1], 'translate');
+    assert.equal(seenArgs[2], candidate);
+    assert.equal(seenArgs[3], 'plot');
+});
+
+test('test_translate_summary_failure_writes_nothing', async () => {
+    const candidate = { _summary: 'テスト 内容' };
+    const { state, calls } = makeState([candidate], async () => ({
+        success: false, error: '翻譯失敗', reason: 'other',
+    }));
+    await state.translateSummary();
+    assert.equal('translated_summary' in candidate, false);
+    assert.equal(calls.saves, 0);
+    assert.equal(calls.toasts.at(-1)[1], 'error');
+    assert.equal(state.isTranslatingSummary, false);
+});
