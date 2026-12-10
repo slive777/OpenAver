@@ -131,3 +131,22 @@ class TestSAPre9DisclosureFixes:
         assert "allow_number_change" in props, "allow_number_change 必須在 properties 裡，不能只寫在描述"
         assert props["allow_number_change"]["type"] == "boolean"
         assert props["allow_number_change"]["default"] is False
+
+
+def test_capabilities_video_fields_note_reflects_dmm_carriers(client):
+    """search／batch 不再說列表結果完全沒有 _summary／_rating；enrich_single 不再點名 DMM 關鍵字搜尋。
+
+    [lint-guard: pytest-justified] 斷言的是 GET /api/capabilities 回傳的 Python dict
+    （AI-facing 揭露契約），不是 html/js/css 字串。
+    """
+    data = client.get("/api/capabilities").json()
+    search_note = _tool(data, "search")["output_schema"]["data"]
+    batch_note = _tool(data, "batch_search")["output_schema"]["results"]
+    enrich_desc = _tool(data, "enrich_single")[
+        "input_schema"]["properties"]["metadata"]["description"]
+
+    assert "完全沒有這兩個 key" not in search_note
+    assert "完全沒有這兩個 key" not in batch_note
+    assert "DMM 關鍵字搜尋" not in enrich_desc
+    assert "javlibrary" in enrich_desc
+    assert "jav321" in enrich_desc

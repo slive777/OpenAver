@@ -442,6 +442,67 @@ class TestEnrichSingleMetadataIntegration:
         mock_search.assert_not_called()
 
 
+    def test_enrich_single_missing_carriers_keep_nfo_plot_and_rating(
+        self, client, mocker, tmp_path
+    ):
+        """metadata 不含 _summary／_rating → 重刮後 NFO 的 <plot>／<rating> 沿用既有值。"""
+        from core.organizer import generate_nfo
+
+        number = "SONE-205"
+        mp4_path = tmp_path / f"{number}.mp4"
+        mp4_path.write_bytes(b"\x00" * 16)
+        nfo_path = tmp_path / f"{number}.nfo"
+
+        old_plot = "既有簡介保留"
+        # generate_nfo 吃 0–5，寫入 NFO 時 ×2 → 0–10
+        old_rating_0_5 = 3.5
+        expected_nfo_rating = "7.0"
+
+        generate_nfo(
+            number=number,
+            title="舊標題",
+            summary=old_plot,
+            rating=old_rating_0_5,
+            output_path=str(nfo_path),
+        )
+        before = ET.fromstring(nfo_path.read_text(encoding="utf-8"))
+        assert before.findtext("plot") == old_plot
+        assert before.findtext("rating") == expected_nfo_rating
+
+        mocker.patch("web.routers.scraper.resolve_owning_output_root", return_value=None)
+        mocker.patch("web.routers.scraper.VideoRepository").return_value.get_by_path.return_value = None
+        mock_search = mocker.patch("core.enricher.search_jav")
+        mock_download = mocker.patch("core.enricher.download_image", return_value=True)
+
+        mock_repo_cls = mocker.patch("core.enricher.VideoRepository")
+        mock_repo = MagicMock()
+        mock_repo_cls.return_value = mock_repo
+        mock_repo.db_path = ":memory:"
+        mock_repo.get_by_path.return_value = None
+        mock_repo.get_by_numbers.return_value = {}
+
+        response = client.post("/api/enrich-single", json={
+            "file_path": str(mp4_path),
+            "number": number,
+            "mode": "refresh_full",
+            "overwrite_existing": True,
+            "metadata": {
+                "title": "新標題",
+                "source": "javdb",
+                # 刻意不含 _summary／_rating
+            },
+        })
+
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+
+        after = ET.fromstring(nfo_path.read_text(encoding="utf-8"))
+        assert after.findtext("plot") == old_plot
+        assert after.findtext("rating") == expected_nfo_rating
+        mock_search.assert_not_called()
+        mock_download.assert_not_called()
+
+
     def test_write_cover_none_without_metadata_writes_cover(self, client, mocker):
         """DoD-3 (AC-10 / M3): 不帶 metadata、不帶 write_cover（None）→ 照舊換封面（傳給 enrich_single 的 write_cover 必須為 True）。"""
         mocker.patch("web.routers.scraper.resolve_owning_output_root", return_value=None)
