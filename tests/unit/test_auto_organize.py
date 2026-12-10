@@ -874,3 +874,48 @@ class TestPlotTranslationInAutoOrganize:
         else:
             fake_service.translate_plot_or_raise.assert_not_awaited()
         assert number not in result["failed"]
+
+    def test_abort_before_plot_translation_skips_file(
+        self, tmp_path, isolated_db, mocker,
+    ):
+        """叫停發生在標題翻完、簡介翻之前 → 這部片不做、直接收（aborted_after=completed）。"""
+        fav_dir = tmp_path / "fav"
+        fav_dir.mkdir()
+        config = make_config(fav_dir, translate_enabled=True)
+        write_video(fav_dir, "PLT-401.mp4")
+        meta = {
+            "number": "PLT-401",
+            "title": "Some Title",
+            "actors": [],
+            "tags": [],
+            "maker": "S1",
+            "date": "2024-01-15",
+            "cover": "",
+            "url": "",
+            "_summary": _JP_PLOT,
+        }
+        mocker.patch("core.auto_organize.smart_search", return_value=[meta])
+        mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
+        organize_mock = mocker.patch(
+            "core.auto_organize.organize_file",
+            return_value=default_organize_success(),
+        )
+        fake_service = mocker.MagicMock()
+        fake_service.translate_single = AsyncMock(return_value="")
+        fake_service.translate_plot_or_raise = AsyncMock(return_value=_ZH_PLOT)
+        mocker.patch(
+            "core.auto_organize.create_translate_service",
+            return_value=fake_service,
+        )
+
+        call_count = {"n": 0}
+
+        def should_abort():
+            call_count["n"] += 1
+            return call_count["n"] >= 2  # 第 1 次（迴圈頂）False；第 2 次起 True
+
+        result = run_one_round(config, should_abort=should_abort)
+
+        fake_service.translate_plot_or_raise.assert_not_awaited()
+        organize_mock.assert_not_called()
+        assert result["aborted_after"] == 0

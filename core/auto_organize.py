@@ -262,6 +262,11 @@ def run_one_round(
 
         chinese_title = pick_filename_title(filename, number, metadata.get('actors'), metadata, scraper_config)
         _maybe_translate_title(metadata, number, chinese_title, translate_service)
+        # 簡介翻譯前再查一次停止：避免叫停後還等 LLM（最壞約 150 秒）才收；
+        # 僅在翻譯開時多查（translate_service is not None），免動既有 abort 計數。
+        if translate_service is not None and should_abort is not None and should_abort():
+            aborted_after = completed
+            break
         _maybe_translate_plot(metadata, number, translate_service)
 
         organize_result = organize_file(path, metadata, scraper_config)
