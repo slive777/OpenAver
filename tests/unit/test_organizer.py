@@ -2803,3 +2803,46 @@ class TestOrganizeFilePlotPair:
         assert generate_nfo(number="TEST-001", title="Test", output_path=str(nfo),
                             summary="譯文", original_summary="a\x00b\x0b")
         assert ET.parse(nfo).findtext("originalplot") == "ab"
+
+
+class TestOrganizeFilePlotTranslationAttribution:
+    """TASK-218-T5：organize_file 在寫入簡介譯文後記歸因 log（R2-P1）。"""
+
+    @pytest.mark.parametrize(
+        "has_translation",
+        [True, False],
+        ids=["with_translation", "without_translation"],
+    )
+    def test_organize_logs_plot_translation_attribution(
+        self, tmp_path, caplog, has_translation,
+    ):
+        import logging
+
+        src = tmp_path / "SONE-205.mp4"
+        src.write_bytes(b"fake mp4")
+        metadata = _make_ext_metadata()
+        metadata.update(
+            title="Test Title",
+            actors=["Actor"],
+            tags=["Tag"],
+            _summary="原文簡介です。もっと長くして判定を安定させます。" * 2,
+        )
+        if has_translation:
+            metadata["translated_summary"] = "中文譯文簡介內容"
+        with patch("core.organizer.download_image", side_effect=_mock_download_image_write_jpeg):
+            with caplog.at_level(logging.INFO, logger="OpenAver.core.organizer"):
+                result = organize_file(str(src), metadata, _make_ext_config("off"))
+        assert result["success"] is True
+        nfo = result["nfo_path"]
+        assert nfo
+        attr_msgs = [
+            r.getMessage()
+            for r in caplog.records
+            if "簡介已寫入譯文" in r.getMessage()
+        ]
+        if has_translation:
+            assert len(attr_msgs) == 1, attr_msgs
+            assert "SONE-205" in attr_msgs[0]
+            assert nfo in attr_msgs[0]
+        else:
+            assert attr_msgs == []
