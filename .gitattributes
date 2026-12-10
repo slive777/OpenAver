@@ -12,6 +12,8 @@ linux/openaver text eol=lf
 
 # 純文字設定 / 文檔
 *.txt text eol=lf
+# 第三方授權原文逐位元組保留（不做換行正規化）。
+web/static/vendor/fonts/*.txt -text
 *.md text eol=lf
 *.ini text eol=lf
 *.json text eol=lf
