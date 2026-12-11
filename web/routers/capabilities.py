@@ -195,7 +195,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "enrich_single",
-        "description": "舊片原地補完：補齊 NFO/封面/劇照，不搬移不改名。refresh_full 搭配 overwrite_existing=true 才覆蓋既有 NFO/封面；若只想更新 DB 不覆蓋檔案，用 overwrite_existing=false（預設）。overwrite_existing=true 時必須先讓用戶確認。劇照只補缺的：extrafanart 資料夾裡已經存在的圖一律不會被覆蓋，overwrite_existing 對劇照不適用。metadata 帶番號與 DB 既有值不符會被拒絕，除非帶 allow_number_change=true；分集片（-cd1/-cd2）要逐段各自呼叫本端點，一次只吃一個 file_path。重刮（refresh_full 搭配 overwrite_existing=true；唯讀來源的片則是重刮：readonly_action=rescrape，或省略 readonly_action 但帶 metadata 時的預設，都不看 mode 與 overwrite_existing）成功後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。要改「已有 NFO 的片」的個別欄位（片名、女優、片商、系列、發行日、簡介、標籤），請改用 video_edit_field，不要帶整份 metadata 重產 NFO；本端點仍用於沒有 NFO 的片、補封面與整片重抓。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
+        "description": "舊片原地補完：補齊 NFO/封面/劇照，不搬移不改名。refresh_full 搭配 overwrite_existing=true 才覆蓋既有 NFO/封面；若只想更新 DB 不覆蓋檔案，用 overwrite_existing=false（預設）。overwrite_existing=true 時必須先讓用戶確認。劇照只補缺的：extrafanart 資料夾裡已經存在的圖一律不會被覆蓋，overwrite_existing 對劇照不適用。唯讀來源已有 NFO、只缺封面，且 overwrite_existing=false、readonly_action 省略或為 ingest 時只補封面；輸出夾只有使用者自己的 movie.nfo 時不適用，會整份產出。metadata 帶番號與 DB 既有值不符會被拒絕，除非帶 allow_number_change=true；分集片（-cd1/-cd2）要逐段各自呼叫本端點，一次只吃一個 file_path。重刮（refresh_full 搭配 overwrite_existing=true；唯讀來源的片則是重刮：readonly_action=rescrape，或省略 readonly_action 但帶 metadata 時的預設，都不看 mode 與 overwrite_existing）成功後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。要改「已有 NFO 的片」的個別欄位（片名、女優、片商、系列、發行日、簡介、標籤），請改用 video_edit_field，不要帶整份 metadata 重產 NFO；本端點仍用於沒有 NFO 的片、補封面與整片重抓。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
         "method": "POST",
         "path": "/api/enrich-single",
         "input_schema": {
@@ -1012,7 +1012,7 @@ _TOOLS: list[dict] = [
             "value 傳空字串＝把那一格從 NFO 清掉（title 不可清空），清空後之後的補完會把它補回來。番號不能改（field=number 一律拒絕）。"
             "片商手動設定後，更新片庫與「更新」都不會被番號前綴對照表改回去（NFO 內會多一個 OpenAver 內部標記）；"
             "重新刮削（video_rescrape_with_source）會整份換回來源資料，手動改的值與用 tags 加進 NFO 的標籤都會不見——要長期留的分類請用 user_tags。"
-            "唯讀來源的片寫的是輸出資料夾那份 NFO，來源資料夾零寫入。沒有 NFO、有兩份以上 NFO、沿用別的版本的資料、硬碟離線、NFO 是連到別處的捷徑時回 success:false、什麼都不寫（沒有 NFO 的片請先用 enrich_single 補完）。"
+            "唯讀來源的片寫的是輸出資料夾那份 NFO，來源資料夾零寫入。沒有 NFO、判不出哪份是現行那份時（沒有封面又有兩份以上 NFO）、沿用別的版本的資料、硬碟離線、NFO 是連到別處的捷徑時回 success:false、什麼都不寫（沒有 NFO 的片請先用 enrich_single 補完）。"
             "寫入是原子的：失敗時 NFO 與資料庫都維持原樣。建議先用 video_edit_data 讀目前的值（簡介內文、哪些標籤來自檔名都只有它讀得到）再寫。"
             "回應不明（逾時、斷線）時不要直接重送同一個請求，先用 video_edit_data 讀目前的值再決定："
             "例如簡介與簡介譯文兩格都有、把 plot 清空時，第一次已讓譯文升為簡介，重送會把升上來的譯文也清掉。"

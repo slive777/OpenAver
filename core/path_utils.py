@@ -548,9 +548,7 @@ def is_fs_path_under_dir(fs_path: str, root_fs_path: str) -> bool:
     - is_fs_path_under_dir（本函式）：吃原生 FS path（非 URI），先用
       os.path.realpath 解析 `..` 與 symlink 再比對。呼叫端：整理流程的寫入錨點
       （core/organizer.py 的 target_dir / target_path）、唯讀來源的輸出夾邊界
-      （core/readonly_producer.py），以及**唯讀來源封面改名前的零寫入邊界**
-      （core/readonly_assets.py::_rename_stale_cover_group，151b／AC-12——
-      這一道擋的是「DB 的 cover_path 指到輸出夾以外」時不得改名使用者的來源檔）。
+      （core/readonly_producer.py），以確保輸出夾位於根目錄內。
 
     兩者不得互相取代：硬套 URI 版要在呼叫端各做一次 URI 往返，等於正規化疊加；
     本函式也不得再串接 normalize_path() / to_file_uri()，只做下列這一條鏈。

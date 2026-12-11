@@ -681,8 +681,7 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
       必須落在 `certain`，不能不分青紅皂白地落在 `is_same`（理由見該函式
       docstring：混成同一個布林時，未知錯誤會被 `readonly_producer.py` 轉成
       `generate_nfo(has_poster=True, ...)`，NFO 寫出指向不存在檔案的懸空 tag；
-      `_clean_stale_singletons` 也會因此把舊檔當「已被新檔取代」而刪掉，兩者
-      同時發生就是「新的沒產出、舊的被砍」的洞）。
+      既有檔案由原路徑保留。
 
     - **fanart（`copy2`）**：preflight 判定「不同檔」之後**另加**
       `except shutil.SameFileError`，承接「preflight 通過之後、`copy2` 執行之前

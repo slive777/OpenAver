@@ -1,29 +1,16 @@
-"""readonly_assets — per-movie asset writers for readonly gallery sources
-(TASK-151a-T2).
+"""Write readonly output assets using the selected filename base.
 
-Pure backend module. NO API, NO UI, NO frontend.
-
-Split out of core/readonly_producer.py (TASK-151a-T2): the 10 functions below
-decide "how does a readonly source's NFO/cover/poster/fanart/.strm/sample
-images land on disk, and how is the previous run's stale output cleaned up" —
-stale-asset cleanup, the .strm playback-path mapping/write, curator sidecar
-ingest copies, cover/poster/fanart writes, sample-image downloads, and the
-top-level _write_movie_assets orchestrator. Zero behaviour change versus
-their previous home; depends on core.readonly_paths (TASK-151a-T1) for
-basename construction.
+Existing samples are replaced only when new samples are supplied.
 """
 
 from __future__ import annotations
 
-import glob
 import os
 import shutil
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from core import readonly_paths
-from core.atomic_write import atomic_move
 from core.config import STEM_IMAGE_MODES, normalize_external_manager
 from core.cover_attributes import effective_tags
 from core.cover_layout import (
@@ -31,30 +18,15 @@ from core.cover_layout import (
     resolve_cover_target,
     same_target_verdict,
 )
-from core.gallery_scanner import IMAGE_EXTENSIONS
 from core.logger import get_logger
 from core.nfo_stat import NFO_MTIME_REFRESH, nfo_mtime_or_none
 from core.organizer import crop_to_poster, download_image, generate_jellyfin_images, generate_nfo
-from core.path_utils import is_fs_path_under_dir, to_file_uri, uri_to_local_fs_path
+from core.path_utils import to_file_uri
 
 logger = get_logger(__name__)
 
 def _clean_stale_extrafanart(movie_dir: str) -> None:
-    """Delete this movie's own previous-run extrafanart samples (`fanart*.jpg`).
-
-    Called from `_write_movie_assets` BEFORE the extrafanart download loop,
-    whenever old_base is non-empty (caller's responsibility to gate — first
-    generation has nothing to clean). No old_base parameter is needed: the glob
-    is scoped to the fixed `extrafanart/` subdir and the `fanart*.jpg` pattern,
-    independent of basename. Safe to run pre-write because extrafanart is
-    non-critical (a missing sample degrades silently) and each run rewrites the
-    whole set from scratch — unlike the singleton assets below, there is no
-    "old cover/NFO now missing" failure mode to worry about here.
-
-    Never a bare `*.jpg`/`*.*` glob, never rmtree — both would delete files the
-    user placed in the same directory themselves. Missing files are a no-op
-    (unlink(missing_ok=True)); this must never raise.
-    """
+    """Remove previous generated samples before replacing them."""
     ef_dir = Path(movie_dir) / 'extrafanart'
     if not ef_dir.is_dir():
         return
@@ -64,82 +36,6 @@ def _clean_stale_extrafanart(movie_dir: str) -> None:
         except OSError:
             logger.warning("[readonly_producer] stale extrafanart 清除失敗（略過）: %s", f)
 
-
-def _clean_stale_singletons(
-    movie_dir: str,
-    old_base: str,
-    new_base: str,
-    has_cover: bool,
-    has_poster: bool,
-    has_fanart: bool,
-    has_strm: bool = False,
-) -> None:
-    """Delete this movie's own previous-run singleton assets (nfo/cover/poster/
-    fanart), anchored strictly on old_base.
-
-    Called from `_write_movie_assets` AFTER `generate_nfo` has already returned
-    True — i.e. only once the new NFO write actually succeeded. This is
-    deliberately post-write, not pre-write (T5 follow-up, Codex PR review P2):
-    cleaning before writing would delete the OLD assets even when the new write
-    fails partway (cover download false, or generate_nfo raising), leaving
-    neither the old nor the new assets on disk. Running it after means a failed
-    write always leaves the previous run's assets intact.
-
-    No-op when old_base is '' (first generation — nothing to clean) or
-    old_base == new_base (title unchanged — the new write already overwrote the
-    same-named file in place; deleting here would clobber what generate_nfo /
-    download_image / generate_jellyfin_images just wrote, since this runs after
-    the write completes).
-
-    Each asset is deleted only when this run's corresponding write actually
-    succeeded: `<old_base>.jpg` only when has_cover, `<old_base>-poster.*` only
-    when has_poster, `<old_base>-fanart.*` only when has_fanart, `<old_base>.strm`
-    only when has_strm (TASK-90a-T3, media-server flavour). A transient
-    download/generation failure this run keeps the matching old file on disk
-    rather than leaving a hole. `<old_base>.nfo` is unconditional — this
-    function is only ever called once nfo_ok is already True.
-
-    Deliberately narrow: exact filenames for the singletons (extension glob
-    only for poster/fanart, defensive against a future non-.jpg format). Never
-    a bare `*.jpg`/`*.*` glob, never rmtree — both would delete files the user
-    placed in the same directory themselves. Missing files are a no-op
-    (unlink(missing_ok=True)); this must never raise.
-    """
-    if not old_base or old_base == new_base:
-        return
-    d = Path(movie_dir)
-    # old_base comes from the scraped title and can legally contain glob
-    # metacharacters (sanitize_filename keeps '[' ']' — common in language/sub
-    # tags like "[Chinese Sub]"). Escape before globbing the poster/fanart
-    # extension patterns, else Path.glob treats '[...]' as a char class and
-    # silently misses the file (residual junk survives — a narrow Codex #3
-    # recurrence). The nfo/cover singletons use literal joins, no escape needed.
-    esc = glob.escape(old_base)
-    targets = [d / f"{old_base}.nfo"]
-    if has_cover:
-        targets.append(d / f"{old_base}.jpg")
-    # strm is a media-server flavour extra (TASK-90a-T3): exact filename, no glob
-    # (literal join like nfo/cover, no glob.escape needed). Only cleaned when this
-    # run actually re-wrote the strm (has_strm) — a transient strm write failure
-    # keeps the old <old_base>.strm rather than orphaning it, symmetric with
-    # has_cover/has_poster/has_fanart gating. Prevents a title-drift double
-    # library entry in Emby/Jellyfin (<old>.strm + <new>.strm side by side).
-    if has_strm:
-        targets.append(d / f"{old_base}.strm")
-    if has_poster:
-        targets.extend(d.glob(f"{esc}-poster.*"))
-    if has_fanart:
-        targets.extend(d.glob(f"{esc}-fanart.*"))
-    for target in targets:
-        try:
-            Path(target).unlink(missing_ok=True)
-        except OSError:
-            logger.warning("[readonly_producer] stale asset 清除失敗（略過）: %s", target)
-
-
-# ---------------------------------------------------------------------------
-# TASK-90a-T3: media-server .strm sidecar (CD-90a-2 / CD-90a-6)
-# ---------------------------------------------------------------------------
 
 def _apply_path_mapping(source_fs_path: str, mappings: dict) -> str:
     """Rewrite a source FS-path prefix to the playback-side namespace.
@@ -225,8 +121,7 @@ def _write_strm(base_stem: str, source_fs_path: str, config: dict, strm_mappings
     Best-effort (spec-90 §90a.2.2): strm is an EXTRA product for external media
     servers, not an OpenAver-required asset. A write failure logs a warning and
     returns False — it never raises, never marks the whole movie failed (unlike
-    NFO, which is OpenAver's own required metadata). Returns True on success; the
-    bool also feeds _clean_stale_singletons' has_strm gating.
+    NFO, which is OpenAver's own required metadata). Returns True on success.
     """
     strm_fs = base_stem + '.strm'
     try:
@@ -508,115 +403,8 @@ def _download_sample(url: str, dest: str, previews: list, idx: int) -> bool:
     return download_image(url, dest)
 
 
-def _write_movie_assets(
-    movie_dir: str,
-    meta: dict,
-    format_data: dict,
-    source_fs_path: str,
-    config: dict,
-    cover_strategy,
-    assets_mode: str = 'full',
-    old_base: str = '',
-    strm_mappings_getter=None,
-    user_tags: Optional[list[str]] = None,
-) -> dict:
-    """Write nfo + cover + -poster/-fanart + extrafanart to movie_dir.
-
-    full mode (default) returns {'cover_fs': str, 'sample_fs': list[str],
-    'nfo_mtime': float}. cover_fs is '' when the cover step produces no file (see
-    cover_strategy below). nfo_mtime (TASK-104-T1 / CD-104-4) is the real
-    os.stat().st_mtime of the NFO just written — generate_nfo has already raised
-    on failure by the time this is read, so the file is guaranteed to exist.
-
-    Codex PR#113 round-3 (2026-07-21) added a `write_nfo` gate here that let a
-    readonly produce skip the NFO write. REVERTED (owner-confirmed, round-3
-    review): that gate was a P1 data-loss — a title-changing rescrape with
-    write_nfo=False would skip writing `<new_base>.nfo` while
-    `_clean_stale_singletons` still unlinked the OLD `<old_base>.nfo`, losing
-    the NFO entirely while the DB kept a stale nfo_mtime claiming it exists.
-    Readonly produce is a HOLISTIC operation (a library entry always has an
-    NFO) — the router now rejects write_nfo=false for readonly up front (see
-    `_READONLY_NO_NFO_ERROR_MSG` in web/routers/scraper.py) instead of
-    threading a skip flag down here. The NFO is therefore always written,
-    unconditionally, exactly like every other produce caller.
-
-    samples_only mode (TASK-104-T1 / CD-104-1) returns ONLY {'sample_fs':
-    list[str]} — downloads meta['sample_images'] into movie_dir/extrafanart
-    UNCONDITIONALLY (NOT gated on config['download_sample_images']: an explicit
-    supplemental-fetch call means "yes, get samples") and touches NOTHING else —
-    no nfo/cover/poster/fanart/strm, no _clean_stale_extrafanart, no
-    _clean_stale_singletons. Keeps a "fetch more samples" action from ever
-    clobbering metadata/cover it wasn't asked to touch (Codex P1-c).
-
-    cover_strategy (TASK-104-T1 / CD-104-2) replaces the old binary
-    "None=download" rule with an explicit 3-state tuple:
-      ('copy', local_fs_path) — copy a LOCAL file already on disk into cover_fs
-        (ingest, T2: zero network). Copy failure (missing/unreadable source) →
-        has_cover=False, same graceful-failure semantics as a failed download —
-        never raises.
-      ('none',) — do not write a cover at all (ingest has a .nfo but no cover
-        image; must NOT silently fall back to downloading).
-      ('download', remote_url) — has_cover = bool(remote_url) and
-        download_image(remote_url, cover_fs); byte-identical to the pre-T1
-        unconditional-download branch (scrape / gear rescrape, C6).
-    poster/fanart: generate_jellyfin_images(...) runs whenever has_cover is
-    True AND external_manager in STEM_IMAGE_MODES (CD-111-2) AND cover_strategy
-    carries no 3rd element (scrape/rescrape, or ingest with no detected curator
-    sidecars). When cover_strategy is the 3-tuple ingest-copy form (see
-    resolve_ingest_plan docstring), each detected `{stem}-poster`/`{stem}-fanart`
-    sidecar is copied VERBATIM into the output slot instead of being regenerated
-    from the cover; a slot with no detected sidecar still falls back to the
-    generate step. See `_write_media_images` below.
-
-    old_base (TASK-89a-T4, Codex #3; T5 follow-up, Codex PR review P2): when
-    non-empty, this movie's own stale assets from the PREVIOUS run (different
-    title → different basename) are deleted — but only AFTER the corresponding
-    new asset has been written successfully, and only when old_base differs
-    from this run's basename. The singleton assets (nfo/cover/poster/fanart)
-    are cleaned only once generate_nfo has already succeeded, and only the
-    ones whose new write actually succeeded this run — so a write that fails
-    partway (cover download false, generate_nfo raising) leaves the previous
-    run's assets on disk instead of deleting them up front and then failing
-    to produce replacements. (samples_only never reaches this cleanup — see
-    above.)
-
-    Extrafanart is now managed EXCLUSIVELY by the samples_only (補劇照) path
-    (P1 grok-review, pre-merge 2026-07-21): full mode only cleans+rewrites the
-    extrafanart dir when THIS run itself carries new sample_images to write
-    (``old_base and meta.get('sample_images')``) — full-mode ingest/rescrape
-    callers always pass ``meta['sample_images'] == []`` (CD-104-3), so on a
-    FULL-mode re-entry of an already-produced video (gear rescrape / 放大鏡
-    ingest / batch-enrich) this branch is skipped and previously-fetched
-    samples on disk survive untouched. A bare ``if old_base:`` would delete
-    the extrafanart dir on every full-mode re-entry even though full mode
-    never repopulates it, silently wiping 補劇照 output for any video that
-    gets re-produced. Any hypothetical future caller that DOES pass full-mode
-    samples still gets correct clean+rewrite semantics.
-
-    user_tags (TASK-143-T5, CD-143-5): forwarded verbatim to generate_nfo so a
-    rescrape REGENERATES <user_tag> instead of dropping it (the DB row keeps them
-    either way — what was lost is the copy a media server reads). _produce_one
-    must read them BEFORE _upsert_db overwrites the row. None → [] → byte-identical
-    to pre-T5, which is why the ~40 direct test call sites need no change.
-    """
-    os.makedirs(movie_dir, exist_ok=True)
-
-    if assets_mode == 'samples_only':
-        ef_dir = Path(movie_dir) / 'extrafanart'
-        os.makedirs(ef_dir, exist_ok=True)
-        sample_fs: list = []
-        previews = meta.get('preview_sample_images') or []
-        for i, url in enumerate(meta.get('sample_images', []), 1):
-            dest = str(ef_dir / f'fanart{i}.jpg')
-            if _download_sample(url, dest, previews, i - 1):
-                sample_fs.append(dest)
-        return {'sample_fs': sample_fs}
-
-    new_base = base = readonly_paths._build_basename(format_data, source_fs_path, config)
-    base_stem = str(Path(movie_dir) / base)
-
+def _write_cover_set(cover_strategy, base_stem, meta, external_manager) -> tuple[str, bool, bool, bool]:
     # 1) Cover: 3-state strategy (CD-104-2) — see docstring above.
-    external_manager = normalize_external_manager(config.get('external_manager', 'off'))
     cover_fs = resolve_cover_target(base_stem, external_manager)
     strategy_kind = cover_strategy[0]
     if strategy_kind == 'copy':
@@ -666,17 +454,50 @@ def _write_movie_assets(
     else:
         has_poster = has_fanart = False
 
-    # 3) extrafanart — gated only on config key; per-movie dir already exists (no create_folder).
-    # Stale samples from the previous run are cleaned first (whenever old_base is
-    # non-empty) regardless of this run's download_sample_images setting, so a
-    # re-scrape with samples toggled off still shrinks the old set to zero.
-    # P1 grok-review (pre-merge 2026-07-21): gated additionally on
-    # meta.get('sample_images') — see docstring's "Extrafanart is now managed
-    # EXCLUSIVELY by samples_only" note. Without this, a full-mode RE-ENTRY of
-    # an already-produced video (old_base non-empty) with meta['sample_images']
-    # always [] (ingest/rescrape, CD-104-3) would delete extrafanart/ and never
-    # repopulate it — destroying samples fetched by an earlier 補劇照 call.
-    if old_base and meta.get('sample_images'):
+    return cover_fs, has_cover, has_poster, has_fanart
+
+
+def _write_movie_assets(
+    movie_dir: str,
+    meta: dict,
+    format_data: dict,
+    source_fs_path: str,
+    config: dict,
+    cover_strategy,
+    assets_mode: str = 'full',
+    base: Optional[str] = None,
+    strm_mappings_getter=None,
+    user_tags: Optional[list[str]] = None,
+) -> dict:
+    """Write the selected NFO, images, and stream file into the output directory.
+
+    Full mode uses the supplied base, or the naming format for a new set.
+    Samples-only mode writes only extrafanart. Cover writes precede NFO writes.
+    """
+    os.makedirs(movie_dir, exist_ok=True)
+
+    if assets_mode == 'samples_only':
+        ef_dir = Path(movie_dir) / 'extrafanart'
+        os.makedirs(ef_dir, exist_ok=True)
+        sample_fs: list = []
+        previews = meta.get('preview_sample_images') or []
+        for i, url in enumerate(meta.get('sample_images', []), 1):
+            dest = str(ef_dir / f'fanart{i}.jpg')
+            if _download_sample(url, dest, previews, i - 1):
+                sample_fs.append(dest)
+        return {'sample_fs': sample_fs}
+
+    if base is None:
+        base = readonly_paths._build_basename(format_data, source_fs_path, config)
+    base_stem = str(Path(movie_dir) / base)
+
+    external_manager = normalize_external_manager(config.get('external_manager', 'off'))
+    cover_fs, has_cover, has_poster, has_fanart = _write_cover_set(
+        cover_strategy, base_stem, meta, external_manager
+    )
+
+    # Replace samples only when this run supplies new ones.
+    if meta.get('sample_images'):
         _clean_stale_extrafanart(movie_dir)
     sample_fs: list = []
     if config.get('download_sample_images'):
@@ -718,6 +539,7 @@ def _write_movie_assets(
         label=meta.get('label', ''),
         summary=meta.get('_summary', ''), rating=meta.get('_rating'),
         external_manager=external_manager,
+        strict=True,
         user_tags=user_tags or [],
         nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
     )
@@ -733,379 +555,11 @@ def _write_movie_assets(
     _NFO_MTIME_POLICY = NFO_MTIME_REFRESH
     nfo_mtime = nfo_mtime_or_none(Path(nfo_fs), on_error=_reraise_nfo_stat_error)
 
-    # 5) strm sidecar — media-server flavours only (TASK-90a-T3). off / non
-    # media-server → no strm. best-effort: a write failure returns False and
-    # feeds has_strm gating below (transient failure keeps the old strm).
-    # strm_mappings_getter 在此（_write_strm 前一刻、封面/NFO 都寫完後）才求值，讓斷線尾巴那片
-    # 用「真正落 .strm 那一刻」的映射而非片處理開頭的 snapshot（五審五次 Codex）。短路：只在
-    # media-server 分支求值（off 不寫 strm），getter=None → None → _write_strm 回退凍結 config。
-    has_strm = (
+    # Media-server streams use mappings read at the time of the write.
+    if external_manager in STEM_IMAGE_MODES:
         _write_strm(
             base_stem, source_fs_path, config,
             strm_mappings=(strm_mappings_getter() if strm_mappings_getter is not None else None),
         )
-        if external_manager in STEM_IMAGE_MODES
-        else False
-    )
 
-    # Singleton stale-cleanup runs LAST, only after the new NFO write is confirmed
-    # (T5 follow-up, Codex PR review P2) — see docstring above for why this is
-    # post-write rather than pre-write.
-    _clean_stale_singletons(movie_dir, old_base, new_base, has_cover, has_poster, has_fanart, has_strm)
     return {'cover_fs': cover_fs if has_cover else '', 'sample_fs': sample_fs, 'nfo_mtime': nfo_mtime}
-
-
-@dataclass(frozen=True)
-class RenameOutcome:
-    """`_rename_stale_cover_group` 的回傳型別（CD-151b-4）。
-
-    - `new_cover_uri`：改名成功時的新封面 `file:///` URI；no-op／失敗一律 `None`。
-      **不寫 DB**——落地到 `videos.cover_path` 是 T1 的 DB mutator + T4 接線的事。
-    - `hard_failure`：`True` 僅代表「中途 I/O 失敗、已嘗試復原」；三種 no-op
-      （C-10 真 no-op／C-8 錨點在 movie_dir 外／①b 錨點檔本身不存在）一律
-      `False`——它們是安全的零寫入，不是失敗。
-    - `moved_pairs`：正向搬移順序的 `(src, dst)` 絕對路徑 tuple；no-op／失敗
-      一律 `()`。
-    """
-    new_cover_uri: Optional[str]
-    hard_failure: bool
-    moved_pairs: tuple
-
-
-def _move_cover_slot(src: str, dst: str) -> None:
-    """搬一個 slot（正向搬移或復原方向皆呼叫這裡）。src/dst 皆絕對路徑。
-
-    唯一的 `atomic_move` 呼叫 leaf（CD-151b-4 設計決策）——正向搬移、
-    `_revert_cover_rename` 的逐一復原，全部收斂到這一個 module-level 函式，
-    讓 `tests/unit/test_cover_write_site_inventory.py` 的 AST 呼叫堆疊計數
-    （`('core/readonly_assets.py', '_move_cover_slot', 'atomic_move'): 1`）
-    不因為外部呼叫幾次而變動。
-    """
-    atomic_move(src, dst)
-
-
-def _revert_cover_rename(moved_pairs: tuple) -> None:
-    """把 `moved_pairs`（正向搬移順序的 `(src, dst)`）逆序搬回去。
-
-    單一檔案復原失敗不中斷其餘檔案的復原嘗試——每個失敗各自 `logger.error`
-    （非 warning：復原失敗代表半套狀態需要人工介入，不是可忽略的邊界情境）。
-    """
-    for src, dst in reversed(moved_pairs):
-        try:
-            _move_cover_slot(dst, src)
-        except OSError:
-            logger.error("改名復原失敗，人工介入: %s <- %s", src, dst)
-
-
-def _list_dir_names_normcased(movie_dir: str) -> Optional[frozenset]:
-    """`movie_dir` 底下所有項目名稱的一次性列舉，`os.path.normcase` 正規化過
-    （Windows 大小寫不敏感，維持 `os.path.exists` 舊語意）。
-
-    唯一呼叫端 `_resolve_cover_group_identity`（第五輪 review 效能修正）：
-    取代舊版對兩套候選各探 `-poster`／`-fanart` × `IMAGE_EXTENSIONS`（最多
-    24 次）的逐檔 `os.path.exists`——`movie_dir` 是單片資料夾、檔案數量有限，
-    一次 `os.scandir` 取全部檔名比逐檔 `stat` 便宜得多，尤其是 NAS／SMB
-    掛載下每次 `stat` 都是一趟網路來回的場景。
-
-    **回傳型別是 `Optional[frozenset]`，兩種結果不可混淆（Codex 第五輪
-    review P2，修正第九輪自己引入的洞）**：
-    - **`frozenset()`（可能是空的）＝掃描成功**：目錄讀得到，「裡面確實
-      沒有 sibling」是已知事實，兩套候選可以合法地被判定成「都沒有磁碟
-      證據」，`old_base_hint` 這時才准補位（off 單封面那格就是靠這個）。
-    - **`None` ＝掃描失敗**（目錄不存在／被刪除／權限被拒／NAS 連線中斷，
-      皆為 `OSError` 子類）：**不知道**目錄裡有什麼，「沒有證據」與「有
-      證據但看不到」無法區分——這不是「兩套都沒有證據」，不准讓
-      `old_base_hint` 裁決。呼叫端看到 `None` 必須立刻整組回 `None`，
-      不進證據比較、不進提示補位（第九輪把這兩種狀態錯誤地壓成同一個，
-      讓失憶的提示在 NAS 暫時性失敗時搶到裁決權，見呼叫端 docstring）。
-
-    **本函式自己不往外拋 `OSError`**——把「失敗」表達成回傳值（`None`）
-    而不是例外，呼叫端才能用一個 `is None` 分支處理，不必包 `try/except`。
-    """
-    try:
-        with os.scandir(movie_dir) as it:
-            return frozenset(os.path.normcase(entry.name) for entry in it)
-    except OSError:
-        return None
-
-
-def _resolve_cover_group_identity(
-    old_cover_fs: str, movie_dir: str, old_base_hint: str
-) -> Optional[tuple[str, str]]:
-    """從錨點檔案路徑解析「片級 stem」與「錨點屬於哪個 slot」（Codex PR#197
-    review P2，151b pre-merge 後的新洞）：`cover_base_stem()` 純字串剝一次
-    `-poster`/`-fanart` 尾碼，分不出「衍生的 sidecar 尾碼」與「尾碼本來就是
-    基底標題的一部分」——例如基底真的叫 `Movie-fanart`、旁邊還有衍生的
-    `Movie-fanart-poster.jpg` / `Movie-fanart-fanart.jpg`：naive 剝法會把
-    `Movie-fanart.jpg` 誤剝成 `Movie`，讓兩個真正的 sidecar 在被誤剝的 stem
-    底下遍尋不著、永遠孤兒留在舊基底，而錯的 sidecar（若恰好存在）被誤當
-    成錨點搬進錯的 slot。`_rename_stale_cover_group` 是把這個二義性變成
-    實際搬檔案＋DB CAS＋NFO 寫入的第一個呼叫端——**分不出來就不要動**，
-    這是本函式存在的唯一理由。
-
-    純函式、唯讀：只呼叫 `os.path.splitext` / `os.path.join` /
-    `os.scandir`，**不搬檔、不寫任何東西**。**不呼叫 `cover_base_stem()`
-    ——本函式就是要取代那個判斷**，兩者並存會製造第二份可能漂移的推導。
-
-    **第五輪 review 效能修正：證據判定一次性列舉目錄，不逐檔 `os.path.exists`**
-    ——舊版對兩套候選各探 `-poster`／`-fanart` × `IMAGE_EXTENSIONS`（6 個），
-    最多 24 次 `os.path.exists`；`movie_dir` 是單片資料夾、檔案數量有限，
-    `os.scandir(movie_dir)` 一次取得全部檔名，剩下全部是記憶體字串比對。
-    這支函式是 `produce_source` 掃全庫的熱路徑——本機是微秒級無感，但在
-    NAS／SMB 掛載下每次 `stat`（`os.path.exists` 底層）都是一趟網路來回，
-    6000 部片規模會是十幾萬次。詳見 `_list_dir_names_normcased` 的實作。
-
-    回傳 `(old_stem_abs, anchor_stem_suffix)`；`anchor_stem_suffix` 是
-    `''`／`'-poster'`／`'-fanart'` 之一，對應 `old_cover_fs` 落在哪個 slot。
-    **無法判定回 `None`**——呼叫端必須整組 no-op，不得猜。
-
-    演算法：
-    1. **`literal`**：`os.path.splitext(old_cover_fs)[0]`，視為 `''` slot。
-    2. **`stripped`**：**只有** `literal` 以 `-poster`／`-fanart` 結尾才成立，
-       剝掉該尾碼、視為對應的 sidecar slot。`literal` 不以那兩者結尾時
-       只有一套候選，**直接採用 `literal`、立即返回、零磁碟 I/O（連
-       `os.scandir` 都不呼叫）、也不看 `old_base_hint`**，不進下面的選擇
-       規則——這是絕大多數呼叫（無 `-poster`/`-fanart` 尾碼疑慮的正常片）
-       的路徑，效能不能被下面的證據蒐集拖慢。
-    3. 選擇規則，依序（**磁碟證據優先於提示**，見下方⚠️為什麼）：
-       a. **列一次目錄取證**（不論有沒有給提示都先算）：`_list_dir_names_
-          normcased` 回傳 `None` ⇒ **掃描失敗**（目錄不在／被刪除／權限被
-          拒／NAS 暫時性失敗，皆為 `OSError` 子類）——**不知道**目錄裡有
-          什麼，不是「沒有證據」，**立刻整組回 `None`，跳過下面 b/c/d
-          全部**，不准讓 `old_base_hint` 裁決（Codex 第五輪 review P2，
-          修正第九輪把「掃描失敗」與「掃描成功但空」錯誤壓成同一個狀態的
-          洞）。掃描成功（回傳一個 `frozenset`，可能是空的）才繼續：目錄裡
-          有 `{literal_basename}-poster{ext}` 或 `{literal_basename}-fanart{ext}`
-          ⇒ 支持 `literal`；目錄裡有 `{stripped_basename}{ext}`（同名封面）
-          或 `{stripped_basename}{other_suffix}{ext}`（另一個 sidecar）
-          ⇒ 支持 `stripped`。副檔名逐一試 `IMAGE_EXTENSIONS`，**仍然禁止
-          glob**（現在是字串比對，本來就用不到）；比對前雙邊都過
-          `os.path.normcase`（Windows 大小寫不敏感，維持既有語意）。
-       b. **恰好一套有證據 → 採它，即使 `old_base_hint` 指向另一套**——
-          證據裁決，提示不得覆蓋。
-       c. **兩套都有證據 → 回 `None`**（歧義；提示不得裁決哪一套對）。
-       d. **掃描成功、兩套都沒有證據 → `old_base_hint` 才准補位**：
-          `os.path.join(movie_dir, old_base_hint)` 精確匹配某個候選的
-          stem 就採它；不匹配（或未給提示）⇒ 回 `None`。這是 off 單封面
-          （零 sibling 可證）那類佈局唯一能消歧的手段。
-
-    ⚠️ **為什麼提示不能優先於磁碟證據（Codex 第四輪 review P2，修正上一輪
-    的錯誤推理）**：上一版本這裡寫的是「提示精確匹配某候選就代表 `old_base`
-    尚未失憶」——**這個推理是錯的**。精確匹配只證明兩個字串相等，不證明
-    `old_base` 本身仍是權威值。反例：舊基底真的叫 `Movie-fanart`（plain
-    `Movie-fanart.jpg` ＋ nested `-poster`／`-fanart` 兩個真 sidecar），
-    使用者把標題改成 `Movie`，**上一輪已經把 DB title 更新成 `Movie`**、
-    但圖還沒跟上（例如上一輪 `_write_movie_assets` 失敗後只有 DB 收斂，
-    圖的改名沒有；或任何其他讓 DB 先行一步的時序）。這一輪 `old_base_hint`
-    == `"Movie"`，**恰好精確匹配 `stripped` 候選的 stem**——但這不是因為
-    `old_base` 是本輪的權威值，是因為它**已經失憶成新標題本身**、而新標題
-    剛好又跟 `stripped` 候選字面相同（`Movie-fanart` 剝掉 `-fanart` 也是
-    `Movie`）。若提示在此優先於證據，會選錯 `stripped`，兩個真正的 nested
-    sidecar 永遠留在舊基底孤兒（`old_stem_abs == new_stem_abs` 觸發 C-10
-    no-op，函式甚至不會嘗試搬移）。**磁碟證據不會說謊**（`literal` 旁真的
-    躺著兩個 nested sidecar），因此證據必須優先；提示只在磁碟上完全沒有
-    任何一套的佐證時，才允許補位猜一個答案——這仍然不違反 D-151b-9（見
-    `_rename_stale_cover_group` docstring 的說明：錨點的權威來源永遠是
-    `existing.cover_path`，`old_base` 從頭到尾只是輔助信號，不曾是唯一
-    依據）。
-    """
-    literal_stem = os.path.splitext(old_cover_fs)[0]
-
-    stripped_stem = None
-    stripped_anchor = ''
-    for suffix in ('-poster', '-fanart'):
-        if literal_stem.endswith(suffix):
-            stripped_stem = literal_stem[: -len(suffix)]
-            stripped_anchor = suffix
-            break
-
-    if stripped_stem is None:
-        return literal_stem, ''
-
-    other_suffix = '-poster' if stripped_anchor == '-fanart' else '-fanart'
-    dir_names = _list_dir_names_normcased(movie_dir)
-    if dir_names is None:
-        # 掃描失敗（NAS 暫時性失敗／權限被拒／目錄消失）——不知道目錄裡有
-        # 什麼，不是「兩套都沒有證據」。立刻整組安全 no-op，不准讓
-        # old_base_hint 裁決（見 _list_dir_names_normcased docstring）。
-        return None
-    literal_basename = os.path.basename(literal_stem)
-    stripped_basename = os.path.basename(stripped_stem)
-    literal_evidence = any(
-        os.path.normcase(literal_basename + sidecar_suffix + ext) in dir_names
-        for sidecar_suffix in ('-poster', '-fanart')
-        for ext in IMAGE_EXTENSIONS
-    )
-    stripped_evidence = any(
-        os.path.normcase(stripped_basename + ext) in dir_names for ext in IMAGE_EXTENSIONS
-    ) or any(
-        os.path.normcase(stripped_basename + other_suffix + ext) in dir_names
-        for ext in IMAGE_EXTENSIONS
-    )
-
-    if literal_evidence and not stripped_evidence:
-        return literal_stem, ''
-    if stripped_evidence and not literal_evidence:
-        return stripped_stem, stripped_anchor
-    if literal_evidence and stripped_evidence:
-        return None
-
-    # 兩套都沒有磁碟證據——只有這裡才准讓提示補位（見上方⚠️：提示不能證明
-    # 自己沒失憶，只能在完全沒有磁碟證據時當最後手段）。
-    if old_base_hint:
-        hint_stem = os.path.join(movie_dir, old_base_hint)
-        if hint_stem == literal_stem:
-            return literal_stem, ''
-        if hint_stem == stripped_stem:
-            return stripped_stem, stripped_anchor
-    return None
-
-
-def _rename_stale_cover_group(
-    movie_dir: str,
-    existing,
-    new_base_name: str,
-    path_mappings: dict,
-    old_base: str = '',
-) -> RenameOutcome:
-    """洞一改名機制（CD-151b-4）：標題漂移時把舊基底的封面／poster／fanart 搬到
-    `new_base_name`。純函式，不寫 DB、不呼叫 `_produce_one`（接線是 T4 的事）。
-
-    三個固定 slot（`''`／`'-poster'`／`'-fanart'`）逐一列舉，每個 slot 各自逐一
-    試 `IMAGE_EXTENSIONS` 的候選副檔名——**禁止 glob**，避免把使用者自己放在
-    同資料夾、剛好同前綴的檔案一起改名。
-
-    `old_base`（Codex PR#197 review P2，151b pre-merge 後新洞；第四輪 review
-    再次修正優先序）：非權威提示，餵給 `_resolve_cover_group_identity`
-    消解「錨點 stem 是否包含衍生尾碼」的二義性（`cover_base_stem()` 的
-    naive 剝法分不出來，見該函式 docstring）。預設 `''`（無提示，只看磁碟
-    證據）。**磁碟證據優先於提示，提示只在磁碟上兩套解釋都沒有證據時才
-    補位**——精確字串匹配不能證明 `old_base` 沒有失憶（見該函式 docstring
-    的反例：舊基底 `Movie-fanart` 在 DB title 已先行改成 `Movie` 之後，
-    提示會「精確匹配」到錯的 `stripped` 候選）。**不違反 D-151b-9**：錨點
-    仍然是 `existing.cover_path`（下面第一步就換算出 `old_cover_fs`），
-    `old_base` 從頭到尾只是輔助信號，從來不是「找到舊圖的唯一依據」。
-
-    四種 no-op（皆回傳 `RenameOutcome(None, False, ())`）語意不同：
-    - C-10（`old_stem_abs == new_stem_abs`）：完全不碰檔案系統。
-    - C-8/AC-12（錨點在 `movie_dir` 之外）：安全 no-op ＋ warning，
-      本輪其餘流程照常（不是失敗）。
-    - ①b（錨點檔本身不存在）：整組 no-op，連 sibling 的存在性檢查都不做，
-      不挑替代 slot 頂替。
-    - **二義性無法判定**（`_resolve_cover_group_identity` 回 `None`）：整組
-      no-op ＋ warning——literal／stripped 兩套解釋都有磁碟證據、或都沒有，
-      分不出「衍生的 sidecar 尾碼」與「尾碼本來就是基底一部分」，這是破壞性
-      搬檔操作，分不出來就不要動。
-
-    ⚠️ `os.path.exists(old_cover_fs)`（①b 早退）必須在
-    `_resolve_cover_group_identity()` 呼叫之前——錨點檔已被刪除時，識別仍可能
-    透過磁碟證據算出一個看似合理的 stem，若不先擋，會誤把 sibling 當成錨點去
-    改名（見卡片 DoD⑨／mutation 點 4）。
-    """
-    _NOOP = RenameOutcome(None, False, ())
-    if not existing or not getattr(existing, 'cover_path', None):
-        return _NOOP
-
-    old_cover_fs = uri_to_local_fs_path(existing.cover_path, path_mappings)
-
-    if not is_fs_path_under_dir(old_cover_fs, movie_dir):
-        logger.warning("[readonly_assets] 舊封面指到 movie_dir 以外，安全 no-op: %s", old_cover_fs)
-        return _NOOP
-
-    if not os.path.exists(old_cover_fs):
-        logger.warning("[readonly_assets] 舊封面錨點檔已不在磁碟上，安全 no-op: %s", old_cover_fs)
-        return _NOOP
-
-    identity = _resolve_cover_group_identity(old_cover_fs, movie_dir, old_base)
-    if identity is None:
-        logger.warning(
-            "[readonly_assets] 無法判定舊封面基底（-poster/-fanart 尾碼是衍生或本身一部分二義），安全 no-op: %s",
-            old_cover_fs,
-        )
-        return _NOOP
-    old_stem_abs, anchor_stem_suffix = identity
-    new_stem_abs = os.path.join(movie_dir, new_base_name)
-    if old_stem_abs == new_stem_abs:
-        return _NOOP
-    old_suffix = old_cover_fs[len(old_stem_abs):]
-    # 窮舉盤點後的重新設計（Codex PR#197 review 第 6 輪的後續，151b-T5 pre-merge
-    # 停損規則觸發：`prefer` 那條縫連三輪各補掉上一輪的洞、又開一個新的——見
-    # `_rename_stale_cover_group` 呼叫端 commit message 的窮舉表）。
-    #
-    # 核心洞見：錨點那一個 slot 要搬的檔案，我們**已經知道**——就是 `old_cover_fs`
-    # 本身，函式開頭的 `os.path.exists(old_cover_fs)` 已經驗過它存在。它完全不需要
-    # 被 `_resolve_slot` 的 `IMAGE_EXTENSIONS` 列舉「找出來」，用列舉去找一個已知
-    # 答案，正是前三輪各種洞的共同根：
-    #   ① 原始版：`new_cover_fs = new_stem_abs + old_suffix` 與 `group` 的實際搬移
-    #     結果脫鉤——若 `_resolve_slot` 選到的候選副檔名跟 `old_suffix` 不同，回傳
-    #     的 URI 指向一個從未被搬到的路徑。
-    #   ② 修法一：改用 `group` 裡錨點 slot 實際選中的 `dst`——但 `_resolve_slot`
-    #     不知道哪個候選才是 DB 真正指的那個，同 slot 多副檔名時可能選到 sibling，
-    #     DB 換指到另一張圖的內容。
-    #   ③ 修法二（`prefer` 參數）：只在 `len(hits) > 1` 時才生效——
-    #     (a) 錨點副檔名不在 `IMAGE_EXTENSIONS`（如 `.tiff`）且同 slot 無其他候選時，
-    #         `hits == []`，`prefer` 派不上用場，slot 整個沒進 `group`，`anchor_dst`
-    #         留 `None`，最終 `to_file_uri(None, ...)` 崩潰、已搬的其餘 slot 不復原。
-    #     (b) 更隱蔽：錨點副檔名不在白名單、但同 slot 恰有一個白名單 sibling時，
-    #         `hits` 長度剛好是 1（只有 sibling 命中，錨點本身的副檔名根本不在
-    #         `IMAGE_EXTENSIONS` 迴圈裡，永遠不會被列進 `hits`），`len(hits) > 1`
-    #         為假，`prefer` 分支完全不會被檢查——直接回傳 `hits[0]`（sibling），
-    #         真正的錨點檔案被整個忽略、永遠留在舊基底孤兒，DB 卻悄悄換指到 sibling
-    #         的內容。這格窮舉盤點才第一次抓到，比 ③(a) 的崩潰更隱蔽（沒有任何
-    #         例外、沒有任何 warning，看起來完全正常）。
-    #
-    # 新設計：錨點 slot 直接、無條件用 `(old_cover_fs, new_stem_abs + old_suffix)`
-    # 這一組 pair——不經過 `_resolve_slot`，因此也不受 `IMAGE_EXTENSIONS` 白名單
-    # 限制、不受同 slot sibling 干擾。`anchor_dst` 因此是一個常數運算式，永遠非
-    # `None`，永遠等於實際搬移的目的地。`_resolve_slot` 縮回只服務另外兩個非錨點
-    # slot 的單純形狀，`prefer` 參數整個消失——減碼優於加碼。
-    #
-    # sibling 處理：不論錨點副檔名在不在白名單，同一 slot 若還有其他副檔名的檔案，
-    # 一律不搬、留在舊基底原地——這不再是「多個候選選一個」的判斷，是「錨點 slot
-    # 根本不看候選列表」的必然結果，因此也不再需要單獨的「同一 slot 多個副檔名」
-    # warning（那個 warning 描述的是選擇邏輯，新設計沒有選擇可言）。
-    #
-    # `anchor_stem_suffix`（Codex PR#197 review P2）現在直接來自
-    # `_resolve_cover_group_identity` 的回傳值，不再用 `old_suffix.startswith(...)`
-    # 對映——那個字串前綴比對與這裡的 `old_suffix` 定義同構，換一個地方猜答案不會
-    # 比較準；identity 解析階段已經是唯一真理來源，這裡只單純消費它的結果。
-    anchor_dst = new_stem_abs + old_suffix
-
-    def _resolve_slot(stem_suffix):
-        hits = [
-            old_stem_abs + stem_suffix + ext
-            for ext in IMAGE_EXTENSIONS
-            if os.path.exists(old_stem_abs + stem_suffix + ext)
-        ]
-        if len(hits) > 1:
-            logger.warning("[readonly_assets] 同一 slot 多個副檔名同時存在，取第一個、其餘不動: %s", hits)
-        return hits[0] if hits else None
-
-    group = []
-    for stem_suffix in ('', '-poster', '-fanart'):
-        if stem_suffix == anchor_stem_suffix:
-            # 錨點 slot：已知答案，不列舉、不受 IMAGE_EXTENSIONS 白名單限制。
-            group.append((old_cover_fs, anchor_dst))
-            continue
-        src = _resolve_slot(stem_suffix)
-        if src is not None:
-            ext = src[len(old_stem_abs) + len(stem_suffix):]
-            group.append((src, new_stem_abs + stem_suffix + ext))
-
-    for _src, dst in group:
-        if os.path.exists(dst):
-            logger.warning("[readonly_assets] 改名撞名，整組放棄: %s", dst)
-            return _NOOP
-
-    moved = []
-    try:
-        for src, dst in group:
-            _move_cover_slot(src, dst)
-            moved.append((src, dst))
-    except OSError:
-        _revert_cover_rename(tuple(moved))
-        return RenameOutcome(None, True, ())
-
-    # anchor_dst 是常數運算式（new_stem_abs + old_suffix），與錨點 slot 在 group
-    # 裡實際搬移的目的地逐字相同、永遠非 None——不再需要事後從 group 反查。
-    return RenameOutcome(to_file_uri(anchor_dst, path_mappings), False, tuple(moved))

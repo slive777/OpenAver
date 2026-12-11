@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Callable, List
 
 from core.logger import get_logger
-from core.path_utils import uri_to_local_fs_path
 from core.readonly_paths import resolve_owning_output_root
+from core.video_nfo_locate import locate_readonly_nfo
 
 logger = get_logger(__name__)
 
@@ -59,6 +59,7 @@ def _write_nfo(
     local_fs_path: str,
     path_mappings: dict,
     merged: List[str],
+    output_uri: str,
 ) -> tuple[bool, bool]:
     """兩個 NFO 分支（唯讀輸出夾／一般 sidecar）。回 (nfo_updated, nfo_exists)。"""
     nfo_updated = False
@@ -67,11 +68,9 @@ def _write_nfo(
         # 樁列（從未成功 produce、輸出夾沒有東西）直接跳過，nfo_updated 維持 False
         if video.output_dir:
             try:
-                out_fs = Path(uri_to_local_fs_path(video.output_dir, path_mappings))
-                nfo_candidates = list(out_fs.glob("*.nfo"))
-                # 份數不是恰好一份時不猜（full-mode produce 是 holistic，正常恰有一份）
-                if len(nfo_candidates) == 1:
-                    nfo_updated = nfo_writer(str(nfo_candidates[0]), merged)
+                nfo_path, _ = locate_readonly_nfo(video, path_mappings, output_uri)
+                if nfo_path:
+                    nfo_updated = nfo_writer(nfo_path, merged)
             except Exception as e:
                 logger.warning("[user-tags] 唯讀輸出夾 NFO 寫入失敗（忽略）: %s", e)
     else:
@@ -133,7 +132,8 @@ def apply_user_tags(
             )
 
         # Surgical NFO update — 唯讀來源改寫輸出夾那份，來源零寫入（CD-143-4）
-        is_readonly = resolve_owning_output_root(file_path, config) is not None
+        owning = resolve_owning_output_root(file_path, config)
+        is_readonly = owning is not None
         nfo_updated, nfo_exists = _write_nfo(
             nfo_writer=nfo_writer,
             is_readonly=is_readonly,
@@ -141,6 +141,7 @@ def apply_user_tags(
             local_fs_path=local_fs_path,
             path_mappings=path_mappings,
             merged=merged,
+            output_uri=owning[2] if owning else '',
         )
 
         # readonly_no_output 是**導出的**，不是逐個失敗分支去設的（Codex PR #179 round 2）。

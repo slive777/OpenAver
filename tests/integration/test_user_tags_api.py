@@ -375,8 +375,9 @@ def setup_readonly_user_tags_env(tmp_db, tmp_path, monkeypatch, *,
             "directories": [{"path": str(src_dir), "readonly": True, "output_path": ""}],
             "path_mappings": {},
         },
-        "scraper": {},
+        "scraper": {"external_manager": "jellyfin"},
     }
+    fake_config["gallery"]["directories"][0]["output_path"] = str(tmp_path / "ro_out")
     monkeypatch.setattr(collection_mod, "load_config", lambda: fake_config)
     monkeypatch.setattr("web.routers.collection.get_db_path", lambda: tmp_db)
 

@@ -671,6 +671,7 @@ _TITLE_ERROR_MESSAGES = {
     "title_empty": "標題不可為空",
     "no_nfo": "找不到 NFO",
     "nfo_ambiguous": "輸出夾有多份 NFO，無法判斷要改哪一份",
+    "nfo_link_outside": "這個 NFO 是連到別處的捷徑，不能在這裡改",
     "nfo_unreadable": "NFO 無法讀取或解析",
     "nfo_write_failed": "NFO 寫入失敗",
     "db_write_failed": "資料庫寫入失敗（NFO 已更新，請再試一次）",

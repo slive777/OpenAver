@@ -1380,12 +1380,8 @@ class TestReadonlyRoutingE2E:
             "a rejected write_nfo=false call must not touch the DB row at all"
         )
 
-    # P1 regression (round-3 revert, 2026-07-21): the exact scenario the
-    # round-3 write_nfo skip-gate broke — a title-changing rescrape/re-ingest
-    # (old_base != new_base) with write_nfo left at its (now only-supported)
-    # True default must write the NEW basename's NFO and clean up the OLD
-    # basename's NFO, leaving exactly one NFO on disk, never zero.
-    def test_magnifier_title_change_writes_new_nfo_and_cleans_old(
+    # A title update rewrites the existing NFO without changing its name.
+    def test_magnifier_title_change_keeps_nfo_name(
         self, tmp_path, client, mocker, monkeypatch,
     ):
         from core.path_utils import to_file_uri, uri_to_local_fs_path
@@ -1397,8 +1393,6 @@ class TestReadonlyRoutingE2E:
 
         db_path = self._init_db(tmp_path)
         config = _e2e_off_config(src)
-        # title-driven basename (default filename_format) — needed so old_base
-        # != new_base across the title change below (P1 repro precondition).
         config["scraper"]["filename_format"] = "{num} {title}"
         self._wire(mocker, monkeypatch, config, db_path)
         canonical = to_file_uri(str(video))
@@ -1439,20 +1433,38 @@ class TestReadonlyRoutingE2E:
         assert resp2.json()["nfo_written"] is True
 
         nfos_after = list(movie_dir.glob("*.nfo"))
-        assert len(nfos_after) == 1, (
-            f"exactly one NFO must survive a title change (old cleaned, new "
-            f"written) — never zero (the P1) or two: {nfos_after}"
-        )
-        assert not old_nfo_path.exists(), (
-            "OLD basename's NFO must be cleaned up — this is the exact P1 the "
-            "round-3 write_nfo skip-gate introduced (skip-write + stale-cleanup "
-            "still ran => NFO lost entirely)"
-        )
-        assert nfos_after[0] != old_nfo_path
+        assert nfos_after == [old_nfo_path]
         assert "Second Title" in nfos_after[0].read_text(encoding="utf-8")
 
         row2 = repo.get_by_path(canonical)
         assert row2.nfo_mtime > 0
+
+    def test_readonly_ambiguous_nfo_reports_specific_error(self, tmp_path, client, mocker, monkeypatch):
+        from core.path_utils import to_file_uri, uri_to_local_fs_path
+        from web.routers.showcase import _TITLE_ERROR_MESSAGES
+
+        src = tmp_path / 'src'
+        src.mkdir()
+        video = src / 'TC-001.mp4'
+        video.write_bytes(b'video')
+        video.with_suffix('.nfo').write_text(
+            '<movie><num>TC-001</num><title>Local title</title></movie>', encoding='utf-8')
+        db_path = self._init_db(tmp_path)
+        config = _e2e_off_config(src)
+        self._wire(mocker, monkeypatch, config, db_path)
+        canonical = to_file_uri(str(video))
+        request = {'file_path': canonical, 'number': 'TC-001', 'readonly_action': 'ingest'}
+        assert client.post('/api/enrich-single', json=request).json()['success'] is True
+        repo = self._repo(db_path)
+        row = repo.get_by_path(canonical)
+        directory = Path(uri_to_local_fs_path(row.output_dir, {}))
+        (directory / 'other.nfo').write_bytes(b'<movie/>')
+        before = {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+        result = client.post('/api/enrich-single', json=request).json()
+        assert result['success'] is False
+        assert result['error'] == _TITLE_ERROR_MESSAGES['nfo_ambiguous']
+        assert before == {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+        assert repo.get_by_path(canonical) == row
 
     # Codex PR#113 one-pass alignment (2026-07-21): resolve_ingest_plan must set
     # meta['source'] = 'nfo' for the NFO-sourced ingest branch so the readonly
@@ -2050,3 +2062,121 @@ def test_enrich_single_endpoint_general_first_ingest_policy(client, mocker, over
         assert policy is None
     else:
         assert isinstance(policy, FirstIngest)
+
+
+class TestReadonlyCoverOnly:
+    _wire = TestReadonlyRoutingE2E._wire
+    _init_db = TestReadonlyRoutingE2E._init_db
+    _repo = TestReadonlyRoutingE2E._repo
+    def _setup_cover_only(self, tmp_path, client, mocker, monkeypatch, manager='off'):
+        from core.path_utils import to_file_uri, uri_to_local_fs_path
+        src = tmp_path / 'src'
+        src.mkdir()
+        video = src / 'CO-001.mp4'
+        video.write_bytes(b'video')
+        db = self._init_db(tmp_path)
+        config = _e2e_off_config(src)
+        config['scraper']['external_manager'] = manager
+        config['gallery']['directories'][0]['output_path'] = str(tmp_path / 'media')
+        self._wire(mocker, monkeypatch, config, db)
+        meta = {'number': 'CO-001', 'title': 'Site title', 'maker': 'Site maker',
+                'cover': 'http://example.invalid/cover.jpg', 'actors': [], 'tags': [], 'sample_images': []}
+        plan = mocker.patch('core.readonly_producer.resolve_ingest_plan', return_value=(dict(meta), ('none',)))
+        uri = to_file_uri(str(video))
+        request = {'file_path': uri, 'number': 'CO-001', 'readonly_action': 'ingest',
+                   'mode': 'fill_missing', 'overwrite_existing': False}
+        initial = client.post('/api/enrich-single', json=request).json()
+        assert initial['success'], initial
+        repo = self._repo(db)
+        row = repo.get_by_path(uri)
+        directory = Path(uri_to_local_fs_path(row.output_dir, {}))
+        nfo = next(directory.glob('*.nfo'))
+        nfo.write_text('<movie><title>Translated</title><studio>Edited maker</studio><plot>Translated plot</plot></movie>', encoding='utf-8')
+        with repo._get_connection() as conn:
+            conn.execute("UPDATE videos SET title = ?, maker = ?, cover_path = '', nfo_mtime = ? WHERE path = ?", ('Translated', 'Edited maker', nfo.stat().st_mtime, uri))
+        plan.return_value = (dict(meta), ('download', meta['cover']))
+        mocker.patch('core.readonly_assets.download_image', side_effect=_e2e_download_writes_url_bytes)
+        return repo, uri, directory, nfo, request, plan
+
+    @pytest.mark.parametrize('manager, null_cover', [('off', False), ('jellyfin', True)])
+    def test_cover_only_fills_cover_and_keeps_nfo_and_db_fields(self, tmp_path, client, mocker, monkeypatch, manager, null_cover):
+        repo, uri, directory, nfo, request, _ = self._setup_cover_only(tmp_path, client, mocker, monkeypatch, manager)
+        if null_cover:
+            with repo._get_connection() as conn:
+                conn.execute('UPDATE videos SET cover_path = NULL WHERE path = ?', (uri,))
+        before = _e2e_snapshot(directory)
+        digest = hashlib.sha256(nfo.read_bytes()).hexdigest()
+        data = client.post('/api/enrich-single', json=request).json()
+        row = repo.get_by_path(uri)
+        assert data['success'] and not data['nfo_written'] and data['cover_written']
+        assert data['fields_filled'] == []
+        assert (row.title, row.maker) == ('Translated', 'Edited maker')
+        from core.path_utils import uri_to_local_fs_path
+        assert Path(uri_to_local_fs_path(row.cover_path, {})).is_file()
+        assert hashlib.sha256(nfo.read_bytes()).hexdigest() == digest
+        assert before.keys() <= _e2e_snapshot(directory).keys()
+        if manager == 'jellyfin':
+            assert list(directory.glob('*-poster.jpg')) and list(directory.glob('*-fanart.jpg'))
+
+    @pytest.mark.parametrize('failure', ['not_found', 'download'])
+    def test_cover_only_failure_preserves_fields(self, tmp_path, client, mocker, monkeypatch, failure):
+        repo, uri, directory, nfo, request, plan = self._setup_cover_only(tmp_path, client, mocker, monkeypatch)
+        if failure == 'not_found':
+            plan.return_value = ({}, ('none',))
+        else:
+            mocker.patch('core.readonly_assets.download_image', return_value=False)
+        before = _e2e_snapshot(directory)
+        digest = hashlib.sha256(nfo.read_bytes()).hexdigest()
+        data = client.post('/api/enrich-single', json=request).json()
+        row = repo.get_by_path(uri)
+        assert (row.title, row.maker, row.cover_path or '') == ('Translated', 'Edited maker', '')
+        assert hashlib.sha256(nfo.read_bytes()).hexdigest() == digest
+        assert before.keys() <= _e2e_snapshot(directory).keys()
+        if failure == 'not_found':
+            assert not data['success'] and data['reason'] == 'not_found'
+        else:
+            assert data['success'] and not data['cover_written'] and not data['nfo_written']
+
+    @pytest.mark.parametrize('case', ['rescrape', 'overwrite', 'cover_no_nfo', 'neither', 'movie', 'ambiguous'])
+    def test_cover_only_does_not_apply_other_cases(self, tmp_path, client, mocker, monkeypatch, case):
+        from core.path_utils import to_file_uri
+        repo, uri, directory, nfo, request, _ = self._setup_cover_only(tmp_path, client, mocker, monkeypatch)
+        if case == 'rescrape':
+            request['readonly_action'] = 'rescrape'
+        if case == 'overwrite':
+            request['overwrite_existing'] = True
+        if case in ('cover_no_nfo', 'neither'):
+            nfo.unlink()
+        if case == 'cover_no_nfo':
+            cover = directory / 'CO-001.jpg'
+            cover.write_bytes(b'cover')
+            with repo._get_connection() as conn:
+                conn.execute('UPDATE videos SET cover_path = ? WHERE path = ?', (to_file_uri(str(cover)), uri))
+        if case == 'movie':
+            nfo.rename(directory / 'movie.nfo')
+        if case == 'ambiguous':
+            (directory / 'other.nfo').write_text('<movie/>')
+        before = _e2e_snapshot(directory)
+        data = client.post('/api/enrich-single', json=request).json()
+        assert before.keys() <= _e2e_snapshot(directory).keys()
+        if case == 'ambiguous':
+            assert not data['success'] and '多份 NFO' in data['error']
+            assert _e2e_snapshot(directory) == before
+        else:
+            assert data['success'] and data['nfo_written']
+            assert repo.get_by_path(uri).title == 'Site title'
+
+    @pytest.mark.parametrize('download_ok', [True, False])
+    def test_cover_only_records_nfo_mtime_when_db_zero(self, tmp_path, client, mocker, monkeypatch, download_ok):
+        repo, uri, directory, nfo, request, _ = self._setup_cover_only(tmp_path, client, mocker, monkeypatch)
+        with repo._get_connection() as conn:
+            conn.execute('UPDATE videos SET nfo_mtime = 0 WHERE path = ?', (uri,))
+        if not download_ok:
+            mocker.patch('core.readonly_assets.download_image', return_value=False)
+        before = _e2e_snapshot(directory)
+        digest = hashlib.sha256(nfo.read_bytes()).hexdigest()
+        data = client.post('/api/enrich-single', json=request).json()
+        assert data['success'] and data['cover_written'] == download_ok
+        assert hashlib.sha256(nfo.read_bytes()).hexdigest() == digest
+        assert repo.get_by_path(uri).nfo_mtime == nfo.stat().st_mtime > 0
+        assert before.keys() <= _e2e_snapshot(directory).keys()

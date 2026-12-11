@@ -16,6 +16,7 @@ from core.database import Video, VideoRepository, get_connection
 from core.enrich_contract import (
     EnrichResult,
     compute_has_servable_cover,
+    cover_uri_is_servable,
     effective_original_title,
     effective_title,
     enrich_success,
@@ -746,6 +747,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
         missing = _missing_fields(meta)
         # CD-147b-1：缺封面也觸發外站查詢；不進 _missing_fields() 本體，避免污染
         # :600 的 _title_only_synthetic_missing 判定（CD-145a-9）。
+        if meta.get("cover_url") and not cover_uri_is_servable(meta["cover_url"], path_mappings): meta["cover_url"] = ""
         _cover_also_missing = write_cover and not meta.get("cover_url")
         if missing or _cover_also_missing:
             if scraper_data is None:

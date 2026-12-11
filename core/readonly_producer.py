@@ -64,9 +64,11 @@ from core.path_utils import (
     uri_to_fs_path,
     uri_to_local_fs_path,
 )
-from core.plot_nfo import plot_present
+from core.plot_nfo import plot_present, read_plot_flag
+from core.nfo_stat import nfo_mtime_or_none
 from core.scraper import search_jav, search_jav_single_source
 from core.video_extensions import get_video_extensions
+from core.video_nfo_locate import locate_readonly_nfo, observe_output_set
 
 logger = get_logger(__name__)
 
@@ -179,7 +181,7 @@ def _upsert_db(
 
     existing (P1/P2 grok-review, pre-merge 2026-07-21): the caller's own
     ``repo.get_by_path(source_uri)`` result (``_produce_one`` already reads this
-    once and threads it through — same object T4's old_base reconstruction
+    once and threads it through — same object the output selection
     uses). Mirrors ``core.enricher._db_upsert``'s PRESERVATION PATTERN
     (enricher.py:~627-646) for full mode:
       - cover_path: when THIS run produced no cover (``assets['cover_fs']``
@@ -569,86 +571,17 @@ def resolve_ingest_plan(
     return meta, cover_strategy
 
 
-def _list_nfo_names(movie_dir: str) -> tuple[str, list]:
-    """CD-151b-12：一次掃描 ``movie_dir`` 底下的 ``.nfo`` 檔名（原始大小寫）。
-
-    Returns:
-        ``('ok', names)`` — 掃描成功（``names`` 可為空 list）
-        ``('missing', [])`` — 目錄不存在（``FileNotFoundError``）
-        ``('unknown', [])`` — 其他 ``OSError``（含 ``entry.is_file()`` 自己拋的）
-    """
-    try:
-        names: list[str] = []
-        with os.scandir(movie_dir) as it:
-            for entry in it:
-                if entry.is_file() and os.path.normcase(entry.name).endswith(
-                    os.path.normcase('.nfo')
-                ):
-                    names.append(entry.name)
-        return ('ok', names)
-    except FileNotFoundError:
-        return ('missing', [])
-    except OSError:
-        return ('unknown', [])
-
-
-def _resolve_readonly_preserved_fields(
-    meta: dict, movie_dir: str, old_base: str, new_base: str,
-    reused_existing_output_dir: bool,
-) -> bool:
-    """CD-151b-3 + CD-151b-12：洞二讀回。判準問 meta（== scraper_data）的 key
-    是否存在，不問值是否為空。定位改成「provenance ＋ 目錄證據」：一次掃描
-    movie_dir 的 .nfo，依決策表七列選檔；選中之後 fail-closed 只驗那一份，
-    絕不回頭換候選。與 core.enricher._preserve_nfo_only_fields 平行實作、
-    不 import——唯讀路徑的 meta 沒有映射層，寫回的 key 是
-    _summary/_rating/url（帶底線/不帶底線），與非唯讀映射後的
-    summary/rating/url 不同形（C-2）。
-
-    Returns:
-        bool: True＝正常（含「掃到 0 份」／「首次產出目錄尚未建立」）；
-              False＝fail-closed（reuse 目錄消失／掃描失敗／≥2 份且候選皆不中／
-              選中的那份解析失敗）。
-    """
-    if '_summary' in meta and '_rating' in meta and 'url' in meta:
+def _resolve_readonly_preserved_fields(meta, movie_dir, observed, reused_existing_output_dir):
+    """Read missing fields from the selected NFO before writing any assets."""
+    if all(key in meta for key in ('_summary', '_rating', 'url')):
         return True
-
-    status, names = _list_nfo_names(movie_dir)
-    if status == 'missing':
-        if reused_existing_output_dir:
-            logger.warning(
-                "[readonly_producer] reused output_dir vanished: %s", movie_dir,
-            )
-            return False  # fail-closed: reused output_dir vanished
+    if observed.listing == 'absent':
+        return not reused_existing_output_dir
+    if observed.listing == 'unreadable' or observed.nfo_state in ('ambiguous', 'link_outside'):
+        return False
+    if observed.nfo_name is None:
         return True
-    if status == 'unknown':
-        logger.warning(
-            "[readonly_producer] directory scan failed (unknown): %s", movie_dir,
-        )
-        return False  # fail-closed: directory scan failed (unknown)
-
-    if not names:
-        return True
-
-    if len(names) == 1:
-        selected_name = names[0]
-    else:
-        old_name = f"{old_base}.nfo"
-        new_name = f"{new_base}.nfo"
-        selected_name = None
-        names_by_norm = {os.path.normcase(n): n for n in names}
-        for candidate in (old_name, new_name):
-            hit = names_by_norm.get(os.path.normcase(candidate))
-            if hit is not None:
-                selected_name = hit
-                break
-        if selected_name is None:
-            logger.warning(
-                "[readonly_producer] ambiguous nfo candidates in %s: %s",
-                movie_dir, names,
-            )
-            return False  # fail-closed: ambiguous — neither candidate matched
-
-    selected = Path(movie_dir) / selected_name
+    selected = Path(movie_dir) / observed.nfo_name
     _, root = parse_nfo(str(selected))
     if root is None:
         return False
@@ -697,6 +630,7 @@ def _produce_one(
     allocated_this_run: set,
     path_mappings: dict,
     strm_mappings_getter=None,
+    fill_cover_only: bool = False,
 ) -> tuple[Path, dict]:
     """Resolve movie_dir, write assets, upsert DB for ONE file. Returns
     ``(movie_dir, assets)`` (contract change, P2 review 2026-07-21 — was a
@@ -719,8 +653,7 @@ def _produce_one(
     config here is scraper_cfg — the same section _resolve_movie_dir /
     _write_movie_assets already take (matches produce_source's call site).
     existing is the caller's own repo.get_by_path(source_uri) result (read ONCE
-    by the caller, not here) — T4's old_base reconstruction and T3's
-    read-and-reuse movie-dir logic both consume it, and it is now also passed
+    by the caller, not here). The movie-dir selection consumes it, and it is also passed
     through to ``_upsert_db`` (P2 grok-review) so a full-mode RE-ENTRY of an
     already-produced video preserves existing cover_path/sample_images instead
     of clobbering them when this run's assets are empty.
@@ -754,7 +687,7 @@ def _produce_one(
     # _resolve_movie_dir return branches (read-and-reuse from the DB and
     # freshly-allocated from scraped metadata) are covered — this checks the
     # SAME final `movie_dir` either branch produced — and it runs before
-    # _build_old_base/effective_original_title do any further work, before
+    # selecting or writing any assets, before
     # _write_movie_assets's first os.makedirs, before _upsert_db, and before
     # any cache invalidation (all of which happen later in this function or
     # its caller). F2 (TASK-110b-T1): the allocate branch's leaf
@@ -791,42 +724,40 @@ def _produce_one(
     # stays GREEN (test_readonly_producer.py).
     if not is_fs_path_under_dir(str(movie_dir), output_root):
         raise RuntimeError(f"movie_dir 超出 output_root 範圍: {movie_dir}")
-    old_base = readonly_paths._build_old_base(existing, file_info["path"], config)  # '' when no prior row/title/number
-    # TASK-151b-T4 (CD-151b-1): 洞二讀回（fail-closed）與洞一改名（gate 在
-    # preserve 分支）——movie_dir_str 統一轉一次（A-3），new_base_name 提前到
-    # 這裡算出（CD-151b-3 第 4 版候選清單需要它），outcome 預設 no-op（非
-    # preserve 分支完全不改名，AC-9 離線等價性）。
-    # Codex PR#197 review 回歸修正①：兩段都額外 gate `assets_mode == 'full'`
-    # ——samples_only（補劇照）既有 docstring 早已承諾「只碰 extrafanart，不
-    # 碰 metadata/cover」，讀回與改名都屬於 metadata/cover 範疇。不加這個
-    # gate 時 samples_only 會誤觸改名（封面搬到新基底，但 samples_only 早退
-    # 不寫 NFO、_upsert_db 也不更新 title——NFO 舊名/圖新名/DB 標題舊/
-    # cover_path 新，方向反過來的孤兒）且被無關的 NFO fail-closed 誤傷（補
-    # 劇照根本不寫 NFO，讀回的三欄用不到）。CAS 那段本來就掛在
-    # `outcome.new_cover_uri` 上，改名不觸發它自然不會跑，不需要另外 gate。
     movie_dir_str = str(movie_dir)
-    new_base_name = readonly_paths._build_basename(fd, file_info["path"], config)
-    # CD-151b-12 provenance 恆等式：reuse 分支回傳的 output_dir_uri 逐字就是
-    # existing.output_dir；不得自行重算路徑判定。
-    reused_existing_output_dir = bool(
-        existing and existing.output_dir and output_dir_uri == existing.output_dir
-    )
-    ok = assets_mode != 'full' or _resolve_readonly_preserved_fields(
-        meta, movie_dir_str, old_base, new_base_name, reused_existing_output_dir,
-    )
-    if not ok:
-        raise ReadonlyProduceError("readonly preserved-fields read-back failed (fail-closed)")
-
-    outcome = readonly_assets.RenameOutcome(None, False, ())
-    if assets_mode == 'full' and cover_strategy[0] == 'none':
-        # old_base 是非權威提示、不是 D-151b-9 的唯一錨點（錨點仍是 existing.cover_path，
-        # 在被呼叫端內部換算）——只在錨點 stem 有 -poster/-fanart 二義時輔助消歧，失憶
-        # （跨輪次漂移）時自動退回磁碟證據，見 _resolve_cover_group_identity docstring。
-        outcome = readonly_assets._rename_stale_cover_group(
-            movie_dir_str, existing, new_base_name, path_mappings, old_base
-        )
-        if outcome.hard_failure:
-            raise ReadonlyProduceError("readonly cover rename hard failure")
+    base = None
+    if assets_mode == 'full':
+        cover = getattr(existing, 'cover_path', None) if existing else None
+        cover_fs = uri_to_local_fs_path(cover, path_mappings) if isinstance(cover, str) and cover else None
+        observed = observe_output_set(movie_dir_str, cover_fs, output_root)
+        if observed.listing == 'unreadable':
+            raise ReadonlyProduceError('無法讀取輸出資料夾')
+        if observed.base_source == 'refused':
+            raise ReadonlyOutputRefused('nfo_ambiguous' if observed.nfo_state == 'ambiguous' else 'nfo_link_outside')
+        base = observed.base if observed.base_source in ('nfo', 'cover') else readonly_paths._build_basename(fd, file_info['path'], config)
+        if base.casefold() == 'movie' and any(name.casefold() == 'movie.nfo' for name in observed.names):
+            raise ReadonlyOutputRefused('nfo_ambiguous')
+        if fill_cover_only and existing and observed.base_source == 'nfo':
+            base_stem = str(Path(movie_dir_str) / observed.base)
+            manager = normalize_external_manager(config.get('external_manager', 'off'))
+            cover_fs, has_cover, _, _ = readonly_assets._write_cover_set(cover_strategy, base_stem, meta, manager)
+            if has_cover:
+                cover_cas_ok = repo.update_cover_path_preserve_focal(src_uri, to_file_uri(cover_fs, path_mappings), existing.cover_path or '')
+                if not cover_cas_ok:
+                    raise ReadonlyProduceError('封面路徑已變更')
+            if (existing.nfo_mtime or 0) <= 0:
+                nfo_path = Path(movie_dir_str) / observed.nfo_name
+                nfo_has_plot = read_plot_flag(nfo_path)
+                nfo_file_mtime = nfo_mtime_or_none(nfo_path)
+                if nfo_has_plot is not None and nfo_file_mtime is not None:
+                    repo.update_plot_flag(src_uri, nfo_has_plot, nfo_file_mtime)
+                else:
+                    logger.warning('無法讀取現有 NFO 狀態: %s', nfo_path)
+            assets = {'cover_fs': cover_fs if has_cover else '', 'sample_fs': [], 'nfo_written': False}
+            return movie_dir, assets
+        reused = bool(existing and existing.output_dir and output_dir_uri == existing.output_dir)
+        if not _resolve_readonly_preserved_fields(meta, movie_dir_str, observed, reused):
+            raise ReadonlyProduceError('readonly preserved-fields read-back failed (fail-closed)')
     # FIX P1 (Codex PR#113 round-6, 2026-07-21; feature/105 T3: extracted to
     # effective_original_title helper): synthesize the EFFECTIVE original_title
     # ONCE, before writing any asset, so the output NFO
@@ -843,32 +774,12 @@ def _produce_one(
     # _write_movie_assets 在真正落 .strm 那一刻才重讀 fresh strm_path_mappings
     # （見 _write_movie_assets 內部該段落的完整解釋）。strm_mappings_getter=None
     # （既有呼叫）→ 回退凍結 config、零重讀、行為不變。
-    try:
-        assets = readonly_assets._write_movie_assets(
-            str(movie_dir), meta, fd, file_info["path"], config,
-            cover_strategy=cover_strategy, assets_mode=assets_mode,
-            old_base=old_base, strm_mappings_getter=strm_mappings_getter,
-            user_tags=(existing.user_tags if existing else []),
-        )
-    except Exception:
-        if outcome.new_cover_uri:
-            readonly_assets._revert_cover_rename(outcome.moved_pairs)
-        raise
-
-    # TASK-151b-T4 (CD-151b-1 窗口②): _write_movie_assets 已成功，現在才把改名
-    # 結果落地到 DB（CAS，CD-151b-2）。CAS 回傳 False 與拋出例外兩種失敗形狀
-    # 共用同一個 finally 復原入口；existing.cover_path 只在 cas_ok is True 這條
-    # 路徑上才同步，避免 _upsert_db 稍後拿一個 DB 從未真正接受過的值去比對。
-    if outcome.new_cover_uri:
-        cas_ok = False
-        try:
-            cas_ok = repo.update_cover_path_preserve_focal(src_uri, outcome.new_cover_uri, existing.cover_path)
-        finally:
-            if not cas_ok:
-                readonly_assets._revert_cover_rename(outcome.moved_pairs)
-        if not cas_ok:
-            raise ReadonlyProduceError("readonly cover path CAS failed")
-        existing.cover_path = outcome.new_cover_uri
+    assets = readonly_assets._write_movie_assets(
+        str(movie_dir), meta, fd, file_info["path"], config,
+        cover_strategy=cover_strategy, assets_mode=assets_mode,
+        base=base, strm_mappings_getter=strm_mappings_getter,
+        user_tags=(existing.user_tags if existing else []),
+    )
 
     _upsert_db(
         repo, src_uri, file_info, meta, assets, path_mappings, output_dir_uri,
@@ -995,27 +906,34 @@ class ReadonlyProduceError(Exception):
     """
 
 
+class ReadonlyOutputRefused(ReadonlyProduceError):
+    """The current output set cannot safely be selected."""
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__({
+            'nfo_ambiguous': '輸出夾有多份 NFO，無法判斷要改哪一份',
+            'nfo_link_outside': '這個 NFO 是連到別處的捷徑，不能在這裡改',
+        }[code])
+
+
 def _preserved_body_override_from_old_nfo(
-    existing, fs_path, scraper_cfg, path_mappings, preserve_title,
+    existing, fs_path, scraper_cfg, path_mappings, preserve_title, output_uri,
 ):
-    """CD-154b-12：從輸出夾舊 NFO 算出 preserved_body_override；失敗一律 None。"""
-    if not preserve_title:
+    """Read the current output NFO when retaining an edited title."""
+    if not preserve_title or not existing:
         return None
     try:
-        nfo_title_format = scraper_cfg.get('nfo_title_format', '[{num}]{title}')
-        old_base = readonly_paths._build_old_base(existing, fs_path, scraper_cfg)
-        if old_base:
-            old_nfo_path = Path(uri_to_local_fs_path(existing.output_dir, path_mappings)) / (old_base + '.nfo')
-            if old_nfo_path.exists():
-                _, root = parse_nfo(str(old_nfo_path))
-                if root is not None:
-                    disk_title = nfo_text(root, "title")
-                    record = nfo_title_record(root)
-                    return resolve_preserved_title_for_write(
-                        disk_title, existing, nfo_title_format, record)
+        nfo_path, err = locate_readonly_nfo(existing, path_mappings, output_uri)
+        if err or not nfo_path:
+            return None
+        _, root = parse_nfo(nfo_path)
+        if root is not None:
+            return resolve_preserved_title_for_write(
+                nfo_text(root, 'title'), existing,
+                scraper_cfg.get('nfo_title_format', '[{num}]{title}'), nfo_title_record(root))
     except Exception as e:
         logger.warning("保留標題：讀取舊 NFO 失敗，照原樣保留 (%s): %s", fs_path, e)
-        return None
     return None
 
 
@@ -1122,21 +1040,10 @@ def enrich_one_readonly(
     # step 4
     repo = repo_factory()
     existing = repo.get_by_path(canonical)
-    meta['title'] = effective_title(meta, existing, preserve_title, number, preserved_body_override=_preserved_body_override_from_old_nfo(existing, fs_path, scraper_cfg, path_mappings, preserve_title))
+    meta['title'] = effective_title(meta, existing, preserve_title, number, preserved_body_override=_preserved_body_override_from_old_nfo(existing, fs_path, scraper_cfg, path_mappings, preserve_title, output_uri))
     first_ingested = action == 'ingest' and first_ingest is not None and _apply_first_ingest_title(first_ingest, meta, existing, fs_path, number)
-    # Codex PR#113 P2#3（round 2，owner-confirmed 全面對齊；round 6 修正）：
-    # readonly enrich 對齊非唯讀 core.enricher._write_cover 的 skip 語意
-    # （os.path.exists(cover) and not overwrite_existing）——fill_missing
-    # （放大鏡在「已有封面、缺 NFO」的片上點，見 state-lightbox.js:1634-1650）
-    # 或 write_cover=false 時只補 NFO，絕不動既有封面（output_dir 的封面檔與
-    # DB cover_path 皆保留）。refresh_full（gear 一律送 mode='refresh_full'
-    # +overwrite_existing=true，見 state-rescrape.js:404/408；或放大鏡在無
-    # 封面片上點）不受此擋，維持既有「一律寫」行為。
-    # round 6 fix（Codex PR#113 round-6，P2，found in 2 readonly branches）：
-    # had_cover 只看 DB `existing.cover_path` 不夠——DB row 可能殘留、輸出
-    # 封面檔已被刪除或路徑對應後在磁碟上不存在，這樣仍會誤判「已有封面」
-    # 而跳過重建，留下一張壞掉/消失的圖。改為額外要求檔案實際存在於磁碟，
-    # 與 _write_cover 的 os.path.exists(cover_path) 判斷真正一致。
+    # 不覆蓋既有封面時保留封面；允許覆蓋時依封面策略產出。
+    # 唯讀補完已有 NFO 但缺封面的片，可能只補封面而不改 NFO。
     # step 5
     had_cover = cover_uri_is_servable(
         existing.cover_path if existing else "", path_mappings
@@ -1148,21 +1055,20 @@ def enrich_one_readonly(
     # step 7
     file_info = _file_info_for(fs_path, existing)
     # step 8 — C2 typed 邊界：只包這一個呼叫，前後任何步驟都不得進這個 try。
-    # _produce_one now returns (movie_dir, assets). NFO is always written
-    # (P1 revert, round-3 review 2026-07-21 — write_nfo=false is rejected by
-    # the caller before this entry is ever invoked). cover_written reflects
-    # whether the cover step actually produced a file (cover_strategy=
-    # ('none',) or a failed copy/download both leave assets['cover_fs'] == '').
+    # _produce_one 回傳 (movie_dir, assets)；只補封面時可能不寫 NFO，
+    # 封面未產出或下載失敗時 assets['cover_fs'] 為空。
     try:
         _, assets = _produce_one(
             repo, ro_source, scraper_cfg, file_info=file_info,
             meta=meta, cover_strategy=cover_strategy, assets_mode='full',
             existing=existing, output_root=output_root, output_uri=output_uri,
-            allocated_this_run=set(), path_mappings=path_mappings,
+            allocated_this_run=set(), path_mappings=path_mappings, fill_cover_only=(action == 'ingest' and not overwrite_existing and write_cover and not had_cover),
         )
+    except ReadonlyOutputRefused:
+        raise
     except Exception as exc:
         raise ReadonlyProduceError("readonly _produce_one 失敗") from exc
-    if first_ingested:
+    if first_ingested and assets.get('nfo_written', True):
         first_ingest.on_done(canonical)
     # Codex PR review P1：對應改前 scraper.py:528 invalidate 的位置——
     # _produce_one 剛成功寫出 NFO/封面、DB cover_path 已更新，此時觸發縮圖
@@ -1219,13 +1125,11 @@ def enrich_one_readonly(
         has_servable_cover = compute_has_servable_cover(repo, canonical, path_mappings)
     # step 12
     return enrich_success(
-        # NFO is always written on a successful readonly produce (P1
-        # revert, round-3 review 2026-07-21) — write_nfo=false never
-        # reaches here (rejected by the caller before this entry runs).
-        nfo_written=True,
+        # 依實際產出結果回報是否寫入 NFO。
+        nfo_written=assets.get('nfo_written', True),
         cover_written=cover_written,
         extrafanart_written=len(assets.get('sample_fs', [])),
-        fields_filled=_readonly_fields_filled(meta),
+        fields_filled=_readonly_fields_filled(meta) if assets.get('nfo_written', True) else [],
         source_used=meta.get('source', ''),
         has_servable_cover=has_servable_cover,
     )

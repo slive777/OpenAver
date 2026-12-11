@@ -21,9 +21,9 @@ test('enrichVideo routes only lookup empty to frame search', async () => {
     const video = { path: '/a', number: 'ABC-123', has_cover: false };
     for (const result of [
         { lookup: 'empty', success: false }, { lookup: 'empty' }, { lookup: 'empty', success: true },
-        { lookup: 'unreachable', success: false }, { lookup: 'unreachable', success: true },
+        { lookup: 'unreachable', success: false }, { lookup: 'unreachable', success: true, nfo_written: true },
         { lookup: 'unknown', success: false, error: 'old error' }, { success: false },
-        { lookup: null, success: true },
+        { lookup: null, success: true, nfo_written: true },
     ]) {
         const events = [];
         const c = component(events);
@@ -81,5 +81,48 @@ test('enrichVideo without number goes straight to frame search and holds single 
             await Promise.all([first, second]);
         }
         assert.equal(c._enriching, false);
+    }
+});
+
+
+test('enrichVideo requests fill_missing only when the NFO exists but the cover is missing', async () => {
+    for (const [has_cover, has_nfo, borrowed_from, mode] of [
+        [false, false, null, 'refresh_full'], [true, false, null, 'fill_missing'],
+        [false, true, 'other', 'refresh_full'], [false, true, null, 'fill_missing'],
+    ]) {
+        const events = [];
+        const c = component(events);
+        const video = { path: '/a', number: 'ABC-123', has_cover, has_nfo, borrowed_from };
+        globalThis.fetch = async (url, options) => {
+            events.push(['fetch', url, JSON.parse(options.body)]);
+            return { json: async () => ({ success: false }) };
+        };
+        await c.enrichVideo(video);
+        assert.deepEqual(events[0], ['fetch', '/api/enrich-single?manual=1', {
+            file_path: '/a', number: 'ABC-123', mode, write_nfo: true, write_cover: true,
+            overwrite_existing: false, readonly_action: 'ingest',
+        }]);
+    }
+});
+
+test('enrichVideo reports whether anything was added', async () => {
+    for (const [result, expected] of [
+        [{ lookup: 'unknown', success: true }, ['showcase.enrich.nothing_added', 'info', false]],
+        [{ lookup: null, success: true }, ['showcase.enrich.nothing_added', 'info', false]],
+        [{ lookup: 'unreachable', success: true }, ['showcase.frame_search.sources_unreachable', 'error', false]],
+        [{ lookup: 'unreachable', success: true, cover_written: true }, ['showcase.frame_search.sources_unreachable_partial', 'warning', true]],
+        [{ lookup: 'unknown', success: true, fields_filled: ['title'] }, ['showcase.enrich.success', 'success', true]],
+        [{ lookup: 'unknown', success: true, nfo_written: true }, ['showcase.enrich.success', 'success', true]],
+        [{ lookup: 'unknown', success: true, extrafanart_written: 1 }, ['showcase.enrich.success', 'success', true]],
+        [{ lookup: 'empty', success: false }, ['showcase.frame_search.searching', 'info', false]],
+    ]) {
+        const events = [];
+        const c = component(events);
+        const video = { path: '/a', number: 'ABC-123' };
+        globalThis.fetch = async () => ({ json: async () => result });
+        await c.enrichVideo(video);
+        assert.deepEqual(events.find((e) => e[0] === 'toast'), ['toast', expected[0], expected[1]]);
+        assert.equal(events.some((e) => e[0] === 'refresh'), expected[2]);
+        assert.equal(events.some((e) => e[0] === 'frame'), result.lookup === 'empty');
     }
 });
