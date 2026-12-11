@@ -403,42 +403,8 @@ def _download_sample(url: str, dest: str, previews: list, idx: int) -> bool:
     return download_image(url, dest)
 
 
-def _write_movie_assets(
-    movie_dir: str,
-    meta: dict,
-    format_data: dict,
-    source_fs_path: str,
-    config: dict,
-    cover_strategy,
-    assets_mode: str = 'full',
-    base: Optional[str] = None,
-    strm_mappings_getter=None,
-    user_tags: Optional[list[str]] = None,
-) -> dict:
-    """Write the selected NFO, images, and stream file into the output directory.
-
-    Full mode uses the supplied base, or the naming format for a new set.
-    Samples-only mode writes only extrafanart. Cover writes precede NFO writes.
-    """
-    os.makedirs(movie_dir, exist_ok=True)
-
-    if assets_mode == 'samples_only':
-        ef_dir = Path(movie_dir) / 'extrafanart'
-        os.makedirs(ef_dir, exist_ok=True)
-        sample_fs: list = []
-        previews = meta.get('preview_sample_images') or []
-        for i, url in enumerate(meta.get('sample_images', []), 1):
-            dest = str(ef_dir / f'fanart{i}.jpg')
-            if _download_sample(url, dest, previews, i - 1):
-                sample_fs.append(dest)
-        return {'sample_fs': sample_fs}
-
-    if base is None:
-        base = readonly_paths._build_basename(format_data, source_fs_path, config)
-    base_stem = str(Path(movie_dir) / base)
-
+def _write_cover_set(cover_strategy, base_stem, meta, external_manager) -> tuple[str, bool, bool, bool]:
     # 1) Cover: 3-state strategy (CD-104-2) — see docstring above.
-    external_manager = normalize_external_manager(config.get('external_manager', 'off'))
     cover_fs = resolve_cover_target(base_stem, external_manager)
     strategy_kind = cover_strategy[0]
     if strategy_kind == 'copy':
@@ -487,6 +453,48 @@ def _write_movie_assets(
         has_poster, has_fanart = _write_media_images(cover_fs, base_stem, meta, source_media)
     else:
         has_poster = has_fanart = False
+
+    return cover_fs, has_cover, has_poster, has_fanart
+
+
+def _write_movie_assets(
+    movie_dir: str,
+    meta: dict,
+    format_data: dict,
+    source_fs_path: str,
+    config: dict,
+    cover_strategy,
+    assets_mode: str = 'full',
+    base: Optional[str] = None,
+    strm_mappings_getter=None,
+    user_tags: Optional[list[str]] = None,
+) -> dict:
+    """Write the selected NFO, images, and stream file into the output directory.
+
+    Full mode uses the supplied base, or the naming format for a new set.
+    Samples-only mode writes only extrafanart. Cover writes precede NFO writes.
+    """
+    os.makedirs(movie_dir, exist_ok=True)
+
+    if assets_mode == 'samples_only':
+        ef_dir = Path(movie_dir) / 'extrafanart'
+        os.makedirs(ef_dir, exist_ok=True)
+        sample_fs: list = []
+        previews = meta.get('preview_sample_images') or []
+        for i, url in enumerate(meta.get('sample_images', []), 1):
+            dest = str(ef_dir / f'fanart{i}.jpg')
+            if _download_sample(url, dest, previews, i - 1):
+                sample_fs.append(dest)
+        return {'sample_fs': sample_fs}
+
+    if base is None:
+        base = readonly_paths._build_basename(format_data, source_fs_path, config)
+    base_stem = str(Path(movie_dir) / base)
+
+    external_manager = normalize_external_manager(config.get('external_manager', 'off'))
+    cover_fs, has_cover, has_poster, has_fanart = _write_cover_set(
+        cover_strategy, base_stem, meta, external_manager
+    )
 
     # Replace samples only when this run supplies new ones.
     if meta.get('sample_images'):

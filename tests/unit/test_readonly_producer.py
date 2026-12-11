@@ -4541,3 +4541,24 @@ class TestResolveReadonlyPreservedFields:
         cover.write_bytes(b'cover')
         observed = observe_output_set(str(tmp_path), str(cover), str(tmp_path))
         assert not _resolve_readonly_preserved_fields({}, str(tmp_path), observed, True)
+
+
+def test_cover_only_cas_false_reports_failure(tmp_path, temp_db):
+    from core.database import VideoRepository
+    from core.readonly_producer import _produce_one, ReadonlyProduceError
+
+    repo = VideoRepository(temp_db)
+    ctx = _t4r_setup(tmp_path, repo)
+    with repo._get_connection() as conn:
+        conn.execute("UPDATE videos SET cover_path = '' WHERE path = ?", (ctx['src_uri'],))
+    existing = repo.get_by_path(ctx['src_uri'])
+    other = to_file_uri(str(tmp_path / 'other.jpg'), {})
+    with repo._get_connection() as conn:
+        conn.execute('UPDATE videos SET cover_path = ? WHERE path = ?', (other, ctx['src_uri']))
+    with patch('core.readonly_assets.download_image', side_effect=_t4_real_download):
+        with pytest.raises(ReadonlyProduceError):
+            _produce_one(repo, MagicMock(), ctx['config'], file_info=ctx['file_info'],
+                         meta=dict(ctx['meta_a']), cover_strategy=_cover_strategy_for(ctx['meta_a']),
+                         existing=existing, output_root=str(ctx['output_root']), output_uri=ctx['output_uri'],
+                         allocated_this_run=set(), path_mappings={}, fill_cover_only=True)
+    assert repo.get_by_path(ctx['src_uri']).cover_path == other

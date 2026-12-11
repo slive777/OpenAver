@@ -1920,27 +1920,16 @@ class VideoRepository:
     def update_cover_path_preserve_focal(
         self, path: str, new_cover_path: str, expected_old_cover_path: str
     ) -> bool:
-        """CD-151b-2 mutator：改名同步 cover_path，繞過 upsert() 的 CASE WHEN，
-        完全不碰 auto_focal/crop_mode/focal_attempted_at。本身不 catch 任何例外，
-        由呼叫端（core/readonly_producer.py，T4）接住 sqlite3 例外與 False 兩種
-        失敗形狀。
+        """補封面時比較並儲存路徑，保留焦點欄位。
 
-        Args:
-            path: 影片路徑（DB key，file:/// URI 格式）
-            new_cover_path: 改名後的新 cover_path（DB-key file:/// URI）
-            expected_old_cover_path: 呼叫端觀察到的改名前 cover_path，必須同源
-                （不可用反解後的 FS path），compare-and-store 防 in-flight 併發改寫
-
-        Returns:
-            bool: 是否成功更新（path 不存在、或 cover_path 已不符
-                expected_old_cover_path → False，不拋例外、不新建 row）
+        NULL 與空字串皆視為沒有封面；原值已變更或影片不存在時回傳 False。
         """
         conn = self._get_connection()
         cursor = conn.cursor()
         try:
             cursor.execute(
                 "UPDATE videos SET cover_path = ?, updated_at = CURRENT_TIMESTAMP "
-                "WHERE path = ? AND cover_path = ?",
+                "WHERE path = ? AND COALESCE(cover_path, '') = ?",
                 (new_cover_path, path, expected_old_cover_path)
             )
             conn.commit()

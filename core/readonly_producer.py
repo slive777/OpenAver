@@ -64,7 +64,8 @@ from core.path_utils import (
     uri_to_fs_path,
     uri_to_local_fs_path,
 )
-from core.plot_nfo import plot_present
+from core.plot_nfo import plot_present, read_plot_flag
+from core.nfo_stat import nfo_mtime_or_none
 from core.scraper import search_jav, search_jav_single_source
 from core.video_extensions import get_video_extensions
 from core.video_nfo_locate import locate_readonly_nfo, observe_output_set
@@ -629,6 +630,7 @@ def _produce_one(
     allocated_this_run: set,
     path_mappings: dict,
     strm_mappings_getter=None,
+    fill_cover_only: bool = False,
 ) -> tuple[Path, dict]:
     """Resolve movie_dir, write assets, upsert DB for ONE file. Returns
     ``(movie_dir, assets)`` (contract change, P2 review 2026-07-21 — was a
@@ -735,6 +737,24 @@ def _produce_one(
         base = observed.base if observed.base_source in ('nfo', 'cover') else readonly_paths._build_basename(fd, file_info['path'], config)
         if base.casefold() == 'movie' and any(name.casefold() == 'movie.nfo' for name in observed.names):
             raise ReadonlyOutputRefused('nfo_ambiguous')
+        if fill_cover_only and existing and observed.base_source == 'nfo':
+            base_stem = str(Path(movie_dir_str) / observed.base)
+            manager = normalize_external_manager(config.get('external_manager', 'off'))
+            cover_fs, has_cover, _, _ = readonly_assets._write_cover_set(cover_strategy, base_stem, meta, manager)
+            if has_cover:
+                cover_cas_ok = repo.update_cover_path_preserve_focal(src_uri, to_file_uri(cover_fs, path_mappings), existing.cover_path or '')
+                if not cover_cas_ok:
+                    raise ReadonlyProduceError('封面路徑已變更')
+            if (existing.nfo_mtime or 0) <= 0:
+                nfo_path = Path(movie_dir_str) / observed.nfo_name
+                nfo_has_plot = read_plot_flag(nfo_path)
+                nfo_file_mtime = nfo_mtime_or_none(nfo_path)
+                if nfo_has_plot is not None and nfo_file_mtime is not None:
+                    repo.update_plot_flag(src_uri, nfo_has_plot, nfo_file_mtime)
+                else:
+                    logger.warning('無法讀取現有 NFO 狀態: %s', nfo_path)
+            assets = {'cover_fs': cover_fs if has_cover else '', 'sample_fs': [], 'nfo_written': False}
+            return movie_dir, assets
         reused = bool(existing and existing.output_dir and output_dir_uri == existing.output_dir)
         if not _resolve_readonly_preserved_fields(meta, movie_dir_str, observed, reused):
             raise ReadonlyProduceError('readonly preserved-fields read-back failed (fail-closed)')
@@ -1051,13 +1071,13 @@ def enrich_one_readonly(
             repo, ro_source, scraper_cfg, file_info=file_info,
             meta=meta, cover_strategy=cover_strategy, assets_mode='full',
             existing=existing, output_root=output_root, output_uri=output_uri,
-            allocated_this_run=set(), path_mappings=path_mappings,
+            allocated_this_run=set(), path_mappings=path_mappings, fill_cover_only=(action == 'ingest' and not overwrite_existing and write_cover and not had_cover),
         )
     except ReadonlyOutputRefused:
         raise
     except Exception as exc:
         raise ReadonlyProduceError("readonly _produce_one 失敗") from exc
-    if first_ingested:
+    if first_ingested and assets.get('nfo_written', True):
         first_ingest.on_done(canonical)
     # Codex PR review P1：對應改前 scraper.py:528 invalidate 的位置——
     # _produce_one 剛成功寫出 NFO/封面、DB cover_path 已更新，此時觸發縮圖
@@ -1117,10 +1137,10 @@ def enrich_one_readonly(
         # NFO is always written on a successful readonly produce (P1
         # revert, round-3 review 2026-07-21) — write_nfo=false never
         # reaches here (rejected by the caller before this entry runs).
-        nfo_written=True,
+        nfo_written=assets.get('nfo_written', True),
         cover_written=cover_written,
         extrafanart_written=len(assets.get('sample_fs', [])),
-        fields_filled=_readonly_fields_filled(meta),
+        fields_filled=_readonly_fields_filled(meta) if assets.get('nfo_written', True) else [],
         source_used=meta.get('source', ''),
         has_servable_cover=has_servable_cover,
     )
