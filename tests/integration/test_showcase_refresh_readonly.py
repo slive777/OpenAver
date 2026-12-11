@@ -142,6 +142,9 @@ def test_readonly_refresh_without_usable_nfo_changes_nothing(tmp_path, monkeypat
     elif case == 'outside':
         config['gallery']['directories'][0]['output_path'] = str(tmp_path / 'other')
     elif case == 'nfo_ambiguous':
+        row = repo.get_by_path(uri)
+        row.cover_path = ''
+        repo.upsert(row)
         (nfo.parent / 'alias.nfo').write_bytes(nfo.read_bytes())
     else:
         nfo.write_text('<movie><title>broken')

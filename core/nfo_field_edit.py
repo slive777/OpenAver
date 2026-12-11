@@ -31,7 +31,7 @@ from core.readonly_paths import resolve_owning_output_root
 from core.source_reachability import is_path_on_unreachable_source
 from core.version_group import resolve_work, version_containing
 from core.video_files_info import source_root_unreachable, stat_kind
-from core.video_nfo_locate import locate_readonly_nfo, locate_video_nfo
+from core.video_nfo_locate import locate_readonly_nfo, locate_video_nfo, within_real_root
 from core.nfo_read import (
     DATE_TAGS,
     MAKER_TAGS,
@@ -569,17 +569,6 @@ def apply_field(root: ET.Element, field: str, payload: dict, ctx: EditContext) -
 logger = get_logger(__name__)
 
 
-def _nc(p):
-    return os.path.normcase(p)
-
-
-def _within(real, root):
-    try:
-        return os.path.commonpath([_nc(real), _nc(root)]) == _nc(root)
-    except ValueError:
-        return False
-
-
 def _roots(video, config, mappings, owning):
     if owning is not None:
         return [os.path.realpath(uri_to_local_fs_path(owning[2], mappings))]
@@ -615,14 +604,14 @@ def locate_editable_nfo(repo, video, config, path_mappings):
         if kind == 'unreadable':
             return None, 'nfo_unreadable'
     real = os.path.realpath(nfo)
-    if not any(_within(real, root) for root in _roots(video, config, path_mappings, owning)):
+    if not any(within_real_root(real, root) for root in _roots(video, config, path_mappings, owning)):
         return None, 'nfo_link_outside'
     return nfo, None
 
 
 def write_nfo_atomic(nfo_fs, data: bytes, roots):
     real = os.path.realpath(nfo_fs)
-    if not any(_within(real, os.path.realpath(root)) for root in roots):
+    if not any(within_real_root(real, os.path.realpath(root)) for root in roots):
         raise FieldEditError('nfo_link_outside')
     old = os.stat(real)
     with atomic_write(real) as f:
