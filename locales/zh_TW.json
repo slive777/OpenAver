@@ -1899,6 +1899,7 @@
     },
     "enrich": {
       "success": "補資料完成",
+      "nothing_added": "這次沒有找到封面，既有資料沒有變動",
       "failed": "補資料失敗，請稍後再試"
     },
     "video": {

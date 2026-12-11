@@ -1022,7 +1022,7 @@ export function stateLightbox() {
                     await this.frameSearchRun(video, { origin: 'magnifier' });
                     return;
                 }
-                const mode = (!video.has_cover || video.borrowed_from) ? 'refresh_full' : 'fill_missing';
+                const mode = ((!video.has_cover && !video.has_nfo) || video.borrowed_from) ? 'refresh_full' : 'fill_missing';
                 const resp = await fetch('/api/enrich-single?manual=1', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1037,17 +1037,21 @@ export function stateLightbox() {
                     }),
                 });
                 const result = await resp.json();
+                // Same criteria as scanner/state-batch.js didEnrichSomething and core/enrich_contract.py did_enrich_something.
+                const didEnrichSomething = (r) => r.success && (r.nfo_written || r.cover_written || (r.fields_filled?.length > 0) || r.extrafanart_written > 0);
                 if (result.lookup === 'empty') {
                     if (result.success) await this.refreshVideoData(video);
                     this.showToast(window.t('showcase.frame_search.searching'), 'info');
                     await this.frameSearchRun(video, { origin: 'magnifier' });
                 } else if (result.lookup === 'unreachable') {
-                    if (result.success) {
+                    if (didEnrichSomething(result)) {
                         await this.refreshVideoData(video);
                         this.showToast(window.t('showcase.frame_search.sources_unreachable_partial'), 'warning');
                     } else {
                         this.showToast(window.t('showcase.frame_search.sources_unreachable'), 'error');
                     }
+                } else if (result.success && !didEnrichSomething(result)) {
+                    this.showToast(window.t('showcase.enrich.nothing_added'), 'info');
                 } else if (result.success) {
                     await this.refreshVideoData(video);
                     this.showToast(window.t('showcase.enrich.success'), 'success');
