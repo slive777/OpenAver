@@ -803,6 +803,15 @@ def _check_refresh_full_overwrite_guard(request, config, path_mappings, resolved
             )
 
 
+def _readonly_enrich_exception_response(exc: Exception) -> dict:
+    from core.readonly_producer import ReadonlyOutputRefused
+
+    if isinstance(exc, ReadonlyOutputRefused):
+        return asdict(_readonly_enrich_failure(str(exc), "error"))
+    logger.exception("enrich_single_endpoint readonly 改道失敗")
+    return asdict(_readonly_enrich_failure("enrich 處理失敗，請查閱日誌", "error"))
+
+
 @router.post("/enrich-single")
 def enrich_single_endpoint(request: EnrichRequest, manual: ManualParam = False) -> dict:
     config = load_config()
@@ -892,9 +901,8 @@ def enrich_single_endpoint(request: EnrichRequest, manual: ManualParam = False) 
             return _readonly_cf_response(request.source, outcome)
         except CfTransportUnavailable:
             return _readonly_cf_response(request.source, "cf_unavailable")
-        except Exception:
-            logger.exception("enrich_single_endpoint readonly 改道失敗")
-            return asdict(_readonly_enrich_failure("enrich 處理失敗，請查閱日誌", "error"))
+        except Exception as exc:
+            return _readonly_enrich_exception_response(exc)
 
     _check_refresh_full_overwrite_guard(request, config, path_mappings, resolved_write_cover)
 

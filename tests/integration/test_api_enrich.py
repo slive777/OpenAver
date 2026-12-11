@@ -1380,12 +1380,8 @@ class TestReadonlyRoutingE2E:
             "a rejected write_nfo=false call must not touch the DB row at all"
         )
 
-    # P1 regression (round-3 revert, 2026-07-21): the exact scenario the
-    # round-3 write_nfo skip-gate broke — a title-changing rescrape/re-ingest
-    # (old_base != new_base) with write_nfo left at its (now only-supported)
-    # True default must write the NEW basename's NFO and clean up the OLD
-    # basename's NFO, leaving exactly one NFO on disk, never zero.
-    def test_magnifier_title_change_writes_new_nfo_and_cleans_old(
+    # A title update rewrites the existing NFO without changing its name.
+    def test_magnifier_title_change_keeps_nfo_name(
         self, tmp_path, client, mocker, monkeypatch,
     ):
         from core.path_utils import to_file_uri, uri_to_local_fs_path
@@ -1397,8 +1393,6 @@ class TestReadonlyRoutingE2E:
 
         db_path = self._init_db(tmp_path)
         config = _e2e_off_config(src)
-        # title-driven basename (default filename_format) — needed so old_base
-        # != new_base across the title change below (P1 repro precondition).
         config["scraper"]["filename_format"] = "{num} {title}"
         self._wire(mocker, monkeypatch, config, db_path)
         canonical = to_file_uri(str(video))
@@ -1439,20 +1433,38 @@ class TestReadonlyRoutingE2E:
         assert resp2.json()["nfo_written"] is True
 
         nfos_after = list(movie_dir.glob("*.nfo"))
-        assert len(nfos_after) == 1, (
-            f"exactly one NFO must survive a title change (old cleaned, new "
-            f"written) — never zero (the P1) or two: {nfos_after}"
-        )
-        assert not old_nfo_path.exists(), (
-            "OLD basename's NFO must be cleaned up — this is the exact P1 the "
-            "round-3 write_nfo skip-gate introduced (skip-write + stale-cleanup "
-            "still ran => NFO lost entirely)"
-        )
-        assert nfos_after[0] != old_nfo_path
+        assert nfos_after == [old_nfo_path]
         assert "Second Title" in nfos_after[0].read_text(encoding="utf-8")
 
         row2 = repo.get_by_path(canonical)
         assert row2.nfo_mtime > 0
+
+    def test_readonly_ambiguous_nfo_reports_specific_error(self, tmp_path, client, mocker, monkeypatch):
+        from core.path_utils import to_file_uri, uri_to_local_fs_path
+        from web.routers.showcase import _TITLE_ERROR_MESSAGES
+
+        src = tmp_path / 'src'
+        src.mkdir()
+        video = src / 'TC-001.mp4'
+        video.write_bytes(b'video')
+        video.with_suffix('.nfo').write_text(
+            '<movie><num>TC-001</num><title>Local title</title></movie>', encoding='utf-8')
+        db_path = self._init_db(tmp_path)
+        config = _e2e_off_config(src)
+        self._wire(mocker, monkeypatch, config, db_path)
+        canonical = to_file_uri(str(video))
+        request = {'file_path': canonical, 'number': 'TC-001', 'readonly_action': 'ingest'}
+        assert client.post('/api/enrich-single', json=request).json()['success'] is True
+        repo = self._repo(db_path)
+        row = repo.get_by_path(canonical)
+        directory = Path(uri_to_local_fs_path(row.output_dir, {}))
+        (directory / 'other.nfo').write_bytes(b'<movie/>')
+        before = {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+        result = client.post('/api/enrich-single', json=request).json()
+        assert result['success'] is False
+        assert result['error'] == _TITLE_ERROR_MESSAGES['nfo_ambiguous']
+        assert before == {p.name: p.read_bytes() for p in directory.iterdir() if p.is_file()}
+        assert repo.get_by_path(canonical) == row
 
     # Codex PR#113 one-pass alignment (2026-07-21): resolve_ingest_plan must set
     # meta['source'] = 'nfo' for the NFO-sourced ingest branch so the readonly

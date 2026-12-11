@@ -169,9 +169,7 @@ def nfo_image_flag(base_stem: str, suffix: str, wrote_this_run: bool) -> bool:
     命中時「本次沒產圖」，若照實傳 False，`generate_nfo` 會把圖片標籤退回指向
     同名 `.jpg`——那個檔在新佈局可能不存在。
 
-    ⚠️ 只准餵 generate_nfo，不得回灌 _clean_stale_singletons：後者必須維持
-    「本次真的產了新檔才刪舊檔」這個既有語意，否則會把還在服役的正典封面
-    當成過期檔案刪掉。
+    此旗標反映目前磁碟上可供 NFO 引用的圖片。
     """
     return wrote_this_run or os.path.exists(base_stem + suffix + COVER_EXT)
 
@@ -190,11 +188,6 @@ def same_target_verdict(src: str, dst: str) -> tuple[bool, bool]:
        轉成 `generate_nfo(has_poster=..., has_fanart=...)` 的旗標——NFO 因此寫出
        指向**不存在**檔案的 image tag（懸空引用，正是 CD-112-16／AC7 要消滅的
        那一類）。
-    2. `_clean_stale_singletons` 在標題漂移時，看到「本次已產圖」就刪掉磁碟上
-       舊的 `-poster.jpg`/`-fanart.jpg`，而新檔案實際沒有被寫出——形成一個洞，
-       違反該函式 docstring 的明文承諾：「A transient download/generation
-       failure this run keeps the matching old file on disk rather than
-       leaving a hole」。
 
     因此把單一布林拆成 `(is_same, certain)`：
     - `is_same`：呼叫端要不要跳過寫入（safety 訊號，決定「動不動作」）。

@@ -584,7 +584,7 @@ def _collect_strm_targets(repo, path_mappings: dict) -> list:
     count（dry_run）== rewritten（實際，除非個別片 best-effort 寫失敗）。
 
     - filter `output_dir` 非空（''＝未產出的骨架 row，不入枚舉）。
-    - 用 glob 定位既有 .strm（非 _build_old_base 重建，Codex P1）：`_resolve_movie_dir`
+    - 用 glob 定位既有 .strm：`_resolve_movie_dir`
       保證一夾一片，`<output_dir>/*.strm` 至多命中一個 → 用磁碟實際檔名的 stem，對
       config 漂移（同次改 filename_format）免疫；無既有 strm → skip 不新建。
     """

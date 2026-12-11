@@ -781,7 +781,7 @@ class TestWriteMovieAssetsStationWiring:
 
 
 # ---------------------------------------------------------------------------
-# TASK-89a-T4 (Codex #3 / #4): _build_old_base + _clean_stale_extrafanart/_clean_stale_singletons
+# Helpers for real output files in readonly producer tests
 # ---------------------------------------------------------------------------
 
 def _t4_existing(meta):
@@ -823,8 +823,8 @@ def _t4_real_nfo(**kwargs):
     return True
 
 
-def _t4_write(movie_dir, meta, config, old_base='', download_side_effect=None):
-    """Run the real _write_movie_assets (real file writes) with T4's old_base kwarg."""
+def _t4_write(movie_dir, meta, config, base=None, download_side_effect=None):
+    """Run the real _write_movie_assets (real file writes) with an optional fixed base."""
     from core.readonly_paths import _format_data
     from core.readonly_assets import _write_movie_assets
 
@@ -835,363 +835,33 @@ def _t4_write(movie_dir, meta, config, old_base='', download_side_effect=None):
          patch('core.readonly_assets.generate_nfo', side_effect=_t4_real_nfo):
         return _write_movie_assets(
             movie_dir, meta, fd, '/src/TEST-001.mp4', config,
-            cover_strategy=_cover_strategy_for(meta), old_base=old_base,
+            cover_strategy=_cover_strategy_for(meta), base=base,
         )
 
 
-class TestRenameStaleCoverGroup:
-    """T3（151b，CD-151b-4）：`_rename_stale_cover_group` — 洞一改名機制。
-
-    標題漂移時把舊基底的封面／poster／fanart 搬到新基底；三種既有 DB 語意不變
-    （C-8 零寫入、C-10 真 no-op、①b 錨點缺失整組 no-op），純函式測試——不寫 DB，
-    不呼叫 `_produce_one`（接線是 T4 的事）。
-    """
-
-    def test_new_layout_two_files_renamed(self, tmp_path):
-        from core.readonly_assets import _rename_stale_cover_group
-
-        d = tmp_path / 'movie'
-        d.mkdir()
-        old_base = 'TEST-001 Old'
-        new_base = 'TEST-001 New'
-        poster = d / f'{old_base}-poster.jpg'
-        fanart = d / f'{old_base}-fanart.jpg'
-        poster.write_bytes(b'POSTER BYTES')
-        fanart.write_bytes(b'FANART BYTES')
-        existing = SimpleNamespace(cover_path=to_file_uri(str(fanart), {}))
-
-        outcome = _rename_stale_cover_group(str(d), existing, new_base, {})
-
-        assert not poster.exists()
-        assert not fanart.exists()
-        new_poster = d / f'{new_base}-poster.jpg'
-        new_fanart = d / f'{new_base}-fanart.jpg'
-        assert new_poster.read_bytes() == b'POSTER BYTES'
-        assert new_fanart.read_bytes() == b'FANART BYTES'
-        assert outcome.hard_failure is False
-        assert outcome.moved_pairs == (
-            (str(poster), str(new_poster)),
-            (str(fanart), str(new_fanart)),
-        )
-        assert outcome.new_cover_uri == to_file_uri(str(new_fanart), {})
-
-
-    def test_off_layout_one_file_renamed(self, tmp_path):
-        from core.readonly_assets import _rename_stale_cover_group
-
-        d = tmp_path / 'movie'
-        d.mkdir()
-        old_base = 'TEST-003 Old'
-        new_base = 'TEST-003 New'
-        cover = d / f'{old_base}.jpg'
-        cover.write_bytes(b'ONLY COVER')
-        existing = SimpleNamespace(cover_path=to_file_uri(str(cover), {}))
-
-        outcome = _rename_stale_cover_group(str(d), existing, new_base, {})
-
-        assert not cover.exists()
-        new_cover = d / f'{new_base}.jpg'
-        assert new_cover.read_bytes() == b'ONLY COVER'
-        assert outcome.moved_pairs == ((str(cover), str(new_cover)),)
-        assert outcome.hard_failure is False
-        assert outcome.new_cover_uri == to_file_uri(str(new_cover), {})
-
-
-    def test_noop_when_cover_path_outside_movie_dir(self, tmp_path):
-        from core.readonly_assets import RenameOutcome, _rename_stale_cover_group
-
-        movie_dir = tmp_path / 'movie'
-        movie_dir.mkdir()
-        outside_dir = tmp_path / 'outside_source'
-        outside_dir.mkdir()
-        outside_cover = outside_dir / 'SRC-001-fanart.jpg'
-        outside_cover.write_bytes(b'ORIGINAL SOURCE BYTES')
-        before_mtime_ns = outside_cover.stat().st_mtime_ns
-        existing = SimpleNamespace(cover_path=to_file_uri(str(outside_cover), {}))
-
-        outcome = _rename_stale_cover_group(str(movie_dir), existing, 'TEST-005 New', {})
-
-        assert outcome == RenameOutcome(None, False, ())
-        assert outside_cover.read_bytes() == b'ORIGINAL SOURCE BYTES'
-        assert outside_cover.stat().st_mtime_ns == before_mtime_ns, \
-            "C-8 必須是零寫入——外部檔案的 mtime 也不能動（不只內容/路徑）"
-        assert list(movie_dir.iterdir()) == []
-
-    def test_destination_exists_whole_group_untouched(self, tmp_path, caplog):
-        import logging
-
-        from core.readonly_assets import RenameOutcome, _rename_stale_cover_group
-
-        d = tmp_path / 'movie'
-        d.mkdir()
-        old_base = 'TEST-006 Old'
-        new_base = 'TEST-006 New'
-        poster = d / f'{old_base}-poster.jpg'
-        fanart = d / f'{old_base}-fanart.jpg'
-        poster.write_bytes(b'REAL COVER BYTES POSTER')
-        fanart.write_bytes(b'REAL COVER BYTES FANART')
-        decoy = d / f'{new_base}-poster.jpg'
-        decoy.write_bytes(b'DECOY')
-        existing = SimpleNamespace(cover_path=to_file_uri(str(fanart), {}))
-
-        with caplog.at_level(logging.WARNING, logger='OpenAver.core.readonly_assets'):
-            outcome = _rename_stale_cover_group(str(d), existing, new_base, {})
-
-        assert outcome == RenameOutcome(None, False, ())
-        assert poster.read_bytes() == b'REAL COVER BYTES POSTER'
-        assert fanart.read_bytes() == b'REAL COVER BYTES FANART'
-        assert decoy.read_bytes() == b'DECOY'
-        assert not (d / f'{new_base}-fanart.jpg').exists()
-        messages = [r.getMessage() for r in caplog.records]
-        assert any('改名撞名' in m and decoy.name in m for m in messages), (
-            f"缺少撞名 warning log（含撞到的檔名 {decoy.name}）：{messages}"
-        )
-
-    def test_mid_rename_io_failure_reverts(self, tmp_path):
-        from core.atomic_write import atomic_move as _real_atomic_move
-        from core.readonly_assets import RenameOutcome, _rename_stale_cover_group
-
-        d = tmp_path / 'movie'
-        d.mkdir()
-        old_base = 'TEST-007 Old'
-        new_base = 'TEST-007 New'
-        poster = d / f'{old_base}-poster.jpg'
-        fanart = d / f'{old_base}-fanart.jpg'
-        poster.write_bytes(b'REAL COVER BYTES POSTER')
-        fanart.write_bytes(b'REAL COVER BYTES FANART')
-        existing = SimpleNamespace(cover_path=to_file_uri(str(fanart), {}))
-
-        call_count = {'n': 0}
-
-        def flaky(src, dst):
-            call_count['n'] += 1
-            if call_count['n'] == 2:
-                raise OSError("simulated mid-rename failure")
-            _real_atomic_move(src, dst)
-
-        with patch('core.readonly_assets.atomic_move', side_effect=flaky):
-            outcome = _rename_stale_cover_group(str(d), existing, new_base, {})
-
-        assert outcome == RenameOutcome(None, True, ())
-        assert poster.read_bytes() == b'REAL COVER BYTES POSTER'
-        assert fanart.read_bytes() == b'REAL COVER BYTES FANART'
-        assert not (d / f'{new_base}-poster.jpg').exists()
-        assert not (d / f'{new_base}-fanart.jpg').exists()
-
-
-    # -----------------------------------------------------------------
-    # Codex PR#197 review P2 (151b pre-merge 後新洞)：cover_base_stem() 純字串
-    # 剝一次 -poster/-fanart 尾碼，分不出「衍生的 sidecar 尾碼」與「尾碼本來
-    # 就是基底標題一部分」。以下五格對應卡片「至少要鎖的五格測試」。
-    # -----------------------------------------------------------------
-
-
-    # -----------------------------------------------------------------
-    # Codex 第四輪 review P2：提示精確匹配不能證明 old_base 沒有失憶——反例是
-    # 舊基底 `Movie-fanart` 在 DB title 已先行改成 `Movie` 之後，提示會「精確
-    # 匹配」到錯的 stripped 候選。以下兩格參數化「兩個方向」的失憶碰撞：
-    # 正向（長縮短，提示誤撞 stripped）／反向（短拉長，提示誤撞 literal）。
-    # -----------------------------------------------------------------
-
-
-    # -----------------------------------------------------------------
-    # 第五輪 review 效能修正：證據判定改用 os.scandir 一次性目錄列舉，不再
-    # 逐檔 os.path.exists（NAS/SMB 上每次 stat 是一趟網路來回）。以下三格
-    # 鎖新機制本身：scandir 讀取失敗的 fail-safe、單一候選早退連目錄都不
-    # 列的零 I/O 保證、以及兩套候選都要看證據時目錄只列舉一次。
-    # -----------------------------------------------------------------
 
 
 class TestWriteMovieAssetsStaleCleanup:
-    """T4/T5 integration: _write_movie_assets(old_base=...) round-trips against real files.
+    """An unsuccessful atomic write preserves the NFO and database row."""
 
-    Covers DoD: title-drift (Codex #3 lock), extrafanart shrink, same-base
-    overwrite-in-place (no pre-delete), user-file protection, first-generation
-    no-op, reallocated-new-dir isolation, and (T5 follow-up, Codex PR review P2)
-    partial-failure robustness — a failed write must leave the old assets intact.
-    """
+    def test_generate_nfo_failure_preserves_old_assets(self, tmp_path, temp_db):
+        from core.database import VideoRepository
 
-    def _config(self, **overrides):
-        return dict(_T3_BASE_CONFIG, **overrides)
-
-    def test_title_drift_old_series_removed(self, tmp_path):
-        """Codex #3 regression lock: title A → title B leaves ONLY the B series."""
-        movie_dir = str(tmp_path / 'TEST-001')
-        meta_a = dict(_T3_META, title='Title A')
-        meta_b = dict(_T3_META, title='Title B')
-        config = self._config(download_sample_images=True)
-
-        _t4_write(movie_dir, meta_a, config)
-        d = Path(movie_dir)
-        assert (d / 'TEST-001 Title A.nfo').exists()
-
-        from core.readonly_paths import _build_old_base
-        old_base = _build_old_base(_t4_existing(meta_a), '/src/TEST-001.mp4', config)
-        assert old_base == 'TEST-001 Title A'
-
-        _t4_write(movie_dir, meta_b, config, old_base=old_base)
-
-        # 真理表 Table 2 #1：media-server flavour（_T3_BASE_CONFIG 預設 'kodi'）下正典
-        # 即 `-fanart.jpg`，不再有獨立同名 `.jpg`——迴圈只查三項實體檔。CD-112-16 反面
-        # 承諾（「有產新的才刪舊的」）不變：新的三檔必須存在、舊的三檔必須被刪除。
-        for suffix in ('.nfo', '-poster.jpg', '-fanart.jpg'):
-            assert not (d / f'TEST-001 Title A{suffix}').exists(), f"stale {suffix} survived"
-            assert (d / f'TEST-001 Title B{suffix}').exists(), f"new {suffix} missing"
-        # 額外補：兩者皆不存在獨立的同名 `.jpg`（不是「舊存新不存」）——確保沒有殘留的
-        # 舊式獨立封面被誤判成「新格式的 .jpg」。
-        assert not (d / 'TEST-001 Title A.jpg').exists(), "no stale standalone same-name cover"
-        assert not (d / 'TEST-001 Title B.jpg').exists(), "no new standalone same-name cover either"
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo)
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        row = repo.get_by_path(ctx['src_uri'])
+        from core.write_failure import ArtifactWriteError
+        with patch('core.write_failure.atomic_write', side_effect=OSError('write failed')):
+            with pytest.raises(ArtifactWriteError):
+                _t4r_round2(repo, ctx, dict(_T4R_META_A, title='New Title'), ('none',))
+        after = _t4r_dir_snapshot(ctx['movie_dir'])
+        for name in before:
+            if name.endswith('.nfo'):
+                assert after[name] == before[name]
+        assert repo.get_by_path(ctx['src_uri']) == row
 
 
-    def test_title_unchanged_overwrites_in_place_no_stale_delete(self, tmp_path):
-        """old_base == new_base: _clean_stale_singletons must be a no-op (T5
-        follow-up) — the same-named file is left for download_image/generate_nfo
-        to overwrite directly, never pre-deleted. Deleting first (old behavior)
-        would destroy the old asset even when the new write then fails partway."""
-        from core.readonly_paths import _build_basename, _build_old_base, _format_data
-
-        movie_dir = str(tmp_path / 'TEST-001')
-        meta = dict(_T3_META, title='Same Title')
-        config = self._config()
-        _t4_write(movie_dir, meta, config)
-
-        old_base = _build_old_base(_t4_existing(meta), '/src/TEST-001.mp4', config)
-        new_fd = _format_data(meta, '/src/TEST-001.mp4', config)
-        new_base = _build_basename(new_fd, '/src/TEST-001.mp4', config)
-        assert old_base == new_base, "sanity: title unchanged → identical basename"
-
-        observed = {'cover_present_when_download_called': None}
-
-        def recording_download(url, save_path, referer=''):
-            if save_path.endswith('.jpg') and 'extrafanart' not in save_path:
-                observed['cover_present_when_download_called'] = Path(save_path).exists()
-            Path(save_path).parent.mkdir(parents=True, exist_ok=True)
-            Path(save_path).write_bytes(b'NEW-COVER')
-            return True
-
-        _t4_write(movie_dir, meta, config, old_base=old_base, download_side_effect=recording_download)
-
-        assert observed['cover_present_when_download_called'] is True, (
-            "same-name old cover must NOT be pre-deleted — download_image overwrites it directly"
-        )
-        # 真理表 Table 2 #1：media-server flavour 下 download_image 的目標即
-        # resolve_cover_target 算出的 cover_fs，也就是 `-fanart.jpg`（不是裸 `.jpg`）。
-        assert (Path(movie_dir) / f'{new_base}-fanart.jpg').read_bytes() == b'NEW-COVER'
-
-    def test_user_placed_files_not_deleted(self, tmp_path):
-        movie_dir = str(tmp_path / 'TEST-001')
-        meta_a = dict(_T3_META, title='Title A')
-        config = self._config(download_sample_images=True)
-        _t4_write(movie_dir, meta_a, config)
-
-        d = Path(movie_dir)
-        note = d / 'my-note.txt'
-        note.write_text('user note')
-        random_jpg = d / 'random.jpg'
-        random_jpg.write_bytes(b'USER-IMG')
-        ef_dir = d / 'extrafanart'
-        ef_note = ef_dir / 'my_note.txt'
-        ef_note.write_text('user note 2')
-        ef_custom = ef_dir / 'custom.jpg'
-        ef_custom.write_bytes(b'USER-CUSTOM')
-
-        from core.readonly_paths import _build_old_base
-        old_base = _build_old_base(_t4_existing(meta_a), '/src/TEST-001.mp4', config)
-        meta_b = dict(_T3_META, title='Title B')
-        _t4_write(movie_dir, meta_b, config, old_base=old_base)
-
-        assert note.exists()
-        assert random_jpg.exists()
-        assert ef_note.exists()
-        assert ef_custom.exists()
-
-
-    # -----------------------------------------------------------------------
-    # T5 follow-up (Codex PR review P2): partial-failure robustness. Stale
-    # cleanup must run AFTER the corresponding new write succeeds, never
-    # before — a write that fails partway must leave the previous run's
-    # assets intact (neither old nor new would otherwise survive).
-    # -----------------------------------------------------------------------
-
-    def test_generate_nfo_failure_preserves_old_assets(self, tmp_path):
-        """generate_nfo returning False → _write_movie_assets raises, and the
-        OLD series (nfo/cover/poster/fanart) must all still be on disk — the
-        card keeps its previously-usable asset set rather than losing both."""
-        from core.readonly_paths import _build_old_base, _format_data
-        from core.readonly_assets import _write_movie_assets
-
-        movie_dir = str(tmp_path / 'TEST-001')
-        meta_a = dict(_T3_META, title='Title A')
-        meta_b = dict(_T3_META, title='Title B')
-        config = self._config()
-        _t4_write(movie_dir, meta_a, config)
-
-        # 真理表 Table 2 #1：media-server flavour（首次產出）本來就沒有獨立同名 `.jpg`
-        # ——迴圈只查三項（不含裸 `.jpg`）。
-        d = Path(movie_dir)
-        for suffix in ('.nfo', '-poster.jpg', '-fanart.jpg'):
-            assert (d / f'TEST-001 Title A{suffix}').exists()
-
-        old_base = _build_old_base(_t4_existing(meta_a), '/src/TEST-001.mp4', config)
-        fd_b = _format_data(meta_b, '/src/TEST-001.mp4', config)
-
-        with patch('core.readonly_assets.download_image', side_effect=_t4_real_download), \
-             patch('core.readonly_assets.generate_jellyfin_images', side_effect=_t4_real_jellyfin), \
-             patch('core.readonly_assets.generate_nfo', return_value=False):
-            with pytest.raises(RuntimeError):
-                _write_movie_assets(
-                    movie_dir, meta_b, fd_b, '/src/TEST-001.mp4', config,
-                    cover_strategy=_cover_strategy_for(meta_b), old_base=old_base,
-                )
-
-        for suffix in ('.nfo', '-poster.jpg', '-fanart.jpg'):
-            assert (d / f'TEST-001 Title A{suffix}').exists(), \
-                f"old {suffix} must survive when generate_nfo fails"
-
-
-    def test_cover_download_failure_title_drift_keeps_old_cover_but_cleans_nfo(self, tmp_path):
-        """old_base != new_base, cover download fails this run → old cover
-        (<old_base>.jpg) must survive (has_cover False gates the delete), but
-        old NFO (<old_base>.nfo) IS cleaned since it always writes successfully
-        and old_base differs from new_base."""
-        from core.readonly_paths import _build_old_base, _format_data
-        from core.readonly_assets import _write_movie_assets
-
-        movie_dir = str(tmp_path / 'TEST-001')
-        meta_a = dict(_T3_META, title='Title A')
-        meta_b = dict(_T3_META, title='Title B')
-        config = self._config()
-        _t4_write(movie_dir, meta_a, config)
-
-        # 真理表 Table 2 #1：media-server flavour 下正典即 `-fanart.jpg`，不是裸 `.jpg`。
-        d = Path(movie_dir)
-        assert (d / 'TEST-001 Title A-fanart.jpg').exists()
-        assert (d / 'TEST-001 Title A.nfo').exists()
-
-        old_base = _build_old_base(_t4_existing(meta_a), '/src/TEST-001.mp4', config)
-        fd_b = _format_data(meta_b, '/src/TEST-001.mp4', config)
-
-        def failing_cover_download(url, save_path, referer=''):
-            if save_path.endswith('.jpg') and 'extrafanart' not in save_path:
-                return False
-            Path(save_path).parent.mkdir(parents=True, exist_ok=True)
-            Path(save_path).write_bytes(b'FAKE-IMG')
-            return True
-
-        with patch('core.readonly_assets.download_image', side_effect=failing_cover_download), \
-             patch('core.readonly_assets.generate_jellyfin_images', side_effect=_t4_real_jellyfin), \
-             patch('core.readonly_assets.generate_nfo', side_effect=_t4_real_nfo):
-            assets = _write_movie_assets(
-                movie_dir, meta_b, fd_b, '/src/TEST-001.mp4', config,
-                cover_strategy=_cover_strategy_for(meta_b), old_base=old_base,
-            )
-
-        assert assets['cover_fs'] == ''
-        assert (d / 'TEST-001 Title A-fanart.jpg').exists(), \
-            "old cover must survive when has_cover is False (title drift)"
-        assert not (d / 'TEST-001 Title A.nfo').exists(), \
-            "old nfo must be cleaned (nfo_ok guaranteed, old_base != new_base)"
-        assert (d / 'TEST-001 Title B.nfo').exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1238,7 +908,7 @@ class TestCd112_16NfoRegressionLock:
         with patch('core.readonly_assets.download_image') as mock_download:
             _write_movie_assets(
                 movie_dir, meta, fd, '/src/TEST-001.mp4', config,
-                cover_strategy=('none',), old_base=self._BASE,
+                cover_strategy=('none',), base=self._BASE,
             )
         mock_download.assert_not_called()
 
@@ -1913,7 +1583,7 @@ class TestProduceSourceExceptionDoesNotAbort:
         call_count = [0]
 
         def fake_write(movie_dir, meta_arg, fd_arg, src_path, cfg, cover_strategy=None,
-                      assets_mode='full', old_base='', strm_mappings_getter=None, **kwargs):
+                      assets_mode='full', base=None, strm_mappings_getter=None, **kwargs):
             call_count[0] += 1
             if call_count[0] == 2:
                 raise OSError("disk full")
@@ -2223,27 +1893,6 @@ class TestWriteStrm:
         assert not Path(base_stem + '.strm').exists()
 
 
-class TestWriteMovieAssetsStrmDrift:
-    """Integration: title drift under a media-server flavour removes the old strm
-    and leaves only the new one (Emby double-entry prevention)."""
-
-    def test_title_drift_removes_old_strm_keeps_new(self, tmp_path):
-        from core.readonly_paths import _build_old_base
-        movie_dir = str(tmp_path / 'TEST-001')
-        config = dict(_T3_BASE_CONFIG, external_manager='emby',
-                      strm_path_mappings={'/src': '/volume1'})
-        meta_a = dict(_T3_META, title='Title A')
-        meta_b = dict(_T3_META, title='Title B')
-
-        _t4_write(movie_dir, meta_a, config)
-        d = Path(movie_dir)
-        assert (d / 'TEST-001 Title A.strm').exists()
-
-        old_base = _build_old_base(_t4_existing(meta_a), '/src/TEST-001.mp4', config)
-        _t4_write(movie_dir, meta_b, config, old_base=old_base)
-
-        assert not (d / 'TEST-001 Title A.strm').exists(), "old strm must be removed on title drift"
-        assert (d / 'TEST-001 Title B.strm').exists(), "new strm must be present"
 
 
 # ---------------------------------------------------------------------------
@@ -3361,20 +3010,7 @@ class TestAssetsModeSamplesOnly:
 
 
 class TestWriteMovieAssetsFullModeReentryPreservesExtrafanart:
-    """P1 grok-review (pre-merge 2026-07-21): a full-mode RE-ENTRY of an
-    already-produced video (gear rescrape / 放大鏡 ingest / batch-enrich, all
-    `assets_mode='full'`) must NOT wipe extrafanart/ samples fetched by an
-    earlier 補劇照 (`assets_mode='samples_only'`) call. Full-mode ingest/rescrape
-    always pass `meta['sample_images'] == []` (CD-104-3: samples are
-    intentionally left empty on ingest/rescrape, fetched on-demand only via
-    samples_only) — so old_base is non-empty (an already-produced video always
-    has a prior row) while this run itself has nothing to write into
-    extrafanart/. A bare `if old_base:` extrafanart-clean would therefore
-    delete the dir with nothing to replace it, destroying prior 補劇照 output.
-
-    MUTATION LOCK: reverting the `and meta.get('sample_images')` guard on the
-    `if old_base:` line back to a bare `if old_base:` turns
-    test_full_mode_reentry_preserves_extrafanart_on_disk RED (files deleted)."""
+    """Full re-entry without new samples retains previously fetched samples."""
 
     def _samples_only_seed(self, movie_dir, config):
         """Seed extrafanart/ the way a prior 補劇照 call would (samples_only mode)."""
@@ -3399,7 +3035,7 @@ class TestWriteMovieAssetsFullModeReentryPreservesExtrafanart:
         assert (ef_dir / 'fanart2.jpg').exists()
 
         # full-mode RE-ENTRY: meta['sample_images'] always [] on ingest/rescrape
-        # (CD-104-3); old_base non-empty because this video was already produced.
+        # Preserve previously fetched samples when this run supplies none.
         meta_full = dict(_T3_META, sample_images=[])
         fd = _t3_format_data(config=config)
         with patch('core.readonly_assets.download_image', side_effect=_t4_real_download), \
@@ -3408,7 +3044,7 @@ class TestWriteMovieAssetsFullModeReentryPreservesExtrafanart:
             _write_movie_assets(
                 movie_dir, meta_full, fd, '/src/TEST-001.mp4', config,
                 cover_strategy=('download', 'http://x/cover.jpg'), assets_mode='full',
-                old_base='TEST-001 Test Movie Title',
+                base='TEST-001 Test Movie Title',
             )
 
         assert (ef_dir / 'fanart1.jpg').exists(), "full-mode re-entry must not wipe existing samples"
@@ -4035,8 +3671,7 @@ class TestEnrichOneReadonlyEntryPoint:
         )
         if disk_title is not None:
             src_fs = str(tmp_path / "src" / f"{number}.mp4")
-            old_base = readonly_paths._build_old_base(existing, src_fs, {})
-            assert old_base, "fixture requires non-empty old_base"
+            base = readonly_paths._build_basename(readonly_paths._format_data({'number': number, 'title': title, 'actors': existing.actresses}, src_fs, {}), src_fs, {})
             record_xml = ""
             if record_body is not None:
                 record_xml = (
@@ -4045,7 +3680,7 @@ class TestEnrichOneReadonlyEntryPoint:
                     f"    <body>{record_body}</body>\n"
                     "  </openaver_title_record>\n"
                 )
-            (out_dir / f"{old_base}.nfo").write_text(
+            (out_dir / f"{base}.nfo").write_text(
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                 "<movie>\n"
                 f"  <title>{disk_title}</title>\n"
@@ -4065,7 +3700,7 @@ class TestEnrichOneReadonlyEntryPoint:
         from core.readonly_producer import enrich_one_readonly
 
         existing_title = "我的自訂標題"
-        existing, _ = self._existing_for_preserve(
+        existing, actual_out = self._existing_for_preserve(
             tmp_path,
             title=existing_title,
             disk_title="ABC-123-片名-三上悠亜",
@@ -4092,6 +3727,7 @@ class TestEnrichOneReadonlyEntryPoint:
                 file_path=file_uri,
                 number="ABC-123",
                 preserve_title=True,
+                output_uri=to_file_uri(str(actual_out)),
                 scraper_cfg={"nfo_title_format": "{num}-{title}-{actor}"},
             ))
 
@@ -4352,49 +3988,6 @@ BROKEN_NFO_TEXT = (
 BROKEN_NFO_BYTES = BROKEN_NFO_TEXT.encode("utf-8")
 
 
-class TestResolveReadonlyPreservedFields:
-
-    def test_missing_one_field_old_base_nfo_reads_back_rating_halved(self, tmp_path):
-        from core.readonly_producer import _resolve_readonly_preserved_fields
-
-        (tmp_path / 'ABC-100.nfo').write_text(NORMAL_NFO_TEXT, encoding='utf-8')
-
-        meta = {
-            'number': 'ABC-100', 'title': 'T',
-            '_summary': 'existing summary', 'url': 'https://existing',
-        }
-
-        result = _resolve_readonly_preserved_fields(
-            meta, str(tmp_path), 'ABC-100', 'XYZ-999', False,
-        )
-
-        assert result is True
-        assert meta['_rating'] == 4.0
-        assert meta['_summary'] == 'existing summary'
-        assert meta['url'] == 'https://existing'
-        # C-2：寫回的 key 必須是帶底線的 `_rating`，不是映射後的 `rating`——
-        # 逐字鎖 meta 的 key 集合，避免「多寫了一個 `rating`」被漏測。
-        assert set(meta.keys()) == {'number', 'title', '_summary', 'url', '_rating'}
-
-
-    def test_old_base_broken_fails_closed_does_not_try_new_base(self, tmp_path):
-        from core.nfo_updater import parse_nfo
-        from core.readonly_producer import _resolve_readonly_preserved_fields
-
-        (tmp_path / 'OLD-1.nfo').write_bytes(BROKEN_NFO_BYTES)
-        (tmp_path / 'NEW-1.nfo').write_text(NORMAL_NFO_TEXT, encoding='utf-8')
-
-        meta = {'number': 'ABC-100', 'title': 'T'}
-
-        with patch('core.readonly_producer.parse_nfo', wraps=parse_nfo) as mock_parse:
-            result = _resolve_readonly_preserved_fields(
-                meta, str(tmp_path), 'OLD-1', 'NEW-1', False,
-            )
-
-        assert result is False
-        assert mock_parse.call_count == 1
-        called_path = mock_parse.call_args.args[0]
-        assert called_path.endswith('OLD-1.nfo')
 
 
 # ---------------------------------------------------------------------------
@@ -4437,7 +4030,7 @@ def _t4r_dir_snapshot(root: Path) -> dict:
 
 
 def _t4r_setup(tmp_path, repo, meta_a=None, config=None):
-    """Round A：真實 _produce_one 呼叫，建立 old_base 的基線（DB row + 磁碟檔案）。"""
+    """Round A：真實 _produce_one 呼叫，建立 previous basename 的基線（DB row + 磁碟檔案）。"""
     from core.readonly_producer import _produce_one
 
     cfg = config or dict(_T3_BASE_CONFIG)
@@ -4502,8 +4095,8 @@ def _t4r_round2(repo, ctx, meta, cover_strategy, *, download_side_effect=None,
         )
 
 
-class TestProduceOneReadonlyRename:
-    """TASK-151b-T4：`_produce_one` 接線（CD-151b-1）——DoD①-⑨。"""
+class TestProduceOneReadonlyPreservation:
+    """Readback, samples-only, and focal-field preservation."""
 
     _OLD_BASE = 'TEST-001 Old Title'
     _NEW_BASE = 'TEST-001 New Title'
@@ -4522,7 +4115,7 @@ class TestProduceOneReadonlyRename:
         assert nfo_path.exists(), 'sanity: round A 寫出的舊 NFO 應存在'
         nfo_path.write_bytes(BROKEN_NFO_BYTES)
 
-        meta_b = dict(_T4R_META_A, title='New Title')
+        meta_b = dict(_T4R_META_A)
         meta_b.pop('_summary', None)  # 只缺一欄
 
         before = _t4r_dir_snapshot(ctx['movie_dir'])
@@ -4533,43 +4126,9 @@ class TestProduceOneReadonlyRename:
         after = _t4r_dir_snapshot(ctx['movie_dir'])
         assert after == before
 
-    def test_produce_one_rename_and_preserve_end_to_end(self, tmp_path, temp_db):
-        """DoD②：正常情境（無讀回失敗）下 AC-1/AC-2 的端到端斷言在
-        `_produce_one` 層級成立——封面改名到新基底、簡介/評分/來源網址讀回
-        舊值、DB title/cover_path 更新。"""
-        from core.database import VideoRepository
-
-        repo = VideoRepository(temp_db)
-        ctx = _t4r_setup(tmp_path, repo)
-
-        meta_b = dict(_T4R_META_A, title='New Title')
-        for k in ('_summary', '_rating', 'url'):
-            meta_b.pop(k, None)
-
-        movie_dir, assets = _t4r_round2(repo, ctx, meta_b, ('none',))
-
-        d = Path(movie_dir)
-        assert d == ctx['movie_dir']
-        assert not any(p.name.startswith(self._OLD_BASE) for p in d.iterdir()), (
-            "old_base 檔案（含 nfo）必須零殘留"
-        )
-        nfo_path = d / f'{self._NEW_BASE}.nfo'
-        assert nfo_path.exists()
-        root = ET.parse(nfo_path).getroot()
-        assert root.findtext('plot') == _T4R_META_A['_summary']
-        assert float(root.findtext('rating')) == _T4R_META_A['_rating'] * 2
-        assert root.findtext('website') == _T4R_META_A['url']
-
-        v = repo.get_by_path(ctx['src_uri'])
-        assert v.title == 'New Title'
-        assert v.cover_path.startswith('file:///')
-        assert self._NEW_BASE in v.cover_path
-        assert self._OLD_BASE not in v.cover_path
 
     def test_upsert_after_produce_one_preserves_focal_fields(self, tmp_path, temp_db):
-        """DoD③：手動對焦座標（模擬使用者已拖曳過遮罩）在標題漂移＋封面改名
-        這一輪之後不被重置——CAS 先同步 cover_path，`_upsert_db` 的
-        CASE WHEN 比對才會判定「封面沒變」而保留 auto_focal/crop_mode。"""
+        """A title change keeps the cover path and manual focus."""
         from core.database import VideoRepository
 
         repo = VideoRepository(temp_db)
@@ -4590,174 +4149,19 @@ class TestProduceOneReadonlyRename:
         _t4r_round2(repo, ctx, meta_b, ('none',))
 
         v = repo.get_by_path(ctx['src_uri'])
-        assert v.cover_path != before_cover_path, (
-            "sanity: 封面確實改名（cover_path 真的變了），否則這條測不出這支要鎖的機制"
-        )
+        assert v.cover_path == before_cover_path
         assert v.crop_mode == 'manual'
         assert v.auto_focal == manual_focal
         assert v.focal_attempted_at == before_focal_attempted_at
 
-    def test_write_movie_assets_failure_reverts_rename_no_db_write(self, tmp_path, temp_db):
-        """DoD④／mutation 點②：`_write_movie_assets`（NFO 寫入）失敗 → 已搬動
-        的圖片復原、輸出資料夾逐位元組回到呼叫前狀態、DB 完全沒被寫入
-        （CAS 從未被呼叫）。"""
-        from core.database import VideoRepository
-
-        repo = VideoRepository(temp_db)
-        ctx = _t4r_setup(tmp_path, repo)
-
-        meta_b = dict(_T4R_META_A, title='New Title')
-        before_dir = _t4r_dir_snapshot(ctx['movie_dir'])
-        before_db = repo.get_by_path(ctx['src_uri'])
-
-        with patch.object(repo, 'update_cover_path_preserve_focal') as mock_cas:
-            with pytest.raises(RuntimeError):
-                _t4r_round2(
-                    repo, ctx, meta_b, ('none',),
-                    generate_nfo_patch=patch('core.readonly_assets.generate_nfo', return_value=False),
-                )
-        mock_cas.assert_not_called()
-
-        after_dir = _t4r_dir_snapshot(ctx['movie_dir'])
-        assert after_dir == before_dir
-        after_db = repo.get_by_path(ctx['src_uri'])
-        assert after_db == before_db
 
 
-    def test_cas_operational_error_reverts_photos_db_unchanged(self, tmp_path, temp_db):
-        """DoD⑥：CAS 拋出 sqlite3.OperationalError（無並行流程介入）→ 圖片復原
-        （sha256 相同）、DB cover_path/title/focal 三欄與呼叫前逐字相同、原例外
-        原樣往外傳。明確不斷言新基底 .nfo 被復原（accepted residual）。"""
-        import hashlib
-        import sqlite3
-
-        from core.database import VideoRepository
-
-        repo = VideoRepository(temp_db)
-        ctx = _t4r_setup(tmp_path, repo)
-
-        old_poster = ctx['movie_dir'] / f'{self._OLD_BASE}-poster.jpg'
-        old_fanart = ctx['movie_dir'] / f'{self._OLD_BASE}-fanart.jpg'
-        old_poster_sha = hashlib.sha256(old_poster.read_bytes()).hexdigest()
-        old_fanart_sha = hashlib.sha256(old_fanart.read_bytes()).hexdigest()
-        before_db = repo.get_by_path(ctx['src_uri'])
-
-        meta_b = dict(_T4R_META_A, title='New Title')
-
-        with patch.object(
-            repo, 'update_cover_path_preserve_focal',
-            side_effect=sqlite3.OperationalError("database is locked"),
-        ):
-            with pytest.raises(sqlite3.OperationalError):
-                _t4r_round2(repo, ctx, meta_b, ('none',))
-
-        assert hashlib.sha256(old_poster.read_bytes()).hexdigest() == old_poster_sha
-        assert hashlib.sha256(old_fanart.read_bytes()).hexdigest() == old_fanart_sha
-        assert not (ctx['movie_dir'] / f'{self._NEW_BASE}-poster.jpg').exists()
-        assert not (ctx['movie_dir'] / f'{self._NEW_BASE}-fanart.jpg').exists()
-        # 明確不斷言的部分（CD-151b-1「CAS 失敗後的最終狀態」accepted residual）：
-        # 新基底 .nfo 已經真實寫出，不要求也不能要求被復原。
-        assert (ctx['movie_dir'] / f'{self._NEW_BASE}.nfo').exists()
-
-        after_db = repo.get_by_path(ctx['src_uri'])
-        assert after_db.cover_path == before_db.cover_path
-        assert after_db.title == before_db.title
-        assert after_db.auto_focal == before_db.auto_focal
-        assert after_db.crop_mode == before_db.crop_mode
-        assert after_db.focal_attempted_at == before_db.focal_attempted_at
 
 
-    def test_ac11_escape_hatch_end_to_end_orphan_reclaimed(self, tmp_path, temp_db):
-        """DoD⑨（AC-11 端到端逃生口驗收）：已壞狀態情境（DB 標題已是新標題、
-        cover_path 指向舊基底、磁碟上舊名三張圖仍在——升級前就已經踩過洞一
-        bug 留下的孤兒，舊佈局三檔形狀）——直接呼叫 `_produce_one`（不是直接
-        呼叫 `_rename_stale_cover_group`），這一輪標題不再變 → 孤兒圖被改名
-        歸位、舊名零殘留、DB cover_path 更新為新值、`_produce_one` 本身成功
-        回傳。"""
-        import hashlib
-
-        from core.database import Video, VideoRepository
-        from core.readonly_producer import _produce_one
-
-        repo = VideoRepository(temp_db)
-        src_fs = str(tmp_path / 'src' / 'TEST-001.mp4')
-        Path(src_fs).parent.mkdir(parents=True, exist_ok=True)
-        Path(src_fs).write_bytes(b'FAKE-VIDEO-BYTES')
-        output_root = tmp_path / 'output'
-        output_root.mkdir()
-        output_uri = to_file_uri(str(output_root), {})
-        movie_dir = output_root / 'TEST-001'
-        movie_dir.mkdir()
-
-        old_base = 'TEST-001 Old Title'
-        new_base = 'TEST-001 Current Title'
-
-        cover = movie_dir / f'{old_base}.jpg'
-        poster = movie_dir / f'{old_base}-poster.jpg'
-        fanart = movie_dir / f'{old_base}-fanart.jpg'
-        cover.write_bytes(b'ORPHAN COVER')
-        poster.write_bytes(b'ORPHAN POSTER')
-        fanart.write_bytes(b'ORPHAN FANART')
-        cover_sha = hashlib.sha256(cover.read_bytes()).hexdigest()
-        poster_sha = hashlib.sha256(poster.read_bytes()).hexdigest()
-        fanart_sha = hashlib.sha256(fanart.read_bytes()).hexdigest()
-        # {new_base}.nfo 已存在（上一輪 NFO 早就寫對了，只有圖沒跟上）；
-        # {old_base}.nfo 不存在（已被既有 _clean_stale_singletons 清過）。
-        (movie_dir / f'{new_base}.nfo').write_bytes(b'<movie></movie>')
-
-        src_uri = to_file_uri(src_fs, {})
-        seed = Video(
-            path=src_uri, number='TEST-001', title='Current Title',
-            actresses=['Actress A'], maker='Test Maker', release_date='2024-01-01',
-            cover_path=to_file_uri(str(cover), {}), output_dir=to_file_uri(str(movie_dir), {}),
-        )
-        repo.upsert(seed)
-        existing = repo.get_by_path(src_uri)
-        assert existing.cover_path == to_file_uri(str(cover), {})
-
-        meta = {
-            'number': 'TEST-001', 'title': 'Current Title', 'actors': ['Actress A'],
-            'tags': [], 'date': '2024-01-01', 'maker': 'Test Maker', 'director': '',
-            'series': '', 'label': '', 'sample_images': [], 'duration': 100,
-            '_summary': 's', '_rating': 3.0, 'url': 'https://example.com/u',
-        }
-        file_info = {'path': src_fs, 'size': 1_000_000, 'mtime': 1.0}
-        config = dict(_T3_BASE_CONFIG)
-
-        with patch('core.readonly_assets.download_image', side_effect=_t4_real_download), \
-             patch('core.readonly_assets.generate_jellyfin_images', side_effect=_t4_real_jellyfin):
-            result_movie_dir, _assets = _produce_one(
-                repo, MagicMock(), config,
-                file_info=file_info, meta=meta, cover_strategy=('none',),
-                assets_mode='full', existing=existing,
-                output_root=str(output_root), output_uri=output_uri,
-                allocated_this_run=set(), path_mappings={},
-            )
-
-        assert Path(result_movie_dir) == movie_dir
-        assert not cover.exists()
-        assert not poster.exists()
-        assert not fanart.exists()
-        new_cover = movie_dir / f'{new_base}.jpg'
-        new_poster = movie_dir / f'{new_base}-poster.jpg'
-        new_fanart = movie_dir / f'{new_base}-fanart.jpg'
-        assert hashlib.sha256(new_cover.read_bytes()).hexdigest() == cover_sha
-        assert hashlib.sha256(new_poster.read_bytes()).hexdigest() == poster_sha
-        assert hashlib.sha256(new_fanart.read_bytes()).hexdigest() == fanart_sha
-        assert not any(p.name.startswith(old_base) for p in movie_dir.iterdir())
-
-        v = repo.get_by_path(src_uri)
-        assert v.cover_path == to_file_uri(str(new_cover), {})
 
 
     def test_samples_only_does_not_trigger_rename_or_readback(self, tmp_path, temp_db):
-        """回歸修正①（Codex PR#197 review，第 4 輪）：`assets_mode='samples_only'`
-        （補劇照）＋ 來源標題與 DB 不同 ＋ `cover_strategy=('none',)` → 洞一改
-        名與洞二讀回都不得介入——`samples_only` 的既有承諾是「只碰
-        extrafanart，不碰 metadata/cover」。修前：封面會被搬到新基底，但
-        `_write_movie_assets` 在 samples_only 早退不寫 NFO、`_upsert_db` 也不
-        更新 title ⇒ NFO 舊名、圖新名、DB 標題舊、cover_path 新——方向反過來
-        的孤兒，比原本要修的 bug 更糟。"""
+        """Samples-only never observes or writes the current metadata set."""
         from core.database import VideoRepository
 
         repo = VideoRepository(temp_db)
@@ -4770,7 +4174,8 @@ class TestProduceOneReadonlyRename:
             sample_images=['https://example.com/s1.jpg', 'https://example.com/s2.jpg'],
         )
 
-        movie_dir, assets = _t4r_round2(repo, ctx, meta_b, ('none',), assets_mode='samples_only')
+        with patch('core.readonly_producer.observe_output_set', side_effect=AssertionError('unexpected observation')):
+            movie_dir, assets = _t4r_round2(repo, ctx, meta_b, ('none',), assets_mode='samples_only')
 
         d = Path(movie_dir)
         assert (d / f'{self._OLD_BASE}.nfo').exists(), "舊基底 NFO 不得被清掉"
@@ -4913,3 +4318,226 @@ def test_enrich_first_ingest_uses_local_filename(tmp_path, monkeypatch):
         write_cover=False, overwrite_existing=False, first_ingest=FirstIngest({}, MagicMock()),
     )
     assert picker.call_args.args[1] == os.path.basename(str(video))
+
+
+class TestReadonlyFixedNames:
+    @pytest.mark.parametrize('change', ['title', 'number', 'format'])
+    def test_rewrite_keeps_filenames_when_title_number_or_format_changes(self, tmp_path, temp_db, change):
+        from core.database import VideoRepository
+        from core.video_nfo_locate import locate_readonly_nfo
+
+        repo = VideoRepository(temp_db)
+        config = dict(_T3_BASE_CONFIG, external_manager='off' if change == 'title' else 'jellyfin')
+        ctx = _t4r_setup(tmp_path, repo, config=config)
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        meta = dict(_T4R_META_A)
+        if change == 'title':
+            meta['title'] = 'New Title'
+        elif change == 'number':
+            meta['number'] = 'TEST-002'
+        else:
+            ctx['config']['filename_format'] = '{num}'
+            meta['title'] = 'New Title'
+        _t4r_round2(repo, ctx, meta, ('none',))
+        after = _t4r_dir_snapshot(ctx['movie_dir'])
+        assert before.keys() == after.keys()
+        assert any(before[name] != after[name] for name in before if name.endswith('.nfo'))
+        selected, error = locate_readonly_nfo(repo.get_by_path(ctx['src_uri']), {}, ctx['output_uri'])
+        assert error is None
+        assert Path(selected).name in before
+        root = ET.parse(selected).getroot()
+        assert root.findtext('num') == meta['number']
+        assert meta['title'] in root.findtext('title')
+        assert len(list(ctx['movie_dir'].glob('*.strm'))) == (0 if change == 'title' else 1)
+
+    def test_download_failure_keeps_existing_cover_bytes(self, tmp_path, temp_db):
+        from core.database import VideoRepository
+        from core.video_nfo_locate import locate_readonly_nfo
+
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo)
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        _t4r_round2(repo, ctx, dict(_T4R_META_A, title='New Title'),
+                     ('download', 'https://example.com/cover.jpg'),
+                     download_side_effect=lambda *args, **kwargs: False)
+        after = _t4r_dir_snapshot(ctx['movie_dir'])
+        assert before.keys() <= after.keys()
+        for name in before:
+            if name.endswith('.jpg'):
+                assert before[name] == after[name]
+        selected, error = locate_readonly_nfo(repo.get_by_path(ctx['src_uri']), {}, ctx['output_uri'])
+        assert error is None
+        assert Path(selected).name in before
+
+    @pytest.mark.parametrize("incomplete", [False, True])
+    def test_unreadable_output_dir_writes_nothing(self, tmp_path, temp_db, incomplete):
+        from core.database import VideoRepository
+        from core.readonly_producer import ReadonlyProduceError
+        import os
+
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo)
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        row = repo.get_by_path(ctx['src_uri'])
+        real_scandir = os.scandir
+
+        def unreadable(path):
+            if os.path.realpath(path) == os.path.realpath(ctx['movie_dir']):
+                raise OSError('unreadable output')
+            return real_scandir(path)
+
+        meta = dict(_T4R_META_A, title='New Title')
+        if incomplete:
+            meta.pop('_summary')
+        with patch('os.scandir', side_effect=unreadable):
+            with pytest.raises(ReadonlyProduceError):
+                _t4r_round2(repo, ctx, meta, ('none',))
+        assert _t4r_dir_snapshot(ctx['movie_dir']) == before
+        assert repo.get_by_path(ctx['src_uri']) == row
+
+    @pytest.mark.parametrize('kind', ['ambiguous', 'link_outside'])
+    def test_refused_output_set_writes_nothing(self, tmp_path, temp_db, kind):
+        from core.database import VideoRepository
+        from core.readonly_producer import ReadonlyProduceError
+        from web.routers.showcase import _TITLE_ERROR_MESSAGES
+
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo)
+        old_nfo = next(ctx['movie_dir'].glob('*.nfo'))
+        if kind == 'ambiguous':
+            (ctx['movie_dir'] / 'Other.nfo').write_bytes(b'<movie/>')
+            (ctx['movie_dir'] / 'Third.nfo').write_bytes(b'<movie/>')
+            ctx['existing'].cover_path = ''
+        else:
+            target = tmp_path / 'outside.nfo'
+            target.write_bytes(old_nfo.read_bytes())
+            old_nfo.unlink()
+            old_nfo.symlink_to(target)
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        row = repo.get_by_path(ctx['src_uri'])
+        with pytest.raises(ReadonlyProduceError) as failure:
+            _t4r_round2(repo, ctx, dict(_T4R_META_A, title='New Title'), ('none',))
+        from core.readonly_producer import ReadonlyOutputRefused
+        assert isinstance(failure.value, ReadonlyOutputRefused)
+        expected = (_TITLE_ERROR_MESSAGES['nfo_ambiguous'] if kind == 'ambiguous'
+                    else '這個 NFO 是連到別處的捷徑，不能在這裡改')
+        assert str(failure.value) == expected
+        assert _t4r_dir_snapshot(ctx['movie_dir']) == before
+        assert repo.get_by_path(ctx['src_uri']) == row
+
+    @pytest.mark.parametrize('mode', ['off', 'jellyfin', 'emby'])
+    def test_two_output_sets_preserve_other_files(self, tmp_path, temp_db, mode):
+        from core.database import VideoRepository
+        from core.video_nfo_locate import locate_readonly_nfo
+
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo, config=dict(_T3_BASE_CONFIG, external_manager=mode))
+        other = ctx['movie_dir'] / 'unrelated.nfo'
+        other.write_bytes(b'<movie><title>unrelated</title></movie>')
+        if mode != 'off':
+            (ctx['movie_dir'] / 'unrelated.strm').write_bytes(b'other stream')
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        _t4r_round2(repo, ctx, dict(_T4R_META_A, title='New Title'), ('none',))
+        after = _t4r_dir_snapshot(ctx['movie_dir'])
+        assert before.keys() <= after.keys()
+        assert before[other.name] == after[other.name]
+        assert len(list(ctx['movie_dir'].glob('*.nfo'))) == 2
+        assert len(list(ctx['movie_dir'].glob('*.strm'))) == (0 if mode == 'off' else 2)
+        selected, error = locate_readonly_nfo(repo.get_by_path(ctx['src_uri']), {}, ctx['output_uri'])
+        assert error is None
+        assert Path(selected).name != other.name
+        assert before[Path(selected).name] != after[Path(selected).name]
+
+    def test_readback_selects_cover_anchored_nfo(self, tmp_path, temp_db):
+        from core.database import VideoRepository
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo)
+        (ctx['movie_dir'] / 'TEST-001 New Title.nfo').write_text(
+            '<movie><plot>wrong summary</plot></movie>', encoding='utf-8')
+        ctx['existing'].title = 'New Title'
+        meta = dict(_T4R_META_A, title='New Title')
+        meta.pop('_summary')
+        _t4r_round2(repo, ctx, meta, ('none',))
+        root = ET.parse(ctx['movie_dir'] / 'TEST-001 Old Title.nfo').getroot()
+        assert root.findtext('plot') == _T4R_META_A['_summary']
+        assert 'New Title' in root.findtext('title')
+
+    @pytest.mark.parametrize('mode', ['off', 'jellyfin', 'emby'])
+    def test_movie_nfo_destination_collision_is_refused(self, tmp_path, temp_db, mode):
+        from core.database import VideoRepository
+        from core.readonly_producer import ReadonlyProduceError
+
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo, config=dict(_T3_BASE_CONFIG, external_manager=mode))
+        for item in ctx['movie_dir'].iterdir():
+            if item.is_file():
+                item.unlink()
+        ctx['existing'].cover_path = ''
+        movie_nfo = ctx['movie_dir'] / 'movie.nfo'
+        movie_nfo.write_bytes(b'<movie><title>protected</title></movie>')
+        ctx['config']['filename_format'] = 'movie'
+        before = _t4r_dir_snapshot(ctx['movie_dir'])
+        row = repo.get_by_path(ctx['src_uri'])
+        with pytest.raises(ReadonlyProduceError):
+            _t4r_round2(repo, ctx, dict(_T4R_META_A, title='New Title'), ('none',))
+        from core.readonly_producer import ReadonlyOutputRefused
+        assert _t4r_dir_snapshot(ctx['movie_dir']) == before
+        assert repo.get_by_path(ctx['src_uri']) == row
+        assert issubclass(ReadonlyOutputRefused, ReadonlyProduceError)
+
+    @pytest.mark.parametrize('case', ['cover_mismatch', 'movie_cover', 'movie_nfo', 'cover_only', 'external_cover'])
+    def test_existing_output_shapes_keep_files(self, tmp_path, temp_db, case):
+        from core.database import VideoRepository
+        from core.video_nfo_locate import locate_readonly_nfo
+
+        repo = VideoRepository(temp_db)
+        ctx = _t4r_setup(tmp_path, repo, config=dict(_T3_BASE_CONFIG, external_manager='off'))
+        directory = ctx['movie_dir']
+        original_nfo = next(directory.glob('*.nfo'))
+        if case in ('movie_cover', 'cover_mismatch'):
+            cover = directory / ('movie.jpg' if case == 'movie_cover' else 'different.jpg')
+            cover.write_bytes(b'user cover')
+            ctx['existing'].cover_path = to_file_uri(str(cover), {})
+        if case == 'external_cover':
+            cover = tmp_path / 'external.jpg'
+            cover.write_bytes(b'external user cover')
+            ctx['existing'].cover_path = to_file_uri(str(cover), {})
+        if case == 'movie_nfo':
+            (directory / 'movie.nfo').write_bytes(b'<movie><title>protected</title></movie>')
+        if case == 'cover_only':
+            original_nfo.unlink()
+        before = _t4r_dir_snapshot(directory)
+        _t4r_round2(repo, ctx, dict(_T4R_META_A, title='New Title'), ('none',))
+        after = _t4r_dir_snapshot(directory)
+        assert before.keys() <= after.keys()
+        assert len(list(directory.glob('*.nfo'))) == (2 if case == 'movie_nfo' else 1)
+        for name in before:
+            if name.endswith('.jpg') or name == 'movie.nfo':
+                assert before[name] == after[name]
+        if case == 'external_cover':
+            assert cover.read_bytes() == b'external user cover'
+        selected, error = locate_readonly_nfo(repo.get_by_path(ctx['src_uri']), {}, ctx['output_uri'])
+        assert error is None
+        assert Path(selected).name == original_nfo.name
+        assert 'New Title' in Path(selected).read_text(encoding='utf-8')
+
+
+class TestResolveReadonlyPreservedFields:
+    def test_missing_rating_is_read_from_current_nfo(self, tmp_path):
+        from core.readonly_producer import _resolve_readonly_preserved_fields
+        from core.video_nfo_locate import observe_output_set
+        (tmp_path / 'current.nfo').write_text(NORMAL_NFO_TEXT, encoding='utf-8')
+        meta = {'_summary': 'kept', 'url': 'kept'}
+        observed = observe_output_set(str(tmp_path), None, str(tmp_path))
+        assert _resolve_readonly_preserved_fields(meta, str(tmp_path), observed, True)
+        assert meta == {'_summary': 'kept', 'url': 'kept', '_rating': 4.0}
+
+    def test_broken_selected_nfo_does_not_fall_back(self, tmp_path):
+        from core.readonly_producer import _resolve_readonly_preserved_fields
+        from core.video_nfo_locate import observe_output_set
+        (tmp_path / 'selected.nfo').write_bytes(BROKEN_NFO_BYTES)
+        (tmp_path / 'other.nfo').write_text(NORMAL_NFO_TEXT, encoding='utf-8')
+        cover = tmp_path / 'selected.jpg'
+        cover.write_bytes(b'cover')
+        observed = observe_output_set(str(tmp_path), str(cover), str(tmp_path))
+        assert not _resolve_readonly_preserved_fields({}, str(tmp_path), observed, True)
