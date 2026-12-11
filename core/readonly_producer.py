@@ -1042,14 +1042,8 @@ def enrich_one_readonly(
     existing = repo.get_by_path(canonical)
     meta['title'] = effective_title(meta, existing, preserve_title, number, preserved_body_override=_preserved_body_override_from_old_nfo(existing, fs_path, scraper_cfg, path_mappings, preserve_title, output_uri))
     first_ingested = action == 'ingest' and first_ingest is not None and _apply_first_ingest_title(first_ingest, meta, existing, fs_path, number)
-    # Codex PR#113 P2#3（round 2，owner-confirmed 全面對齊；round 6 修正）：
-    # readonly enrich 對齊非唯讀 core.enricher._write_cover 的 skip 語意
-    # （os.path.exists(cover) and not overwrite_existing）——fill_missing
-    # （放大鏡在「已有封面、缺 NFO」的片上點，見 state-lightbox.js:1634-1650）
-    # 或 write_cover=false 時只補 NFO，絕不動既有封面（output_dir 的封面檔與
-    # DB cover_path 皆保留）。refresh_full（gear 一律送 mode='refresh_full'
-    # +overwrite_existing=true，見 state-rescrape.js:404/408；或放大鏡在無
-    # 封面片上點）不受此擋，維持既有「一律寫」行為。
+    # 不覆蓋既有封面時保留封面；允許覆蓋時依封面策略產出。
+    # 唯讀補完已有 NFO 但缺封面的片，可能只補封面而不改 NFO。
     # step 5
     had_cover = cover_uri_is_servable(
         existing.cover_path if existing else "", path_mappings
@@ -1061,11 +1055,8 @@ def enrich_one_readonly(
     # step 7
     file_info = _file_info_for(fs_path, existing)
     # step 8 — C2 typed 邊界：只包這一個呼叫，前後任何步驟都不得進這個 try。
-    # _produce_one now returns (movie_dir, assets). NFO is always written
-    # (P1 revert, round-3 review 2026-07-21 — write_nfo=false is rejected by
-    # the caller before this entry is ever invoked). cover_written reflects
-    # whether the cover step actually produced a file (cover_strategy=
-    # ('none',) or a failed copy/download both leave assets['cover_fs'] == '').
+    # _produce_one 回傳 (movie_dir, assets)；只補封面時可能不寫 NFO，
+    # 封面未產出或下載失敗時 assets['cover_fs'] 為空。
     try:
         _, assets = _produce_one(
             repo, ro_source, scraper_cfg, file_info=file_info,
@@ -1134,9 +1125,7 @@ def enrich_one_readonly(
         has_servable_cover = compute_has_servable_cover(repo, canonical, path_mappings)
     # step 12
     return enrich_success(
-        # NFO is always written on a successful readonly produce (P1
-        # revert, round-3 review 2026-07-21) — write_nfo=false never
-        # reaches here (rejected by the caller before this entry runs).
+        # 依實際產出結果回報是否寫入 NFO。
         nfo_written=assets.get('nfo_written', True),
         cover_written=cover_written,
         extrafanart_written=len(assets.get('sample_fs', [])),

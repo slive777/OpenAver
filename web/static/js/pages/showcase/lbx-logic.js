@@ -361,6 +361,7 @@ export function advEditUpdateNotice(data, t) {
         not_found: () => t('showcase.adv_edit.update.err_not_found'),
         no_nfo: () => t('showcase.adv_edit.update.err_no_nfo'),
         nfo_ambiguous: () => t('showcase.adv_edit.update.err_nfo_ambiguous'),
+        nfo_link_outside: () => t('showcase.adv_edit.data.note_nfo_link_outside'),
         nfo_unreadable: () => t('showcase.adv_edit.update.err_nfo_unreadable'),
     };
     const code = data?.success === false ? data.error : null;

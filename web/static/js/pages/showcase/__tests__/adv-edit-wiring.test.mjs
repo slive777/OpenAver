@@ -217,6 +217,8 @@ test('test_adv_edit_error_hints_and_name_change_gate', async () => {
             result = code === null ? null : { success: false, error: code }; await c.runAdvEditUpdate();
             assert.equal(toasts.at(-1).text, 'showcase.adv_edit.update.err_' + (['unknown', null].includes(code) ? 'generic' : code));
         }
+        result = { success: false, error: 'nfo_link_outside' }; await c.runAdvEditUpdate();
+        assert.equal(toasts.at(-1).text, 'showcase.adv_edit.data.note_nfo_link_outside');
         result = { success: true, media_status: 'unreadable' }; await c.runAdvEditUpdate();
         assert.equal(toasts.at(-1).text, 'showcase.adv_edit.update.done_media_pending');
     } finally { globalThis.fetch = previous; clearWall(); cleanup(); }
