@@ -224,7 +224,7 @@
       "network_error": "網路錯誤，請重試",
       "no_translation_needed": "當前片無需翻譯",
       "translate_failed_generic": "翻譯失敗",
-      "no_japanese_title": "無需翻譯的日文標題",
+      "no_japanese_title": "沒有需要翻譯的日文標題",
       "number_not_recognized": "無法從檔名識別番號",
       "number_parse_unavailable": "無法連線，請手動輸入番號",
       "path_inaccessible": "無法存取此檔案路徑（權限不足或未掛載）"
@@ -653,7 +653,7 @@
       "favorite_folder_hint": "一鍵載入常用資料夾。請選下載器的完成資料夾，別選下載中的",
       "favorite_folder_placeholder": "留空 = 系統下載資料夾",
       "favorite_folder_placeholder_server": "留空 = 不使用待整理資料夾",
-      "favorite_folder_example_prefix": "範例：C:\\Users\\&lt;你的使用者名稱&gt;\\下載",
+      "favorite_folder_example_prefix": "範例：C:\\Users\\&lt;你的使用者名稱&gt;\\Downloads",
       "favorite_folder_example_prefix_synology": "範例：/volume1/&lt;共用資料夾&gt;/下載"
     },
     "ai": {
@@ -2096,7 +2096,7 @@
       "showcase_expand": "搜尋框輸入或 chip 點擊時，自動展開同義詞過濾，與女優別名行為對齊。",
       "showcase_click": "點任一 tag chip → 篩出所有同義 tag 的影片，不需要知道正確日文寫法。",
       "h6_tips": "進階提示",
-      "tip_ranker": "建完別名後，星座模式（模糊探索）也立即吃 — 同義詞的影片會計入相似分數。"
+      "tip_ranker": "建完別名後，星空模式（模糊探索）也立即吃 — 同義詞的影片會計入相似分數。"
     },
     "search": {
       "title": "搜尋功能",
@@ -2208,7 +2208,7 @@
       "subtitle_detect": "整理影片時，自動偵測同目錄下同名的字幕檔（<code>.srt</code>、<code>.ass</code>、<code>.ssa</code>）",
       "subtitle_move": "影片搬移成功後，字幕會一起帶到目標資料夾，保留語言後綴（如 <code>.cht.srt</code>）",
       "subtitle_nfo": "偵測到字幕時，NFO 會自動加上「中文字幕」標記",
-      "jellyfin_enable": "在<strong>設定頁</strong>的「外部媒體管理器模式」選 Jellyfin、Emby 或 Kodi 後，刮削時自動產生 <code>{番號}-poster.jpg</code> + <code>{番號}-fanart.jpg</code>；選「預設（關閉）」則只產生同名封面。",
+      "jellyfin_enable": "在<strong>設定頁</strong>的「外部媒體管理器模式」選 Jellyfin、Emby 或 Kodi 後，刮削時自動產生 <code>{番號}-poster.jpg</code> + <code>{番號}-fanart.jpg</code>；選「關閉（預設）」則只產生同名封面。",
       "jellyfin_canonical": "選了媒體管理器模式後<strong>不再另外產生同名封面</strong>——那張圖會被 Jellyfin／Emby 優先讀取，造成封面牆出現橫式圖。既有的片維持原本的封面位置（以免清掉你已調整過的對焦），要修正請自行刪掉該片的同名封面後重新產生。",
       "jellyfin_showcase": "掃描完成後可至 <code>/showcase</code> 頁面瀏覽生成結果",
       "h6_strm_deploy": "唯讀來源 + 讓 Emby／Jellyfin／Kodi 掃到片（跨機器部署）",
