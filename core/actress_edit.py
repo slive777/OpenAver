@@ -1080,7 +1080,9 @@ def fill_from_web(name: str) -> tuple[int, dict]:
         if photo_url:
             try:
                 photo_added = bool(
-                    download_actress_photo(name, photo_url, photo_source)
+                    download_actress_photo(
+                        name, photo_url, photo_source, only_if_missing=True
+                    )
                 )
             except Exception:
                 logger.exception(

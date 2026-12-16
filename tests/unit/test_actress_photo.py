@@ -267,6 +267,98 @@ def test_download_actress_photo_replace_failure_preserves_old(gfriends_dir):
 
 
 # ===================================================================
+# PR#319 Codex P2：only_if_missing — 下載途中使用者已選圖則不覆蓋
+# ===================================================================
+
+def _synth_jpeg_bytes(rgb=(40, 80, 120)) -> bytes:
+    """PIL 現場合成 JPEG（非站方回應）。"""
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (16, 16), rgb).save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_download_only_if_missing_skips_when_user_photo_appears_mid_download(
+    gfriends_dir, caplog
+):
+    """only_if_missing=True：下載成功後寫入前已有使用者照片 → 不寫、不刪、回 False。
+
+    mutation：拿掉寫入前重查 / 忽略 only_if_missing → 會 atomic_write 蓋檔並清副檔名。
+    """
+    from core.organizer import sanitize_filename
+
+    gfriends_dir.mkdir(parents=True, exist_ok=True)
+    name = "OnlyIfMissingA"
+    safe = sanitize_filename(name)
+    user_bytes = _synth_jpeg_bytes((11, 22, 33))
+    sibling_bytes = _synth_jpeg_bytes((44, 55, 66))
+    downloaded_bytes = _synth_jpeg_bytes((200, 10, 10))
+
+    user_png = gfriends_dir / f"{safe}.png"
+    sibling_webp = gfriends_dir / f"{safe}.webp"
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.headers = {"Content-Type": "image/jpeg"}
+    mock_resp.content = downloaded_bytes
+
+    def _get_then_user_writes(*_a, **_k):
+        # 模擬下載途中使用者選了／上傳了照片（寫入前一刻才出現）
+        user_png.write_bytes(user_bytes)
+        sibling_webp.write_bytes(sibling_bytes)
+        return mock_resp
+
+    with caplog.at_level(logging.INFO, logger="OpenAver.core.actress_photo"):
+        with patch("core.actress_photo.requests.get", side_effect=_get_then_user_writes):
+            result = download_actress_photo(
+                name,
+                "https://raw.githubusercontent.com/photo.jpg",
+                "gfriends",
+                only_if_missing=True,
+            )
+
+    assert result is False
+    assert user_png.exists()
+    assert user_png.read_bytes() == user_bytes
+    assert sibling_webp.exists()
+    assert sibling_webp.read_bytes() == sibling_bytes
+    # 下載目標 .jpg 不應被寫入
+    assert not (gfriends_dir / f"{safe}.jpg").exists()
+    assert any("only_if_missing" in r.getMessage() for r in caplog.records)
+
+
+def test_download_only_if_missing_writes_when_still_absent(gfriends_dir):
+    """only_if_missing=True 且寫入前仍無本地照片 → 正常寫入、回 True。"""
+    from core.organizer import sanitize_filename
+
+    gfriends_dir.mkdir(parents=True, exist_ok=True)
+    name = "OnlyIfMissingB"
+    safe = sanitize_filename(name)
+    downloaded_bytes = _synth_jpeg_bytes((90, 100, 110))
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.headers = {"Content-Type": "image/jpeg"}
+    mock_resp.content = downloaded_bytes
+
+    with patch("core.actress_photo.requests.get", return_value=mock_resp):
+        result = download_actress_photo(
+            name,
+            "https://raw.githubusercontent.com/photo.jpg",
+            "gfriends",
+            only_if_missing=True,
+        )
+
+    assert result is True
+    landed = get_local_photo_path(name)
+    assert landed is not None
+    assert landed == gfriends_dir / f"{safe}.jpg"
+    assert landed.read_bytes() == downloaded_bytes
+
+
+# ===================================================================
 # TASK-113d-T2: A4 固定 temp 檔名 → mkstemp（CD-113d-4 行為變更）
 # ===================================================================
 

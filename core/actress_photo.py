@@ -71,7 +71,13 @@ def validate_photo_url(photo_url: str, photo_source: str) -> bool:
     return parsed.hostname in allowed
 
 
-def download_actress_photo(name: str, photo_url: str, photo_source: str) -> bool:
+def download_actress_photo(
+    name: str,
+    photo_url: str,
+    photo_source: str,
+    *,
+    only_if_missing: bool = False,
+) -> bool:
     """
     下載女優照片並儲存到 GFRIENDS_DIR。
 
@@ -79,6 +85,7 @@ def download_actress_photo(name: str, photo_url: str, photo_source: str) -> bool
         name: 女優姓名（會經 sanitize_filename 處理）
         photo_url: 照片 URL
         photo_source: 來源識別碼，用於設定 Referer header
+        only_if_missing: True 時，下載成功後寫入前重查本地；已有照片則不寫不刪
 
     Returns:
         True 表示成功，False 表示任何失敗
@@ -145,6 +152,15 @@ def download_actress_photo(name: str, photo_url: str, photo_source: str) -> bool
             if ext == ".jpeg":
                 ext = ".jpg"
             final_path = GFRIENDS_DIR / f"{safe_name}{ext}"
+
+        # 背景補資料路徑：下載途中使用者可能已選／上傳照片。寫入前重查，
+        # 已有本地檔則不覆蓋、不清其他副檔名（PR#319 Codex P2）。
+        if only_if_missing and get_local_photo_path(name) is not None:
+            logger.info(
+                "[actress_photo] only_if_missing：已有本地照片，略過寫入 name=%s",
+                name,
+            )
+            return False
 
         # 3-4. 原子寫入委派 core.atomic_write（TASK-113d-T2）。mkstemp 唯一命名取代
         # 原本固定的 `.{safe}{ext}.download.tmp`：固定檔名讓同一位女優的兩個下載請求

@@ -230,7 +230,7 @@ def test_photo_only_when_missing(db_path, gfriends_dir, monkeypatch):
     }
     downloaded = b"downloaded-from-web"
 
-    def _fake_download(n, url, source):
+    def _fake_download(n, url, source, *, only_if_missing=False):
         path = gfriends_dir / f"{sanitize_filename(n)}.jpg"
         path.write_bytes(downloaded)
         return True
@@ -249,10 +249,90 @@ def test_photo_only_when_missing(db_path, gfriends_dir, monkeypatch):
     assert status2 == 200
     assert body2["photo_added"] is True
     assert download2.call_count == 1
+    assert download2.call_args.kwargs.get("only_if_missing") is True
     landed = get_local_photo_path(name_miss)
     assert landed is not None
     assert landed.read_bytes() == downloaded
     assert _row_dict(db_path, name_miss)["photo_source"] == "gfriends"
+
+
+# ---------------------------------------------------------------------------
+# PR#319 Codex P2：下載途中使用者選圖 → 不覆蓋、photo_source 不變
+# ---------------------------------------------------------------------------
+
+def _synth_jpeg_bytes(rgb=(12, 34, 56)) -> bytes:
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (16, 16), rgb).save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_fill_from_web_race_keeps_user_photo_and_source(
+    db_path, gfriends_dir, monkeypatch
+):
+    """need_photo 為真後下載途中使用者寫入照片 → only_if_missing 拒絕覆蓋。
+
+    斷言：照片 bytes 仍是使用者的；DB photo_source 不被改成網路來源。
+    GOTCHA：patch 使用端 `core.actress_edit` 的 import binding。
+    """
+    from unittest.mock import patch
+
+    from core import actress_edit as ae
+    from core.actress_photo import get_local_photo_path
+
+    name = "RaceFillPhoto"
+    _card(db_path, name, photo_source="upload")
+    assert get_local_photo_path(name) is None
+
+    user_bytes = _synth_jpeg_bytes((7, 8, 9))
+    web_bytes = _synth_jpeg_bytes((200, 1, 1))
+    user_path = gfriends_dir / f"{sanitize_filename(name)}.png"
+
+    profile = {
+        "name_en": None,
+        "text": {"height": "161cm"},
+        "photo_url": "https://raw.githubusercontent.com/race.jpg",
+        "photo_source": "gfriends",
+        "primary_text_source": "wiki",
+        "source_status": {
+            "wiki": "ok",
+            "xcity": "ok",
+            "graphis": "ok",
+            "avbase": "ok",
+        },
+    }
+    monkeypatch.setattr(
+        ae,
+        "get_actress_profile",
+        lambda n, makers=None: ProfileResult(
+            data=profile, timed_out=False, source_status=profile["source_status"]
+        ),
+        raising=False,
+    )
+    # 使用真實 download_actress_photo（fill_from_web 會傳 only_if_missing=True）
+    # 不 patch ae.download_actress_photo
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.headers = {"Content-Type": "image/jpeg"}
+    mock_resp.content = web_bytes
+
+    def _get_mid_user_upload(*_a, **_k):
+        user_path.write_bytes(user_bytes)
+        return mock_resp
+
+    with patch("core.actress_photo.requests.get", side_effect=_get_mid_user_upload):
+        status, body = ae.fill_from_web(name)
+
+    assert status == 200
+    assert body["photo_added"] is False
+    assert user_path.exists()
+    assert user_path.read_bytes() == user_bytes
+    assert get_local_photo_path(name).read_bytes() == user_bytes
+    assert _row_dict(db_path, name)["photo_source"] == "upload"
+    assert not (gfriends_dir / f"{sanitize_filename(name)}.jpg").exists()
 
 
 # ---------------------------------------------------------------------------
