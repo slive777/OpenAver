@@ -1,5 +1,5 @@
 """
-女優手改欄位 API Router — POST /api/actresses/{name}/fields
+女優手改欄位／別名 API Router — /api/actresses/{name}/fields|aliases
 """
 
 import asyncio
@@ -7,6 +7,7 @@ import asyncio
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from core import actress_edit as actress_edit_core
 from core.database import ActressRepository, init_db
 from core.logger import get_logger
 from web.routers.actress import (
@@ -82,4 +83,82 @@ async def edit_actress_fields(name: str, payload: dict):
         raise
     except Exception:
         logger.exception("[actress_edit] 處理失敗 name=%s", name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
+
+
+def _run_list_aliases(name: str):
+    init_db()
+    return actress_edit_core.list_card_aliases(name)
+
+
+def _run_add_alias(name: str, alias):
+    init_db()
+    return actress_edit_core.add_card_alias(name, alias)
+
+
+def _run_remove_alias(name: str, alias: str):
+    init_db()
+    return actress_edit_core.remove_card_alias(name, alias)
+
+
+async def _alias_response(coro_factory, *, ctx: str, name: str):
+    try:
+        status, body = await asyncio.to_thread(coro_factory)
+    except Exception:
+        logger.exception("[actress_edit] %s 失敗 name=%s", ctx, name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
+    if status != 200:
+        return JSONResponse(status_code=status, content=body)
+    return body
+
+
+@router.get("/{name}/aliases")
+async def get_actress_aliases(name: str):
+    """卡片視角：列出 V(N) 別名（含 video_count／has_card）。"""
+    try:
+        name = name.strip()
+        if not name:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return await _alias_response(
+            lambda: _run_list_aliases(name), ctx="list_aliases", name=name
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("[actress_edit] list_aliases 處理失敗 name=%s", name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
+
+
+@router.post("/{name}/aliases")
+async def post_actress_alias(name: str, payload: dict):
+    """卡片視角：新增別名；衝突回 409／422。"""
+    try:
+        name = name.strip()
+        if not name:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        alias = payload.get("alias") if isinstance(payload, dict) else None
+        return await _alias_response(
+            lambda: _run_add_alias(name, alias), ctx="add_alias", name=name
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("[actress_edit] add_alias 處理失敗 name=%s", name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
+
+
+@router.delete("/{name}/aliases/{alias:path}")
+async def delete_actress_alias(name: str, alias: str):
+    """卡片視角：刪除別名（BE-API-08：alias 可含 /）；不在組內＝冪等 200。"""
+    try:
+        name = name.strip()
+        if not name:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return await _alias_response(
+            lambda: _run_remove_alias(name, alias), ctx="remove_alias", name=name
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("[actress_edit] remove_alias 處理失敗 name=%s", name)
         return JSONResponse(status_code=500, content={"error": "internal"})

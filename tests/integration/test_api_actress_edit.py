@@ -104,3 +104,52 @@ def test_edit_fields_writes_only_that_field_and_clear_semantics(client, db_path)
         "local", "wiki", "0.3000,0.4000", "manual", ["美少女"], "事務所")
     got = client.get(AI_URL).json()["actress"]
     assert (got["blog_url"], got["hobby"], got["bust"]) == ("https://x.test/a", "", None)
+
+
+# ---------------------------------------------------------------------------
+# TASK-220-T3a 預算④：併發互斥 + 端到端一格
+# ---------------------------------------------------------------------------
+
+def test_concurrent_mutual_alias_add_and_e2e(client, db_path):
+    """INV-5：A 加 X、B 加 X 恰一個 200；同名冪等；有卡 X → merge_required。"""
+    import threading
+
+    from core.database import AliasRepository
+
+    ActressRepository(db_path).save(Actress(name="CardA"))
+    ActressRepository(db_path).save(Actress(name="CardB"))
+    ActressRepository(db_path).save(Actress(name="HasCardX"))
+
+    # 端到端：成功 → 舊別名 API 看得到 → 同名冪等 → 有卡 409
+    r1 = client.post("/api/actresses/CardA/aliases", json={"alias": "FreeName"})
+    assert r1.status_code == 200
+    assert any(a["name"] == "FreeName" for a in r1.json()["aliases"])
+    legacy = client.get("/api/actress-aliases/CardA")
+    assert legacy.status_code == 200
+    assert "FreeName" in legacy.json()["group"]["aliases"]
+    r2 = client.post("/api/actresses/CardA/aliases", json={"alias": "FreeName"})
+    assert r2.status_code == 200
+    r3 = client.post("/api/actresses/CardA/aliases", json={"alias": "HasCardX"})
+    assert r3.status_code == 409
+    assert r3.json()["error"] == "merge_required"
+
+    # 併發互斥：兩卡搶同一新名
+    AliasRepository(db_path).delete("CardA")
+    results = []
+
+    def _post(card):
+        results.append(client.post(f"/api/actresses/{card}/aliases", json={"alias": "RaceX"}))
+
+    t1 = threading.Thread(target=_post, args=("CardA",))
+    t2 = threading.Thread(target=_post, args=("CardB",))
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    codes = sorted(r.status_code for r in results)
+    assert codes == [200, 409], codes
+    groups = AliasRepository(db_path).get_all()
+    holders = [g for g in groups if "RaceX" in g.aliases or g.primary_name == "RaceX"]
+    assert len(holders) == 1
+    assert holders[0].primary_name in {"CardA", "CardB"}
+    assert holders[0].aliases.count("RaceX") == 1 or "RaceX" in holders[0].aliases
