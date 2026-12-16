@@ -1169,7 +1169,8 @@ _TOOLS: list[dict] = [
             "（爬蟲/下載壓力限制，與前端手動連點的節流是同一個不變式）。"
             "五個資料來源都刮不到資料時，若片庫裡已有這位女優的片（NFO 已標名字），"
             "會改建一張只有名字的本地卡，並用該片封面右側裁一張照片當頭像"
-            "（best-effort，裁不到也照樣建卡）；片庫裡沒有她的片仍回 404。"
+            "（best-effort，裁不到也照樣建卡）；片庫裡沒有她的片時查無回 404、逾時回 504。"
+            "片庫有她的片時，四家文字來源都沒資料（含逾時）也會建只有名字的卡，並在 fetch_notice 說明原因。"
             "查到資料但沒有任何雲端照片時（例如只有維基資料），別名同步後也會"
             "從片庫她的片封面裁頭像；片庫沒有她的片則照片空白。"
         ),
@@ -1187,6 +1188,7 @@ _TOOLS: list[dict] = [
             "success": "boolean",
             "actress": "Actress — 完整女優資料（含本地 photo_url）",
             "photo_downloaded": "boolean — 照片是否成功下載",
+            "fetch_notice": "四家文字來源都沒資料時為 {sources: {wiki|xcity|graphis|avbase: unreachable|timeout|not_found}, card_created: boolean}；有資料時為 null",
         },
         "side_effect": True,
         "confirmation_required": True,
@@ -2299,8 +2301,8 @@ _TOOLS: list[dict] = [
                 "agency": {"type": "string", "description": "所屬事務所"},
                 "debut_work": {"type": "string", "description": "出道作品"},
                 "nickname": {"type": "string", "description": "暱稱"},
-                "blog_url": {"type": "string", "description": "部落格網址"},
-                "official_url": {"type": "string", "description": "官方網站網址"},
+                "blog_url": {"type": "string", "description": "社群網址（請給完整 http/https 網址）"},
+                "official_url": {"type": "string", "description": "官方網站網址（請給完整 http/https 網址）"},
                 "bust": {"type": "integer", "description": "胸圍 cm，也接受數字字串如 \"83\"，需落在 50~150"},
                 "waist": {"type": "integer", "description": "腰圍 cm，也接受數字字串，需落在 40~120"},
                 "hip": {"type": "integer", "description": "臀圍 cm，也接受數字字串，需落在 50~150"},
