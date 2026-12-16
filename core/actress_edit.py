@@ -6,7 +6,8 @@ import json
 from typing import Optional
 from urllib.parse import quote
 
-from core.actress_photo import get_local_photo_path
+from core.actress_face import current_photo_fp
+from core.actress_photo import discard_photo, get_local_photo_path, stage_photo
 from core.database import connection
 from core.database.alias import AliasRecord, AliasRepository
 from core.logger import get_logger
@@ -403,4 +404,206 @@ def _remove_card_alias_tx(cursor, name: str, alias: str) -> tuple[int, dict]:
     return 200, {
         "aliases": _alias_entries(cursor, alias_view(record, name)),
         "_commit": True,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 換主名（T3b）：DB 改名 + 照片 staging
+# ---------------------------------------------------------------------------
+
+def _cleanup_stage(staged: dict) -> None:
+    """DB 失敗時只清自己建的複製檔；同檔 atomic_move 則搬回。"""
+    from core.atomic_write import atomic_move
+
+    for path in staged.get("created") or []:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning("[actress_edit] 清 staging 複製檔失敗 path=%s err=%s", path, e)
+    renamed_from = staged.get("renamed_from")
+    dst_path = staged.get("dst_path")
+    if renamed_from is not None and dst_path is not None and dst_path.exists():
+        try:
+            atomic_move(dst_path, renamed_from)
+        except OSError as e:
+            logger.warning(
+                "[actress_edit] staging 改名還原失敗 from=%s to=%s err=%s",
+                dst_path, renamed_from, e,
+            )
+
+
+def _read_actress_row(cursor, name: str) -> Optional[dict]:
+    cursor.execute("SELECT * FROM actresses WHERE name = ?", (name,))
+    row = cursor.fetchone()
+    if row is None:
+        return None
+    cols = [d[0] for d in cursor.description]
+    return dict(zip(cols, row, strict=True))
+
+
+def _rename_actress_row(cursor, old_name: str, new_name: str, old_row: dict) -> None:
+    """UPDATE name=；指紋依 INV-2(d) 重蓋章或整組清空。不經 save()/update_fields。"""
+    fp = current_photo_fp(new_name)
+    face_status = old_row.get("face_status") or ""
+    if face_status and fp is not None:
+        cursor.execute(
+            """UPDATE actresses
+               SET name = ?,
+                   photo_fp_path = ?, photo_fp_mtime_ns = ?, photo_fp_size = ?,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE name = ?""",
+            (new_name, fp[0], fp[1], fp[2], old_name),
+        )
+    elif face_status:
+        cursor.execute(
+            """UPDATE actresses
+               SET name = ?,
+                   face_status = '', face_box = '', face_model = '',
+                   photo_fp_path = '', photo_fp_mtime_ns = 0, photo_fp_size = 0,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE name = ?""",
+            (new_name, old_name),
+        )
+    else:
+        cursor.execute(
+            """UPDATE actresses
+               SET name = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE name = ?""",
+            (new_name, old_name),
+        )
+
+
+def _rewrite_primary_group(cursor, record: AliasRecord, old_name: str, new_name: str) -> AliasRecord:
+    """primary＝新名；成員＝原成員 ∪ {old} ∪ {原 primary} − {new}；舊名排第一。"""
+    source = record.source or "manual"
+    old_primary = record.primary_name
+    members = set(_member_set(record))
+    members.add(old_name)
+    members.add(old_primary)
+    members.discard(new_name)
+    # 舊主名排第一，其餘穩定去重
+    rest = [m for m in dict.fromkeys([old_primary, *record.aliases, old_name]) if m in members and m != old_name]
+    new_aliases = [old_name, *[m for m in rest if m != old_name]]
+    # 去重保序
+    new_aliases = list(dict.fromkeys(new_aliases))
+
+    if old_primary != new_name:
+        _delete_group(cursor, old_primary)
+    _write_group(cursor, new_name, new_aliases, source)
+    return AliasRecord(primary_name=new_name, aliases=new_aliases, source=source)
+
+
+def _post_commit_side_effects(old_name: str) -> None:
+    try:
+        from core import actress_avatar
+        actress_avatar.invalidate(old_name)
+    except Exception:
+        logger.exception("[actress_edit] set_primary invalidate avatar 失敗 name=%s", old_name)
+    try:
+        from core.thumbnail_cache import invalidate_actress
+        invalidate_actress(old_name)
+    except Exception:
+        logger.exception("[actress_edit] set_primary invalidate thumb 失敗 name=%s", old_name)
+    try:
+        from core.database.version_tracker import bump_showcase_revision
+        bump_showcase_revision()
+    except Exception:
+        logger.exception("[actress_edit] set_primary bump_showcase_revision 失敗")
+    try:
+        from core.ai_services.actress_faces import kick
+        kick()
+    except Exception:
+        logger.exception("[actress_edit] set_primary kick 失敗")
+
+
+def set_primary(name: str, new_primary) -> tuple[int, dict]:
+    """POST primary：交易內重驗後改名＋照片；回 (status, body)。"""
+    conn = connection.get_connection()
+    staged = None
+    try:
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
+        try:
+            status, body, ctx = _set_primary_tx(cursor, name, new_primary)
+            if status != 200:
+                conn.rollback()
+                return status, body
+
+            old_name = ctx["old_name"]
+            new_name = ctx["new_name"]
+            old_row = ctx["old_row"]
+            record = ctx["record"]
+
+            staged = stage_photo(old_name, new_name)
+            _rename_actress_row(cursor, old_name, new_name, old_row)
+            record = _rewrite_primary_group(cursor, record, old_name, new_name)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            if staged is not None:
+                _cleanup_stage(staged)
+            raise
+
+        keep = staged.get("keep_path") if staged and staged.get("same_file") else None
+        try:
+            discard_photo(old_name, keep=keep)
+        except Exception:
+            logger.exception("[actress_edit] set_primary discard_photo 失敗 name=%s", old_name)
+
+        _post_commit_side_effects(old_name)
+
+        view = alias_view(record, new_name)
+        return 200, {
+            "success": True,
+            "actress_name": new_name,
+            "aliases": _alias_entries(cursor, view),
+        }
+    finally:
+        conn.close()
+
+
+def _set_primary_tx(cursor, name: str, new_primary) -> tuple[int, dict, Optional[dict]]:
+    if not _has_card(cursor, name):
+        return 404, {"error": "not_found"}, None
+
+    raw = new_primary if isinstance(new_primary, str) else ""
+    new_name = raw.strip()
+    if not new_name:
+        return 422, {"error": "invalid_alias"}, None
+
+    record = _target_record_cursor(cursor, name)
+
+    # 1. 寄居卡（OWN）→ 不論選誰
+    if record is not None:
+        squatter_body = _reject_if_squatter(cursor, record, name)
+        if squatter_body is not None:
+            return 409, squatter_body, None
+
+    # 成員集合（含組主名、不含 N）作為「在不在組內」判定
+    if record is None:
+        member_view = set()
+    else:
+        member_view = _member_set(record) - {name}
+
+    # 2. 無別名
+    if not member_view:
+        return 409, {"error": "no_alias"}, None
+
+    # 3. 非別名（含等於自己）
+    if new_name not in member_view:
+        return 409, {"error": "not_an_alias"}, None
+
+    # 4. new_primary 有自己的卡 → merge_required
+    if _has_card(cursor, new_name):
+        return 409, _merge_required_body(cursor, name, new_name), None
+
+    old_row = _read_actress_row(cursor, name)
+    if old_row is None:
+        return 404, {"error": "not_found"}, None
+
+    return 200, {}, {
+        "old_name": name,
+        "new_name": new_name,
+        "old_row": old_row,
+        "record": record,
     }

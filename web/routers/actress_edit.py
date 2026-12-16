@@ -101,6 +101,18 @@ def _run_remove_alias(name: str, alias: str):
     return actress_edit_core.remove_card_alias(name, alias)
 
 
+def _run_set_primary(name: str, new_primary):
+    init_db()
+    status, body = actress_edit_core.set_primary(name, new_primary)
+    if status == 200:
+        actress_name = body.pop("actress_name")
+        actress = ActressRepository().get_by_name(actress_name)
+        if actress is None:
+            return 500, {"error": "internal"}
+        body["actress"] = _actress_to_response(actress)
+    return status, body
+
+
 async def _alias_response(coro_factory, *, ctx: str, name: str):
     try:
         status, body = await asyncio.to_thread(coro_factory)
@@ -161,4 +173,24 @@ async def delete_actress_alias(name: str, alias: str):
         raise
     except Exception:
         logger.exception("[actress_edit] remove_alias 處理失敗 name=%s", name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
+
+
+@router.post("/{name}/primary")
+async def post_actress_primary(name: str, payload: dict):
+    """卡片視角：把別名換成主名；衝突回 409／422。"""
+    try:
+        name = name.strip()
+        if not name:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        new_primary = payload.get("new_primary") if isinstance(payload, dict) else None
+        return await _alias_response(
+            lambda: _run_set_primary(name, new_primary),
+            ctx="set_primary",
+            name=name,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("[actress_edit] set_primary 處理失敗 name=%s", name)
         return JSONResponse(status_code=500, content={"error": "internal"})
