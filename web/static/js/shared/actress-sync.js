@@ -30,7 +30,7 @@
  * @param {{photo_url?: string, photo_source?: string, auto_focal?: string, crop_mode?: string, user_rating?: number, photo_thumb_url?: string|null}|null|undefined} data
  * @param {{allActresses?: Array<{name: string}>, matchedActress?: {name: string}|null, currentLightboxActress?: {name: string}|null}} [opts]
  */
-export const ACTRESS_TEXT_FIELDS = ['name_en', 'birth', 'height', 'cup', 'bust', 'waist', 'hip', 'hometown', 'hobby', 'nickname', 'blog_url', 'official_url'];
+export const ACTRESS_TEXT_FIELDS = ['name_en', 'birth', 'age', 'height', 'cup', 'bust', 'waist', 'hip', 'hometown', 'hobby', 'nickname', 'blog_url', 'official_url'];
 
 export function syncActressFields(paginatedActresses, name, data, opts) {
     if (!data) return;

@@ -85,3 +85,13 @@ test('test_sync_actress_text_fields', () => {
   assert.deepEqual(wall, { ...old, ...data });
   assert.deepEqual(lightbox, { ...old, ...data });
 });
+
+test('syncActressFields 同步數字及 null 年齡，保留照片', () => {
+  const wall = { name: 'A', age: 30, photo_url: '/photo', avatar_url: '/avatar' };
+  const lightbox = { ...wall };
+  for (const age of [25, null]) {
+    syncActressFields([wall], 'A', { age }, { currentLightboxActress: lightbox });
+    assert.deepEqual(wall, { name: 'A', age, photo_url: '/photo', avatar_url: '/avatar' });
+    assert.deepEqual(lightbox, { name: 'A', age, photo_url: '/photo', avatar_url: '/avatar' });
+  }
+});
