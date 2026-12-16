@@ -153,6 +153,63 @@ _ACTRESS_SUBMIT_RESERVED = frozenset({
 })
 
 
+def check_actress_fields(payload: dict, *, strict_urls: bool = False) -> Optional[tuple[str, str]]:
+    """純量欄位驗證；回第一個 (field, reason) 或 None。不 raise HTTPException。"""
+    for k, v in payload.items():
+        if k == "height":
+            if v != "":
+                # TASK-157-F4：\d+ 不限位數，4301+ 位數字字串會讓下面 int() 撞上
+                # Python 3.11+ 的 int-string 轉換位數上限（sys.int_info.default_max_str_digits
+                # = 4300）丟出未接住的 ValueError → 500。身高合理範圍最多 3 位數
+                # （100–220cm），\d{1,3} 同時擋掉超長字串與超出範圍的數字，
+                # 不必再另外包 try/except 重複判一次。
+                if isinstance(v, bool) or not (
+                    (isinstance(v, int) and -999 <= v <= 999) or
+                    (isinstance(v, str) and re.fullmatch(r"\d{1,3}(?:cm)?", v))
+                ):
+                    return (k, "format")
+                height = int(str(v).removesuffix("cm"))
+                if not 100 <= height <= 220:
+                    return (k, "range")
+        elif k in _ACTRESS_SUBMIT_MEASURES:
+            if v is not None:
+                if isinstance(v, bool) or not isinstance(v, (int, str)):
+                    return (k, "type")
+                number = _safe_int(v)
+                lower, upper = _ACTRESS_SUBMIT_MEASURES[k]
+                if number is None or not lower <= number <= upper:
+                    return (k, "range")
+        elif k in _ACTRESS_SUBMIT_STR_FIELDS:
+            if not isinstance(v, str):
+                return (k, "type")
+            if k == "birth" and v:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                    return (k, "format")
+                try:
+                    datetime.strptime(v, "%Y-%m-%d")
+                except ValueError:
+                    return (k, "date_invalid")
+            if k == "cup" and v and not re.fullmatch(r"[A-Z]", v):
+                return (k, "format")
+            if strict_urls and k in ("blog_url", "official_url") and v:
+                if not re.match(r"^https?://", v):
+                    return (k, "scheme")
+        else:
+            return (k, "unknown_field")
+    return None
+
+
+def normalize_actress_fields(fields: dict) -> dict:
+    """身高 → "{n}cm"（"" 保持 ""）、bust/waist/hip → int（None 保持 None）。回新 dict。"""
+    out = dict(fields)
+    if "height" in out and out["height"] != "":
+        out["height"] = f"{int(str(out['height']).removesuffix('cm'))}cm"
+    for key in _ACTRESS_SUBMIT_MEASURES:
+        if key in out and out[key] is not None:
+            out[key] = _safe_int(out[key])
+    return out
+
+
 def _validate_actress_submit_fields(payload: dict) -> None:
     """提交前逐欄驗證；任何一項錯誤都在 DB 寫入前擋回。"""
     for k, v in payload.items():
@@ -171,42 +228,29 @@ def _validate_actress_submit_fields(payload: dict) -> None:
         elif k == "tags":
             if not isinstance(v, list) or not all(isinstance(item, str) for item in v):
                 raise HTTPException(400, detail="tags 型別錯誤，必須是字串列表")
-        elif k == "height":
-            if v != "":
-                # TASK-157-F4：\d+ 不限位數，4301+ 位數字字串會讓下面 int() 撞上
-                # Python 3.11+ 的 int-string 轉換位數上限（sys.int_info.default_max_str_digits
-                # = 4300）丟出未接住的 ValueError → 500。身高合理範圍最多 3 位數
-                # （100–220cm），\d{1,3} 同時擋掉超長字串與超出範圍的數字，
-                # 不必再另外包 try/except 重複判一次。
-                if isinstance(v, bool) or not (
-                    (isinstance(v, int) and -999 <= v <= 999) or
-                    (isinstance(v, str) and re.fullmatch(r"\d{1,3}(?:cm)?", v))
-                ):
-                    raise HTTPException(400, detail="height 格式錯誤")
-                height = int(str(v).removesuffix("cm"))
-                if not 100 <= height <= 220:
-                    raise HTTPException(400, detail="height 超出合理範圍")
-        elif k in _ACTRESS_SUBMIT_MEASURES:
-            if v is not None:
-                if isinstance(v, bool) or not isinstance(v, (int, str)):
-                    raise HTTPException(400, detail=f"{k} 型別錯誤")
-                number = _safe_int(v)
-                lower, upper = _ACTRESS_SUBMIT_MEASURES[k]
-                if number is None or not lower <= number <= upper:
-                    raise HTTPException(400, detail=f"{k} 超出合理範圍或格式錯誤")
-        elif k in _ACTRESS_SUBMIT_STR_FIELDS:
-            if not isinstance(v, str):
-                raise HTTPException(400, detail=f"{k} 型別錯誤，必須是字串")
-            if k == "birth" and v:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-                    raise HTTPException(400, detail="birth 日期格式錯誤")
-                try:
-                    datetime.strptime(v, "%Y-%m-%d")
-                except ValueError:
-                    raise HTTPException(400, detail="birth 日期無效") from None
-            if k == "cup" and v and not re.fullmatch(r"[A-Z]", v):
-                raise HTTPException(400, detail="cup 格式錯誤")
         else:
+            err = check_actress_fields({k: v})
+            if err is None:
+                continue
+            field, reason = err
+            if reason == "unknown_field":
+                raise HTTPException(400, detail=f"包含未知欄位: {k}")
+            if field == "height" and reason == "format":
+                raise HTTPException(400, detail="height 格式錯誤")
+            if field == "height" and reason == "range":
+                raise HTTPException(400, detail="height 超出合理範圍")
+            if field in _ACTRESS_SUBMIT_MEASURES and reason == "type":
+                raise HTTPException(400, detail=f"{k} 型別錯誤")
+            if field in _ACTRESS_SUBMIT_MEASURES and reason == "range":
+                raise HTTPException(400, detail=f"{k} 超出合理範圍或格式錯誤")
+            if reason == "type":
+                raise HTTPException(400, detail=f"{k} 型別錯誤，必須是字串")
+            if field == "birth" and reason == "format":
+                raise HTTPException(400, detail="birth 日期格式錯誤")
+            if field == "birth" and reason == "date_invalid":
+                raise HTTPException(400, detail="birth 日期無效")
+            if field == "cup" and reason == "format":
+                raise HTTPException(400, detail="cup 格式錯誤")
             raise HTTPException(400, detail=f"包含未知欄位: {k}")
 
 
@@ -648,12 +692,8 @@ async def submit_actress(name: str, payload: dict):
                 photo_req = SetActressPhotoRequest.model_validate(payload["photo"])
             except ValidationError:
                 raise HTTPException(400, detail="照片欄位格式錯誤") from None
-        fields = {k: v for k, v in payload.items() if k != "photo"}
-        if "height" in fields and fields["height"] != "":
-            fields["height"] = f"{int(str(fields['height']).removesuffix('cm'))}cm"
-        for key in _ACTRESS_SUBMIT_MEASURES:
-            if key in fields and fields[key] is not None:
-                fields[key] = _safe_int(fields[key])
+        fields = normalize_actress_fields(
+            {k: v for k, v in payload.items() if k != "photo"})
         fields["primary_text_source"] = "ai"
 
         try:

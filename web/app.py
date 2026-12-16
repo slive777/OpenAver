@@ -343,6 +343,7 @@ from web.routers import motion_lab as motion_lab_router
 from web.routers import capabilities as capabilities_router
 from web.routers import collection as collection_router
 from web.routers import actress as actress_router
+from web.routers import actress_edit as actress_edit_router
 from web.routers import actress_alias as actress_alias_router
 from web.routers import tag_alias as tag_alias_router
 from web.routers import tag_blacklist as tag_blacklist_router
@@ -402,6 +403,7 @@ app.include_router(collection_router.router)
 app.include_router(collection_router.user_tags_router)
 app.include_router(collection_router.user_rating_router)
 app.include_router(actress_router.router)
+app.include_router(actress_edit_router.router)
 app.include_router(actress_alias_router.router)
 app.include_router(tag_alias_router.router)
 app.include_router(tag_blacklist_router.router)
