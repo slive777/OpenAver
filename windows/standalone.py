@@ -35,7 +35,7 @@ import pywebview_api
 from tray import CMD_QUIT, DesktopLifecycle, NativeTrayIcon
 from core import client_settings
 from core.proxy_policy import current_settings
-from windows import app_icon, cf_boot, cf_shell, cf_windows, health_probe, restart, shell_boot, shell_sync, startup_boot, update_notice
+from windows import app_icon, cf_boot, cf_shell, cf_windows, health_probe, native_context_menu, restart, shell_boot, shell_sync, startup_boot, update_notice
 from windows.health_probe import (
     CLIENT_HOST,
     PROBE_CANCELLED,
@@ -793,6 +793,7 @@ def _start_gui_windows(startup, window):
 
 
 def _start_gui(startup, window):
+    native_context_menu.install()
     if sys.platform == 'darwin':
         webview.start(startup, window, icon=app_icon.icon_path(APP_DIR))  # macOS 使用預設 (Cocoa/WebKit)
     elif sys.platform == 'win32':
