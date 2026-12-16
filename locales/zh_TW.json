@@ -14,6 +14,16 @@
     "toggle_sidebar": "展開/收合"
   },
   "common": {
+    "actress_fetch_notice": {
+      "headline": "沒有抓到「{name}」的資料",
+      "sources_line": "日文維基：{wiki}｜XCity：{xcity}｜Graphis：{graphis}｜avbase：{avbase}",
+      "hint": "可以在「編輯資料」自己填",
+      "state": {
+        "unreachable": "連不到",
+        "timeout": "逾時",
+        "not_found": "查無"
+      }
+    },
     "locale": {
       "zh-TW": "繁",
       "zh-CN": "简",

@@ -1661,9 +1661,9 @@ class TestAddFavoriteLocalCropFallback:
     ACTRESS = "長澤史華"
 
     @staticmethod
-    def _profile_result_miss(timed_out=False):
+    def _profile_result_miss(timed_out=False, source_status=None):
         from core.scrapers.actress.orchestrator import ProfileResult
-        return ProfileResult(data=None, timed_out=timed_out)
+        return ProfileResult(data=None, timed_out=timed_out, source_status=source_status)
 
     def _save_video(self, tmp_path, actress_name, with_cover=True, suffix=""):
         """在 tmp DB 存一筆該女優的片。path / cover_path 一律用 to_file_uri
@@ -1713,23 +1713,51 @@ class TestAddFavoriteLocalCropFallback:
         assert written[0].read_bytes() == fake_jpeg
 
 
-    def test_add_favorite_timeout_with_videos_does_not_create_card(self, client, tmp_path):
-        """AC-4: timeout ＋ 庫裡有片 → 仍 504、不建卡（閘門不得誤套進 504 分支，
-        既有空 DB 的 test_add_favorite_timeout_returns_504 擋不住這個回歸）"""
-        self._save_video(tmp_path, self.ACTRESS)
+    @pytest.mark.parametrize("case", ["missing", "photo", "ok"])
+    def test_add_favorite_fetch_notice_when_card_created(self, client, tmp_path, case):
+        from core.scrapers.actress.orchestrator import ProfileResult
+        status = dict.fromkeys(("wiki", "xcity", "graphis", "avbase"), "not_found" if case == "photo" else "unreachable")
+        if case == "ok":
+            status["wiki"] = "ok"
+        profile = None if case == "missing" else {"name": self.ACTRESS, "text": {}, "photo_url": "https://example.invalid/photo", "source_status": status}
+        if case == "missing":
+            self._save_video(tmp_path, self.ACTRESS, with_cover=False)
         gfriends = tmp_path / "gfriends"
-
         with patch("web.routers.actress.get_cached_profile", return_value=None), \
-             patch("web.routers.actress.get_actress_profile",
-                   return_value=self._profile_result_miss(timed_out=True)), \
+             patch("web.routers.actress.get_actress_profile", return_value=ProfileResult(profile, False, status)), \
+             patch("web.routers.actress.download_actress_photo", return_value=False), \
              patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
              patch("core.actress_photo.GFRIENDS_DIR", gfriends):
             resp = client.post("/api/actresses/favorite", json={"name": self.ACTRESS})
-            assert resp.status_code == 504
-            assert resp.json()["error"] == "timeout"
+        assert resp.status_code == 200
+        assert resp.json()["fetch_notice"] == (None if case == "ok" else {"sources": status, "card_created": True})
 
-            get_resp = client.get(f"/api/actresses/{self.ACTRESS}")
-        assert get_resp.status_code == 404
+    @pytest.mark.parametrize("timed_out,code", [(False, 404), (True, 504)])
+    def test_add_favorite_fetch_notice_when_no_card(self, client, tmp_path, timed_out, code):
+        status = dict.fromkeys(("wiki", "xcity", "graphis", "avbase"), "timeout" if timed_out else "not_found")
+        gfriends = tmp_path / "gfriends"
+        with patch("web.routers.actress.get_cached_profile", return_value=None), \
+             patch("web.routers.actress.get_actress_profile", return_value=self._profile_result_miss(timed_out, status)), \
+             patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
+             patch("core.actress_photo.GFRIENDS_DIR", gfriends):
+            resp = client.post("/api/actresses/favorite", json={"name": self.ACTRESS})
+            assert client.get(f"/api/actresses/{self.ACTRESS}").status_code == 404
+        assert resp.status_code == code
+        assert resp.json()["fetch_notice"] == {"sources": status, "card_created": False}
+
+    def test_add_favorite_timeout_with_videos_creates_card(self, client, tmp_path):
+        """逾時但片庫有片時建立卡片，並顯示來源狀態。"""
+        self._save_video(tmp_path, self.ACTRESS, with_cover=False)
+        gfriends = tmp_path / "gfriends"
+        status = dict.fromkeys(("wiki", "xcity", "graphis", "avbase"), "timeout")
+        with patch("web.routers.actress.get_cached_profile", return_value=None), \
+             patch("web.routers.actress.get_actress_profile", return_value=self._profile_result_miss(timed_out=True, source_status=status)), \
+             patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
+             patch("core.actress_photo.GFRIENDS_DIR", gfriends):
+            resp = client.post("/api/actresses/favorite", json={"name": self.ACTRESS})
+            assert client.get(f"/api/actresses/{self.ACTRESS}").status_code == 200
+        assert resp.status_code == 200
+        assert resp.json()["fetch_notice"] == {"sources": status, "card_created": True}
 
 
 # ---------------------------------------------------------------------------

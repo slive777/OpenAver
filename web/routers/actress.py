@@ -38,6 +38,7 @@ from core.database.version_tracker import (bump_showcase_revision, compute_db_fi
                                            compute_etag, get_showcase_revision)
 from core.database.actress_library import get_favorite_actress_stats
 from core.maker_mapping import load_prefix_mapping
+from core.scrapers.actress.fetch_outcome import summarize_sources
 from core.scrapers.actress.graphis_pool import (
     candidate_id, parse_exclude, graphis_candidates,
 )
@@ -392,6 +393,13 @@ def _already_exists_response(repo: ActressRepository, card_name: str) -> JSONRes
     )
 
 
+def _favorite_fetch_notice(status, card_created):
+    sources = summarize_sources(status)
+    if sources is None:
+        return None
+    return {"sources": sources, "card_created": card_created}
+
+
 def _resolve_favorite_makers(makers: Optional[List[str]]) -> Optional[List[str]]:
     """番號前綴 → 片商名（前端傳 SSIS，gfriends 需要 S1）。"""
     if not makers:
@@ -440,23 +448,22 @@ def add_favorite(req: FavoriteRequest):
 
     # 4. cache miss → 重新抓取
     local_crop_ok = False
+    notice_status = profile.get("source_status") if profile is not None else None
     if profile is None:
         result = get_actress_profile(name, makers=resolved_makers)
         if result.data is None:
-            if result.timed_out:
-                return JSONResponse(
-                    status_code=504,
-                    content={"error": "timeout", "message": "Scraper 超時"}
-                )
-            # TASK-122-T10：五來源全 miss、非超時 —— 片庫裡若有這位女優的片
-            # （NFO 已掃描寫進 videos.actresses），改建一張只有名字的本地卡，
-            # 照片 best-effort 從她任一部有封面的片裁右側 3:4（插入成功後才裁，
-            # INV-7）。庫裡沒有她的片才維持現行 404（見 CD-T10-2）。
+            notice_status = result.source_status
             videos = _get_actress_videos(name)
             if not videos:
+                notice = _favorite_fetch_notice(notice_status, False)
+                if result.timed_out:
+                    return JSONResponse(
+                        status_code=504,
+                        content={"error": "timeout", "message": "Scraper 超時", "fetch_notice": notice}
+                    )
                 return JSONResponse(
                     status_code=404,
-                    content={"error": "not_found", "message": "查無此女優"}
+                    content={"error": "not_found", "message": "查無此女優", "fetch_notice": notice}
                 )
             profile = {
                 "name": name,
@@ -467,6 +474,7 @@ def add_favorite(req: FavoriteRequest):
             }
         else:
             profile = result.data
+            notice_status = profile.get("source_status")
 
     # 4. 組裝 Actress dataclass
     text = profile.get("text") or {}
@@ -550,6 +558,7 @@ def add_favorite(req: FavoriteRequest):
         status_code=200,
         content={
             "success": True,
+            "fetch_notice": _favorite_fetch_notice(notice_status, True),
             "actress": _actress_to_response(actress, video_count, recent_score=recent_score),
             "photo_downloaded": photo_downloaded,
             "skipped_aliases": skipped_aliases,

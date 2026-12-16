@@ -2522,7 +2522,7 @@
                 'bi-exclamation-triangle': $store.toast.type === 'warning',
                 'bi-info-circle':          $store.toast.type === 'info'
             }"></i>
-            <span x-text="$store.toast.message"></span>
+            <span class="whitespace-pre-line" x-text="$store.toast.message"></span>
             <button type="button" class="btn btn-ghost btn-xs"
                     x-show="$store.toast.action"
                     @click.stop="$store.toast.action.onClick(); $store.toast.hide()"
