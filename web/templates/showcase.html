@@ -989,7 +989,7 @@
         <!-- Lightbox (M3a) -->
         <div class="showcase-lightbox"
              :class="{ 'show': lightboxOpen }"
-             x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen"
+             x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen && !actressEditOpen"
              @touchstart.passive="_lbTouchStart($event)"
              @touchend.passive="_lbTouchEnd($event)"
              @pointerdown.window="lbxPopOnPointerDown($event)"
@@ -1172,7 +1172,7 @@
                         </div>
 
                         <!-- Actress Metadata Panel -->
-                        <!-- 199b-T4：資料區 = 名字列（右端：部落格／官網小圖示）／數值列／別名＋資訊同一行（放不下收成 +N）。
+                        <!-- 199b-T4：資料區 = 名字列（右端：社群／官網小圖示）／數值列／別名＋資訊同一行（放不下收成 +N）。
                              :data-expanded 讀 _actressChipsIsExpanded()（點 +N 展開後才可捲、滾輪才交還），其餘重置沿用既有三處。 -->
                         <div class="lightbox-metadata actress-lightbox-meta lbx-ap-meta"
                              :data-expanded="_actressChipsIsExpanded()">
@@ -1189,52 +1189,26 @@
                                           x-show="currentLightboxActress?.name_en"
                                           x-text="currentLightboxActress?.name_en"></span>
                                 </div>
-                                <!-- 100c-T2（CD-1/CD-2/CD-3，spec-100c §3.1 推翻 spec-100 §4-5）：
-                                     女優 focal icon 從 .cover-actions 搬進名字行末，鏡射影片版
-                                     .lb-mask-btn 的位置與 class（非再照抄 .lb-action-btn 的封面
-                                     玻璃鈕樣式——那是為疊在封面圖上設計，純文字列裡尺寸/對比
-                                     皆不搭）。五條件：!_maskVisible ＋ photo_url ＋
-                                     _actressPhotoLoaded ＋ _actressPhotoWideEnough（新，CD-7
-                                     20% 可拖幅度門檻）＋ !_pickerOpen（新，CD-1：picker 開啟時
-                                     CSS opacity gate 鎖死在 .cover-actions，搬出後不受影響，
-                                     必須顯式擋）。:title=（非 data-tooltip 屬性綁定，CD-2 陷阱：
-                                     .lb-action-btn[data-tooltip]::after 只認 .lb-action-btn，
-                                     換 class 不換屬性 tooltip 會靜默消失）。
-                                     🔴 五條件收成 _focalIconVisible() method（不直接寫成 x-show
-                                     的 && 字面鏈）：JS `&&` 短路求值下，一旦前段條件為 false，
-                                     後段條件不會被讀取，Alpine 的 effect 依賴收集因此漏訂閱鏈末
-                                     條件（見該函式定義處說明）。method 內用獨立陳述式無條件讀完
-                                     全部 5 個旗標再組合，保證每次求值都完整訂閱依賴——與影片版
-                                     一樣用 x-show，只是把「讀取」與「短路組合」拆開兩步。 -->
-                                <!-- 101d-T2（反向指引）：女優焦點 gate 用 per-image 門檻（_focalIconVisible() 五條件），
-                                     女優牆全寬度都裁（見 plan-101d §2.2）。別把不同 gate 統一成同一套，
-                                     那會讓 icon 出現時機錯掉。 -->
-                                <button class="lb-mask-btn"
-                                        x-show="_focalIconVisible()"
-                                        @click="openMask()"
-                                        :title="t('showcase.lightbox.mask_toggle')"
-                                        :aria-label="t('showcase.lightbox.mask_toggle')">
-                                    <i class="bi bi-person-bounding-box"></i>
-                                </button>
-                                <!-- 117b-T9：刪除鈕從 .cover-actions 搬入名字行末（CD-117b-5/7）-->
-                                <button class="lb-delete-btn"
-                                        x-show="showFavoriteActresses && !_maskVisible"
-                                        @click.stop="openRemoveActressModal()"
-                                        :title="t('showcase.actress.remove')"
-                                        :aria-label="t('showcase.actress.remove')">
-                                    <i class="bi bi-trash"></i>
-                                </button>
                                 <template x-if="currentLightboxActress?.blog_url">
                                     <a class="lbx-ap-link" target="_blank" rel="noopener"
                                        :href="currentLightboxActress.blog_url?.startsWith('http') ? currentLightboxActress.blog_url : ''"
-                                       :title="t('showcase.actress.link_blog')"
-                                       :aria-label="t('showcase.actress.link_blog')"><i class="bi bi-journal-text" aria-hidden="true"></i></a>
+                                       :title="t('showcase.actress.link_social')"
+                                       :aria-label="t('showcase.actress.link_social')"><i class="bi bi-at" aria-hidden="true"></i></a>
                                 </template>
                                 <template x-if="currentLightboxActress?.official_url">
                                     <a class="lbx-ap-link" target="_blank" rel="noopener"
                                        :href="currentLightboxActress.official_url?.startsWith('http') ? currentLightboxActress.official_url : ''"
                                        :title="t('showcase.actress.link_official')"
                                        :aria-label="t('showcase.actress.link_official')"><i class="bi bi-globe" aria-hidden="true"></i></a>
+                                </template>
+                                <!-- 女優操作收在名字列右端的選單。 -->
+                                <template x-if="actressMenuShown()">
+                                    <button type="button" class="lbx-more-btn" data-lbx-anchor="actressMenu"
+                                            aria-haspopup="true" :aria-expanded="lbxPopIs('actressMenu', 'actressMenu')"
+                                            @click.stop="lbxPopToggle('actressMenu', $el, { mode: 'click', anchorKey: 'actressMenu' })"
+                                            :data-tooltip="t('showcase.lightbox.more_menu')" :aria-label="t('showcase.lightbox.more_menu')">
+                                        <i class="bi bi-three-dots" aria-hidden="true"></i>
+                                    </button>
                                 </template>
                             </div>
                             <!-- Row 2: Core metadata (age · birth · height · cup · BWH) -->
@@ -1736,6 +1710,19 @@
                                         :aria-label="t('showcase.video.delete')">
                                     <i class="bi bi-trash" aria-hidden="true"></i>
                                     <span x-text="t('showcase.video.delete')"></span>
+                                </button>
+                            </div>
+                        </template>
+                        <template x-if="lbxPop.kind === 'actressMenu'">
+                            <div class="lbx-menu">
+                                <button type="button" class="lbx-menu-item" x-show="actressMenuHas('edit')" @click.stop="lbxPopClose({ restoreFocus: false }); openActressEdit()"><i class="bi bi-pencil" aria-hidden="true"></i><span x-text="t('showcase.actress.menu_edit')"></span></button>
+                                <button type="button" class="lbx-menu-item lbx-menu-item--focal" x-show="actressMenuHas('focal')"
+                                        @click.stop="lbxPopClose({ restoreFocus: false }); openMask()">
+                                    <i class="bi bi-person-bounding-box" aria-hidden="true"></i><span x-text="t('showcase.actress.menu_focal')"></span>
+                                </button>
+                                <button type="button" class="lbx-menu-item lbx-menu-item--delete" x-show="actressMenuHas('remove')"
+                                        @click.stop="lbxPopClose({ restoreFocus: false }); openRemoveActressModal()">
+                                    <i class="bi bi-trash" aria-hidden="true"></i><span x-text="t('showcase.actress.remove')"></span>
                                 </button>
                             </div>
                         </template>
@@ -2438,6 +2425,76 @@
         </div>
     </dialog>
 
+    <dialog class="modal fluent-modal actress-edit-dialog" x-cloak
+            :class="{ 'modal-open': actressEditOpen }"
+            @click.self="dismissActressEdit()"
+            x-trap.inert.noscroll="actressEditOpen">
+        <div class="modal-box fluent-modal-box adv-edit-box">
+            <header class="adv-edit-head">
+                <h3 class="fluent-modal-title adv-edit-title" x-text="t('showcase.actress_edit.title', { name: currentLightboxActress?.name || '' })"></h3>
+                <button type="button" class="adv-edit-x" @click="dismissActressEdit()" :aria-label="t('showcase.actress_edit.close')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+            </header>
+            <div class="adv-edit-sections" x-show="!actressMergeView"><section class="adv-edit-sec adv-edit-sec--alias">
+                <div class="adv-edit-primary-row"><span x-text="currentLightboxActress?.name"></span><button type="button" class="adv-edit-icon-btn" :disabled="!actressPrimaryPickState().canOpen || actressPrimaryPickOpen || actressAliasInputOpen || !!actressAliasRemove || _actressAliasBusy || _actressPrimaryBusy || _actressPrimaryFilling || _actressEditBusy || _actressMergeBusy" @click="startActressPrimaryPick()" :aria-label="t('showcase.actress_edit.primary_edit')"><i class="bi bi-pencil" aria-hidden="true"></i></button></div>
+                <p x-show="actressAliasLoaded && !actressPrimaryPickState().canOpen" x-text="t('showcase.actress_edit.primary_no_alias')"></p>
+                <div class="adv-edit-primary-list" x-show="actressPrimaryPickOpen" x-cloak>
+                    <p x-text="t('showcase.actress_edit.primary_title')"></p>
+                    <template x-for="option in actressPrimaryPickState().options" :key="option"><label><input type="radio" class="radio radio-sm" name="actress-primary" :value="option" x-model="actressPrimaryChoice" :disabled="_actressPrimaryBusy"><span x-text="option"></span></label></template>
+                    <div class="adv-edit-row-actions"><button type="button" class="adv-edit-icon-btn" :disabled="!actressPrimaryChoice || _actressPrimaryBusy" @click="confirmActressPrimary()" :aria-label="t('showcase.actress_edit.primary_confirm')"><i class="bi bi-check-lg" aria-hidden="true"></i></button><button type="button" class="adv-edit-icon-btn" :disabled="_actressPrimaryBusy" @click="cancelActressPrimaryPick()" :aria-label="t('showcase.actress_edit.primary_cancel')"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
+                </div>
+                <p class="adv-edit-data-error" role="alert" x-show="actressPrimaryError" x-text="actressPrimaryError ? t(actressPrimaryError) : ''"></p>
+                <p class="adv-edit-primary-result" role="status" x-show="_actressPrimaryFilling || actressPrimaryResult" x-text="_actressPrimaryFilling ? t('showcase.actress_edit.primary_filling', { name: currentLightboxActress?.name }) : actressPrimaryResult"></p>
+                <h4 x-text="t('showcase.actress_edit.alias_title')"></h4>
+                <div class="adv-edit-tag-list">
+                    <template x-for="alias in actressAliases" :key="alias.name"><span class="adv-edit-tag"><span class="adv-edit-tag-text" x-text="alias.name"></span><button type="button" class="adv-edit-tag-x" data-actress-alias-remove @click="requestActressAliasRemove(alias)" :disabled="_actressAliasBusy || !!actressAliasRemove || actressPrimaryPickOpen" :aria-label="t('showcase.actress_edit.alias_remove', { name: alias.name })"><i class="bi bi-x" aria-hidden="true"></i></button></span></template>
+                    <span class="adv-edit-data-text adv-edit-data-text--empty" x-show="actressAliasLoaded && !actressAliases.length" x-text="t('showcase.actress_edit.alias_empty')"></span>
+                    <button type="button" class="adv-edit-tag-add" x-show="!actressAliasInputOpen" :disabled="!actressAliasLoaded || _actressAliasBusy || !!actressAliasRemove || actressPrimaryPickOpen" @click="startActressAliasInput()" :aria-label="t('showcase.actress_edit.alias_add')" :title="t('showcase.actress_edit.alias_add')"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+                    <template x-if="actressAliasInputOpen"><input type="text" class="adv-edit-tag-input" x-ref="actressAliasInput" x-model="actressAliasDraft" :disabled="_actressAliasBusy" :aria-label="t('showcase.actress_edit.alias_add')" :placeholder="t('showcase.actress_edit.alias_placeholder')" @keydown.enter.prevent.stop="onActressAliasEnter($event)"></template>
+                </div>
+                <div class="adv-edit-alias-suggestions" x-show="actressAliasInputOpen && actressAliasSuggestions().length"><span x-text="t('showcase.actress_edit.alias_suggestions')"></span><template x-for="suggestion in actressAliasSuggestions()" :key="suggestion"><button type="button" class="adv-edit-tag" :disabled="_actressAliasBusy || !!actressAliasRemove" @click="changeActressAlias('POST', suggestion)" x-text="suggestion"></button></template></div>
+                <div x-show="actressAliasRemove" x-cloak><p x-text="t('showcase.actress_edit.alias_confirm', { n: actressAliasRemove?.video_count })"></p><button type="button" class="btn btn-ghost" x-ref="actressAliasCancel" :disabled="_actressAliasBusy" @click="cancelActressAliasLayer()" x-text="t('showcase.actress_edit.alias_cancel')"></button><button type="button" class="btn btn-error" :disabled="_actressAliasBusy" @click="changeActressAlias('DELETE', actressAliasRemove?.name)" x-text="t('showcase.actress_edit.alias_delete')"></button></div>
+                <p class="adv-edit-data-error" role="alert" x-show="actressAliasError" x-text="actressAliasError ? t(actressAliasError.key, actressAliasError.params) : ''"></p>
+            </section><section class="adv-edit-sec adv-edit-sec--data">
+                <template x-for="f in actressEditFields()" :key="f.key">
+                    <div class="adv-edit-row adv-edit-row--data" :data-row="f.key">
+                        <span class="adv-edit-row-label" x-text="t(f.labelKey)"></span>
+                        <div class="adv-edit-row-value">
+                            <span class="adv-edit-data-text" x-show="_actressEditCell !== f.key" x-text="actressEditValue(f.key) || '—'"></span>
+                            <template x-if="_actressEditCell === f.key"><input type="text" class="input input-bordered input-sm adv-edit-input" x-ref="actressEditInput" x-model="actressEditDraft" @input="actressEditError = ''" :aria-label="t(f.labelKey)" :readonly="_actressEditBusy" :placeholder="f.key === 'birth' ? t('showcase.actress_edit.birth_placeholder') : ''" @keydown.escape.stop="!$event.isComposing && cancelActressEditCell()" @keydown.enter.prevent.stop="onActressEditEnter($event)"></template>
+                            <p class="adv-edit-data-error" role="alert" x-show="_actressEditCell === f.key && actressEditError" x-text="actressEditError ? t(actressEditError) : ''"></p>
+                        </div>
+                        <div class="adv-edit-row-actions">
+                            <button type="button" class="adv-edit-icon-btn adv-edit-data-edit" x-show="_actressEditCell !== f.key" :disabled="!!_actressEditCell || _actressEditBusy" @click="startActressEditCell(f.key)" :aria-label="t('showcase.actress_edit.edit', { field: t(f.labelKey) })"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="adv-edit-icon-btn adv-edit-data-save" x-show="_actressEditCell === f.key" :disabled="_actressEditBusy" @click="confirmActressEditCell()" :aria-label="t('showcase.actress_edit.save')"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+                            <button type="button" class="adv-edit-icon-btn adv-edit-data-cancel" x-show="_actressEditCell === f.key" :disabled="_actressEditBusy" @click="cancelActressEditCell()" :aria-label="t('showcase.actress_edit.cancel')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                </template>
+            </section></div>
+            <section class="adv-edit-sections" x-show="actressMergeView" x-cloak>
+                <h4 x-text="t('showcase.actress_edit.merge_title')"></h4>
+                <p x-text="t('showcase.actress_edit.merge_hint')"></p>
+                <div class="adv-edit-merge-cards">
+                    <template x-for="card in (actressMergeView ? [actressMergeView.self, actressMergeView.other] : [])" :key="card?.name">
+                        <button type="button" class="btn adv-edit-merge-card" :disabled="_actressMergeBusy" :aria-pressed="actressMergeKeep === card?.name" @click="actressMergeKeep = card.name">
+                            <template x-if="card?.photo_url"><img class="adv-edit-merge-photo" :src="card.photo_url" :alt="card.name"></template>
+                            <template x-if="!card?.photo_url"><i class="bi bi-person adv-edit-merge-photo" role="img" :aria-label="t('showcase.actress_edit.merge_no_photo')"></i></template>
+                            <strong x-text="card?.name"></strong>
+                            <span x-text="t('showcase.actress_edit.merge_count', { n: card?.video_count ?? 0 })"></span>
+                            <span x-text="t('showcase.actress_edit.merge_keep')"></span>
+                        </button>
+                    </template>
+                </div>
+                <p class="adv-edit-data-error" x-text="t('showcase.actress_edit.merge_warning')"></p>
+                <p class="adv-edit-data-error" role="alert" x-show="actressMergeError" x-text="actressMergeError ? t(actressMergeError.key, actressMergeError.params) : ''"></p>
+                <div class="modal-action fluent-modal-actions adv-edit-foot">
+                    <button type="button" class="btn btn-ghost" x-ref="actressMergeCancel" :disabled="_actressMergeBusy" @click="cancelActressMerge()" x-text="t('showcase.actress_edit.merge_cancel')"></button>
+                    <button type="button" class="btn btn-error" :disabled="!actressMergeKeep || _actressMergeBusy" @click="confirmActressMerge()" x-text="actressMergeKeep ? t('showcase.actress_edit.merge_confirm', { name: actressMergeKeep }) : t('showcase.actress_edit.merge_confirm_idle')"></button>
+                </div>
+            </section>
+        </div>
+    </dialog>
+
     <!-- 117-T3: 從片庫加入女優面板（.fluent-modal class-toggle；x-trap.inert.noscroll） -->
     <dialog class="modal fluent-modal actress-add-dialog"
             :class="{ 'modal-open': actressAddPanelOpen }"
@@ -2536,7 +2593,7 @@
                 'bi-exclamation-triangle': $store.toast.type === 'warning',
                 'bi-info-circle':          $store.toast.type === 'info'
             }"></i>
-            <span x-text="$store.toast.message"></span>
+            <span class="whitespace-pre-line" x-text="$store.toast.message"></span>
             <button type="button" class="btn btn-ghost btn-xs"
                     x-show="$store.toast.action"
                     @click.stop="$store.toast.action.onClick(); $store.toast.hide()"

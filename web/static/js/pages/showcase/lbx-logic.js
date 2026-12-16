@@ -80,11 +80,19 @@ export function menuItems(video, { sampleCount, trVisible, hasPath, canFocal }) 
     return items;
 }
 
+export function actressMenuItems({isFavorite, favoriteMode, focalVisible, maskVisible}) {
+    const items = [];
+    if (isFavorite && !maskVisible) items.push({ id: 'edit' });
+    if (focalVisible) items.push({ id: 'focal' });
+    if (favoriteMode && !maskVisible) items.push({ id: 'remove' });
+    return items;
+}
+
 /** popPlacement：各 kind 的位置模式與水平對齊（199a-T4）。 */
 export function popPlacement(kind) {
     if (kind === 'title' || kind === 'otitle') return { mode: 'inplace', align: 'left' };
     if (kind === 'actorCard') return { mode: 'right', align: 'left' };
-    if (kind === 'menu') return { mode: 'below', align: 'right' };
+    if (kind === 'menu' || kind === 'actressMenu') return { mode: 'below', align: 'right' };
     if (kind === 'info') return { mode: 'below', align: 'right' };
     return { mode: 'below', align: 'left' };
 }

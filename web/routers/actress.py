@@ -38,6 +38,7 @@ from core.database.version_tracker import (bump_showcase_revision, compute_db_fi
                                            compute_etag, get_showcase_revision)
 from core.database.actress_library import get_favorite_actress_stats
 from core.maker_mapping import load_prefix_mapping
+from core.scrapers.actress.fetch_outcome import summarize_sources
 from core.scrapers.actress.graphis_pool import (
     candidate_id, parse_exclude, graphis_candidates,
 )
@@ -65,6 +66,7 @@ from core.scrapers.actress.orchestrator import (
     _compute_age_from_birth as _compute_age,  # noqa: PLC2701 — actress router 的回應組裝（_actress_to_response）需要即時算年齡，直接借用 orchestrator 內部同一套生日換算邏輯，避免在 router 層重寫一份容易漂移的年齡計算；尚未升格為公開名
 )
 from core.logger import get_logger
+from core.actress_edit import alias_view, alias_view_for_name, card_alias_lookup
 
 logger = get_logger(__name__)
 
@@ -152,6 +154,63 @@ _ACTRESS_SUBMIT_RESERVED = frozenset({
 })
 
 
+def check_actress_fields(payload: dict, *, strict_urls: bool = False) -> Optional[tuple[str, str]]:
+    """純量欄位驗證；回第一個 (field, reason) 或 None。不 raise HTTPException。"""
+    for k, v in payload.items():
+        if k == "height":
+            if v != "":
+                # TASK-157-F4：\d+ 不限位數，4301+ 位數字字串會讓下面 int() 撞上
+                # Python 3.11+ 的 int-string 轉換位數上限（sys.int_info.default_max_str_digits
+                # = 4300）丟出未接住的 ValueError → 500。身高合理範圍最多 3 位數
+                # （100–220cm），\d{1,3} 同時擋掉超長字串與超出範圍的數字，
+                # 不必再另外包 try/except 重複判一次。
+                if isinstance(v, bool) or not (
+                    (isinstance(v, int) and -999 <= v <= 999) or
+                    (isinstance(v, str) and re.fullmatch(r"\d{1,3}(?:cm)?", v))
+                ):
+                    return (k, "format")
+                height = int(str(v).removesuffix("cm"))
+                if not 100 <= height <= 220:
+                    return (k, "range")
+        elif k in _ACTRESS_SUBMIT_MEASURES:
+            if v is not None:
+                if isinstance(v, bool) or not isinstance(v, (int, str)):
+                    return (k, "type")
+                number = _safe_int(v)
+                lower, upper = _ACTRESS_SUBMIT_MEASURES[k]
+                if number is None or not lower <= number <= upper:
+                    return (k, "range")
+        elif k in _ACTRESS_SUBMIT_STR_FIELDS:
+            if not isinstance(v, str):
+                return (k, "type")
+            if k == "birth" and v:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                    return (k, "format")
+                try:
+                    datetime.strptime(v, "%Y-%m-%d")
+                except ValueError:
+                    return (k, "date_invalid")
+            if k == "cup" and v and not re.fullmatch(r"[A-Z]", v):
+                return (k, "format")
+            if strict_urls and k in ("blog_url", "official_url") and v:
+                if not re.match(r"^https?://", v):
+                    return (k, "scheme")
+        else:
+            return (k, "unknown_field")
+    return None
+
+
+def normalize_actress_fields(fields: dict) -> dict:
+    """身高 → "{n}cm"（"" 保持 ""）、bust/waist/hip → int（None 保持 None）。回新 dict。"""
+    out = dict(fields)
+    if "height" in out and out["height"] != "":
+        out["height"] = f"{int(str(out['height']).removesuffix('cm'))}cm"
+    for key in _ACTRESS_SUBMIT_MEASURES:
+        if key in out and out[key] is not None:
+            out[key] = _safe_int(out[key])
+    return out
+
+
 def _validate_actress_submit_fields(payload: dict) -> None:
     """提交前逐欄驗證；任何一項錯誤都在 DB 寫入前擋回。"""
     for k, v in payload.items():
@@ -170,42 +229,29 @@ def _validate_actress_submit_fields(payload: dict) -> None:
         elif k == "tags":
             if not isinstance(v, list) or not all(isinstance(item, str) for item in v):
                 raise HTTPException(400, detail="tags 型別錯誤，必須是字串列表")
-        elif k == "height":
-            if v != "":
-                # TASK-157-F4：\d+ 不限位數，4301+ 位數字字串會讓下面 int() 撞上
-                # Python 3.11+ 的 int-string 轉換位數上限（sys.int_info.default_max_str_digits
-                # = 4300）丟出未接住的 ValueError → 500。身高合理範圍最多 3 位數
-                # （100–220cm），\d{1,3} 同時擋掉超長字串與超出範圍的數字，
-                # 不必再另外包 try/except 重複判一次。
-                if isinstance(v, bool) or not (
-                    (isinstance(v, int) and -999 <= v <= 999) or
-                    (isinstance(v, str) and re.fullmatch(r"\d{1,3}(?:cm)?", v))
-                ):
-                    raise HTTPException(400, detail="height 格式錯誤")
-                height = int(str(v).removesuffix("cm"))
-                if not 100 <= height <= 220:
-                    raise HTTPException(400, detail="height 超出合理範圍")
-        elif k in _ACTRESS_SUBMIT_MEASURES:
-            if v is not None:
-                if isinstance(v, bool) or not isinstance(v, (int, str)):
-                    raise HTTPException(400, detail=f"{k} 型別錯誤")
-                number = _safe_int(v)
-                lower, upper = _ACTRESS_SUBMIT_MEASURES[k]
-                if number is None or not lower <= number <= upper:
-                    raise HTTPException(400, detail=f"{k} 超出合理範圍或格式錯誤")
-        elif k in _ACTRESS_SUBMIT_STR_FIELDS:
-            if not isinstance(v, str):
-                raise HTTPException(400, detail=f"{k} 型別錯誤，必須是字串")
-            if k == "birth" and v:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-                    raise HTTPException(400, detail="birth 日期格式錯誤")
-                try:
-                    datetime.strptime(v, "%Y-%m-%d")
-                except ValueError:
-                    raise HTTPException(400, detail="birth 日期無效") from None
-            if k == "cup" and v and not re.fullmatch(r"[A-Z]", v):
-                raise HTTPException(400, detail="cup 格式錯誤")
         else:
+            err = check_actress_fields({k: v})
+            if err is None:
+                continue
+            field, reason = err
+            if reason == "unknown_field":
+                raise HTTPException(400, detail=f"包含未知欄位: {k}")
+            if field == "height" and reason == "format":
+                raise HTTPException(400, detail="height 格式錯誤")
+            if field == "height" and reason == "range":
+                raise HTTPException(400, detail="height 超出合理範圍")
+            if field in _ACTRESS_SUBMIT_MEASURES and reason == "type":
+                raise HTTPException(400, detail=f"{k} 型別錯誤")
+            if field in _ACTRESS_SUBMIT_MEASURES and reason == "range":
+                raise HTTPException(400, detail=f"{k} 超出合理範圍或格式錯誤")
+            if reason == "type":
+                raise HTTPException(400, detail=f"{k} 型別錯誤，必須是字串")
+            if field == "birth" and reason == "format":
+                raise HTTPException(400, detail="birth 日期格式錯誤")
+            if field == "birth" and reason == "date_invalid":
+                raise HTTPException(400, detail="birth 日期無效")
+            if field == "cup" and reason == "format":
+                raise HTTPException(400, detail="cup 格式錯誤")
             raise HTTPException(400, detail=f"包含未知欄位: {k}")
 
 
@@ -263,7 +309,7 @@ def _if_none_match_hits(header, etag) -> bool:
 
 
 def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score: float = 0.0,
-                         photos=None, thumb_enabled=None) -> dict:
+                         photos=None, thumb_enabled=None, alias_lookup=None) -> dict:
     """將 Actress dataclass 轉為 API response dict。"""
     fp = None
     if photos is None:
@@ -287,6 +333,11 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
         if thumb_enabled:
             photo_thumb_url = f"/api/actresses/thumb/{quote(actress.name)}?v={fp[1]}-{fp[2]}"
 
+    if alias_lookup is not None:
+        alias_names = alias_view(alias_lookup.get(actress.name), actress.name)
+    else:
+        alias_names = alias_view_for_name(actress.name)
+
     return {
         "name": actress.name,
         "name_en": actress.name_en,
@@ -299,7 +350,7 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
         "hip": actress.hip,
         "hometown": actress.hometown,
         "hobby": actress.hobby,
-        "aliases": actress.aliases or [],
+        "aliases": alias_names,
         "agency": actress.agency,
         "debut_work": actress.debut_work,
         "tags": actress.tags or [],
@@ -325,6 +376,45 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
 # 端點一：POST /api/actresses/favorite — 收藏女優
 # ---------------------------------------------------------------------------
 
+def _already_exists_response(repo: ActressRepository, card_name: str) -> JSONResponse:
+    """409 already_exists；covered_names 以撞到的卡名算（INV-7）。重讀不到 → 500。"""
+    existing = repo.get_by_name(card_name)
+    if existing is None:
+        return JSONResponse(status_code=500, content={"error": "操作失敗"})
+    alias_repo = AliasRepository()
+    covered_names = alias_repo.resolve(card_name) | {card_name}
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": "already_exists",
+            "actress": _actress_to_response(existing),
+            "covered_names": sorted(covered_names),
+        },
+    )
+
+
+def _favorite_fetch_notice(status, card_created):
+    sources = summarize_sources(status)
+    if sources is None:
+        return None
+    return {"sources": sources, "card_created": card_created}
+
+
+def _resolve_favorite_makers(makers: Optional[List[str]]) -> Optional[List[str]]:
+    """番號前綴 → 片商名（前端傳 SSIS，gfriends 需要 S1）。"""
+    if not makers:
+        return None
+    prefix_map = load_prefix_mapping()
+    seen = set()
+    ordered = []
+    for p in makers:
+        maker = prefix_map.get(p.upper())
+        if maker and maker not in seen:
+            seen.add(maker)
+            ordered.append(maker)
+    return ordered or None
+
+
 @router.post("/favorite")
 def add_favorite(req: FavoriteRequest):
     """
@@ -334,7 +424,7 @@ def add_favorite(req: FavoriteRequest):
     1. 檢查是否已收藏 → 409
     2. 嘗試從 cache 取得 profile（不打網路）
     3. cache miss → 呼叫 orchestrator 重新抓取
-    4. 組裝 Actress → DB save → 下載照片
+    4. 組裝 Actress → insert_if_absent → 下載照片
     5. 回傳 200 with actress data
     """
     name = req.name.strip()
@@ -349,68 +439,42 @@ def add_favorite(req: FavoriteRequest):
 
     # 1. 已收藏檢查 → 409
     if repo.exists(name):
-        existing = repo.get_by_name(name)
-        # covered_names（TASK-117-T1）：此路徑無 sync_from_favorite 呼叫（女優已存在，
-        # 不重新抓 profile），「sync_primary」概念在此就是 name 本身。
-        alias_repo = AliasRepository()
-        covered_names = alias_repo.resolve(name) | {name}
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "already_exists",
-                "actress": _actress_to_response(existing),
-                "covered_names": sorted(covered_names),
-            }
-        )
+        return _already_exists_response(repo, name)
 
-    # 2. 番號前綴 → 片商名轉換（前端傳 SSIS，gfriends 需要 S1）
-    resolved_makers = None
-    if req.makers:
-        prefix_map = load_prefix_mapping()
-        seen = set()
-        ordered = []
-        for p in req.makers:
-            maker = prefix_map.get(p.upper())
-            if maker and maker not in seen:
-                seen.add(maker)
-                ordered.append(maker)
-        resolved_makers = ordered or None
+    resolved_makers = _resolve_favorite_makers(req.makers)
 
     # 3. cache hit — 不打網路
     profile = get_cached_profile(name)
 
     # 4. cache miss → 重新抓取
     local_crop_ok = False
-    crop_attempted = False
+    notice_status = profile.get("source_status") if profile is not None else None
     if profile is None:
         result = get_actress_profile(name, makers=resolved_makers)
         if result.data is None:
-            if result.timed_out:
-                return JSONResponse(
-                    status_code=504,
-                    content={"error": "timeout", "message": "Scraper 超時"}
-                )
-            # TASK-122-T10：五來源全 miss、非超時 —— 片庫裡若有這位女優的片
-            # （NFO 已掃描寫進 videos.actresses），改建一張只有名字的本地卡，
-            # 照片 best-effort 從她任一部有封面的片裁右側 3:4。庫裡沒有她的
-            # 片才維持現行 404（見 CD-T10-2）。
-            crop_attempted = True
+            notice_status = result.source_status
             videos = _get_actress_videos(name)
             if not videos:
+                notice = _favorite_fetch_notice(notice_status, False)
+                if result.timed_out:
+                    return JSONResponse(
+                        status_code=504,
+                        content={"error": "timeout", "message": "Scraper 超時", "fetch_notice": notice}
+                    )
                 return JSONResponse(
                     status_code=404,
-                    content={"error": "not_found", "message": "查無此女優"}
+                    content={"error": "not_found", "message": "查無此女優", "fetch_notice": notice}
                 )
-            local_crop_ok = _try_local_crop_photo(name, videos)
             profile = {
                 "name": name,
                 "text": {},
                 "photo_url": None,
-                "photo_source": "local_crop" if local_crop_ok else None,
+                "photo_source": None,
                 "primary_text_source": "local",
             }
         else:
             profile = result.data
+            notice_status = profile.get("source_status")
 
     # 4. 組裝 Actress dataclass
     text = profile.get("text") or {}
@@ -437,8 +501,11 @@ def add_favorite(req: FavoriteRequest):
         primary_text_source=profile.get("primary_text_source"),
     )
 
-    # DB save（ON CONFLICT DO UPDATE）
-    repo.save(actress)
+    # INV-7：新建不得整列改寫既有卡；撞到 → 409，零副作用
+    inserted = repo.insert_if_absent(actress)
+    if not inserted:
+        return _already_exists_response(repo, actress.name)
+
     actress = repo.get_by_name(actress.name) or actress  # re-read for created_at
     logger.info("[actress] 收藏女優：%s", actress.name)
 
@@ -458,11 +525,11 @@ def add_favorite(req: FavoriteRequest):
         logger.warning("[actress] alias sync failed (non-blocking): %s", e)
         skipped_aliases = []
 
-    # TASK-174-T3a / CD-174-17：沒有任何雲端照片 → 從片庫挑片裁封面（cache hit／miss 共用）。
-    # 必須在別名同步「之後」：新別名（例：維基／avbase 帶來的舊藝名）剛寫進 actress_aliases，
-    # 她的片可能全以舊名登錄；影片查詢與 video_count 同一來源（resolve(actress.name)），
-    # 被拒的衝突別名自然不納入。不碰 profile（共享快取 dict，I-P1）；只更新 DB 與本次回應。
-    if not profile.get("photo_url") and not crop_attempted:
+    # TASK-174-T3a / CD-174-17：沒有任何雲端照片 → 從片庫挑片裁封面（cache hit／
+    # miss／T10 本地卡共用）。必須在 insert_if_absent 成功與別名同步「之後」：
+    # 否則卡在中途出現時會覆寫別人的照片；新別名剛寫進 actress_aliases 後，
+    # 影片查詢與 video_count 同一來源（resolve(actress.name)）。
+    if not profile.get("photo_url"):
         videos = _get_actress_videos(actress.name)
         if videos and _try_local_crop_photo(actress.name, videos):
             local_crop_ok = True
@@ -491,6 +558,7 @@ def add_favorite(req: FavoriteRequest):
         status_code=200,
         content={
             "success": True,
+            "fetch_notice": _favorite_fetch_notice(notice_status, True),
             "actress": _actress_to_response(actress, video_count, recent_score=recent_score),
             "photo_downloaded": photo_downloaded,
             "skipped_aliases": skipped_aliases,
@@ -588,7 +656,14 @@ def _save_actress_submission(name: str, fields: dict):
             logger.error("[actress] AI 提交更新失敗 name=%s", name)
             raise HTTPException(500, detail="操作失敗")
     else:
-        repo.save(Actress(name=name, **fields))
+        inserted = repo.insert_if_absent(Actress(name=name, **fields))
+        if not inserted:
+            old_actress = repo.get_by_name(name)
+            if old_actress is None:
+                raise HTTPException(500, detail="操作失敗")
+            if not repo.update_fields(name, fields):
+                logger.error("[actress] AI 提交更新失敗 name=%s", name)
+                raise HTTPException(500, detail="操作失敗")
 
     actress = repo.get_by_name(name)
     return repo, old_actress, actress
@@ -642,12 +717,8 @@ async def submit_actress(name: str, payload: dict):
                 photo_req = SetActressPhotoRequest.model_validate(payload["photo"])
             except ValidationError:
                 raise HTTPException(400, detail="照片欄位格式錯誤") from None
-        fields = {k: v for k, v in payload.items() if k != "photo"}
-        if "height" in fields and fields["height"] != "":
-            fields["height"] = f"{int(str(fields['height']).removesuffix('cm'))}cm"
-        for key in _ACTRESS_SUBMIT_MEASURES:
-            if key in fields and fields[key] is not None:
-                fields[key] = _safe_int(fields[key])
+        fields = normalize_actress_fields(
+            {k: v for k, v in payload.items() if k != "photo"})
         fields["primary_text_source"] = "ai"
 
         try:
@@ -801,12 +872,13 @@ def list_actresses(request: Request):
     actresses = repo.get_all()
     stats = get_favorite_actress_stats(
         actress_repo=repo, alias_repo=AliasRepository(), favorite_names=[a.name for a in actresses])
+    alias_lookup = card_alias_lookup()
     result = []
     for actress in actresses:
         st = stats.get(actress.name)
         result.append(_actress_to_response(
             actress, st.video_count if st else 0, recent_score=st.score if st else 0.0,
-            photos=photos, thumb_enabled=thumb_enabled))
+            photos=photos, thumb_enabled=thumb_enabled, alias_lookup=alias_lookup))
     return JSONResponse(status_code=200, headers=headers, content={
         "success": True, "actresses": result, "total": len(result),
     })

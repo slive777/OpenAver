@@ -53,34 +53,41 @@ class AliasRepository(_AliasRepositoryBase[AliasRecord]):
     _sql_alias = "aa"
     _record_cls = AliasRecord
 
+    def _target_record_cursor(self, cursor, name: str) -> Optional[AliasRecord]:
+        """同一 cursor、交易內解析 name 所屬組（primary 或 alias hit）。"""
+        cursor.execute(
+            f"SELECT * FROM {self._table} WHERE primary_name = ?", (name,)
+        )
+        row = cursor.fetchone()
+        if row:
+            return self._record_cls.from_row(row, self._get_columns())
+        cursor.execute(
+            f"""SELECT {self._sql_alias}.* FROM {self._table} {self._sql_alias},
+                       json_each({self._sql_alias}.aliases)
+               WHERE json_each.value = ?""",
+            (name,),
+        )
+        row = cursor.fetchone()
+        if row:
+            return self._record_cls.from_row(row, self._get_columns())
+        return None
+
     def sync_from_favorite(
         self, name: str, aliases: List[str], source: str = "auto"
     ) -> dict:
         """
-        從 favorite 同步 alias group（resolve-first，CD-6）。
+        從 favorite 同步 alias group（resolve-first，CD-6；INV-8 交易內解析）。
 
         Returns:
             {"primary_name": str, "skipped_aliases": list[str]}
         """
-        # resolve name → 找到所屬 group (若有)
-        resolved = self.resolve(name)
-        target_record: Optional[AliasRecord] = None
-
-        if len(resolved) > 1 or (len(resolved) == 1 and name not in resolved):
-            # name 解析到某個 group
-            primary_in_resolved = next(
-                (n for n in resolved if self.get_by_primary(n) is not None), None
-            )
-            if primary_in_resolved:
-                target_record = self.get_by_primary(primary_in_resolved)
-        else:
-            target_record = self.get_by_primary(name)
-
-        target_primary = target_record.primary_name if target_record else name
-
-        # §46 guard: 無既有記錄 + 輸入 aliases 為空 → 不建空記錄
-        if target_record is None and not aliases:
-            return {"primary_name": target_primary, "skipped_aliases": []}
+        # §46 guard: 無既有記錄 + 輸入 aliases 為空 → 不建空記錄、不開交易
+        if not aliases:
+            if (
+                self.get_by_primary(name) is None
+                and self.find_by_alias(name) is None
+            ):
+                return {"primary_name": name, "skipped_aliases": []}
 
         conn = self._get_connection()
         cursor = conn.cursor()
@@ -88,8 +95,16 @@ class AliasRepository(_AliasRepositoryBase[AliasRecord]):
         try:
             cursor.execute("BEGIN EXCLUSIVE")
 
-            # 逐一檢查 incoming aliases
-            merged_aliases: List[str] = list(target_record.aliases) if target_record else []
+            target_record = self._target_record_cursor(cursor, name)
+            target_primary = target_record.primary_name if target_record else name
+
+            if target_record is None and not aliases:
+                conn.rollback()
+                return {"primary_name": target_primary, "skipped_aliases": []}
+
+            merged_aliases: List[str] = (
+                list(target_record.aliases) if target_record else []
+            )
             for alias in aliases:
                 if alias == target_primary or alias in merged_aliases:
                     continue

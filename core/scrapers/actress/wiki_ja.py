@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 
 from core.logger import get_logger
 from core.proxy_policy import proxy_kwargs
+from core.scrapers.actress.fetch_outcome import note as note_outcome
 
 logger = get_logger(__name__)
 
@@ -250,16 +251,21 @@ def scrape_wiki_ja(name: str) -> Optional[Dict]:
         r = requests.get(url, headers=HEADERS, timeout=15, **proxy_kwargs('actress'))
     except requests.exceptions.Timeout:
         logger.warning(f"[wiki_ja] Timeout for {name}")
+        note_outcome("timeout")
         return None
     except requests.exceptions.RequestException as exc:
         logger.warning(f"[wiki_ja] Request error for {name}: {exc}")
+        note_outcome("unreachable")
         return None
 
     if r.status_code != 200:
         logger.debug(f"[wiki_ja] HTTP {r.status_code} for {name}")
+        note_outcome("not_found" if r.status_code == 404 else "unreachable")
         return None
 
     result = _parse_wiki_ja_html(r.text, name)
+    if result is None:
+        note_outcome("not_found")
     if result is not None:
         logger.debug(
             f"[wiki_ja] {name}: birth={result.get('birth')} "

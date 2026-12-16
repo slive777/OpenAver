@@ -71,7 +71,13 @@ def validate_photo_url(photo_url: str, photo_source: str) -> bool:
     return parsed.hostname in allowed
 
 
-def download_actress_photo(name: str, photo_url: str, photo_source: str) -> bool:
+def download_actress_photo(
+    name: str,
+    photo_url: str,
+    photo_source: str,
+    *,
+    only_if_missing: bool = False,
+) -> bool:
     """
     下載女優照片並儲存到 GFRIENDS_DIR。
 
@@ -79,6 +85,7 @@ def download_actress_photo(name: str, photo_url: str, photo_source: str) -> bool
         name: 女優姓名（會經 sanitize_filename 處理）
         photo_url: 照片 URL
         photo_source: 來源識別碼，用於設定 Referer header
+        only_if_missing: True 時，下載成功後寫入前重查本地；已有照片則不寫不刪
 
     Returns:
         True 表示成功，False 表示任何失敗
@@ -145,6 +152,15 @@ def download_actress_photo(name: str, photo_url: str, photo_source: str) -> bool
             if ext == ".jpeg":
                 ext = ".jpg"
             final_path = GFRIENDS_DIR / f"{safe_name}{ext}"
+
+        # 背景補資料路徑：下載途中使用者可能已選／上傳照片。寫入前重查，
+        # 已有本地檔則不覆蓋、不清其他副檔名（PR#319 Codex P2）。
+        if only_if_missing and get_local_photo_path(name) is not None:
+            logger.info(
+                "[actress_photo] only_if_missing：已有本地照片，略過寫入 name=%s",
+                name,
+            )
+            return False
 
         # 3-4. 原子寫入委派 core.atomic_write（TASK-113d-T2）。mkstemp 唯一命名取代
         # 原本固定的 `.{safe}{ext}.download.tmp`：固定檔名讓同一位女優的兩個下載請求
@@ -293,6 +309,134 @@ def delete_local_photo(name: str) -> bool:
     except Exception as e:
         logger.warning(f"[actress_photo] 刪除失敗 ({name}): {e}")
         return False
+
+
+# ---------------------------------------------------------------------------
+# TASK-220-T3b：換主名／合併用照片 staging（CD-220-7）
+# ---------------------------------------------------------------------------
+
+def _is_same_photo_file(src_name: str, dst_name: str) -> bool:
+    """同檔＝sanitize 相同，或只差大小寫且 samefile 成立（CD-220-7 (e)）。"""
+    src_safe = sanitize_filename(src_name)
+    dst_safe = sanitize_filename(dst_name)
+    if src_safe == dst_safe:
+        return True
+    if src_safe.casefold() != dst_safe.casefold():
+        return False
+    src = get_local_photo_path(src_name)
+    if src is None or not src.exists():
+        return False
+    dst = get_local_photo_path(dst_name)
+    if dst is not None and dst.exists():
+        try:
+            return os.path.samefile(src, dst)
+        except OSError:
+            return False
+    # 目的拼字尚未被 case-sensitive glob 命中：掃目錄找 casefold 相同的既有檔
+    gdir = GFRIENDS_DIR
+    if not gdir.exists():
+        return False
+    for entry in gdir.iterdir():
+        if not entry.is_file():
+            continue
+        if entry.stem.casefold() != dst_safe.casefold():
+            continue
+        try:
+            return os.path.samefile(src, entry)
+        except OSError:
+            return False
+    return False
+
+
+def stage_photo(src_name: str, dst_name: str) -> dict:
+    """在 DB 提交前把 src_name 的照片備到 dst_name（先複製／同檔改名）。
+
+    回傳 dict：
+      same_file, src_path, dst_path, keep_path, created(list), renamed_from
+    GFRIENDS_DIR 於呼叫時讀取（BE-TEST-38/39）。
+    """
+    from core.atomic_write import atomic_move
+
+    result = {
+        "same_file": False,
+        "src_path": None,
+        "dst_path": None,
+        "keep_path": None,
+        "created": [],
+        "renamed_from": None,
+    }
+    src_path = get_local_photo_path(src_name)
+    result["src_path"] = src_path
+    if src_path is None:
+        return result
+
+    same_file = _is_same_photo_file(src_name, dst_name)
+    result["same_file"] = same_file
+    dst_safe = sanitize_filename(dst_name)
+    gdir = GFRIENDS_DIR
+    gdir.mkdir(parents=True, exist_ok=True)
+
+    if same_file:
+        if src_path.stem != dst_safe:
+            new_path = src_path.with_name(dst_safe + src_path.suffix)
+            atomic_move(src_path, new_path)
+            result["renamed_from"] = src_path
+            result["dst_path"] = new_path
+            result["keep_path"] = new_path
+        else:
+            result["dst_path"] = src_path
+            result["keep_path"] = src_path
+        return result
+
+    dest = gdir / f"{dst_safe}{src_path.suffix}"
+    data = src_path.read_bytes()
+    try:
+        st = src_path.stat()
+        atime_ns, mtime_ns = st.st_atime_ns, st.st_mtime_ns
+    except OSError:
+        atime_ns = mtime_ns = None
+
+    with atomic_write(dest, suffix=src_path.suffix) as f:
+        f.write(data)
+    result["created"].append(dest)
+    result["dst_path"] = dest
+
+    if mtime_ns is not None:
+        try:
+            os.utime(dest, ns=(atime_ns, mtime_ns))
+        except OSError as e:
+            logger.warning("[actress_photo] stage_photo utime 失敗 path=%s err=%s", dest, e)
+
+    for old in gdir.glob(f"{dst_safe}.*"):
+        if old == dest:
+            continue
+        try:
+            old.unlink()
+        except OSError as e:
+            logger.warning("[actress_photo] stage_photo 清副檔名失敗 path=%s err=%s", old, e)
+
+    return result
+
+
+def discard_photo(name: str, keep=None) -> None:
+    """提交後刪除 name 底下的照片；keep（Path）指定要保留的那一份。
+
+    刪除失敗只 log，不拋（CD-220-7 (f)）。GFRIENDS_DIR 於呼叫時讀取。
+    """
+    keep_path = Path(keep) if keep is not None else None
+    safe_name = sanitize_filename(name)
+    gdir = GFRIENDS_DIR
+    if not gdir.exists():
+        return
+    for path in list(gdir.glob(f"{safe_name}.*")):
+        if keep_path is not None and path == keep_path:
+            continue
+        try:
+            path.unlink()
+        except Exception as e:
+            logger.warning(
+                "[actress_photo] discard_photo 刪除失敗 path=%s err=%s", path, e,
+            )
 
 
 # ---------------------------------------------------------------------------

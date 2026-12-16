@@ -110,6 +110,13 @@ def client(mock_alias_repo, mock_actress_repo, monkeypatch):
         "web.routers.actress.AliasRepository",
         lambda *a, **kw: mock_alias_repo,
     )
+    # T1：_actress_to_response → alias_view_for_name 走 core.actress_edit 的 binding
+    mock_alias_repo.get_by_primary.return_value = None
+    mock_alias_repo.find_by_alias.return_value = None
+    monkeypatch.setattr(
+        "core.actress_edit.AliasRepository",
+        lambda *a, **kw: mock_alias_repo,
+    )
     monkeypatch.setattr(
         "web.routers.actress.get_cached_profile",
         lambda *a, **kw: None,

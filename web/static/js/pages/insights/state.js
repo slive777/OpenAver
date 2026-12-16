@@ -1,3 +1,4 @@
+import { formatFetchNotice } from '../../shared/actress-fetch-notice.js';
 /**
  * state.js — 片庫分析 Alpine 狀態（TASK-156b-T3 擴充）
  *
@@ -321,7 +322,8 @@ export function libraryInsightsState() {
                 this.playFavoriteReveal(name);
             }
             const [type, key] = FAVORITE_TOAST[kind];
-            this.showToast(window.t(key), type);
+            const notice = kind !== 'already' && formatFetchNotice(window.t, data && data.fetch_notice, name);
+            this.showToast(notice || window.t(key), notice ? (data.fetch_notice.card_created ? 'warning' : 'error') : type, ...(notice ? [10000] : []));
         },
 
         // TASK-177-T4：收藏成功後頭像淡入（焦點已切到別人就不動；node 測試無 $nextTick／motion 時直接略過）

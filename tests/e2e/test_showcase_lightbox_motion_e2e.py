@@ -222,7 +222,8 @@ def test_lightbox_motion_end_states(browser, server_url, reduced_motion):
         wide = page.evaluate("s => Alpine.$data(document.querySelector(s))._actressPhotoWideEnough", ROOT)
         if wide is not True:
             pytest.fail(f'女優照片寬度判定：{wide!r}')
-        actress_focal = page.locator(f'{LB} .lb-mask-btn')
+        page.locator(f'{LB} [data-lbx-anchor="actressMenu"]').click()
+        actress_focal = page.locator(f'{LB} .lbx-menu-item--focal').filter(visible=True)
         try:
             expect(actress_focal).to_be_visible(timeout=10000)
         except AssertionError:

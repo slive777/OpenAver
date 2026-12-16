@@ -101,3 +101,19 @@
 .adv-edit-tag-x:hover, .adv-edit-tag-add:hover { background: color-mix(in oklch, var(--text-primary) 10%, transparent); }
 .adv-edit-tag-x:focus-visible, .adv-edit-tag-add:focus-visible, .adv-edit-sec--data .adv-edit-tag-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .adv-edit-sec--data .adv-edit-tag-input { width: 8rem; max-width: 100%; height: 1.375rem; border: 1px solid var(--stroke-default); border-radius: var(--radius-pill); background: var(--surface-1); color: var(--text-primary); padding: 0 .5rem; font-size: .75rem; }
+
+.adv-edit-merge-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.adv-edit-merge-card.btn { height: auto; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; white-space: normal; overflow-wrap: anywhere; }
+.adv-edit-merge-card[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.adv-edit-merge-photo { width: 5rem; height: 6rem; object-fit: cover; border-radius: var(--fluent-radius-md); }
+.adv-edit-merge-photo.bi { display: grid; place-items: center; background: var(--surface-1); font-size: 2rem; }
+@media (max-width: 36rem) { .adv-edit-merge-cards { grid-template-columns: minmax(0, 1fr); } }
+
+.adv-edit-sec--alias .adv-edit-tag-input { width: 8rem; max-width: 100%; height: 1.375rem; border: 1px solid var(--stroke-default); border-radius: var(--radius-pill); background: var(--surface-1); color: var(--text-primary); padding: 0 .5rem; font-size: .75rem; }
+.adv-edit-sec--alias .adv-edit-tag-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.adv-edit-alias-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+
+.adv-edit-sec--alias .adv-edit-primary-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.adv-edit-sec--alias .adv-edit-primary-list { display: flex; flex-direction: column; gap: .5rem; }
+.adv-edit-sec--alias .adv-edit-primary-list label { display: flex; align-items: center; gap: .5rem; }
+.adv-edit-sec--alias .adv-edit-primary-result { white-space: pre-line; }

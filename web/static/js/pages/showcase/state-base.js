@@ -87,8 +87,8 @@ export function _awaitHeroCardWithTimeout(promise) {
  * 45-P2 fix: 獨立載入 alias map，init() 時無條件呼叫。
  * 冪等：已載入時直接 return。
  */
-export async function _loadAliasMap() {
-    if (_aliasMapLoaded) return;
+export async function _loadAliasMap(force) {
+    if (_aliasMapLoaded && !force) return;
     try {
         var resp = await fetch('/api/actress-aliases');
         if (resp.ok) {
@@ -576,6 +576,7 @@ export function stateBase() {
             this.$watch('currentLightboxVideo?.path', () => { this._lbPlotReset?.(); if (this.lbPlotRowVisible?.()) this._lbPlotLoad?.(); })
             this.$watch('currentLightboxVideo?.has_plot', () => { if (this.lbPlotRowVisible?.() && this._lbPlotView?.path !== this.currentLightboxVideo?.path) this._lbPlotLoad?.(); })
             this.$watch('currentLightboxVideo?.path', () => { this.lbxPopClose?.({ immediate: true }); })
+            this.$watch('currentLightboxActress?.name', () => { this.lbxPopClose?.({ immediate: true }); })
             this.$watch('currentLightboxVideo', (nv, ov) => { if (!isSameWork(nv, ov)) this.lbxMetaToTop?.(); })
             // 100b-T2a（§B-1c 姊妹 watcher）：actress→actress 切換用（x-if 不重新掛載，watcher
             // 夠用）。video→actress／actress→video 的掛載瞬間已由 _setActressLightboxIndex()／

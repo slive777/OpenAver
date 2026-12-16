@@ -1661,9 +1661,9 @@ class TestAddFavoriteLocalCropFallback:
     ACTRESS = "長澤史華"
 
     @staticmethod
-    def _profile_result_miss(timed_out=False):
+    def _profile_result_miss(timed_out=False, source_status=None):
         from core.scrapers.actress.orchestrator import ProfileResult
-        return ProfileResult(data=None, timed_out=timed_out)
+        return ProfileResult(data=None, timed_out=timed_out, source_status=source_status)
 
     def _save_video(self, tmp_path, actress_name, with_cover=True, suffix=""):
         """在 tmp DB 存一筆該女優的片。path / cover_path 一律用 to_file_uri
@@ -1713,23 +1713,51 @@ class TestAddFavoriteLocalCropFallback:
         assert written[0].read_bytes() == fake_jpeg
 
 
-    def test_add_favorite_timeout_with_videos_does_not_create_card(self, client, tmp_path):
-        """AC-4: timeout ＋ 庫裡有片 → 仍 504、不建卡（閘門不得誤套進 504 分支，
-        既有空 DB 的 test_add_favorite_timeout_returns_504 擋不住這個回歸）"""
-        self._save_video(tmp_path, self.ACTRESS)
+    @pytest.mark.parametrize("case", ["missing", "photo", "ok"])
+    def test_add_favorite_fetch_notice_when_card_created(self, client, tmp_path, case):
+        from core.scrapers.actress.orchestrator import ProfileResult
+        status = dict.fromkeys(("wiki", "xcity", "graphis", "avbase"), "not_found" if case == "photo" else "unreachable")
+        if case == "ok":
+            status["wiki"] = "ok"
+        profile = None if case == "missing" else {"name": self.ACTRESS, "text": {}, "photo_url": "https://example.invalid/photo", "source_status": status}
+        if case == "missing":
+            self._save_video(tmp_path, self.ACTRESS, with_cover=False)
         gfriends = tmp_path / "gfriends"
-
         with patch("web.routers.actress.get_cached_profile", return_value=None), \
-             patch("web.routers.actress.get_actress_profile",
-                   return_value=self._profile_result_miss(timed_out=True)), \
+             patch("web.routers.actress.get_actress_profile", return_value=ProfileResult(profile, False, status)), \
+             patch("web.routers.actress.download_actress_photo", return_value=False), \
              patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
              patch("core.actress_photo.GFRIENDS_DIR", gfriends):
             resp = client.post("/api/actresses/favorite", json={"name": self.ACTRESS})
-            assert resp.status_code == 504
-            assert resp.json()["error"] == "timeout"
+        assert resp.status_code == 200
+        assert resp.json()["fetch_notice"] == (None if case == "ok" else {"sources": status, "card_created": True})
 
-            get_resp = client.get(f"/api/actresses/{self.ACTRESS}")
-        assert get_resp.status_code == 404
+    @pytest.mark.parametrize("timed_out,code", [(False, 404), (True, 504)])
+    def test_add_favorite_fetch_notice_when_no_card(self, client, tmp_path, timed_out, code):
+        status = dict.fromkeys(("wiki", "xcity", "graphis", "avbase"), "timeout" if timed_out else "not_found")
+        gfriends = tmp_path / "gfriends"
+        with patch("web.routers.actress.get_cached_profile", return_value=None), \
+             patch("web.routers.actress.get_actress_profile", return_value=self._profile_result_miss(timed_out, status)), \
+             patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
+             patch("core.actress_photo.GFRIENDS_DIR", gfriends):
+            resp = client.post("/api/actresses/favorite", json={"name": self.ACTRESS})
+            assert client.get(f"/api/actresses/{self.ACTRESS}").status_code == 404
+        assert resp.status_code == code
+        assert resp.json()["fetch_notice"] == {"sources": status, "card_created": False}
+
+    def test_add_favorite_timeout_with_videos_creates_card(self, client, tmp_path):
+        """逾時但片庫有片時建立卡片，並顯示來源狀態。"""
+        self._save_video(tmp_path, self.ACTRESS, with_cover=False)
+        gfriends = tmp_path / "gfriends"
+        status = dict.fromkeys(("wiki", "xcity", "graphis", "avbase"), "timeout")
+        with patch("web.routers.actress.get_cached_profile", return_value=None), \
+             patch("web.routers.actress.get_actress_profile", return_value=self._profile_result_miss(timed_out=True, source_status=status)), \
+             patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
+             patch("core.actress_photo.GFRIENDS_DIR", gfriends):
+            resp = client.post("/api/actresses/favorite", json={"name": self.ACTRESS})
+            assert client.get(f"/api/actresses/{self.ACTRESS}").status_code == 200
+        assert resp.status_code == 200
+        assert resp.json()["fetch_notice"] == {"sources": status, "card_created": True}
 
 
 # ---------------------------------------------------------------------------
@@ -2165,3 +2193,193 @@ class TestActressFaceTriggers:
         assert resp.status_code == 200
         assert not avatar.exists()
         assert not list((tmp_path / "actress_avatar").rglob("*.webp"))
+
+
+# ---------------------------------------------------------------------------
+# TASK-220-T1: 別名顯示來自別名表而非 actresses.aliases 欄
+# ---------------------------------------------------------------------------
+
+def test_card_aliases_come_from_alias_table_not_column(client):
+    """卡欄位 aliases=["舊"]、別名表=["新"] → 列表與單卡都回 ["新"]；
+    別名 API 新增後不重啟，立刻可見。"""
+    from core.database import Actress, ActressRepository, AliasRepository
+
+    name = "別名來源測試"
+    ActressRepository().save(Actress(name=name, aliases=["舊"]))
+    AliasRepository().add(name, ["新"])
+
+    list_resp = client.get("/api/actresses")
+    assert list_resp.status_code == 200
+    card = next(a for a in list_resp.json()["actresses"] if a["name"] == name)
+    assert card["aliases"] == ["新"]
+
+    get_resp = client.get(f"/api/actresses/{name}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["actress"]["aliases"] == ["新"]
+
+    add_resp = client.post(f"/api/actress-aliases/{name}/alias", json={"alias": "即時別名"})
+    assert add_resp.status_code == 200
+    after = client.get(f"/api/actresses/{name}")
+    assert after.status_code == 200
+    assert after.json()["actress"]["aliases"] == ["新", "即時別名"]
+
+
+# ---------------------------------------------------------------------------
+# TASK-220-T2b：收藏不改寫既有卡（INV-7；parametrize 三格）
+# ---------------------------------------------------------------------------
+
+def _t2b_row_snapshot(name: str):
+    from dataclasses import asdict
+    from core.database import ActressRepository
+    a = ActressRepository().get_by_name(name)
+    assert a is not None
+    data = asdict(a)
+    data.pop("updated_at", None)
+    return data
+
+
+def _t2b_alias_rows():
+    from core.database import AliasRepository
+    return [
+        (r.primary_name, list(r.aliases), r.source)
+        for r in AliasRepository().get_all()
+    ]
+
+
+def _t2b_write_photo(gfriends, name: str, payload: bytes) -> Path:
+    from core.organizer import sanitize_filename
+    gfriends.mkdir(parents=True, exist_ok=True)
+    path = gfriends / f"{sanitize_filename(name)}.jpg"
+    path.write_bytes(payload)
+    return path
+
+
+def _t2b_make_cover_jpeg(path: Path) -> None:
+    from PIL import Image
+    im = Image.new("RGB", (800, 600), (10, 20, 30))
+    for x in range(400, 800):
+        for y in range(0, 480):
+            im.putpixel((x, y), (200, 50, 50))
+    im.save(path, "JPEG", quality=95)
+
+
+@pytest.mark.parametrize("case", [
+    "profile_name_appears",
+    "alias_request_other_card",
+    "crop_before_insert",
+])
+def test_favorite_never_rewrites_existing_card(client, tmp_db, tmp_path, case):
+    """預算① INV-7：網路慢期間既有卡出現 → 409，列／照片／別名全不變。"""
+    from unittest.mock import MagicMock
+
+    from core.database import Actress, ActressRepository, AliasRepository, Video, VideoRepository
+    from core.scrapers.actress.orchestrator import ProfileResult
+
+    gfriends = tmp_path / "gfriends"
+    card_name = "既有手改卡"
+    request_name = "別名請求" if case == "alias_request_other_card" else card_name
+    existing_photo = b"EXISTING-PHOTO-BYTES-v1"
+    photo_path = _t2b_write_photo(gfriends, card_name, existing_photo)
+
+    hand = Actress(
+        name=card_name,
+        name_en="Hand Edited",
+        birth="1990-01-01",
+        hometown="大阪",
+        tags=["手填", "保留"],
+        nickname="不可洗",
+        photo_source="wiki",
+        primary_text_source="manual",
+        auto_focal="0.3000,0.4000",
+        crop_mode="manual",
+    )
+
+    # alias_request：卡與別名事先存在；其餘兩格在 stub 回傳前才出現
+    if case == "alias_request_other_card":
+        ActressRepository().save(hand)
+        AliasRepository().add(card_name, [request_name])
+
+    before_row = (
+        _t2b_row_snapshot(card_name) if case == "alias_request_other_card" else None
+    )
+    before_aliases = _t2b_alias_rows()
+
+    def _appear_card():
+        ActressRepository().save(hand)
+        _t2b_write_photo(gfriends, card_name, existing_photo)
+
+    def fake_profile(name, makers=None):
+        if case == "crop_before_insert":
+            _appear_card()
+            return ProfileResult(data=None, timed_out=False, source_status={})
+        if case == "profile_name_appears":
+            _appear_card()
+        return ProfileResult(
+            data={
+                "name": card_name,
+                "name_en": "Scraped Overwrite",
+                "text": {
+                    "birth": "2000-12-31",
+                    "hometown": "東京",
+                    "tags": ["刮來的"],
+                    "nickname": "應被擋",
+                    "aliases": ["刮來別名"],
+                },
+                "photo_url": "https://example.com/overwrite.jpg",
+                "photo_source": "gfriends",
+                "primary_text_source": "xcity",
+            },
+            timed_out=False,
+            source_status={},
+        )
+
+    if case == "crop_before_insert":
+        cover = tmp_path / "cover.jpg"
+        _t2b_make_cover_jpeg(cover)
+        video_fs = tmp_path / "video.mp4"
+        video_fs.write_bytes(b"fake")
+        VideoRepository().upsert(Video(
+            path=to_file_uri(str(video_fs)),
+            title="crop-fixture",
+            actresses=[request_name],
+            cover_path=to_file_uri(str(cover)),
+        ))
+        from web.routers.actress import crop_video_cover
+        cropped = crop_video_cover(str(cover), "v1")
+        assert cropped is not None
+        assert cropped != existing_photo
+
+    mock_dl = MagicMock(return_value=True)
+    with patch("web.routers.actress.get_cached_profile", return_value=None), \
+         patch("web.routers.actress.get_actress_profile", side_effect=fake_profile), \
+         patch("web.routers.actress.download_actress_photo", mock_dl), \
+         patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
+         patch("core.actress_photo.GFRIENDS_DIR", gfriends), \
+         patch("web.routers.actress.actress_faces.kick"), \
+         patch("web.routers.actress.thumbnail_cache.invalidate_actress"):
+        resp = client.post("/api/actresses/favorite", json={"name": request_name})
+
+    assert resp.status_code == 409, resp.text
+    body = resp.json()
+    assert body["error"] == "already_exists"
+    assert "fetch_notice" not in body
+    assert "actress" in body
+    assert "covered_names" in body
+    mock_dl.assert_not_called()
+
+    after_row = _t2b_row_snapshot(card_name)
+    if before_row is None:
+        assert after_row["name_en"] == "Hand Edited"
+        assert after_row["birth"] == "1990-01-01"
+        assert after_row["hometown"] == "大阪"
+        assert after_row["tags"] == ["手填", "保留"]
+        assert after_row["nickname"] == "不可洗"
+        assert after_row["photo_source"] == "wiki"
+        assert after_row["primary_text_source"] == "manual"
+        assert after_row["auto_focal"] == "0.3000,0.4000"
+        assert after_row["crop_mode"] == "manual"
+    else:
+        assert after_row == before_row
+
+    assert _t2b_alias_rows() == before_aliases
+    assert photo_path.read_bytes() == existing_photo

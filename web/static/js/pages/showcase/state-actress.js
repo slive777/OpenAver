@@ -1,3 +1,6 @@
+import { carryViewFlags } from '@/shared/carry-view-flags.js';
+import { aliasView } from '@/shared/actress-alias-view.js';
+import { formatFetchNotice, formatFetchNoticeReasons } from '../../shared/actress-fetch-notice.js';
 import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
  * state-actress.js — Showcase ESM（54b-T1b）
@@ -71,6 +74,7 @@ async function _fetchActressesAndApply() {
             return;
         }
         var acts = data.actresses || [];
+        carryViewFlags(_actresses, acts, a => a.name, a => a.photo_thumb_url || a.photo_url, ['_photoRequested', '_photoLoaded', '_photoError']);
         _setActresses(acts);
         // 45: alias map（冪等，init 可能已載入）
         await _loadAliasMap();
@@ -193,6 +197,7 @@ export function stateActress() {
         _libCovered: {},
         _libInFlight: 0,
         _libQueue: [],        // 排隊中的 primary_name 陣列（FIFO＝使用者點擊順序）；markup 未綁，仍宣告
+        _libRowNotice: {},
         _libRowError: {},     // primary_name → i18n key 字串（只在 'error' 態有值）
 
         // T3.3: Remove Actress fluent-modal 狀態
@@ -1379,6 +1384,7 @@ export function stateActress() {
         libRowErrorText(row) {
             var name = row && row.primary_name;
             if (!name) return '';
+            if (this._libRowNotice[name]) return this._libRowNotice[name];
             var key = this._libRowError[name];
             return key ? window.t(key) : '';
         },
@@ -1392,6 +1398,7 @@ export function stateActress() {
             var st = this._libRowState[name];
             if (st === 'queued' || st === 'loading') return;      // 同列連點 → no-op（INV-2 第一道）
             this._libRowError[name] = '';                         // 清掉上一次的失敗原因（重試路徑）
+            this._libRowNotice[name] = '';
             this._libRowState[name] = 'queued';                   // 同步、當幀 → 立刻看得到「排隊中」
             this._libQueue.push(name);
             this._libPump();                                      // 同步啟動：有額度就當幀轉 'loading'
@@ -1432,12 +1439,16 @@ export function stateActress() {
 
                 if (resp.status === 200 && data && data.success) {
                     this._libDone(name, data);
+                    var notice = formatFetchNotice(window.t, data.fetch_notice, name);
+                    if (notice) this.showToast(notice, 'warning', 10000);
                 } else if (resp.status === 409) {
                     this._libDone(name, data);                                // AC-4.5：視為成功
                 } else if (resp.status === 404) {
                     this._libFail(name, 'showcase.actress.addNotFound');
+                    this._libRowNotice[name] = formatFetchNoticeReasons(window.t, data && data.fetch_notice) || '';
                 } else if (resp.status === 504) {
                     this._libFail(name, 'showcase.actress.addTimeout');
+                    this._libRowNotice[name] = formatFetchNoticeReasons(window.t, data && data.fetch_notice) || '';
                 } else {
                     this._libFail(name, 'showcase.actress.panel.add_failed');
                 }
@@ -1470,6 +1481,7 @@ export function stateActress() {
             all.forEach(function (n) {
                 self._libCovered[n] = true;
                 self._libRowError[n] = '';
+                self._libRowNotice[n] = '';
             });
         },
 
@@ -1508,25 +1520,27 @@ export function stateActress() {
         async addFavoriteActress() {
             if (this._addingActress || !this._addActressName.trim()) return;
             this._addingActress = true;
+            const capturedName = this._addActressName.trim();
             try {
                 const resp = await fetch('/api/actresses/favorite', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name: this._addActressName.trim() }),
+                    body: JSON.stringify({ name: capturedName }),
                 });
                 const data = await resp.json();
+                const notice = formatFetchNotice(window.t, data && data.fetch_notice, capturedName);
                 if (resp.status === 409) {
                     this.showToast(window.t('showcase.actress.addDuplicate'), 'info');
                 } else if (resp.status === 404) {
-                    this.showToast(window.t('showcase.actress.addNotFound'), 'error');
+                    this.showToast(notice || window.t('showcase.actress.addNotFound'), 'error', ...(notice ? [10000] : []));
                 } else if (resp.status === 504) {
-                    this.showToast(window.t('showcase.actress.addTimeout'), 'error');
+                    this.showToast(notice || window.t('showcase.actress.addTimeout'), 'error', ...(notice ? [10000] : []));
                 } else if (data.success) {
                     _actresses.push(data.actress);
                     this._refreshCardActorAges?.();
                     this._refreshActressDerived?.();
                     if (!_actressesLoaded) this.applyActressFilterAndSort();
-                    this.showToast(window.t('showcase.actress.addSuccess'), 'success');
+                    this.showToast(notice || window.t('showcase.actress.addSuccess'), notice ? 'warning' : 'success', ...(notice ? [10000] : []));
                 } else {
                     this.showToast(window.t('showcase.actress.addNotFound'), 'error');
                 }
@@ -1562,14 +1576,16 @@ export function stateActress() {
                         if (!_actressesLoaded) this.applyActressFilterAndSort();
                     }
                     if (resp.status === 200) {
-                        this.showToast(window.t('showcase.actress.addSuccess'), 'success');
+                        var notice = formatFetchNotice(window.t, data && data.fetch_notice, capturedName);
+                        this.showToast(notice || window.t('showcase.actress.addSuccess'), notice ? 'warning' : 'success', ...(notice ? [10000] : []));
                     } else {
                         this.showToast(window.t('showcase.actress.addDuplicate'), 'info');
                     }
-                } else if (resp.status === 404) {
-                    this.showToast(window.t('showcase.actress.addNotFound'), 'error');
                 } else {
-                    this.showToast(window.t('showcase.actress.addTimeout'), 'error');
+                    var failureData = await resp.json().catch(() => null);
+                    var failureNotice = formatFetchNotice(window.t, failureData && failureData.fetch_notice, capturedName);
+                    var fallback = resp.status === 404 ? 'showcase.actress.addNotFound' : 'showcase.actress.addTimeout';
+                    this.showToast(failureNotice || window.t(fallback), 'error', ...(failureNotice ? [10000] : []));
                 }
             } catch (err) {
                 this.showToast(window.t('showcase.actress.addTimeout'), 'error');
@@ -1792,7 +1808,7 @@ export function stateActress() {
                     if (self.currentLightboxActress?.name !== capturedName) return;
                     if (expectedIndex !== null && expectedIndex !== undefined
                         && self.actressLightboxIndex !== expectedIndex) return;
-                    var newAliases = (data && data.group && data.group.aliases) || [];
+                    var newAliases = aliasView(data && data.group, capturedName);
                     self.currentLightboxActress = Object.assign({}, self.currentLightboxActress, {
                         aliases: newAliases
                     });

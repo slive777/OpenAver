@@ -1,3 +1,4 @@
+import { formatFetchNotice } from '../../../shared/actress-fetch-notice.js';
 /**
  * SearchState - Base Mixin
  * 包含：data 初始值、constants、computed methods、file list helpers
@@ -656,7 +657,8 @@ export function searchStateBase() {
                         is_favorite: true,
                         img: actress.photo_url || capturedProfile.img,
                     };
-                    this.showToast(window.t('search.actress.favorite_success'), 'success');
+                    const notice = formatFetchNotice(window.t, data && data.fetch_notice, capturedName);
+                    this.showToast(notice || window.t('search.actress.favorite_success'), notice ? 'warning' : 'success', ...(notice ? [10000] : []));
                 } else if (resp.status === 409) {
                     const data = await resp.json();
                     if (this.actressProfile !== capturedProfile) return;
@@ -668,7 +670,8 @@ export function searchStateBase() {
                     };
                 } else {
                     const data = await resp.json().catch(() => ({}));
-                    this.showToast(window.t('search.actress.favorite_error'), 'error');
+                    const notice = (resp.status === 404 || resp.status === 504) && formatFetchNotice(window.t, data && data.fetch_notice, capturedName);
+                    this.showToast(notice || window.t('search.actress.favorite_error'), 'error', ...(notice ? [10000] : []));
                     console.error('[addFavoriteActress] 失敗:', resp.status, data);
                 }
             } catch (err) {
