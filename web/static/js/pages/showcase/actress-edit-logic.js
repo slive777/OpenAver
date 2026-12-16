@@ -48,3 +48,20 @@ const aliasErrors = {
 export function aliasErrorKeyOf(error) {
     return Object.hasOwn(aliasErrors, error) ? aliasErrors[error] : 'showcase.actress_edit.alias_err_generic';
 }
+
+export function primaryPickState(aliases, loaded) {
+    const options = [...new Set((Array.isArray(aliases) ? aliases : []).map(a => (a?.name || '').trim()).filter(Boolean))];
+    return {
+    canOpen: Boolean(loaded) && options.length > 0,
+        options,
+    };
+}
+const primaryErrors = {
+    not_an_alias: 'showcase.actress_edit.primary_err_not_an_alias',
+    no_alias: 'showcase.actress_edit.primary_err_no_alias',
+    invalid_alias: 'showcase.actress_edit.primary_err_invalid_alias',
+    not_found: 'showcase.actress_edit.primary_err_not_found',
+};
+export function primaryErrorKeyOf(code) {
+    return Object.hasOwn(primaryErrors, code) ? primaryErrors[code] : 'showcase.actress_edit.primary_err_generic';
+}

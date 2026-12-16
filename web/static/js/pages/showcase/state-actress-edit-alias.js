@@ -1,5 +1,7 @@
 import { _actresses, _filteredActresses, _actressesLoaded, _loadAliasMap } from '@/showcase/state-base.js';
-import { findRepointIndex, mergeErrorKeyOf, splitNameSuggestions, aliasErrorKeyOf } from './actress-edit-logic.js';
+import { findRepointIndex, mergeErrorKeyOf, splitNameSuggestions, aliasErrorKeyOf, primaryPickState, primaryErrorKeyOf } from './actress-edit-logic.js';
+
+import { formatFetchNotice } from '@/shared/actress-fetch-notice.js';
 
 export function stateActressEditAlias() {
     return {
@@ -16,8 +18,97 @@ export function stateActressEditAlias() {
         actressAliasError: null,
         _actressAliasBusy: false,
         _actressAliasGen: 0,
-        onActressEditOpen() { this.cancelActressMerge(); this.resetActressAliases(); this.loadActressAliases(); },
-        onActressEditClose() { this.cancelActressMerge(); this.resetActressAliases(); },
+        actressPrimaryPickOpen: false,
+        actressPrimaryChoice: '',
+        actressPrimaryError: '',
+        actressPrimaryResult: '',
+        _actressPrimaryBusy: false,
+        _actressPrimaryFilling: false,
+        _actressPrimaryGen: 0,
+        onActressEditOpen() { this.resetActressPrimary(); this.cancelActressMerge(); this.resetActressAliases(); this.loadActressAliases(); },
+        onActressEditClose() { this.resetActressPrimary(); this.cancelActressMerge(); this.resetActressAliases(); },
+        resetActressPrimary() {
+            this._actressPrimaryGen++;
+            this.actressPrimaryPickOpen = false;
+            this.actressPrimaryChoice = '';
+            this.actressPrimaryError = '';
+            this.actressPrimaryResult = '';
+            this._actressPrimaryBusy = false;
+            this._actressPrimaryFilling = false;
+        },
+        actressPrimaryPickState() { return primaryPickState(this.actressAliases, this.actressAliasLoaded); },
+        startActressPrimaryPick() {
+            if (!this.actressPrimaryPickState().canOpen || this.actressAliasInputOpen || this.actressAliasRemove || this._actressAliasBusy || this._actressPrimaryBusy || this._actressPrimaryFilling || this._actressEditBusy || this._actressMergeBusy) return;
+            this.cancelActressEditCell?.();
+            this.actressPrimaryChoice = '';
+            this.actressPrimaryError = '';
+            this.actressPrimaryResult = '';
+            this.actressPrimaryPickOpen = true;
+        },
+        cancelActressPrimaryPick() {
+            if (this._actressPrimaryBusy) return;
+            this.actressPrimaryPickOpen = false;
+            this.actressPrimaryChoice = '';
+            this.actressPrimaryError = '';
+        },
+        async confirmActressPrimary() {
+            const name = this.currentLightboxActress?.name, newName = this.actressPrimaryChoice, gen = this._actressPrimaryGen;
+            if (!this.actressEditOpen || !name || !this.actressPrimaryPickOpen || this._actressPrimaryBusy || !this.actressPrimaryPickState().options.includes(newName)) return;
+            const current = () => this.actressEditOpen && this._actressPrimaryGen === gen && this.lightboxOpen && this.currentLightboxActress?.name === name;
+            const currentNew = () => this.actressEditOpen && this._actressPrimaryGen === gen && this.lightboxOpen && this.currentLightboxActress?.name === newName;
+            this._actressPrimaryBusy = true;
+            this.actressPrimaryError = '';
+            this.actressPrimaryResult = '';
+            try {
+                const response = await fetch(`/api/actresses/${encodeURIComponent(name)}/primary`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ new_primary: newName }) });
+                const data = await response.json().catch(() => null);
+                if (!response.ok || !data?.success) {
+                    if (!current()) return;
+                    const code = response.status === 404 ? 'not_found' : response.status >= 500 ? '' : data?.error;
+                    if (response.status === 409 && code === 'merge_required') {
+                        this.actressPrimaryPickOpen = false;
+                        this.openActressMerge(data);
+                        if (!this.actressMergeView) this.actressPrimaryError = primaryErrorKeyOf('');
+                    } else if (code === 'not_found') {
+                        this.closeActressEdit();
+                        this.showToast(window.t(primaryErrorKeyOf(code)), 'error');
+                    } else {
+                        if (['not_an_alias', 'no_alias'].includes(code)) { this.actressPrimaryPickOpen = false; this.loadActressAliases(); }
+                        this.actressPrimaryError = primaryErrorKeyOf(code);
+                    }
+                    return;
+                }
+                if (current()) {
+                    this.actressAliases = data.aliases;
+                    this.actressPrimaryPickOpen = false;
+                    this._actressPrimaryFilling = true;
+                }
+                const result = await this._reloadAndRepointActress(newName, current).catch(() => 'failed');
+                if (current() && result !== 'ok') {
+                    this.closeActressEdit();
+                    this.closeLightbox();
+                    this.showToast(window.t('showcase.actress_edit.primary_filtered', { name: newName }), 'success');
+                }
+                if (currentNew()) this._actressPrimaryBusy = false;
+                try {
+                    const fill = await fetch(`/api/actresses/${encodeURIComponent(newName)}/fill-from-web`, { method: 'POST' });
+                    const info = await fill.json().catch(() => null);
+                    if (!currentNew()) { await this.loadActresses(); return; }
+                    if (!fill.ok || !info?.success) throw new Error('fill');
+                    const count = Array.isArray(info.filled) ? info.filled.length : 0;
+                    if (count || info.photo_added) {
+                        const refreshed = await this._reloadAndRepointActress(newName, currentNew).catch(() => 'failed');
+                        if (!currentNew()) return;
+                        if (refreshed !== 'ok') this.showToast(window.t('showcase.actress_edit.alias_reload_failed'), 'error');
+                    }
+                    this.actressPrimaryResult = info.fetch_notice ? formatFetchNotice(window.t, info.fetch_notice, newName) : count || info.photo_added ? window.t('showcase.actress_edit.primary_filled', { n: count, photo: info.photo_added ? window.t('showcase.actress_edit.primary_photo') : '' }) : window.t('showcase.actress_edit.primary_done');
+                } catch (e) {
+                    if (currentNew()) this.actressPrimaryResult = window.t('showcase.actress_edit.primary_fill_failed');
+                    else await this.loadActresses();
+                } finally { if (currentNew()) this._actressPrimaryFilling = false; }
+            } catch (e) { if (current()) this.actressPrimaryError = primaryErrorKeyOf(''); }
+            finally { if (current() || currentNew()) this._actressPrimaryBusy = false; }
+        },
         resetActressAliases() {
             this._actressAliasGen++;
             this.actressAliases = [];
@@ -42,13 +133,14 @@ export function stateActressEditAlias() {
         },
         actressAliasSuggestions() { return splitNameSuggestions(this.currentLightboxActress?.name || '', this.actressAliases.map(a => a.name)); },
         startActressAliasInput() {
-            if (!this.actressAliasLoaded || this._actressAliasBusy || this.actressAliasRemove) return;
+            if (!this.actressAliasLoaded || this._actressAliasBusy || this.actressAliasRemove || this.actressPrimaryPickOpen) return;
             this.actressAliasInputOpen = true;
             this.actressAliasError = null;
             this.$nextTick?.(() => this.$refs?.actressAliasInput?.focus());
         },
         cancelActressAliasLayer() {
-            if (this._actressAliasBusy) return true;
+            if (this._actressAliasBusy || this._actressPrimaryBusy) return true;
+            if (this.actressPrimaryPickOpen) { this.cancelActressPrimaryPick(); return true; }
             if (!this.actressAliasInputOpen && !this.actressAliasRemove) return false;
             this.actressAliasInputOpen = false;
             this.actressAliasDraft = '';
@@ -57,7 +149,7 @@ export function stateActressEditAlias() {
             return true;
         },
         requestActressAliasRemove(alias) {
-            if (this._actressAliasBusy || this.actressAliasRemove) return;
+            if (this._actressAliasBusy || this.actressAliasRemove || this.actressPrimaryPickOpen) return;
             if (alias.video_count > 0) {
                 this.actressAliasRemove = alias;
                 this.$nextTick?.(() => this.$refs?.actressAliasCancel?.focus());
