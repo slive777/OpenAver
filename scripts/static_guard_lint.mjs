@@ -10316,6 +10316,12 @@ const RULES = [
     scope: { anchor: /\bisComposing\s*\(\s*\)\s*\{/, braceBalanced: true }, stripLineComments: true,
     pattern: /\bcurrentQuery\b/,
     note: '[lint-guard 162c-test_is_composing_three_conditions] 使用者改打字後與上次查詢比較 → isComposing 須讀 currentQuery，否則採用結果後仍誤判為輸入中 — 遷自 tests/unit/test_frontend_lint.py（TestIsComposingGetter；本地實剪驗證補回）' },
+  { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag',
+    tagPattern: /<button\b(?=[^>]*confirmActressMerge\(\))[^>]*>/,
+    required: [/:disabled="[^"]*actressMergeKeep[^"]*"/],
+    note: '[lint-guard:220-T7c-confirm] 使用者尚未選保留卡時確認合併 → 一張卡可能被移除。' },
+  { file: 'web/static/js/pages/showcase/state-actress-edit-alias.js', kind: 'forbidden-string',
+    pattern: 'init(', note: '[lint-guard:220-T7c-no-init] 使用者開啟展示頁時分片初始化不得覆蓋頁面初始化。' },
   // ---- 162c-FIX6 迄 ----
 
   // ==== 162e：自 web/static/js/**/__tests__ 搬入 ====

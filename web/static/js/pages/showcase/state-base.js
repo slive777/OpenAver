@@ -87,8 +87,8 @@ export function _awaitHeroCardWithTimeout(promise) {
  * 45-P2 fix: 獨立載入 alias map，init() 時無條件呼叫。
  * 冪等：已載入時直接 return。
  */
-export async function _loadAliasMap() {
-    if (_aliasMapLoaded) return;
+export async function _loadAliasMap(force) {
+    if (_aliasMapLoaded && !force) return;
     try {
         var resp = await fetch('/api/actress-aliases');
         if (resp.ok) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ACTRESS_EDIT_FIELDS, draftToPayload, errorKeyOf } from '../actress-edit-logic.js';
+import { ACTRESS_EDIT_FIELDS, draftToPayload, errorKeyOf, findRepointIndex } from '../actress-edit-logic.js';
 
 test('test_actress_edit_logic_contract', () => {
     const field = key => ACTRESS_EDIT_FIELDS.find(f => f.key === key);
@@ -18,4 +18,12 @@ test('test_actress_edit_logic_contract', () => {
     assert.equal(errorKeyOf('hip', 'range'), errorKeyOf('bust', 'range'));
     assert.equal(errorKeyOf('official_url', 'scheme'), errorKeyOf('blog_url', 'scheme'));
     assert.equal(errorKeyOf('other', 'other'), 'showcase.actress_edit.err_generic');
+});
+
+test('test_find_repoint_index', () => {
+    const list = [{ name: 'A' }, { name: 'B' }];
+    assert.equal(findRepointIndex(list, 'B'), 1);
+    assert.equal(findRepointIndex(list, 'C'), -1);
+    assert.equal(findRepointIndex(list, ''), -1);
+    assert.equal(findRepointIndex(null, 'A'), -1);
 });

@@ -2434,7 +2434,7 @@
                 <h3 class="fluent-modal-title adv-edit-title" x-text="t('showcase.actress_edit.title', { name: currentLightboxActress?.name || '' })"></h3>
                 <button type="button" class="adv-edit-x" @click="closeActressEdit()" :aria-label="t('showcase.actress_edit.close')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
             </header>
-            <div class="adv-edit-sections"><section class="adv-edit-sec adv-edit-sec--data">
+            <div class="adv-edit-sections" x-show="!actressMergeView"><section class="adv-edit-sec adv-edit-sec--data">
                 <template x-for="f in actressEditFields()" :key="f.key">
                     <div class="adv-edit-row adv-edit-row--data" :data-row="f.key">
                         <span class="adv-edit-row-label" x-text="t(f.labelKey)"></span>
@@ -2451,6 +2451,27 @@
                     </div>
                 </template>
             </section></div>
+            <section class="adv-edit-sections" x-show="actressMergeView" x-cloak>
+                <h4 x-text="t('showcase.actress_edit.merge_title')"></h4>
+                <p x-text="t('showcase.actress_edit.merge_hint')"></p>
+                <div class="adv-edit-merge-cards">
+                    <template x-for="card in (actressMergeView ? [actressMergeView.self, actressMergeView.other] : [])" :key="card?.name">
+                        <button type="button" class="btn adv-edit-merge-card" :disabled="_actressMergeBusy" :aria-pressed="actressMergeKeep === card?.name" @click="actressMergeKeep = card.name">
+                            <template x-if="card?.photo_url"><img class="adv-edit-merge-photo" :src="card.photo_url" :alt="card.name"></template>
+                            <template x-if="!card?.photo_url"><i class="bi bi-person adv-edit-merge-photo" role="img" :aria-label="t('showcase.actress_edit.merge_no_photo')"></i></template>
+                            <strong x-text="card?.name"></strong>
+                            <span x-text="t('showcase.actress_edit.merge_count', { n: card?.video_count ?? 0 })"></span>
+                            <span x-text="t('showcase.actress_edit.merge_keep')"></span>
+                        </button>
+                    </template>
+                </div>
+                <p class="adv-edit-data-error" x-text="t('showcase.actress_edit.merge_warning')"></p>
+                <p class="adv-edit-data-error" role="alert" x-show="actressMergeError" x-text="actressMergeError ? t(actressMergeError.key, actressMergeError.params) : ''"></p>
+                <div class="modal-action fluent-modal-actions adv-edit-foot">
+                    <button type="button" class="btn btn-ghost" x-ref="actressMergeCancel" :disabled="_actressMergeBusy" @click="cancelActressMerge()" x-text="t('showcase.actress_edit.merge_cancel')"></button>
+                    <button type="button" class="btn btn-error" :disabled="!actressMergeKeep || _actressMergeBusy" @click="confirmActressMerge()" x-text="actressMergeKeep ? t('showcase.actress_edit.merge_confirm', { name: actressMergeKeep }) : t('showcase.actress_edit.merge_confirm_idle')"></button>
+                </div>
+            </section>
         </div>
     </dialog>
 

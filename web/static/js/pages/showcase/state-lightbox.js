@@ -1274,7 +1274,9 @@ export function stateLightbox() {
             if (e.key === 'Escape' && this.actressEditOpen) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (this._actressEditCell) this.cancelActressEditCell();
+                if (this.actressMergeView) {
+                    if (!this._actressMergeBusy) this.cancelActressMerge();
+                } else if (this._actressEditCell) this.cancelActressEditCell();
                 else this.closeActressEdit();
                 return;
             }

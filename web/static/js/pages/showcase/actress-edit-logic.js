@@ -19,3 +19,17 @@ export function errorKeyOf(field, reason) {
     if (['blog_url', 'official_url'].includes(field) && reason === 'scheme') return errors['url:scheme'];
     return errors[`${field}:${reason}`] || 'showcase.actress_edit.err_generic';
 }
+
+export function findRepointIndex(list, name) {
+    if (!name) return -1;
+    return Array.isArray(list) ? list.findIndex(a => a && a.name === name) : -1;
+}
+const mergeErrors = {
+    alias_taken: 'showcase.actress_edit.merge_err_alias_taken',
+    group_owned: 'showcase.actress_edit.merge_err_group_owned',
+    invalid_alias: 'showcase.actress_edit.merge_err_invalid',
+    not_found: 'showcase.actress_edit.merge_err_not_found',
+};
+export function mergeErrorKeyOf(error) {
+    return Object.hasOwn(mergeErrors, error) ? mergeErrors[error] : 'showcase.actress_edit.merge_err_generic';
+}
