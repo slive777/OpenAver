@@ -7,10 +7,17 @@ from typing import Optional
 from urllib.parse import quote
 
 from core.actress_face import current_photo_fp
-from core.actress_photo import discard_photo, get_local_photo_path, stage_photo
+from core.actress_photo import (
+    discard_photo,
+    download_actress_photo,
+    get_local_photo_path,
+    stage_photo,
+)
 from core.database import connection
 from core.database.alias import AliasRecord, AliasRepository
 from core.logger import get_logger
+from core.scrapers.actress.fetch_outcome import summarize_sources
+from core.scrapers.actress.orchestrator import get_actress_profile
 
 logger = get_logger(__name__)
 
@@ -919,4 +926,220 @@ def _merge_cards_tx(cursor, name: str, other, keep) -> tuple[int, dict, Optional
         "drop_row": drop_row,
         "keep_rec": keep_rec,
         "drop_rec": drop_rec,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 換主名後補空欄（T3d）：只補空欄＋缺照片時下載
+# ---------------------------------------------------------------------------
+
+_FILL_TEXT_COLS = (
+    "name_en", "birth", "height", "cup", "hometown", "hobby",
+    "agency", "debut_work", "nickname", "blog_url", "official_url",
+)
+_FILL_INT_COLS = ("bust", "waist", "hip")
+_FILL_COMPARE_COLS = _FILL_TEXT_COLS + _FILL_INT_COLS + ("tags",)
+
+
+def _fill_safe_int(v):
+    if v is None:
+        return None
+    try:
+        digits = "".join(c for c in str(v) if c.isdigit())
+        return int(digits) if digits else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _extract_fill_values(profile: dict) -> dict:
+    """從我方 profile dict 抽出可補欄位（空值／轉不出的略過）。"""
+    text = profile.get("text") or {}
+    if not text:
+        return {}
+    out: dict = {}
+    name_en = profile.get("name_en")
+    if name_en:
+        out["name_en"] = name_en
+    for col in _FILL_TEXT_COLS:
+        if col == "name_en":
+            continue
+        v = text.get(col)
+        if v is None or v == "":
+            continue
+        out[col] = v
+    for col in _FILL_INT_COLS:
+        iv = _fill_safe_int(text.get(col))
+        if iv is not None:
+            out[col] = iv
+    tags = text.get("tags")
+    if tags:
+        out["tags"] = tags
+    return out
+
+
+def _build_fill_update(values: dict) -> tuple[list[str], list]:
+    sets: list[str] = []
+    vals: list = []
+    for col in _FILL_TEXT_COLS:
+        if col not in values:
+            continue
+        sets.append(f"{col} = CASE WHEN {col} IS NULL OR {col} = '' THEN ? ELSE {col} END")
+        vals.append(values[col])
+    for col in _FILL_INT_COLS:
+        if col not in values:
+            continue
+        sets.append(f"{col} = CASE WHEN {col} IS NULL THEN ? ELSE {col} END")
+        vals.append(values[col])
+    if "tags" in values:
+        sets.append(
+            "tags = CASE WHEN tags IS NULL OR tags = '' OR tags = '[]' THEN ? ELSE tags END"
+        )
+        vals.append(json.dumps(values["tags"], ensure_ascii=False))
+    return sets, vals
+
+
+def _diff_filled(before: dict, after: dict) -> list[str]:
+    return [col for col in _FILL_COMPARE_COLS if before.get(col) != after.get(col)]
+
+
+def _pts_is_fillable(current) -> bool:
+    return current is None or current == "" or current == "local"
+
+
+def _post_commit_fill_effects(name: str, *, text_filled: bool, photo_added: bool) -> None:
+    if text_filled:
+        try:
+            from core.database.version_tracker import bump_showcase_revision
+            bump_showcase_revision()
+        except Exception:
+            logger.exception(
+                "[actress_edit] fill_from_web bump_showcase_revision 失敗"
+            )
+    if photo_added:
+        try:
+            from core import actress_avatar
+            actress_avatar.invalidate(name)
+        except Exception:
+            logger.exception(
+                "[actress_edit] fill_from_web invalidate avatar 失敗 name=%s", name
+            )
+        try:
+            from core.thumbnail_cache import invalidate_actress
+            invalidate_actress(name)
+        except Exception:
+            logger.exception(
+                "[actress_edit] fill_from_web invalidate thumb 失敗 name=%s", name
+            )
+        try:
+            from core.ai_services.actress_faces import kick
+            kick()
+        except Exception:
+            logger.exception("[actress_edit] fill_from_web kick 失敗")
+
+
+def fill_from_web(name: str) -> tuple[int, dict]:
+    """POST fill-from-web：只補空欄＋缺照片時下載；回 (status, body)。"""
+    conn = connection.get_connection()
+    try:
+        if not _has_card(conn.cursor(), name):
+            return 404, {"error": "not_found"}
+    finally:
+        conn.close()
+
+    source_status: dict = {}
+    profile = None
+    try:
+        result = get_actress_profile(name)
+        source_status = result.source_status or {}
+        profile = result.data
+    except Exception:
+        logger.exception(
+            "[actress_edit] fill_from_web get_actress_profile 失敗 name=%s", name
+        )
+
+    notice_sources = summarize_sources(source_status)
+    fetch_notice = (
+        None
+        if notice_sources is None
+        else {"sources": notice_sources, "card_created": False}
+    )
+
+    if profile is None:
+        return 200, {
+            "success": True,
+            "filled": [],
+            "photo_added": False,
+            "fetch_notice": fetch_notice,
+        }
+
+    photo_added = False
+    photo_url = profile.get("photo_url")
+    photo_source = profile.get("photo_source")
+    need_photo = get_local_photo_path(name) is None
+    if need_photo:
+        if photo_url:
+            try:
+                photo_added = bool(
+                    download_actress_photo(name, photo_url, photo_source)
+                )
+            except Exception:
+                logger.exception(
+                    "[actress_edit] fill_from_web download_actress_photo 失敗 name=%s",
+                    name,
+                )
+                photo_added = False
+
+    values = _extract_fill_values(profile)
+    filled: list[str] = []
+
+    conn = connection.get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
+        try:
+            before = _read_actress_row(cursor, name)
+            if before is None:
+                conn.rollback()
+                return 404, {"error": "not_found"}
+
+            sets, vals = _build_fill_update(values)
+            if photo_added:
+                sets.append("photo_source = ?")
+                vals.append(photo_source)
+
+            if sets:
+                sets.append("updated_at = CURRENT_TIMESTAMP")
+                sql = f"UPDATE actresses SET {', '.join(sets)} WHERE name = ?"
+                vals.append(name)
+                cursor.execute(sql, tuple(vals))
+
+            after = _read_actress_row(cursor, name)
+            filled = _diff_filled(before, after)
+
+            if filled and _pts_is_fillable(before.get("primary_text_source")):
+                pts = profile.get("primary_text_source")
+                if pts:
+                    cursor.execute(
+                        """UPDATE actresses
+                           SET primary_text_source = ?,
+                               updated_at = CURRENT_TIMESTAMP
+                           WHERE name = ?""",
+                        (pts, name),
+                    )
+
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    finally:
+        conn.close()
+
+    _post_commit_fill_effects(
+        name, text_filled=bool(filled), photo_added=photo_added
+    )
+    return 200, {
+        "success": True,
+        "filled": filled,
+        "photo_added": photo_added,
+        "fetch_notice": fetch_notice,
     }

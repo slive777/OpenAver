@@ -227,3 +227,27 @@ async def post_actress_merge(name: str, payload: dict):
     except Exception:
         logger.exception("[actress_edit] merge 處理失敗 name=%s", name)
         return JSONResponse(status_code=500, content={"error": "internal"})
+
+
+def _run_fill_from_web(name: str):
+    init_db()
+    return actress_edit_core.fill_from_web(name)
+
+
+@router.post("/{name}/fill-from-web")
+async def post_actress_fill_from_web(name: str):
+    """換主名後補空欄；網路查詢失敗仍 200 並帶 fetch_notice。"""
+    try:
+        name = name.strip()
+        if not name:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return await _alias_response(
+            lambda: _run_fill_from_web(name),
+            ctx="fill_from_web",
+            name=name,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("[actress_edit] fill_from_web 處理失敗 name=%s", name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
