@@ -375,6 +375,38 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
 # 端點一：POST /api/actresses/favorite — 收藏女優
 # ---------------------------------------------------------------------------
 
+def _already_exists_response(repo: ActressRepository, card_name: str) -> JSONResponse:
+    """409 already_exists；covered_names 以撞到的卡名算（INV-7）。重讀不到 → 500。"""
+    existing = repo.get_by_name(card_name)
+    if existing is None:
+        return JSONResponse(status_code=500, content={"error": "操作失敗"})
+    alias_repo = AliasRepository()
+    covered_names = alias_repo.resolve(card_name) | {card_name}
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": "already_exists",
+            "actress": _actress_to_response(existing),
+            "covered_names": sorted(covered_names),
+        },
+    )
+
+
+def _resolve_favorite_makers(makers: Optional[List[str]]) -> Optional[List[str]]:
+    """番號前綴 → 片商名（前端傳 SSIS，gfriends 需要 S1）。"""
+    if not makers:
+        return None
+    prefix_map = load_prefix_mapping()
+    seen = set()
+    ordered = []
+    for p in makers:
+        maker = prefix_map.get(p.upper())
+        if maker and maker not in seen:
+            seen.add(maker)
+            ordered.append(maker)
+    return ordered or None
+
+
 @router.post("/favorite")
 def add_favorite(req: FavoriteRequest):
     """
@@ -384,7 +416,7 @@ def add_favorite(req: FavoriteRequest):
     1. 檢查是否已收藏 → 409
     2. 嘗試從 cache 取得 profile（不打網路）
     3. cache miss → 呼叫 orchestrator 重新抓取
-    4. 組裝 Actress → DB save → 下載照片
+    4. 組裝 Actress → insert_if_absent → 下載照片
     5. 回傳 200 with actress data
     """
     name = req.name.strip()
@@ -399,39 +431,15 @@ def add_favorite(req: FavoriteRequest):
 
     # 1. 已收藏檢查 → 409
     if repo.exists(name):
-        existing = repo.get_by_name(name)
-        # covered_names（TASK-117-T1）：此路徑無 sync_from_favorite 呼叫（女優已存在，
-        # 不重新抓 profile），「sync_primary」概念在此就是 name 本身。
-        alias_repo = AliasRepository()
-        covered_names = alias_repo.resolve(name) | {name}
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": "already_exists",
-                "actress": _actress_to_response(existing),
-                "covered_names": sorted(covered_names),
-            }
-        )
+        return _already_exists_response(repo, name)
 
-    # 2. 番號前綴 → 片商名轉換（前端傳 SSIS，gfriends 需要 S1）
-    resolved_makers = None
-    if req.makers:
-        prefix_map = load_prefix_mapping()
-        seen = set()
-        ordered = []
-        for p in req.makers:
-            maker = prefix_map.get(p.upper())
-            if maker and maker not in seen:
-                seen.add(maker)
-                ordered.append(maker)
-        resolved_makers = ordered or None
+    resolved_makers = _resolve_favorite_makers(req.makers)
 
     # 3. cache hit — 不打網路
     profile = get_cached_profile(name)
 
     # 4. cache miss → 重新抓取
     local_crop_ok = False
-    crop_attempted = False
     if profile is None:
         result = get_actress_profile(name, makers=resolved_makers)
         if result.data is None:
@@ -442,21 +450,19 @@ def add_favorite(req: FavoriteRequest):
                 )
             # TASK-122-T10：五來源全 miss、非超時 —— 片庫裡若有這位女優的片
             # （NFO 已掃描寫進 videos.actresses），改建一張只有名字的本地卡，
-            # 照片 best-effort 從她任一部有封面的片裁右側 3:4。庫裡沒有她的
-            # 片才維持現行 404（見 CD-T10-2）。
-            crop_attempted = True
+            # 照片 best-effort 從她任一部有封面的片裁右側 3:4（插入成功後才裁，
+            # INV-7）。庫裡沒有她的片才維持現行 404（見 CD-T10-2）。
             videos = _get_actress_videos(name)
             if not videos:
                 return JSONResponse(
                     status_code=404,
                     content={"error": "not_found", "message": "查無此女優"}
                 )
-            local_crop_ok = _try_local_crop_photo(name, videos)
             profile = {
                 "name": name,
                 "text": {},
                 "photo_url": None,
-                "photo_source": "local_crop" if local_crop_ok else None,
+                "photo_source": None,
                 "primary_text_source": "local",
             }
         else:
@@ -487,8 +493,11 @@ def add_favorite(req: FavoriteRequest):
         primary_text_source=profile.get("primary_text_source"),
     )
 
-    # DB save（ON CONFLICT DO UPDATE）
-    repo.save(actress)
+    # INV-7：新建不得整列改寫既有卡；撞到 → 409，零副作用
+    inserted = repo.insert_if_absent(actress)
+    if not inserted:
+        return _already_exists_response(repo, actress.name)
+
     actress = repo.get_by_name(actress.name) or actress  # re-read for created_at
     logger.info("[actress] 收藏女優：%s", actress.name)
 
@@ -508,11 +517,11 @@ def add_favorite(req: FavoriteRequest):
         logger.warning("[actress] alias sync failed (non-blocking): %s", e)
         skipped_aliases = []
 
-    # TASK-174-T3a / CD-174-17：沒有任何雲端照片 → 從片庫挑片裁封面（cache hit／miss 共用）。
-    # 必須在別名同步「之後」：新別名（例：維基／avbase 帶來的舊藝名）剛寫進 actress_aliases，
-    # 她的片可能全以舊名登錄；影片查詢與 video_count 同一來源（resolve(actress.name)），
-    # 被拒的衝突別名自然不納入。不碰 profile（共享快取 dict，I-P1）；只更新 DB 與本次回應。
-    if not profile.get("photo_url") and not crop_attempted:
+    # TASK-174-T3a / CD-174-17：沒有任何雲端照片 → 從片庫挑片裁封面（cache hit／
+    # miss／T10 本地卡共用）。必須在 insert_if_absent 成功與別名同步「之後」：
+    # 否則卡在中途出現時會覆寫別人的照片；新別名剛寫進 actress_aliases 後，
+    # 影片查詢與 video_count 同一來源（resolve(actress.name)）。
+    if not profile.get("photo_url"):
         videos = _get_actress_videos(actress.name)
         if videos and _try_local_crop_photo(actress.name, videos):
             local_crop_ok = True
@@ -638,7 +647,14 @@ def _save_actress_submission(name: str, fields: dict):
             logger.error("[actress] AI 提交更新失敗 name=%s", name)
             raise HTTPException(500, detail="操作失敗")
     else:
-        repo.save(Actress(name=name, **fields))
+        inserted = repo.insert_if_absent(Actress(name=name, **fields))
+        if not inserted:
+            old_actress = repo.get_by_name(name)
+            if old_actress is None:
+                raise HTTPException(500, detail="操作失敗")
+            if not repo.update_fields(name, fields):
+                logger.error("[actress] AI 提交更新失敗 name=%s", name)
+                raise HTTPException(500, detail="操作失敗")
 
     actress = repo.get_by_name(name)
     return repo, old_actress, actress

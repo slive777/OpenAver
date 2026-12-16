@@ -269,3 +269,44 @@ def test_submit_actress_video_or_cover_not_found_rolls_back_text(client, db_path
     assert (stored.height, stored.nickname, stored.photo_source) == ("155cm", "原名", "wiki")
 
 
+def test_submit_new_branch_does_not_overwrite_card_that_appeared(client, db_path):
+    """預算② INV-7：get_by_name 回 None 後 B 卡出現 → 只改提交欄位，其餘逐欄不變。"""
+    repo = ActressRepository(db_path)
+    appeared = Actress(
+        name=NAME,
+        name_en="KeepMe",
+        hometown="大阪",
+        tags=["手填"],
+        nickname="原暱稱",
+        photo_source="wiki",
+        auto_focal="0.2000,0.3000",
+        crop_mode="manual",
+        primary_text_source="manual",
+    )
+    orig_get = ActressRepository.get_by_name
+    calls = {"n": 0}
+
+    def get_by_name_race(self, name):
+        # _save_actress_submission 第一次 get_by_name：假裝還沒有卡
+        if self.db_path == db_path and name == NAME and calls["n"] == 0:
+            calls["n"] += 1
+            repo.save(appeared)
+            return None
+        return orig_get(self, name)
+
+    with patch.object(ActressRepository, "get_by_name", get_by_name_race):
+        response = client.post(URL, json={"nickname": "AI新暱稱"})
+
+    assert response.status_code == 200, response.text
+    stored = repo.get_by_name(NAME)
+    assert stored is not None
+    assert stored.nickname == "AI新暱稱"
+    assert stored.primary_text_source == "ai"
+    assert stored.name_en == "KeepMe"
+    assert stored.hometown == "大阪"
+    assert stored.tags == ["手填"]
+    assert stored.photo_source == "wiki"
+    assert stored.auto_focal == "0.2000,0.3000"
+    assert stored.crop_mode == "manual"
+
+

@@ -2194,3 +2194,164 @@ def test_card_aliases_come_from_alias_table_not_column(client):
     after = client.get(f"/api/actresses/{name}")
     assert after.status_code == 200
     assert after.json()["actress"]["aliases"] == ["新", "即時別名"]
+
+
+# ---------------------------------------------------------------------------
+# TASK-220-T2b：收藏不改寫既有卡（INV-7；parametrize 三格）
+# ---------------------------------------------------------------------------
+
+def _t2b_row_snapshot(name: str):
+    from dataclasses import asdict
+    from core.database import ActressRepository
+    a = ActressRepository().get_by_name(name)
+    assert a is not None
+    data = asdict(a)
+    data.pop("updated_at", None)
+    return data
+
+
+def _t2b_alias_rows():
+    from core.database import AliasRepository
+    return [
+        (r.primary_name, list(r.aliases), r.source)
+        for r in AliasRepository().get_all()
+    ]
+
+
+def _t2b_write_photo(gfriends, name: str, payload: bytes) -> Path:
+    from core.organizer import sanitize_filename
+    gfriends.mkdir(parents=True, exist_ok=True)
+    path = gfriends / f"{sanitize_filename(name)}.jpg"
+    path.write_bytes(payload)
+    return path
+
+
+def _t2b_make_cover_jpeg(path: Path) -> None:
+    from PIL import Image
+    im = Image.new("RGB", (800, 600), (10, 20, 30))
+    for x in range(400, 800):
+        for y in range(0, 480):
+            im.putpixel((x, y), (200, 50, 50))
+    im.save(path, "JPEG", quality=95)
+
+
+@pytest.mark.parametrize("case", [
+    "profile_name_appears",
+    "alias_request_other_card",
+    "crop_before_insert",
+])
+def test_favorite_never_rewrites_existing_card(client, tmp_db, tmp_path, case):
+    """預算① INV-7：網路慢期間既有卡出現 → 409，列／照片／別名全不變。"""
+    from unittest.mock import MagicMock
+
+    from core.database import Actress, ActressRepository, AliasRepository, Video, VideoRepository
+    from core.scrapers.actress.orchestrator import ProfileResult
+
+    gfriends = tmp_path / "gfriends"
+    card_name = "既有手改卡"
+    request_name = "別名請求" if case == "alias_request_other_card" else card_name
+    existing_photo = b"EXISTING-PHOTO-BYTES-v1"
+    photo_path = _t2b_write_photo(gfriends, card_name, existing_photo)
+
+    hand = Actress(
+        name=card_name,
+        name_en="Hand Edited",
+        birth="1990-01-01",
+        hometown="大阪",
+        tags=["手填", "保留"],
+        nickname="不可洗",
+        photo_source="wiki",
+        primary_text_source="manual",
+        auto_focal="0.3000,0.4000",
+        crop_mode="manual",
+    )
+
+    # alias_request：卡與別名事先存在；其餘兩格在 stub 回傳前才出現
+    if case == "alias_request_other_card":
+        ActressRepository().save(hand)
+        AliasRepository().add(card_name, [request_name])
+
+    before_row = (
+        _t2b_row_snapshot(card_name) if case == "alias_request_other_card" else None
+    )
+    before_aliases = _t2b_alias_rows()
+
+    def _appear_card():
+        ActressRepository().save(hand)
+        _t2b_write_photo(gfriends, card_name, existing_photo)
+
+    def fake_profile(name, makers=None):
+        if case == "crop_before_insert":
+            _appear_card()
+            return ProfileResult(data=None, timed_out=False, source_status={})
+        if case == "profile_name_appears":
+            _appear_card()
+        return ProfileResult(
+            data={
+                "name": card_name,
+                "name_en": "Scraped Overwrite",
+                "text": {
+                    "birth": "2000-12-31",
+                    "hometown": "東京",
+                    "tags": ["刮來的"],
+                    "nickname": "應被擋",
+                    "aliases": ["刮來別名"],
+                },
+                "photo_url": "https://example.com/overwrite.jpg",
+                "photo_source": "gfriends",
+                "primary_text_source": "xcity",
+            },
+            timed_out=False,
+            source_status={},
+        )
+
+    if case == "crop_before_insert":
+        cover = tmp_path / "cover.jpg"
+        _t2b_make_cover_jpeg(cover)
+        video_fs = tmp_path / "video.mp4"
+        video_fs.write_bytes(b"fake")
+        VideoRepository().upsert(Video(
+            path=to_file_uri(str(video_fs)),
+            title="crop-fixture",
+            actresses=[request_name],
+            cover_path=to_file_uri(str(cover)),
+        ))
+        from web.routers.actress import crop_video_cover
+        cropped = crop_video_cover(str(cover), "v1")
+        assert cropped is not None
+        assert cropped != existing_photo
+
+    mock_dl = MagicMock(return_value=True)
+    with patch("web.routers.actress.get_cached_profile", return_value=None), \
+         patch("web.routers.actress.get_actress_profile", side_effect=fake_profile), \
+         patch("web.routers.actress.download_actress_photo", mock_dl), \
+         patch("web.routers.actress.GFRIENDS_DIR", gfriends), \
+         patch("core.actress_photo.GFRIENDS_DIR", gfriends), \
+         patch("web.routers.actress.actress_faces.kick"), \
+         patch("web.routers.actress.thumbnail_cache.invalidate_actress"):
+        resp = client.post("/api/actresses/favorite", json={"name": request_name})
+
+    assert resp.status_code == 409, resp.text
+    body = resp.json()
+    assert body["error"] == "already_exists"
+    assert "fetch_notice" not in body
+    assert "actress" in body
+    assert "covered_names" in body
+    mock_dl.assert_not_called()
+
+    after_row = _t2b_row_snapshot(card_name)
+    if before_row is None:
+        assert after_row["name_en"] == "Hand Edited"
+        assert after_row["birth"] == "1990-01-01"
+        assert after_row["hometown"] == "大阪"
+        assert after_row["tags"] == ["手填", "保留"]
+        assert after_row["nickname"] == "不可洗"
+        assert after_row["photo_source"] == "wiki"
+        assert after_row["primary_text_source"] == "manual"
+        assert after_row["auto_focal"] == "0.3000,0.4000"
+        assert after_row["crop_mode"] == "manual"
+    else:
+        assert after_row == before_row
+
+    assert _t2b_alias_rows() == before_aliases
+    assert photo_path.read_bytes() == existing_photo

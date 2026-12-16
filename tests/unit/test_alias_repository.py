@@ -310,3 +310,99 @@ class TestSyncFromFavorite:
         assert "alias1" in record.aliases
 
 
+def test_sync_from_favorite_resolves_inside_transaction(repo, empty_db):
+    """預算③ INV-8：BEGIN 邊界併發合併後，原成員／合併進來／同步新增三者都在。
+
+    舊快照 primary＝保留組（Alice）；合併把 Bob 組併入 Alice 後再寫入。
+    舊碼用交易外預讀的 [a1] 覆寫 → 丟掉 Bob／b1；新碼在交易內重讀。
+    """
+    import json
+    import sqlite3
+
+    from core.database import ActressRepository, Video, VideoRepository
+    from core.path_utils import to_file_uri
+
+    keep, keep_alias = "Alice", "a1"
+    drop, drop_alias = "Bob", "b1"
+    incoming = "new_alias"
+
+    repo.add(keep, [keep_alias])
+    repo.add(drop, [drop_alias])
+
+    video_repo = VideoRepository(empty_db)
+    for i, name in enumerate([keep, keep_alias, drop, drop_alias, incoming]):
+        video_repo.upsert(Video(
+            path=to_file_uri(str(empty_db.parent / f"v-{i}.mp4")),
+            title=f"v{i}",
+            actresses=[name],
+        ))
+
+    injected = {"done": False}
+    orig_get = repo._get_connection
+
+    def _merge_drop_into_keep():
+        other = sqlite3.connect(str(empty_db))
+        try:
+            row = other.execute(
+                "SELECT aliases FROM actress_aliases WHERE primary_name = ?",
+                (keep,),
+            ).fetchone()
+            current = json.loads(row[0]) if row and row[0] else []
+            merged = list(dict.fromkeys([*current, drop, drop_alias]))
+            other.execute(
+                "UPDATE actress_aliases SET aliases = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE primary_name = ?",
+                (json.dumps(merged, ensure_ascii=False), keep),
+            )
+            other.execute(
+                "DELETE FROM actress_aliases WHERE primary_name = ?", (drop,)
+            )
+            other.commit()
+        finally:
+            other.close()
+
+    class _CursorProxy:
+        def __init__(self, real):
+            object.__setattr__(self, "_real", real)
+
+        def execute(self, sql, parameters=()):
+            if (
+                not injected["done"]
+                and isinstance(sql, str)
+                and sql.strip().upper().startswith("BEGIN EXCLUSIVE")
+            ):
+                injected["done"] = True
+                _merge_drop_into_keep()
+            return self._real.execute(sql, parameters)
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    class _ConnProxy:
+        def __init__(self, real):
+            object.__setattr__(self, "_real", real)
+
+        def cursor(self, *args, **kwargs):
+            return _CursorProxy(self._real.cursor(*args, **kwargs))
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    repo._get_connection = lambda: _ConnProxy(orig_get())
+    try:
+        result = repo.sync_from_favorite(keep, [incoming])
+    finally:
+        repo._get_connection = orig_get
+
+    assert injected["done"] is True
+    assert result["primary_name"] == keep
+    members = repo.resolve(keep)
+    assert keep_alias in members
+    assert drop in members
+    assert drop_alias in members
+    assert incoming in members
+    assert repo.get_by_primary(drop) is None
+
+    expected = ActressRepository(empty_db).count_videos_for_actress_names(members)
+    assert expected == 5
+
