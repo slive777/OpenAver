@@ -1307,6 +1307,7 @@ export function stateLightbox() {
                     if (key === 'ESCAPE') {
                         e.preventDefault();
                         if (this._maskVisible) { this.cancelMask(); return; }
+                        if (this.lbxPop) { this.lbxPopClose({ restoreFocus: true }); return; }
                         if (this.lbxApCover) { this.lbxApBackToPhoto?.(); return; }   // [T5-esc-cover]
                         if (this._actressChipsIsExpanded?.()) { this._collapseActressChips?.(); return; }   // [T5-esc-chips]
                         this.closeLightbox();

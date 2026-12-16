@@ -208,7 +208,6 @@ const RULES = [
   { file: 'web/static/css/components/help-popover.css', kind: 'required-string', pattern: '.help-popover--up {', note: '[lint-guard 152d-popover-up] --up modifier 的 CSS 規則本體（bottom:100% 翻轉展開方向）' },
 
   // ---- [TestMaskToggleGuard] 98b-T4 起家、99a-T3 沿用：遮罩綁定 / 生命週期 guard / no-硬編-ratio / endpoint URL ----
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: '@click="openMask', note: '[TestMaskToggleGuard] mask toggle icon button 綁 openMask' },
   // 98b P2 fix（Codex）：commit/re-check guard 由 path 比對（_maskVideoPath/sessionPath）
   // 升級為單調遞增 session id（_maskSession）——path 比對在「同片重開」邊界不夠精確。
   {
@@ -611,7 +610,7 @@ const RULES = [
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: [/^\s*(?<![\w:-])x-show="_maskVisible && !_maskDetecting"\s*$/m, /^\s*(?<![\w:-])@click\.stop="confirmMask\(\)"\s*$/m, /^\s*(?<![\w:-])@click\.stop="cancelMask\(\)"\s*$/m], scope: /<div class="cover-actions lbx-cover-layer"[\s\S]*?(<div class="lbx-face lbx-face--edit"[\s\S]*?(?=\n\s*<p class="lbx-focal-hint"))/, note: '[lint-guard:200a-T3-confirm-cancel] 影片燈箱 ✓／✗ 少了 detect 完成才可提交的收窄 gating → 偵測中就出現可按的 ✓／✗，使用者按下去存／取消的是還沒算完的位置' },
   // window：anchor 到 include 實測 3028，取 3936＝＋約 30%。
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: "{% include '_macros/focal_mask.html' %}", scope: { anchor: /<template x-if="currentLightboxVideo && !currentLightboxActress">/, window: 3936 }, note: '[lint-guard:200a-T3-include] 影片分支少了 focal_mask include → 使用者在影片燈箱選「調整海報裁切」後選單收起了但封面上沒有任何亮窗或 ✓／✗，功能整個不可用而其他檢查全綠' },
-  { file: 'web/templates/showcase.html', kind: 'structure-count', pattern: 'class="lb-mask-btn"', count: 1, note: '[lint-guard:200a-T3-no-video-focal-btn] 片名列或封面又多了一顆 .lb-mask-btn（應只有女優名字列那一顆）→ 影片燈箱多出對焦入口、與「⋯ → 調整海報裁切」雙入口並存，使用者搞不清從哪進' },
+  { file: 'web/templates/showcase.html', kind: 'structure-count', pattern: 'class="lb-mask-btn"', count: 0, note: '[lint-guard:200a-T3-no-video-focal-btn] 影片大圖不得因女優選單搬遷而多出對焦入口；lb-mask-btn class 不得再出現' },
   { file: 'web/templates/showcase.html', kind: 'structure-count', pattern: 'lb-video-branch', count: 1, note: '[lint-guard:199a-T1-video-branch-count] 影片燈箱外框隔離標記 lb-video-branch 全檔恰 1 處——多了＝女優／其他燈箱也被套上影片版外框（封面忽然變大、版面跑掉），少了＝影片燈箱外框整組失效；模板內任何註解都不得寫到這個字樣' },
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'class="lb-video-branch"', scope: { anchor: /<template x-if="currentLightboxVideo && !currentLightboxActress">/, window: 200 }, note: '[lint-guard:199a-T1-video-branch-scope] lb-video-branch 必須掛在影片分支 <template x-if> 緊接的包裝 div 上——class 被搬到女優分支時計數仍是 1，但影片燈箱外框失效、女優燈箱被改版' },
   { file: 'web/templates/showcase.html', kind: 'structure-count', pattern: 'lbx-actress-branch', count: 1, note: '[lint-guard:199b-T4-branch-count] 女優燈箱外框隔離標記 lbx-actress-branch 全檔恰 1 處——多了＝影片／搜尋頁燈箱也被套上女優版外框（照片忽然變大、版面跑掉），少了＝女優燈箱外框整組失效；模板內任何註解都不得寫到這個字樣' },
@@ -962,7 +961,7 @@ const RULES = [
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: ["lbxPop.kind === 'actresses'", "lbxPop.kind === 'info'"],
-    scope: { anchor: /<div class="lbx-pop-host"/, window: 7500 }, // 實測 anchor 到 info template 5720 字元（隔著 verTip／title／otitle／menu／actresses），加約 31% 餘裕
+    scope: { anchor: /<div class="lbx-pop-host"/, window: 10500 }, // 實測 anchor 到 info template 8041 字元；女優 actressMenu 區塊插在中間，加約 30% 餘裕
     note: '[lint-guard:199a-T5-pop-in-host] 女優名單／作品資訊內容必須畫在浮層宿主 .lbx-pop-host 內 → 被畫進卡片內會被 overflow:hidden 裁掉，使用者點「另有 N 位」或ⓘ 看不到東西',
   },
   {
@@ -987,15 +986,6 @@ const RULES = [
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /<div class="lbx-ap-measure"(?=[^>]*\baria-hidden="true")(?=[^>]*\binert\b)/,
     note: '[lint-guard:199b-T4-measure-inert] 別名＋資訊的量測層少了 aria-hidden 或 inert → 螢幕閱讀器把別名念兩遍，鍵盤 Tab 還會停在看不見的東西上',
-  },
-  {
-    file: 'web/templates/showcase.html', kind: 'order',
-    scope: { anchor: /class="actress-lb-header"/, window: 4300 }, // 實測 anchor 到 openRemoveActressModal() 2874、到第一顆 class="lbx-ap-link" 結尾 3309 字元，加約 30% 餘裕（不沿用 3200 窗）
-    items: [
-      { pattern: 'openRemoveActressModal()' },
-      { pattern: 'class="lbx-ap-link"' },
-    ],
-    note: '[lint-guard:199b-T4-link-after-delete] 部落格／官網圖示排到垃圾桶之前 → 名字列最右端的垃圾桶位置被擠動，使用者習慣的「最右邊是移除」變了，容易誤點移除收藏',
   },
 
   // ---- 199a-T6：文字區第 4 列（簡介常駐列＋點了往下浮出全文）----
@@ -1556,12 +1546,6 @@ const RULES = [
   // method 內用獨立陳述式無條件讀完全部 5 個旗標再組合，保證每次求值都完整訂閱依賴——
   // showcase.html 仍用 x-show 綁定本 method（與影片版一致）。
   // x-show 綁定點（scope 錨 .actress-lb-header，鎖最終形＝method + x-show）：
-  {
-    file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: 'x-show="_focalIconVisible()"',
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3200 },
-    note: '[TestMaskToggleGuard] 100c-T2（CD-1/CD-8）：女優 focal icon x-show 綁定 _focalIconVisible()（五條件收成 method 避開 && 短路漏訂閱），不得寫回裸 && 字面鏈',
-  },
   // method 本體：五個「無條件讀取」陳述式 + 完整 return 組合（CD-1 五條件，逐一獨立 required
   // ⇒ card DoD 1 的「拿掉每條條件」逐一對應到這 6 條規則其中之一單獨紅，比原本單一大字面
   // required-string 更精準——任何一條被拿掉都直接對應到它自己的守衛，不會混在一起判讀）。
@@ -1605,22 +1589,11 @@ const RULES = [
   // scope-anchor 到 .actress-lb-header 的 brace-balanced 視窗內斷言 class/click/title 三個
   // 屬性同時存在——三者同 scope 命中即代表「搬對地方了」，任一個字面單獨存在別處都不會通過。
   {
-    file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'class="lb-mask-btn"',
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3200 },
-    note: '[TestMaskToggleGuard] 100c-T2（CD-1/CD-8）：.lb-mask-btn 必須在 .actress-lb-header 視窗內（DOM 位置鎖，防搬回 .cover-actions）',
-  },
-  {
     file: 'web/templates/showcase.html', kind: 'forbidden-string', pattern: 'class="lb-action-btn"\n                                        x-show="!_maskVisible && !!currentLightboxActress?.photo_url',
     note: '[TestMaskToggleGuard] 100c-T2（CD-2）：女優 focal icon 不得沿用舊 .lb-action-btn class + 舊三條件 x-show 組合（回歸鎖：防搬遷被 revert 回 .cover-actions 內的舊寫法）',
   },
   // CD-2：:title=（非 :data-tooltip=）——.lb-action-btn[data-tooltip]::after 只認 .lb-action-btn，
   // 换 class 不換屬性會讓 tooltip 靜默消失（零 lint 可抓「CSS 規則沒被觸發」，只能鎖屬性字面本身）。
-  {
-    file: 'web/templates/showcase.html', kind: 'required-string',
-    pattern: ':title="t(\'showcase.lightbox.mask_toggle\')"\n                                        :aria-label="t(\'showcase.lightbox.mask_toggle\')">\n                                    <i class="bi bi-person-bounding-box"></i>',
-    scope: { anchor: /<div class="actress-lb-header">/, window: 3700 },
-    note: '[TestMaskToggleGuard] 100c-T2（CD-2）：女優 focal icon 用原生 :title=（非 :data-tooltip=），鏡射影片版 .lb-mask-btn（:849）',
-  },
 
   // 兩個 helper 的呼叫點接線鎖（CD-5）。改用 scope-anchored required-string 精確鎖各呼叫點，
   // 不用 count：required-string 的 count 是**下限**（n < count → 紅），抓不到「多加一個非法
@@ -5630,16 +5603,10 @@ const RULES = [
   // ==== [117b-T9] 女優燈箱刪除鈕搬到名字行行末（CD-117b-5/6/7）====
   // R1：delete 必須在 .actress-lb-header 內且綁 openRemoveActressModal()、:title=
   {
-    file: 'web/templates/showcase.html',
-    kind: 'required-string',
-    pattern: [
-      'class="lb-delete-btn"',
-      'x-show="showFavoriteActresses && !_maskVisible"',
-      '@click.stop="openRemoveActressModal()"',
-      ':title="t(\'showcase.actress.remove\')"',
-    ],
-    scope: { anchor: /<div class="actress-lb-header">/, window: 4200 },
-    note: '[117b-T9] AC-9.1/9.2/CD-117b-5：刪除鈕必須在 .actress-lb-header 內、綁 openRemoveActressModal()、且用 :title= 提示。破了＝刪除又回到照片浮層（破壞性操作混進常用 hover 列）、點擊死掉、或 hover 沒有任何提示。`!_maskVisible` 掉了＝使用者正在拖曳調整女優頭像對焦時，刪除鈕仍可按，可在遮罩編輯中途開啟移除確認，破壞既有互斥流程（原 R3「header 內禁 :data-tooltip=」已於 Codex PR#133 review 後移除：真故障模式由本條的 :title= 覆蓋，R3 只剩無害的加法場景卻有 scope 假紅風險）',
+    file: 'web/templates/showcase.html', kind: 'required-string',
+    scope: /<template x-if="lbxPop\.kind === 'actressMenu'">([\s\S]*?)<\/template>/,
+    pattern: ['openMask()', 'openRemoveActressModal()'],
+    note: '[lint-guard:220-T5-actress-menu] 女優選單必須接上對焦與移除操作',
   },
   // R2：.cover-actions 區不得再出現 openRemoveActressModal()
   {
@@ -6872,7 +6839,6 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: ['lightboxIndex === -1', '_setLightboxIndex'], scope: { anchor: /nextLightboxVideo\s*\(\s*\)\s*\{/, braceBalanced: true }, note: '[lint-guard 162c-test_showcase_lightbox_js_contains] 使用者在 hero 卡燈箱(index -1)按上一部 → 缺 sentinel 擋索引則看到錯內容/越界 — 遷自 test_frontend_lint.py' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: 'showFavoriteActresses', scope: { anchor: /\/\/ 5\. Lightbox/, window: 1000 }, note: '[lint-guard 162c-test_showcase_lightbox_js_contains] 使用者在 hero 卡燈箱(index -1)按上一部 → 缺 sentinel 擋索引則看到錯內容/越界 — 遷自 test_frontend_lint.py' },
 
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'showFavoriteActresses', scope: /<button\b[^>]*openRemoveActressModal\(\)[^>]*>/, note: '[lint-guard 162c-TestShowcaseLightboxSentinel.test_showcase_html_contains] 使用者在影片模式(非女優模式)開燈箱 → 「移除女優」破壞性鈕不該露出；缺 showFavoriteActresses gate 則影片燈箱出現移除女優入口 — 遷自 test_frontend_lint.py' },
 
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['lbx-menu-item--delete', 'bi-trash', "t('showcase.video.delete')"], scope: /<div class="lbx-menu">(?:(?!<\/div>)[\s\S])*?(<button\b[^>]*openDeleteVideoModal\(\)[^>]*>[\s\S]*?<\/button>)/, note: '[lint-guard 162c-test_t7_delete_trash_button_in_lightbox_details_row] 使用者在影片燈箱找刪除鈕 → 垃圾桶項目必須在 ⋯ 選單內(綁 openDeleteVideoModal，含 icon/i18n)；漂走則找不到刪除鈕 — 遷自 test_frontend_lint.py' },
 

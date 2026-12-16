@@ -1189,41 +1189,6 @@
                                           x-show="currentLightboxActress?.name_en"
                                           x-text="currentLightboxActress?.name_en"></span>
                                 </div>
-                                <!-- 100c-T2（CD-1/CD-2/CD-3，spec-100c §3.1 推翻 spec-100 §4-5）：
-                                     女優 focal icon 從 .cover-actions 搬進名字行末，鏡射影片版
-                                     .lb-mask-btn 的位置與 class（非再照抄 .lb-action-btn 的封面
-                                     玻璃鈕樣式——那是為疊在封面圖上設計，純文字列裡尺寸/對比
-                                     皆不搭）。五條件：!_maskVisible ＋ photo_url ＋
-                                     _actressPhotoLoaded ＋ _actressPhotoWideEnough（新，CD-7
-                                     20% 可拖幅度門檻）＋ !_pickerOpen（新，CD-1：picker 開啟時
-                                     CSS opacity gate 鎖死在 .cover-actions，搬出後不受影響，
-                                     必須顯式擋）。:title=（非 data-tooltip 屬性綁定，CD-2 陷阱：
-                                     .lb-action-btn[data-tooltip]::after 只認 .lb-action-btn，
-                                     換 class 不換屬性 tooltip 會靜默消失）。
-                                     🔴 五條件收成 _focalIconVisible() method（不直接寫成 x-show
-                                     的 && 字面鏈）：JS `&&` 短路求值下，一旦前段條件為 false，
-                                     後段條件不會被讀取，Alpine 的 effect 依賴收集因此漏訂閱鏈末
-                                     條件（見該函式定義處說明）。method 內用獨立陳述式無條件讀完
-                                     全部 5 個旗標再組合，保證每次求值都完整訂閱依賴——與影片版
-                                     一樣用 x-show，只是把「讀取」與「短路組合」拆開兩步。 -->
-                                <!-- 101d-T2（反向指引）：女優焦點 gate 用 per-image 門檻（_focalIconVisible() 五條件），
-                                     女優牆全寬度都裁（見 plan-101d §2.2）。別把不同 gate 統一成同一套，
-                                     那會讓 icon 出現時機錯掉。 -->
-                                <button class="lb-mask-btn"
-                                        x-show="_focalIconVisible()"
-                                        @click="openMask()"
-                                        :title="t('showcase.lightbox.mask_toggle')"
-                                        :aria-label="t('showcase.lightbox.mask_toggle')">
-                                    <i class="bi bi-person-bounding-box"></i>
-                                </button>
-                                <!-- 117b-T9：刪除鈕從 .cover-actions 搬入名字行末（CD-117b-5/7）-->
-                                <button class="lb-delete-btn"
-                                        x-show="showFavoriteActresses && !_maskVisible"
-                                        @click.stop="openRemoveActressModal()"
-                                        :title="t('showcase.actress.remove')"
-                                        :aria-label="t('showcase.actress.remove')">
-                                    <i class="bi bi-trash"></i>
-                                </button>
                                 <template x-if="currentLightboxActress?.blog_url">
                                     <a class="lbx-ap-link" target="_blank" rel="noopener"
                                        :href="currentLightboxActress.blog_url?.startsWith('http') ? currentLightboxActress.blog_url : ''"
@@ -1235,6 +1200,15 @@
                                        :href="currentLightboxActress.official_url?.startsWith('http') ? currentLightboxActress.official_url : ''"
                                        :title="t('showcase.actress.link_official')"
                                        :aria-label="t('showcase.actress.link_official')"><i class="bi bi-globe" aria-hidden="true"></i></a>
+                                </template>
+                                <!-- 女優操作收在名字列右端的選單。 -->
+                                <template x-if="actressMenuShown()">
+                                    <button type="button" class="lbx-more-btn" data-lbx-anchor="actressMenu"
+                                            aria-haspopup="true" :aria-expanded="lbxPopIs('actressMenu', 'actressMenu')"
+                                            @click.stop="lbxPopToggle('actressMenu', $el, { mode: 'click', anchorKey: 'actressMenu' })"
+                                            :data-tooltip="t('showcase.lightbox.more_menu')" :aria-label="t('showcase.lightbox.more_menu')">
+                                        <i class="bi bi-three-dots" aria-hidden="true"></i>
+                                    </button>
                                 </template>
                             </div>
                             <!-- Row 2: Core metadata (age · birth · height · cup · BWH) -->
@@ -1736,6 +1710,18 @@
                                         :aria-label="t('showcase.video.delete')">
                                     <i class="bi bi-trash" aria-hidden="true"></i>
                                     <span x-text="t('showcase.video.delete')"></span>
+                                </button>
+                            </div>
+                        </template>
+                        <template x-if="lbxPop.kind === 'actressMenu'">
+                            <div class="lbx-menu">
+                                <button type="button" class="lbx-menu-item lbx-menu-item--focal" x-show="actressMenuHas('focal')"
+                                        @click.stop="lbxPopClose({ restoreFocus: false }); openMask()">
+                                    <i class="bi bi-person-bounding-box" aria-hidden="true"></i><span x-text="t('showcase.actress.menu_focal')"></span>
+                                </button>
+                                <button type="button" class="lbx-menu-item lbx-menu-item--delete" x-show="actressMenuHas('remove')"
+                                        @click.stop="lbxPopClose({ restoreFocus: false }); openRemoveActressModal()">
+                                    <i class="bi bi-trash" aria-hidden="true"></i><span x-text="t('showcase.actress.remove')"></span>
                                 </button>
                             </div>
                         </template>

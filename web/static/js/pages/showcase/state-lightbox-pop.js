@@ -11,7 +11,7 @@
  */
 
 import { versionsOf } from './work-versions.js';
-import { bandParts, formatRuntime, placePop, isOutsidePop, menuItems, popPlacement, hasDistinctOtitle, parseActresses, workInfoFields, orderFavoritesFirst, actorCardLines, actorSubSegments, ghostOnClose, sourceDurationPillShown } from './lbx-logic.js';
+import { bandParts, formatRuntime, placePop, isOutsidePop, menuItems, actressMenuItems, popPlacement, hasDistinctOtitle, parseActresses, workInfoFields, orderFavoritesFirst, actorCardLines, actorSubSegments, ghostOnClose, sourceDurationPillShown } from './lbx-logic.js';
 
 const LBX_POP_HOVER_CLOSE_MS = 160;
 const LBX_POP_HOVER_OPEN_MS = 300;   // 滑鼠停在錨點多久才開（只用於 dwell 的錨點，199b-T3）
@@ -260,6 +260,26 @@ export function stateLightboxPop({
 
         lbxMenuHas(id) {
             return this.lbxMenuItems().some((i) => i.id === id);
+        },
+
+        actressMenuItems() {
+            // 無條件讀取，讓 Alpine 訂閱照片載入後的對焦狀態。
+            const focalVisible = this._focalIconVisible();
+            return actressMenuItems({
+                isFavorite: this.currentLightboxActress?.is_favorite,
+                favoriteMode: this.showFavoriteActresses,
+                focalVisible,
+                maskVisible: this._maskVisible,
+            });
+        },
+
+        actressMenuHas(id) {
+            return this.actressMenuItems().some((item) => item.id === id);
+        },
+
+        actressMenuShown() {
+            // T6 加入編輯項後再納入 edit；目前模板沒有該項。
+            return this.actressMenuItems().some((item) => item.id !== 'edit');
         },
 
         lbxHasOtitle() {

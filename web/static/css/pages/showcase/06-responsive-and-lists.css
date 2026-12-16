@@ -335,47 +335,6 @@ body.similar-mobile-active [data-picker-ghost] {
     text-decoration: none;
 }
 
-/* 71b-T1: 單筆刪除常駐 muted icon（info panel，.lb-details size 行末，margin-left:auto 靠右）。
- * 從 hover overlay .cover-actions 搬進 metadata 行末，muted icon 同尺寸同語言，
- * 鏡像其 muted 模式，差別只在 hover → danger（不是 accent）。 */
-.lightbox-metadata .lb-delete-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.25rem;                                   /* 1.25rem muted icon，融入 metadata 行 */
-    height: 1.25rem;
-    margin-left: auto;                                /* 推到 .lb-details flex 行末（靠右）*/
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: var(--fluent-radius-md);           /* 互動小元件 4px（§1）*/
-    background: transparent;
-    color: var(--text-muted);                         /* subtle 常駐態 */
-    font-size: 0.8125rem;                             /* icon optical 對齊 0.75rem metadata 文字 */
-    line-height: 1;
-    cursor: pointer;
-    transition: color var(--fluent-duration-fast) var(--fluent-ease-standard),
-                background var(--fluent-duration-fast) var(--fluent-ease-standard),
-                border-color var(--fluent-duration-fast) var(--fluent-ease-standard);
-}
-
-.lightbox-metadata .lb-delete-btn:hover {
-    color: var(--color-error-hover);                  /* hover → danger 紅（非 accent）*/
-    background: var(--surface-1);
-    border-color: var(--stroke-subtle);
-}
-
-.lightbox-metadata .lb-delete-btn:active {
-    color: var(--color-error-hover);
-    background: var(--surface-1);
-}
-
-.lightbox-metadata .lb-delete-btn:focus-visible {
-    outline: 2px solid var(--color-error-hover);
-    outline-offset: 2px;                              /* stroke / focus 級（§4）*/
-    color: var(--color-error-hover);
-    box-shadow: 0 0 0 4px var(--glow-subtle);         /* §6 #5 focus 4px glow */
-}
-
 /* Responsive: 小螢幕 */
 @media (max-width: 1024px) {
     .lightbox-nav {

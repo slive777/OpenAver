@@ -1928,9 +1928,10 @@
       "addNotFound": "找不到此女優",
       "addTimeout": "抓取超時，請稍後再試",
       "remove": "移除收藏",
+      "menu_focal": "臉部對焦",
       "remove_modal": {
         "title": "移除收藏",
-        "body": "確定要從收藏移除「{name}」嗎？此操作無法復原。",
+        "body": "確定要從收藏移除「{name}」嗎？此操作無法復原。手動填的資料會一併消失，重新收藏時會重新抓。",
         "cancel": "取消",
         "confirm": "確認移除"
       },

@@ -576,6 +576,7 @@ export function stateBase() {
             this.$watch('currentLightboxVideo?.path', () => { this._lbPlotReset?.(); if (this.lbPlotRowVisible?.()) this._lbPlotLoad?.(); })
             this.$watch('currentLightboxVideo?.has_plot', () => { if (this.lbPlotRowVisible?.() && this._lbPlotView?.path !== this.currentLightboxVideo?.path) this._lbPlotLoad?.(); })
             this.$watch('currentLightboxVideo?.path', () => { this.lbxPopClose?.({ immediate: true }); })
+            this.$watch('currentLightboxActress?.name', () => { this.lbxPopClose?.({ immediate: true }); })
             this.$watch('currentLightboxVideo', (nv, ov) => { if (!isSameWork(nv, ov)) this.lbxMetaToTop?.(); })
             // 100b-T2a（§B-1c 姊妹 watcher）：actress→actress 切換用（x-if 不重新掛載，watcher
             // 夠用）。video→actress／actress→video 的掛載瞬間已由 _setActressLightboxIndex()／
