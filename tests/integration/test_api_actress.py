@@ -2165,3 +2165,32 @@ class TestActressFaceTriggers:
         assert resp.status_code == 200
         assert not avatar.exists()
         assert not list((tmp_path / "actress_avatar").rglob("*.webp"))
+
+
+# ---------------------------------------------------------------------------
+# TASK-220-T1: 別名顯示來自別名表而非 actresses.aliases 欄
+# ---------------------------------------------------------------------------
+
+def test_card_aliases_come_from_alias_table_not_column(client):
+    """卡欄位 aliases=["舊"]、別名表=["新"] → 列表與單卡都回 ["新"]；
+    別名 API 新增後不重啟，立刻可見。"""
+    from core.database import Actress, ActressRepository, AliasRepository
+
+    name = "別名來源測試"
+    ActressRepository().save(Actress(name=name, aliases=["舊"]))
+    AliasRepository().add(name, ["新"])
+
+    list_resp = client.get("/api/actresses")
+    assert list_resp.status_code == 200
+    card = next(a for a in list_resp.json()["actresses"] if a["name"] == name)
+    assert card["aliases"] == ["新"]
+
+    get_resp = client.get(f"/api/actresses/{name}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["actress"]["aliases"] == ["新"]
+
+    add_resp = client.post(f"/api/actress-aliases/{name}/alias", json={"alias": "即時別名"})
+    assert add_resp.status_code == 200
+    after = client.get(f"/api/actresses/{name}")
+    assert after.status_code == 200
+    assert after.json()["actress"]["aliases"] == ["新", "即時別名"]

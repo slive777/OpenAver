@@ -65,6 +65,7 @@ from core.scrapers.actress.orchestrator import (
     _compute_age_from_birth as _compute_age,  # noqa: PLC2701 — actress router 的回應組裝（_actress_to_response）需要即時算年齡，直接借用 orchestrator 內部同一套生日換算邏輯，避免在 router 層重寫一份容易漂移的年齡計算；尚未升格為公開名
 )
 from core.logger import get_logger
+from core.actress_edit import alias_view, alias_view_for_name, card_alias_lookup
 
 logger = get_logger(__name__)
 
@@ -263,7 +264,7 @@ def _if_none_match_hits(header, etag) -> bool:
 
 
 def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score: float = 0.0,
-                         photos=None, thumb_enabled=None) -> dict:
+                         photos=None, thumb_enabled=None, alias_lookup=None) -> dict:
     """將 Actress dataclass 轉為 API response dict。"""
     fp = None
     if photos is None:
@@ -287,6 +288,11 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
         if thumb_enabled:
             photo_thumb_url = f"/api/actresses/thumb/{quote(actress.name)}?v={fp[1]}-{fp[2]}"
 
+    if alias_lookup is not None:
+        alias_names = alias_view(alias_lookup.get(actress.name), actress.name)
+    else:
+        alias_names = alias_view_for_name(actress.name)
+
     return {
         "name": actress.name,
         "name_en": actress.name_en,
@@ -299,7 +305,7 @@ def _actress_to_response(actress: Actress, video_count: int = 0, *, recent_score
         "hip": actress.hip,
         "hometown": actress.hometown,
         "hobby": actress.hobby,
-        "aliases": actress.aliases or [],
+        "aliases": alias_names,
         "agency": actress.agency,
         "debut_work": actress.debut_work,
         "tags": actress.tags or [],
@@ -801,12 +807,13 @@ def list_actresses(request: Request):
     actresses = repo.get_all()
     stats = get_favorite_actress_stats(
         actress_repo=repo, alias_repo=AliasRepository(), favorite_names=[a.name for a in actresses])
+    alias_lookup = card_alias_lookup()
     result = []
     for actress in actresses:
         st = stats.get(actress.name)
         result.append(_actress_to_response(
             actress, st.video_count if st else 0, recent_score=st.score if st else 0.0,
-            photos=photos, thumb_enabled=thumb_enabled))
+            photos=photos, thumb_enabled=thumb_enabled, alias_lookup=alias_lookup))
     return JSONResponse(status_code=200, headers=headers, content={
         "success": True, "actresses": result, "total": len(result),
     })
