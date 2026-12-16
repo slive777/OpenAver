@@ -2427,12 +2427,12 @@
 
     <dialog class="modal fluent-modal actress-edit-dialog" x-cloak
             :class="{ 'modal-open': actressEditOpen }"
-            @click.self="closeActressEdit()"
+            @click.self="dismissActressEdit()"
             x-trap.inert.noscroll="actressEditOpen">
         <div class="modal-box fluent-modal-box adv-edit-box">
             <header class="adv-edit-head">
                 <h3 class="fluent-modal-title adv-edit-title" x-text="t('showcase.actress_edit.title', { name: currentLightboxActress?.name || '' })"></h3>
-                <button type="button" class="adv-edit-x" @click="closeActressEdit()" :aria-label="t('showcase.actress_edit.close')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                <button type="button" class="adv-edit-x" @click="dismissActressEdit()" :aria-label="t('showcase.actress_edit.close')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
             </header>
             <div class="adv-edit-sections" x-show="!actressMergeView"><section class="adv-edit-sec adv-edit-sec--alias">
                 <div class="adv-edit-primary-row"><span x-text="currentLightboxActress?.name"></span><button type="button" class="adv-edit-icon-btn" :disabled="!actressPrimaryPickState().canOpen || actressPrimaryPickOpen || actressAliasInputOpen || !!actressAliasRemove || _actressAliasBusy || _actressPrimaryBusy || _actressPrimaryFilling || _actressEditBusy || _actressMergeBusy" @click="startActressPrimaryPick()" :aria-label="t('showcase.actress_edit.primary_edit')"><i class="bi bi-pencil" aria-hidden="true"></i></button></div>

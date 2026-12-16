@@ -6847,7 +6847,7 @@ const RULES = [
 
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['showcase.video.delete_modal.title', 'confirmDeleteVideo()', 'cancelDeleteVideo()'], scope: /<dialog\b[^>]*deleteVideoModalOpen[^>]*>([\s\S]*?)<\/dialog>/, note: '[lint-guard 162c-test_t7_delete_modal_contract] 使用者按垃圾桶 → 刪除確認視窗必須有標題/確認/取消 handler；缺了則無法完成或放棄刪除 — 遷自 test_frontend_lint.py' },
   { file: 'web/templates/showcase.html', kind: 'required-string', stripLineComments: true,
-    pattern: [":class=\"{ 'modal-open': actressEditOpen }\"", '@click.self="closeActressEdit()"', 'x-trap.inert.noscroll="actressEditOpen"'],
+    pattern: [":class=\"{ 'modal-open': actressEditOpen }\"", '@click.self="dismissActressEdit()"', 'x-trap.inert.noscroll="actressEditOpen"'],
     scope: /<dialog\b[^>]*\bactress-edit-dialog\b[^>]*>/, note: '[lint-guard:220-T6-dialog] 使用者開啟女優編輯窗時需要焦點限制及點外關閉。' },
   { file: 'web/templates/showcase.html', kind: 'forbidden-string', stripLineComments: true,
     pattern: '@keydown.escape.window', scope: /<dialog\b[^>]*\bactress-edit-dialog\b[^>]*>/, note: '[lint-guard:220-T6-escape] 使用者按 Esc 時不得一次關閉兩層。' },

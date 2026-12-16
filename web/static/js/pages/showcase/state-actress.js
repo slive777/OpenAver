@@ -1,3 +1,4 @@
+import { carryViewFlags } from '@/shared/carry-view-flags.js';
 import { aliasView } from '@/shared/actress-alias-view.js';
 import { formatFetchNotice, formatFetchNoticeReasons } from '../../shared/actress-fetch-notice.js';
 import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
@@ -73,6 +74,7 @@ async function _fetchActressesAndApply() {
             return;
         }
         var acts = data.actresses || [];
+        carryViewFlags(_actresses, acts, a => a.name, a => a.photo_thumb_url || a.photo_url, ['_photoRequested', '_photoLoaded', '_photoError']);
         _setActresses(acts);
         // 45: alias map（冪等，init 可能已載入）
         await _loadAliasMap();

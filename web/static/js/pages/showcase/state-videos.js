@@ -1,3 +1,4 @@
+import { carryViewFlags } from '@/shared/carry-view-flags.js';
 import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
  * state-videos.js — Showcase ESM（54b-T1b）
@@ -94,6 +95,7 @@ export function stateVideos() {
                 // 195b-T4：全庫存 _allVideos；_videos ＝ 扣掉被「隱藏未連線硬碟」藏起來的片（同一物件 ref）。
                 // _recomputeVisible 不呼叫 applyFilterAndSort；下面 _setFilteredVideos 與其後 init/retry 的重篩接手。
                 _setHiddenTagKeys(data.hidden_tags || []);
+                carryViewFlags(_allVideos, vids, v => v.path, v => v.cover_url, ['_coverRequested', '_imgLoaded']);
                 _setAllVideos(vids);
                 _setVideosReady(true);   // 199b-T4b：成功路徑的女優片數刷新由 _recomputeVisible 負責
                 this._hsSources = Array.isArray(data.sources) ? data.sources : [];

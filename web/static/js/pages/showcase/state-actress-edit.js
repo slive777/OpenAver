@@ -17,6 +17,10 @@ export function stateActressEdit() {
             this.actressEditOpen = true;
             this.onActressEditOpen?.();
         },
+        dismissActressEdit() {
+            if (this._actressAliasBusy || this._actressPrimaryBusy || this._actressMergeBusy || this._actressEditBusy) return;
+            this.closeActressEdit();
+        },
         closeActressEdit() {
             if (!this.actressEditOpen) return;
             this._actressEditGen++;
