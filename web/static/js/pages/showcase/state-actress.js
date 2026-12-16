@@ -1,3 +1,4 @@
+import { aliasView } from '@/shared/actress-alias-view.js';
 import { formatFetchNotice, formatFetchNoticeReasons } from '../../shared/actress-fetch-notice.js';
 import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
@@ -1805,7 +1806,7 @@ export function stateActress() {
                     if (self.currentLightboxActress?.name !== capturedName) return;
                     if (expectedIndex !== null && expectedIndex !== undefined
                         && self.actressLightboxIndex !== expectedIndex) return;
-                    var newAliases = (data && data.group && data.group.aliases) || [];
+                    var newAliases = aliasView(data && data.group, capturedName);
                     self.currentLightboxActress = Object.assign({}, self.currentLightboxActress, {
                         aliases: newAliases
                     });

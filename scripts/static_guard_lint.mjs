@@ -94,6 +94,8 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag', tagPattern: /<button\b(?=[^>]*\bdata-actress-alias-remove\b)[^>]*>/, required: ['@click="requestActressAliasRemove('], id: '220-T7a-alias-remove', note: '[lint-guard:220-T7a-alias-remove] 使用者刪除有影片的別名前須先看到確認。' },
+  { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /async\s+_fetchLiveAliases\s*\([^)]*\)\s*\{/, braceBalanced: true }, pattern: 'aliasView(', id: '220-T7a-alias-view', note: '[lint-guard:220-T7a-alias-view] 寄居卡的大圖別名不應列出自己。' },
   ...['scanner', 'search', 'settings'].map((page) => ({
     file: { dir: `web/static/js/pages/${page}`, ext: ['.js'], recursive: true },
     kind: 'forbidden-string', pattern: /frame-search|frameSearch/,

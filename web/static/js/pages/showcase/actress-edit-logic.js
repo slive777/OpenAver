@@ -33,3 +33,18 @@ const mergeErrors = {
 export function mergeErrorKeyOf(error) {
     return Object.hasOwn(mergeErrors, error) ? mergeErrors[error] : 'showcase.actress_edit.merge_err_generic';
 }
+
+const NAME_SPLIT_RE = /[（）()、]/;
+export function splitNameSuggestions(cardName, existing) {
+    if (!/[（）()]/.test(cardName)) return [];
+    return [...new Set(cardName.split(NAME_SPLIT_RE).map(n => n.trim()).filter(n => n && n !== cardName && !existing.includes(n)))];
+}
+const aliasErrors = {
+    alias_taken: 'showcase.actress_edit.alias_err_taken',
+    group_primary: 'showcase.actress_edit.alias_err_primary',
+    invalid_alias: 'showcase.actress_edit.alias_err_invalid',
+    not_found: 'showcase.actress_edit.alias_err_not_found',
+};
+export function aliasErrorKeyOf(error) {
+    return Object.hasOwn(aliasErrors, error) ? aliasErrors[error] : 'showcase.actress_edit.alias_err_generic';
+}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ACTRESS_EDIT_FIELDS, draftToPayload, errorKeyOf, findRepointIndex } from '../actress-edit-logic.js';
+import { ACTRESS_EDIT_FIELDS, draftToPayload, errorKeyOf, findRepointIndex, splitNameSuggestions } from '../actress-edit-logic.js';
 
 test('test_actress_edit_logic_contract', () => {
     const field = key => ACTRESS_EDIT_FIELDS.find(f => f.key === key);
@@ -26,4 +26,10 @@ test('test_find_repoint_index', () => {
     assert.equal(findRepointIndex(list, 'C'), -1);
     assert.equal(findRepointIndex(list, ''), -1);
     assert.equal(findRepointIndex(null, 'A'), -1);
+});
+
+test('test_split_name_suggestions', () => {
+    assert.deepEqual(splitNameSuggestions('Rio（柚木ティナ）', []), ['Rio', '柚木ティナ']);
+    assert.deepEqual(splitNameSuggestions('Rio(柚木ティナ)', ['Rio']), ['柚木ティナ']);
+    assert.deepEqual(splitNameSuggestions('Rio', []), []);
 });

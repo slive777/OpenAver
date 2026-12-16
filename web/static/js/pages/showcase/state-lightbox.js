@@ -1276,7 +1276,8 @@ export function stateLightbox() {
                 e.stopPropagation();
                 if (this.actressMergeView) {
                     if (!this._actressMergeBusy) this.cancelActressMerge();
-                } else if (this._actressEditCell) this.cancelActressEditCell();
+                } else if (this.cancelActressAliasLayer()) return;
+                else if (this._actressEditCell) this.cancelActressEditCell();
                 else this.closeActressEdit();
                 return;
             }
