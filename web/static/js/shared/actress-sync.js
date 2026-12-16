@@ -30,6 +30,8 @@
  * @param {{photo_url?: string, photo_source?: string, auto_focal?: string, crop_mode?: string, user_rating?: number, photo_thumb_url?: string|null}|null|undefined} data
  * @param {{allActresses?: Array<{name: string}>, matchedActress?: {name: string}|null, currentLightboxActress?: {name: string}|null}} [opts]
  */
+export const ACTRESS_TEXT_FIELDS = ['name_en', 'birth', 'height', 'cup', 'bust', 'waist', 'hip', 'hometown', 'hobby', 'nickname', 'blog_url', 'official_url'];
+
 export function syncActressFields(paginatedActresses, name, data, opts) {
     if (!data) return;
     function rawOf(o) {
@@ -45,6 +47,7 @@ export function syncActressFields(paginatedActresses, name, data, opts) {
         return undefined;
         }
     function writeOne(target) {
+        for (const key of ACTRESS_TEXT_FIELDS) if (key in data) target[key] = data[key];
         if ('photo_url' in data) target.photo_url = data.photo_url;
         // 換照片時舊特寫小圖就是舊照片的臉，一併清掉
         if ('photo_url' in data) target.avatar_url = '';

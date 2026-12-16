@@ -76,3 +76,12 @@ test('syncActressFields〔換照片〕舊特寫被清掉、只動焦點的不清
   assert.equal(out.A.photo_url, '/new');
   assert.equal(out.B.photo_url, '/face-crop/B?v=1');
 });
+
+test('test_sync_actress_text_fields', () => {
+  const data = { name_en: '', birth: '2000-01-01', height: '170', cup: 'B', bust: null, waist: 60, hip: 90, hometown: 'A', hobby: 'B', nickname: 'C', blog_url: '', official_url: 'https://x.test' };
+  const old = { name: 'A', photo_url: '/photo', avatar_url: '/avatar', auto_focal: '0.5,0.5', user_rating: 4, height: '150' };
+  const wall = { ...old }, lightbox = { ...old };
+  syncActressFields([wall], 'A', data, { currentLightboxActress: lightbox });
+  assert.deepEqual(wall, { ...old, ...data });
+  assert.deepEqual(lightbox, { ...old, ...data });
+});

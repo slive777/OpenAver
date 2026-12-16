@@ -278,8 +278,7 @@ export function stateLightboxPop({
         },
 
         actressMenuShown() {
-            // T6 加入編輯項後再納入 edit；目前模板沒有該項。
-            return this.actressMenuItems().some((item) => item.id !== 'edit');
+            return this.actressMenuItems().length > 0;
         },
 
         lbxHasOtitle() {

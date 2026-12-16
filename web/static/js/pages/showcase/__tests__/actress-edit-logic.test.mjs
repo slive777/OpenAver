@@ -1,0 +1,21 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { ACTRESS_EDIT_FIELDS, draftToPayload, errorKeyOf } from '../actress-edit-logic.js';
+
+test('test_actress_edit_logic_contract', () => {
+    const field = key => ACTRESS_EDIT_FIELDS.find(f => f.key === key);
+    assert.equal(draftToPayload(field('bust'), '  '), null);
+    assert.equal(draftToPayload(field('name_en'), ' '), '');
+    assert.equal(draftToPayload(field('cup'), ' b '), 'B');
+    assert.equal(draftToPayload(field('height'), ' 999 '), '999');
+    const pairs = [['birth','format'], ['birth','date_invalid'], ['height','format'], ['height','range'], ['bust','range'], ['cup','format'], ['blog_url','scheme']];
+    const keys = pairs.map(([f, r]) => errorKeyOf(f, r));
+    assert.equal(new Set(keys).size, 7);
+    const locale = JSON.parse(readFileSync(new URL('../../../../../../locales/zh_TW.json', import.meta.url)));
+    for (const key of keys) assert.ok(key.split('.').reduce((o, k) => o?.[k], locale));
+    assert.equal(errorKeyOf('waist', 'type'), errorKeyOf('bust', 'range'));
+    assert.equal(errorKeyOf('hip', 'range'), errorKeyOf('bust', 'range'));
+    assert.equal(errorKeyOf('official_url', 'scheme'), errorKeyOf('blog_url', 'scheme'));
+    assert.equal(errorKeyOf('other', 'other'), 'showcase.actress_edit.err_generic');
+});

@@ -989,7 +989,7 @@
         <!-- Lightbox (M3a) -->
         <div class="showcase-lightbox"
              :class="{ 'show': lightboxOpen }"
-             x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen"
+             x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen && !actressEditOpen"
              @touchstart.passive="_lbTouchStart($event)"
              @touchend.passive="_lbTouchEnd($event)"
              @pointerdown.window="lbxPopOnPointerDown($event)"
@@ -1172,7 +1172,7 @@
                         </div>
 
                         <!-- Actress Metadata Panel -->
-                        <!-- 199b-T4：資料區 = 名字列（右端：部落格／官網小圖示）／數值列／別名＋資訊同一行（放不下收成 +N）。
+                        <!-- 199b-T4：資料區 = 名字列（右端：社群／官網小圖示）／數值列／別名＋資訊同一行（放不下收成 +N）。
                              :data-expanded 讀 _actressChipsIsExpanded()（點 +N 展開後才可捲、滾輪才交還），其餘重置沿用既有三處。 -->
                         <div class="lightbox-metadata actress-lightbox-meta lbx-ap-meta"
                              :data-expanded="_actressChipsIsExpanded()">
@@ -1192,8 +1192,8 @@
                                 <template x-if="currentLightboxActress?.blog_url">
                                     <a class="lbx-ap-link" target="_blank" rel="noopener"
                                        :href="currentLightboxActress.blog_url?.startsWith('http') ? currentLightboxActress.blog_url : ''"
-                                       :title="t('showcase.actress.link_blog')"
-                                       :aria-label="t('showcase.actress.link_blog')"><i class="bi bi-journal-text" aria-hidden="true"></i></a>
+                                       :title="t('showcase.actress.link_social')"
+                                       :aria-label="t('showcase.actress.link_social')"><i class="bi bi-at" aria-hidden="true"></i></a>
                                 </template>
                                 <template x-if="currentLightboxActress?.official_url">
                                     <a class="lbx-ap-link" target="_blank" rel="noopener"
@@ -1715,6 +1715,7 @@
                         </template>
                         <template x-if="lbxPop.kind === 'actressMenu'">
                             <div class="lbx-menu">
+                                <button type="button" class="lbx-menu-item" x-show="actressMenuHas('edit')" @click.stop="lbxPopClose({ restoreFocus: false }); openActressEdit()"><i class="bi bi-pencil" aria-hidden="true"></i><span x-text="t('showcase.actress.menu_edit')"></span></button>
                                 <button type="button" class="lbx-menu-item lbx-menu-item--focal" x-show="actressMenuHas('focal')"
                                         @click.stop="lbxPopClose({ restoreFocus: false }); openMask()">
                                     <i class="bi bi-person-bounding-box" aria-hidden="true"></i><span x-text="t('showcase.actress.menu_focal')"></span>
@@ -2421,6 +2422,35 @@
                 <button type="button" class="btn btn-ghost" @click="closeAdvEdit()">{{ t('showcase.adv_edit.close') }}</button>
                 <button type="button" class="btn btn-primary adv-edit-update" :disabled="!!_advEditBusy || advEditDataEditing()" @click="runAdvEditUpdate()" :title="t('showcase.adv_edit.update.tip')" x-text="_advEditBusy === 'update' ? t('showcase.adv_edit.update.running') : t('showcase.adv_edit.update.btn')"></button>
             </div>
+        </div>
+    </dialog>
+
+    <dialog class="modal fluent-modal actress-edit-dialog" x-cloak
+            :class="{ 'modal-open': actressEditOpen }"
+            @click.self="closeActressEdit()"
+            x-trap.inert.noscroll="actressEditOpen">
+        <div class="modal-box fluent-modal-box adv-edit-box">
+            <header class="adv-edit-head">
+                <h3 class="fluent-modal-title adv-edit-title" x-text="t('showcase.actress_edit.title', { name: currentLightboxActress?.name || '' })"></h3>
+                <button type="button" class="adv-edit-x" @click="closeActressEdit()" :aria-label="t('showcase.actress_edit.close')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+            </header>
+            <div class="adv-edit-sections"><section class="adv-edit-sec adv-edit-sec--data">
+                <template x-for="f in actressEditFields()" :key="f.key">
+                    <div class="adv-edit-row adv-edit-row--data" :data-row="f.key">
+                        <span class="adv-edit-row-label" x-text="t(f.labelKey)"></span>
+                        <div class="adv-edit-row-value">
+                            <span class="adv-edit-data-text" x-show="_actressEditCell !== f.key" x-text="actressEditValue(f.key) || '—'"></span>
+                            <template x-if="_actressEditCell === f.key"><input type="text" class="input input-bordered input-sm adv-edit-input" x-ref="actressEditInput" x-model="actressEditDraft" @input="actressEditError = ''" :aria-label="t(f.labelKey)" :readonly="_actressEditBusy" :placeholder="f.key === 'birth' ? t('showcase.actress_edit.birth_placeholder') : ''" @keydown.escape.stop="!$event.isComposing && cancelActressEditCell()" @keydown.enter.prevent.stop="onActressEditEnter($event)"></template>
+                            <p class="adv-edit-data-error" role="alert" x-show="_actressEditCell === f.key && actressEditError" x-text="actressEditError ? t(actressEditError) : ''"></p>
+                        </div>
+                        <div class="adv-edit-row-actions">
+                            <button type="button" class="adv-edit-icon-btn adv-edit-data-edit" x-show="_actressEditCell !== f.key" :disabled="!!_actressEditCell || _actressEditBusy" @click="startActressEditCell(f.key)" :aria-label="t('showcase.actress_edit.edit', { field: t(f.labelKey) })"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="adv-edit-icon-btn adv-edit-data-save" x-show="_actressEditCell === f.key" :disabled="_actressEditBusy" @click="confirmActressEditCell()" :aria-label="t('showcase.actress_edit.save')"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+                            <button type="button" class="adv-edit-icon-btn adv-edit-data-cancel" x-show="_actressEditCell === f.key" :disabled="_actressEditBusy" @click="cancelActressEditCell()" :aria-label="t('showcase.actress_edit.cancel')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                </template>
+            </section></div>
         </div>
     </dialog>
 
