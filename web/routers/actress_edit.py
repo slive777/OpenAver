@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import functools
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -144,7 +145,7 @@ async def get_actress_aliases(name: str):
         if not name:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return await _alias_response(
-            lambda: _run_list_aliases(name), ctx="list_aliases", name=name
+            functools.partial(_run_list_aliases, name), ctx="list_aliases", name=name
         )
     except HTTPException:
         raise
@@ -162,7 +163,7 @@ async def post_actress_alias(name: str, payload: dict):
             return JSONResponse(status_code=404, content={"error": "not_found"})
         alias = payload.get("alias") if isinstance(payload, dict) else None
         return await _alias_response(
-            lambda: _run_add_alias(name, alias), ctx="add_alias", name=name
+            functools.partial(_run_add_alias, name, alias), ctx="add_alias", name=name
         )
     except HTTPException:
         raise
@@ -179,7 +180,7 @@ async def delete_actress_alias(name: str, alias: str):
         if not name:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return await _alias_response(
-            lambda: _run_remove_alias(name, alias), ctx="remove_alias", name=name
+            functools.partial(_run_remove_alias, name, alias), ctx="remove_alias", name=name
         )
     except HTTPException:
         raise
@@ -197,7 +198,7 @@ async def post_actress_primary(name: str, payload: dict):
             return JSONResponse(status_code=404, content={"error": "not_found"})
         new_primary = payload.get("new_primary") if isinstance(payload, dict) else None
         return await _alias_response(
-            lambda: _run_set_primary(name, new_primary),
+            functools.partial(_run_set_primary, name, new_primary),
             ctx="set_primary",
             name=name,
         )
@@ -218,7 +219,7 @@ async def post_actress_merge(name: str, payload: dict):
         other = payload.get("other") if isinstance(payload, dict) else None
         keep = payload.get("keep") if isinstance(payload, dict) else None
         return await _alias_response(
-            lambda: _run_merge(name, other, keep),
+            functools.partial(_run_merge, name, other, keep),
             ctx="merge",
             name=name,
         )
@@ -242,7 +243,7 @@ async def post_actress_fill_from_web(name: str):
         if not name:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return await _alias_response(
-            lambda: _run_fill_from_web(name),
+            functools.partial(_run_fill_from_web, name),
             ctx="fill_from_web",
             name=name,
         )
