@@ -607,3 +607,316 @@ def _set_primary_tx(cursor, name: str, new_primary) -> tuple[int, dict, Optional
         "old_row": old_row,
         "record": record,
     }
+
+
+# ---------------------------------------------------------------------------
+# 合併兩張卡（T3c）：欄位互補＋組聯集＋照片跟隨
+# ---------------------------------------------------------------------------
+
+_MERGE_FILL_COLS = (
+    "name_en", "birth", "height", "cup", "bust", "waist", "hip",
+    "hometown", "hobby", "nickname", "blog_url", "official_url",
+    "agency", "debut_work", "tags",
+)
+
+
+def _is_blank(value) -> bool:
+    if value is None:
+        return True
+    if value == "":
+        return True
+    if value == []:
+        return True
+    if value == "[]":
+        return True
+    return False
+
+
+def _merge_photos_same_file(keep_name: str, drop_name: str) -> bool:
+    """同檔＝sanitize 相同，或只差大小寫且 samefile（CD-220-7 (e5)）。"""
+    import os
+
+    from core.organizer import sanitize_filename
+
+    keep_safe = sanitize_filename(keep_name)
+    drop_safe = sanitize_filename(drop_name)
+    if keep_safe == drop_safe:
+        return True
+    if keep_safe.casefold() != drop_safe.casefold():
+        return False
+    keep_path = get_local_photo_path(keep_name)
+    drop_path = get_local_photo_path(drop_name)
+    if keep_path is None or drop_path is None:
+        return False
+    try:
+        return os.path.samefile(keep_path, drop_path)
+    except OSError:
+        return False
+
+
+def _post_commit_merge_keep_effects(keep_name: str) -> None:
+    """合併成功後失效 K 的衍生快取（bump／kick 由 _post_commit_side_effects(D) 負責）。"""
+    try:
+        from core import actress_avatar
+        actress_avatar.invalidate(keep_name)
+    except Exception:
+        logger.exception(
+            "[actress_edit] merge invalidate avatar 失敗 name=%s", keep_name
+        )
+    try:
+        from core.thumbnail_cache import invalidate_actress
+        invalidate_actress(keep_name)
+    except Exception:
+        logger.exception(
+            "[actress_edit] merge invalidate thumb 失敗 name=%s", keep_name
+        )
+
+
+def _merge_apply_keep_row(
+    cursor,
+    keep_name: str,
+    keep_row: dict,
+    drop_row: dict,
+    *,
+    bring_photo_meta: bool,
+) -> None:
+    """把 D 的空欄／精選／（可選）照片衍生欄寫進 K；指紋依 INV-2(d) 重蓋章。"""
+    sets: list[str] = []
+    vals: list = []
+
+    for col in _MERGE_FILL_COLS:
+        if _is_blank(keep_row.get(col)) and not _is_blank(drop_row.get(col)):
+            sets.append(f"{col} = ?")
+            vals.append(drop_row.get(col))
+
+    rating = max(keep_row["user_rating"], drop_row["user_rating"])
+    sets.append("user_rating = ?")
+    vals.append(rating)
+
+    if _is_blank(keep_row.get("primary_text_source")) and not _is_blank(
+        drop_row.get("primary_text_source")
+    ):
+        sets.append("primary_text_source = ?")
+        vals.append(drop_row.get("primary_text_source"))
+
+    face_status = keep_row.get("face_status") or ""
+    face_box = keep_row.get("face_box") or ""
+    face_model = keep_row.get("face_model") or ""
+    if bring_photo_meta:
+        sets.append("photo_source = ?")
+        vals.append(drop_row.get("photo_source"))
+        sets.append("auto_focal = ?")
+        vals.append(drop_row.get("auto_focal") or "")
+        sets.append("crop_mode = ?")
+        vals.append(drop_row.get("crop_mode") or "auto")
+        face_status = drop_row.get("face_status") or ""
+        face_box = drop_row.get("face_box") or ""
+        face_model = drop_row.get("face_model") or ""
+
+    if face_status:
+        fp = current_photo_fp(keep_name)
+        if fp is not None:
+            if bring_photo_meta:
+                sets.append("face_status = ?")
+                vals.append(face_status)
+                sets.append("face_box = ?")
+                vals.append(face_box)
+                sets.append("face_model = ?")
+                vals.append(face_model)
+            sets.append("photo_fp_path = ?")
+            vals.append(fp[0])
+            sets.append("photo_fp_mtime_ns = ?")
+            vals.append(fp[1])
+            sets.append("photo_fp_size = ?")
+            vals.append(fp[2])
+        else:
+            sets.append("face_status = ''")
+            sets.append("face_box = ''")
+            sets.append("face_model = ''")
+            sets.append("photo_fp_path = ''")
+            sets.append("photo_fp_mtime_ns = 0")
+            sets.append("photo_fp_size = 0")
+    elif bring_photo_meta:
+        sets.append("face_status = ''")
+        sets.append("face_box = ''")
+        sets.append("face_model = ''")
+        sets.append("photo_fp_path = ''")
+        sets.append("photo_fp_mtime_ns = 0")
+        sets.append("photo_fp_size = 0")
+
+    sets.append("updated_at = CURRENT_TIMESTAMP")
+    sql = f"UPDATE actresses SET {', '.join(sets)} WHERE name = ?"
+    vals.append(keep_name)
+    cursor.execute(sql, tuple(vals))
+
+
+def _merge_rewrite_groups(
+    cursor,
+    keep_name: str,
+    drop_name: str,
+    keep_rec,
+    drop_rec,
+) -> None:
+    """最終 primary＝K；成員＝兩組聯集 ∪ {D} − {K}；舊組主名≠K 則刪。"""
+    ordered: list[str] = []
+    seen_primary: set[str] = set()
+    source = "manual"
+    for rec in (keep_rec, drop_rec):
+        if rec is None:
+            continue
+        if rec.primary_name in seen_primary:
+            continue
+        seen_primary.add(rec.primary_name)
+        if source == "manual" and rec.source:
+            source = rec.source
+        for m in (rec.primary_name, *rec.aliases):
+            if m != keep_name and m not in ordered:
+                ordered.append(m)
+
+    if drop_name != keep_name and drop_name not in ordered:
+        ordered.append(drop_name)
+
+    aliases = list(dict.fromkeys(ordered))
+
+    for primary in list(seen_primary):
+        if primary != keep_name:
+            _delete_group(cursor, primary)
+
+    if aliases:
+        _write_group(cursor, keep_name, aliases, source)
+    elif keep_name in seen_primary:
+        # 兩組併完只剩 K、無別名 → 刪掉空組
+        _delete_group(cursor, keep_name)
+
+
+def merge_cards(name: str, other, keep) -> tuple[int, dict]:
+    """POST merge：兩卡合併；回 (status, body)。"""
+    conn = connection.get_connection()
+    staged = None
+    try:
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
+        try:
+            status, body, ctx = _merge_cards_tx(cursor, name, other, keep)
+            if status != 200:
+                conn.rollback()
+                return status, body
+
+            keep_name = ctx["keep_name"]
+            drop_name = ctx["drop_name"]
+            keep_row = ctx["keep_row"]
+            drop_row = ctx["drop_row"]
+            keep_rec = ctx["keep_rec"]
+            drop_rec = ctx["drop_rec"]
+
+            keep_has = get_local_photo_path(keep_name) is not None
+            drop_has = get_local_photo_path(drop_name) is not None
+            bring_photo_meta = False
+            same_file = False
+
+            if drop_has and not keep_has:
+                staged = stage_photo(drop_name, keep_name)
+                bring_photo_meta = True
+            elif drop_has and keep_has:
+                same_file = _merge_photos_same_file(keep_name, drop_name)
+                if same_file:
+                    staged = stage_photo(drop_name, keep_name)
+                # 不同檔：不呼叫 stage_photo（會蓋掉 K 的照片）
+
+            _merge_apply_keep_row(
+                cursor, keep_name, keep_row, drop_row,
+                bring_photo_meta=bring_photo_meta,
+            )
+            _merge_rewrite_groups(
+                cursor, keep_name, drop_name, keep_rec, drop_rec,
+            )
+            cursor.execute("DELETE FROM actresses WHERE name = ?", (drop_name,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            if staged is not None:
+                _cleanup_stage(staged)
+            raise
+
+        keep_path = (
+            staged.get("keep_path")
+            if staged and staged.get("same_file")
+            else None
+        )
+        try:
+            discard_photo(drop_name, keep=keep_path)
+        except Exception:
+            logger.exception(
+                "[actress_edit] merge discard_photo 失敗 name=%s", drop_name
+            )
+
+        _post_commit_side_effects(drop_name)
+        _post_commit_merge_keep_effects(keep_name)
+
+        return 200, {
+            "success": True,
+            "actress_name": keep_name,
+            "removed": drop_name,
+        }
+    finally:
+        conn.close()
+
+
+def _merge_cards_tx(cursor, name: str, other, keep) -> tuple[int, dict, Optional[dict]]:
+    if not _has_card(cursor, name):
+        return 404, {"error": "not_found"}, None
+
+    raw_other = other if isinstance(other, str) else ""
+    other_name = raw_other.strip()
+    raw_keep = keep if isinstance(keep, str) else ""
+    keep_name = raw_keep.strip()
+
+    if (
+        not other_name
+        or other_name == name
+        or keep_name not in {name, other_name}
+    ):
+        return 422, {"error": "invalid_alias"}, None
+
+    if not _has_card(cursor, other_name):
+        return 404, {"error": "not_found"}, None
+
+    other_rec = _target_record_cursor(cursor, other_name)
+    name_rec = _target_record_cursor(cursor, name)
+
+    # other 屬於別人的組（非主名成員，且組主名 ∉ {name, other}）
+    if (
+        other_rec is not None
+        and other_name != other_rec.primary_name
+        and other_rec.primary_name not in {name, other_name}
+    ):
+        return 409, {
+            "error": "alias_taken",
+            "owner": other_rec.primary_name,
+        }, None
+
+    # name 是寄居卡且 other 不是它的組主名
+    if name_rec is not None and name_rec.primary_name != name:
+        if _has_card(cursor, name_rec.primary_name) and other_name != name_rec.primary_name:
+            return 409, {
+                "error": "group_owned",
+                "owner": name_rec.primary_name,
+            }, None
+
+    drop_name = other_name if keep_name == name else name
+    keep_row = _read_actress_row(cursor, keep_name)
+    drop_row = _read_actress_row(cursor, drop_name)
+    if keep_row is None or drop_row is None:
+        return 404, {"error": "not_found"}, None
+
+    keep_rec = _target_record_cursor(cursor, keep_name)
+    drop_rec = _target_record_cursor(cursor, drop_name)
+
+    return 200, {}, {
+        "keep_name": keep_name,
+        "drop_name": drop_name,
+        "keep_row": keep_row,
+        "drop_row": drop_row,
+        "keep_rec": keep_rec,
+        "drop_rec": drop_rec,
+    }

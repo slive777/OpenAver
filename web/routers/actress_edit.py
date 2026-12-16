@@ -113,6 +113,18 @@ def _run_set_primary(name: str, new_primary):
     return status, body
 
 
+def _run_merge(name: str, other, keep):
+    init_db()
+    status, body = actress_edit_core.merge_cards(name, other, keep)
+    if status == 200:
+        actress_name = body.pop("actress_name")
+        actress = ActressRepository().get_by_name(actress_name)
+        if actress is None:
+            return 500, {"error": "internal"}
+        body["actress"] = _actress_to_response(actress)
+    return status, body
+
+
 async def _alias_response(coro_factory, *, ctx: str, name: str):
     try:
         status, body = await asyncio.to_thread(coro_factory)
@@ -193,4 +205,25 @@ async def post_actress_primary(name: str, payload: dict):
         raise
     except Exception:
         logger.exception("[actress_edit] set_primary 處理失敗 name=%s", name)
+        return JSONResponse(status_code=500, content={"error": "internal"})
+
+
+@router.post("/{name}/merge")
+async def post_actress_merge(name: str, payload: dict):
+    """卡片視角：合併兩張卡；衝突回 409／422。"""
+    try:
+        name = name.strip()
+        if not name:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        other = payload.get("other") if isinstance(payload, dict) else None
+        keep = payload.get("keep") if isinstance(payload, dict) else None
+        return await _alias_response(
+            lambda: _run_merge(name, other, keep),
+            ctx="merge",
+            name=name,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("[actress_edit] merge 處理失敗 name=%s", name)
         return JSONResponse(status_code=500, content={"error": "internal"})
