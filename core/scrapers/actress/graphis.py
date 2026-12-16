@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 
 from core.logger import get_logger
 from core.proxy_policy import proxy_kwargs
+from core.scrapers.actress.fetch_outcome import note
 logger = get_logger(__name__)
 
 
@@ -136,15 +137,18 @@ def scrape_graphis_photo(name: str) -> Optional[Dict]:
 
         # Check if actress name is in results
         if name not in jp_names:
+            note("not_found")
             return None
 
         # Get the index and corresponding image
         idx = jp_names.index(name)
         if idx >= len(model_boxes):
+            note("not_found")
             return None
 
         img_src = model_boxes[idx].get('src', '')
         if not img_src:
+            note("not_found")
             return None
 
         # prof.jpg is the profile photo, model.jpg is the backdrop
@@ -181,10 +185,17 @@ def scrape_graphis_photo(name: str) -> Optional[Dict]:
 
     except requests.exceptions.Timeout:
         logger.warning(f"[graphis] Timeout for {name}")
+        note("timeout")
+        return None
+    except requests.exceptions.HTTPError as e:
+        note("not_found" if e.response is not None and e.response.status_code == 404 else "unreachable")
+        logger.warning(f"[graphis] HTTP error for {name}: {e}")
         return None
     except requests.exceptions.RequestException as e:
         logger.warning(f"[graphis] Request error for {name}: {e}")
+        note("unreachable")
         return None
     except Exception as e:
         logger.error(f"[graphis] Unexpected error for {name}: {e}")
+        note("unknown")
         return None

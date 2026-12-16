@@ -19,6 +19,7 @@ from bs4 import BeautifulSoup
 
 from core.logger import get_logger
 from core.proxy_policy import proxy_kwargs
+from core.scrapers.actress.fetch_outcome import note
 
 
 logger = get_logger(__name__)
@@ -177,11 +178,13 @@ def _session_kwargs() -> dict:
 def scrape_avbase(name: str) -> Optional[dict]:
     """Fetch one actress profile. Any failure → None (never raises)."""
     if not isinstance(name, str) or not name.strip():
+        note("not_found")
         return None
     try:
         from curl_cffi import requests as cffi_requests
     except (ImportError, importlib.metadata.PackageNotFoundError) as exc:
         logger.warning("[avbase] curl_cffi unavailable: %s", exc)
+        note("unknown")
         return None
 
     url = _BASE_URL + quote(name, safe="")
@@ -189,7 +192,12 @@ def scrape_avbase(name: str) -> Optional[dict]:
         request_kw = _request_kwargs(url)
         with cffi_requests.Session(impersonate="chrome", **_session_kwargs()) as session:
             resp = session.get(url, timeout=_TIMEOUT_S, **request_kw)
-            return _handle_response(resp, name)
+            result = _handle_response(resp, name)
+            if result is None:
+                note("not_found" if resp.status_code in (200, 404) else "unreachable")
+            return result
     except Exception as exc:
+        note("timeout" if isinstance(exc, cffi_requests.exceptions.Timeout) else
+             "unreachable" if isinstance(exc, cffi_requests.exceptions.RequestException) else "unknown")
         logger.warning("[avbase] request failed for %s: %s", name, type(exc).__name__)
         return None

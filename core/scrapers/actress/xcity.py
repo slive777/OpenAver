@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from core.logger import get_logger
 from core.proxy_policy import proxy_kwargs
+from core.scrapers.actress.fetch_outcome import note
 
 
 logger = get_logger(__name__)
@@ -126,17 +127,28 @@ def scrape_xcity(name: str) -> Optional[Dict]:
     try:
         search = requests.get(search_url, headers=HEADERS, timeout=15, **proxy_kwargs('actress'))
         if search.status_code != 200:
+            note("not_found" if search.status_code == 404 else "unreachable")
             return None
         actress_id = _find_exact_match(search.text, name)
         if actress_id is None:
+            note("not_found")
             return None
         detail = requests.get(
             f"https://xcity.jp/idol/detail/{actress_id}/", headers=HEADERS, timeout=15,
             **proxy_kwargs('actress'),
         )
         if detail.status_code != 200:
+            note("not_found" if detail.status_code == 404 else "unreachable")
             return None
-        return _parse_xcity_detail_html(detail.text, name)
+        result = _parse_xcity_detail_html(detail.text, name)
+        if result is None:
+            note("not_found")
+        return result
+    except requests.Timeout:
+        note("timeout")
+        logger.exception("[xcity] Request timed out for %s", name)
+        return None
     except requests.RequestException:
+        note("unreachable")
         logger.exception("[xcity] Request failed for %s", name)
         return None
