@@ -114,6 +114,11 @@
     "restart": {
       "spawn_failed": "無法自動重新啟動 OpenAver，請手動重新開啟。"
     },
+    "context_menu": {
+      "copy": "複製",
+      "paste": "貼上",
+      "select_all": "全選"
+    },
     "cf_window": {
       "jl_title": "JavLibrary — CF 驗證",
       "javten_title": "FC2 (javten) — CF 驗證"
