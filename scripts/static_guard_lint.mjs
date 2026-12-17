@@ -11242,6 +11242,10 @@ const RULES = [
     file: `web/static/js/pages/search/state/${name}.js`, kind: 'forbidden-string',
     pattern: /toThumbUrl|wallRawUrl|wallCoverSrc|stagingCoverSrc|lbBaseSrc/,
     stripLineComments: true, note: '[lint-guard:217-T5-thumb-never-saved] 縮圖不可寫入資料。' })),
+  ...[/"vr_mode"\s*:\s*\{/, /^  "help"\s*:\s*\{/m].map(anchor => ({ file: 'locales/zh_TW.json', kind: 'forbidden-string', scope: { anchor, braceBalanced: true }, pattern: /更安全|加密保護|信任憑證/, note: '[lint-guard:223-T4-words] VR 文案不得誤導。' })),
+  { file: 'web/templates/settings.html', kind: 'required-string', pattern: [/(?<![\w:-])x-data="settingsVrMode"/, '@settings:server-mode-changed.window'], note: '[lint-guard:223-T4-template] VR 元件與更新事件須接線。' },
+  { file: 'web/static/js/pages/settings/state-config.js', kind: 'structure-count', pattern: /this\.\$dispatch\('settings:server-mode-changed'\)/g, count: 2, note: '[lint-guard:223-T4-dispatch] 兩種模式更新須通知 VR 元件。' },
+  { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('settingsVrMode'", note: '[lint-guard:223-T4-register] 註冊 VR 元件。' },
 ];
 
 // ---- helpers ----

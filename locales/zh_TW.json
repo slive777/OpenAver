@@ -611,6 +611,20 @@
       "autostart_failed": "重新啟動後無法自動開啟 LAN 伺服器模式，請至設定重新開啟。",
       "warning_auth": "同一區網（Wi-Fi / LAN）內的裝置需要輸入密碼才能連線本機，請於信任的網路環境下使用。外網存取請自行配置 VPN（如 Tailscale）。"
     },
+    "vr_mode": {
+      "label": "VR 模式",
+      "copy": "複製網址",
+      "copied": "已複製",
+      "copy_failed": "無法複製網址，請手動複製。",
+      "hint": "頭盔第一次打開會看到「不安全」警告，這是正常的，按「進階」→「繼續前往」。",
+      "no_ip": "無法取得區網 IP，請在頭盔輸入 https://本機IP:{port}",
+      "err_port_in_use": "連接埠已被占用。",
+      "err_failed": "VR 模式啟動失敗。",
+      "swap": "換一個",
+      "no_permission": "這個連線沒有權限修改 VR 模式。",
+      "err_forbidden": "沒有權限修改 VR 模式。",
+      "err_request": "操作失敗，請稍後再試。"
+    },
     "server_mode_confirm": {
       "title": "切換伺服器模式",
       "title_on": "開啟伺服器模式？",

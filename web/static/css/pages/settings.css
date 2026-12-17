@@ -2093,3 +2093,21 @@ html.theme-transition-active::view-transition-new(root) {
 #settings-components .ai-backfill-pending {
     color: var(--text-secondary);
 }
+
+#settings-components .settings-vr {
+    flex-basis: 100%;
+    min-width: 0;
+}
+
+#settings-components .settings-vr-toggle,
+#settings-components .settings-vr-address {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+#settings-components .settings-vr-address .settings-server-url {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}

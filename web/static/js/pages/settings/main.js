@@ -12,6 +12,7 @@ import { aiSimilarPanel }    from '@/settings/ai-similar-panel.js';
 import { aiFacesPanel }      from '@/settings/ai-faces-panel.js';
 import { aiTagsPanel }       from '@/settings/ai-tags-panel.js';
 import { javdbLogin } from '@/settings/javdb-login.js';
+import { settingsVrMode } from '@/settings/state-vr-mode.js';
 import { launcherEntry } from '@/settings/launcher-entry.js';
 import { mediaProbeReopen }  from '@/settings/media-probe-reopen.js';
 import { browseDirState }    from '@/shared/state-browse-dir.js';
@@ -46,4 +47,6 @@ document.addEventListener('alpine:init', () => {
     Alpine.data('mediaProbeReopen', mediaProbeReopen);
     Alpine.data('javdbLogin', javdbLogin);
     Alpine.data('launcherEntry', launcherEntry);
+    // VR 設定獨立維護狀態，不合併至父元件。
+    Alpine.data('settingsVrMode', settingsVrMode);
 });
