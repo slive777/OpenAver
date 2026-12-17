@@ -12,7 +12,7 @@ import { _videos, _allVideos, _filteredVideos, _nameToGroup, _tagToGroup, _setVi
 import { workTagsOf as _workTagsOf } from '@/shared/tag-display.js';
 import { applyCellFocal } from '@/shared/focal-cell.js';
 import { openLocal } from '@/shared/open-local.js';
-import { playVideo } from '@/shared/play-video.js';
+import { playVideoVr } from '@/shared/play-video-vr.js';
 import { normalizePillValue, buildPillPredicate } from '@/shared/pill-filter.js';
 import { isDigitsOnlySearch } from '@/shared/digits-only-search.js';
 import { buildFreeTextMatcher } from '@/shared/free-text-match.js';
@@ -1119,7 +1119,7 @@ export function stateVideos() {
         },
 
         // --- 播放影片 (PyWebView 整合；實作在 shared/play-video.js，搜尋頁共用) ---
-        playVideo,
+        playVideo: playVideoVr,
 
         // 工具方法：從 paginatedVideos 的 index 映射到 filteredVideos 的 index
         getCurrentFilteredIndex(paginatedIndex) {

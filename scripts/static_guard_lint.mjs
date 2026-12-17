@@ -4850,6 +4850,10 @@ const RULES = [
     note: '[CD-120a-11] playVideo 內 window.open 前若插入 await，手機／區網按播放會被瀏覽器當廣告彈窗擋掉、什麼都不會發生',
   },
 
+  { file: 'web/static/js/shared/state-vr-entry.js', kind: 'forbidden-string', pattern: 'await',
+    scope: { anchor: /vrPlay\s*\(\s*path\s*\)\s*\{/, braceBalanced: true },
+    note: '[CD-223-8] vrPlay 必須在手勢內啟動播放器' },
+
   // 195-T6（plan CD-195-11／13）：搜尋頁兩顆播放鈕改走共用 playVideo（桌面殼交 open_file）。
   // 薄守衛只擋「回退成直接 window.open 播放網址」；required 兩條各錨到自己那顆鈕的開標籤
   // （FE-GUARD-03：裸整檔 required 會被另一顆鈕餵飽而 fail-open）。scope 找不到＝規則報錯（fail-closed）。

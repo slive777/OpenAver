@@ -386,6 +386,7 @@
                         </button>
                     </div>
                 </div>
+                <button type="button" class="btn btn-primary btn-vr" x-init="vrDetect()" x-show="vrReady() &amp;&amp; !showFavoriteActresses" :class="{ 'active': vrActive() }" :aria-pressed="vrActive()" @click="vrToggleKeyword()" title="{{ t('showcase.vr.entry_title') }}">{{ t('showcase.vr.entry_label') }}</button>
             </div>
 
             <div class="toolbar-section toolbar-controls" x-show="!showFavoriteActresses">
@@ -551,11 +552,13 @@
     <div class="state-page" x-cloak x-show="!showFavoriteActresses && !loading && !error && videoCount === 0 && hiddenCount === 0">
         <i class="bi bi-collection-play state-page-icon"></i>
         <p class="state-page-text">{{ t('showcase.state.empty') }}</p>
+        {% if not vr_page %}
         <div class="empty-actions">
             <a href="/scanner" class="btn btn-outline btn-primary btn-sm">
                 <i class="bi bi-plus-circle"></i> {{ t('showcase.state.generate_action') }}
             </a>
         </div>
+        {% endif %}
     </div>
 
     <!-- 全部被藏：開關開且牆上 0 片、但有片被藏在未連線硬碟 -->

@@ -11,6 +11,7 @@
  */
 
 import { stateBase }     from '@/showcase/state-base.js';
+import { vrEntryState } from '@/shared/state-vr-entry.js';
 import { stateVideos }   from '@/showcase/state-videos.js';
 import { stateActress }  from '@/showcase/state-actress.js';
 import { stateLightbox } from '@/showcase/state-lightbox.js';
@@ -48,6 +49,7 @@ window.showcaseState = function() {
     return mergeState(
         stateBase.call(this),
         stateVideos.call(this),
+        vrEntryState(),
         recentSearchState({
             getText: (s) => s.search,
             pick: (s, w) => { s.search = w; s.onSearchChange(); },

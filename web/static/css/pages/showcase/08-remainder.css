@@ -1993,3 +1993,8 @@ body.sidebar-collapsed .showcase-footer {
 @media (max-width: 768px) {
     .lightbox-cover .cover-badges { top: 3.75rem; }
 }
+
+body.vr-page .showcase-footer,
+body.vr-page.sidebar-collapsed .showcase-footer {
+    left: 0;
+}

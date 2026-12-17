@@ -1497,6 +1497,8 @@
   },
   "showcase": {
     "vr": {
+      "entry_label": "VR",
+      "entry_title": "只看 VR 片（等同搜尋「VR」）",
       "web_fallback": "用網頁播放"
     },
     "vr_player": {
