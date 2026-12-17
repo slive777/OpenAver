@@ -38,11 +38,18 @@ import { rescrapeState } from '@/shared/state-rescrape.js';
 import { frameSearchState } from '@/shared/state-frame-search.js';
 import { toastState } from '@/shared/state-toast.js';
 import { mergeState } from '@/shared/merge-state.js';
+import { recentSearchState } from '@/shared/state-recent-search.js';
 
 window.showcaseState = function() {
     return mergeState(
         stateBase.call(this),
         stateVideos.call(this),
+        recentSearchState({
+            getText: (s) => s.search,
+            pick: (s, w) => { s.search = w; s.onSearchChange(); },
+            isBlocked: (s) => s.showFavoriteActresses,
+            foundCount: (s) => s.filteredCount,
+        }),
         stateActress.call(this),
         stateLightbox.call(this),
         statePickTier.call(this),

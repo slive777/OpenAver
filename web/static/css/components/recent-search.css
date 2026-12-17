@@ -1,0 +1,51 @@
+.recent-search {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 200;
+    margin-top: 0.5rem;
+    background: var(--surface-2);
+    border: 1px solid var(--stroke-default);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+}
+
+.recent-search__item,
+.recent-search__clear {
+    display: block;
+    width: 100%;
+    min-height: 36px;
+    padding: 0.5rem 1rem;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    color: var(--text-primary);
+}
+
+.recent-search__item:hover,
+.recent-search__clear:hover {
+    background: var(--glow-subtle);
+}
+
+.recent-search__item:focus-visible,
+.recent-search__clear:focus-visible {
+    outline: 2px solid var(--stroke-default);
+    outline-offset: -2px;
+}
+
+.recent-search__clear {
+    color: var(--text-muted);
+    border-top: 1px solid var(--stroke-default);
+}
+
+@media (max-width: 480px) {
+    .recent-search__item,
+    .recent-search__clear {
+        min-height: 44px;
+    }
+}

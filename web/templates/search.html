@@ -342,7 +342,7 @@
 
     <!-- 搜尋框（Spotlight 中央輸入；US-1 navbar 收合不作用於 search 頁，維持永遠可見） -->
     <div class="search-bar">
-        <form id="searchForm" @submit.prevent="doSearch()">
+        <form id="searchForm" @submit.prevent="recentRecord(searchQuery); doSearch()">
             <div class="spotlight-search spotlight-search--wishlist-toggle" :class="{ 'spotlight-search--has-thumb': imgThumbSrc !== '', 'is-querying': imgSearchPhase === 'querying' }">
                 <!-- TASK-140-T7 / spec F2：segmented 檢視切換，取代原本的 search-icon-left -->
                 <div class="mode-toggle">
@@ -365,7 +365,8 @@
                     <img :src="imgThumbSrc" alt="{{ t('search.image.thumb_alt') }}">
                     <span class="loading loading-spinner loading-sm" x-show="imgSearchPhase === 'querying'"></span>
                 </span>
-                <input type="text" id="searchQuery" name="q" placeholder="{{ t('search.placeholder.query') }}" :placeholder="imgSearchPhase === 'querying' ? t('search.image.searching') : t('search.placeholder.query')" autocomplete="off" x-model="searchQuery" x-ref="searchQuery" @input="imgSearchOnInput()" @keydown.enter="if ($event.isComposing) { $event.preventDefault(); return; }">
+                <input type="text" id="searchQuery" name="q" placeholder="{{ t('search.placeholder.query') }}" :placeholder="imgSearchPhase === 'querying' ? t('search.image.searching') : t('search.placeholder.query')" autocomplete="off" x-model="searchQuery" x-ref="searchQuery" data-recent-input x-bind="recentInput" @input="imgSearchOnInput()" @keydown.enter="if ($event.isComposing) { $event.preventDefault(); return; }">
+                {% include '_recent_searches.html' %}
                 <div class="search-actions-right">
                     <!-- 取消搜尋按鈕（loading 狀態顯示） -->
                     <button type="button"
