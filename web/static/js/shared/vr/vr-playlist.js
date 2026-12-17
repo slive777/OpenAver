@@ -24,6 +24,7 @@ export function createAbLoop() {
     };
 
     return {
+        state() { return a === null ? 'none' : b === null ? 'a' : 'ab'; },
         press(currentTime) {
             if (a === null) {
                 a = currentTime;

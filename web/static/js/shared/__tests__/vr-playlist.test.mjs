@@ -15,18 +15,23 @@ test('T5b-playlist-ab：onEnded 接續／停、邊界不動、A-B 三段與取�
     assert.equal(step(1, 3, -1), 0);
 
     const ab = createAbLoop();
+    assert.equal(ab.state(), 'none');
     assert.equal(ab.press(10), null);
+    assert.equal(ab.state(), 'a');
     const setB = ab.press(15);
+    assert.equal(ab.state(), 'ab');
     assert.deepEqual(setB, { seekTo: 10 });
     assert.deepEqual(ab.onTime(15), { seekTo: 10 });
     assert.equal(ab.onTime(12), null);
     assert.equal(ab.press(16), null); // 第三次取消
+    assert.equal(ab.state(), 'none');
     assert.equal(ab.onTime(20), null);
 
     const ab2 = createAbLoop();
     ab2.press(5);
     ab2.press(10); // set B
     ab2.onManualSeek(11); // 超過 B → 取消
+    assert.equal(ab2.state(), 'none');
     assert.equal(ab2.onTime(12), null);
 
     const ab3 = createAbLoop();

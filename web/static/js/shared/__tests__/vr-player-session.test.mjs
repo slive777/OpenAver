@@ -31,10 +31,11 @@ function fixture() {
     };
     const renderer = { xr: { setReferenceSpaceType() {}, setSession: async () => {} }, setAnimationLoop(fn) { if (!fn) calls.push('loop:null'); }, dispose() { calls.push('dispose'); }, render() {} };
     class Obj { constructor() { this.layers = { set() {} }; this.position = {}; this.rotation = {}; this.attributes = { uv: { count: 0 }, position: { count: 0 } }; } add() {} remove() {} dispose() {} scale() {} translate() {} computeBoundingSphere() {} }
-    const three = { WebGLRenderer: class { constructor() { return renderer; } }, Scene: Obj, PerspectiveCamera: Obj, Group: Obj, VideoTexture: Obj, SphereGeometry: Obj, PlaneGeometry: Obj, MeshBasicMaterial: Obj, Mesh: class extends Obj { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } }, CanvasTexture: Obj };
+    let stage;
+    const three = { WebGLRenderer: class { constructor() { return renderer; } }, Scene: Obj, PerspectiveCamera: Obj, Group: class extends Obj { constructor() { super(); stage = this; } }, VideoTexture: Obj, SphereGeometry: Obj, PlaneGeometry: Obj, MeshBasicMaterial: Obj, Mesh: class extends Obj { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } }, CanvasTexture: Obj };
     const toasts = [], exits = [];
     const deps = { document, navigator: { xr: { requestSession() { calls.push('requestSession'); return Promise.resolve(session); } } }, fetch: async url => ({ ok: true, json: async () => url.includes('/parts') ? { parts: [{ url: '/api/gallery/video?path=%2Fa' }, { url: '/api/gallery/video?path=%2Fb' }], index: 0 } : { keys: [] } }), localStorage: { getItem() { return null; }, setItem() {} }, t: key => key, loadThree: async () => three, toast: (...args) => toasts.push(args), webPlay() {} };
-    return { calls, videos, session, deps, toasts, exits, renderer };
+    return { calls, videos, session, deps, toasts, exits, renderer, getStage: () => stage };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -43,6 +44,7 @@ test('T7a-teardown-reenter', async () => {
     const handle = playInVr({ path: '/a', onExit: x => f.exits.push(x) }, f.deps);
     assert.deepEqual(f.calls.slice(0, 2), ['play', 'requestSession']);
     await settle();
+    assert.equal(f.getStage().rotation.order, 'YXZ');
     handle.exit();
     await settle();
     for (const call of ['remove:src', 'load', 'remove', 'loop:null', 'dispose']) assert.ok(f.calls.includes(call), call);
@@ -139,7 +141,7 @@ test('BR1-segment-keyframes-follow-current-part', async () => {
     } finally { nextHandle.exit(); }
 });
 
-test('BR1-recenter-follows-head-position-and-orientation', () => {
+test('BR1-recenter-follows-head-position-and-orientation', async () => {
     const quaternion = (pitch, yaw) => ({
         x: Math.sin(pitch / 2) * Math.cos(yaw / 2),
         y: Math.cos(pitch / 2) * Math.sin(yaw / 2),
@@ -153,4 +155,13 @@ test('BR1-recenter-follows-head-position-and-orientation', () => {
         assert.ok(Math.abs(pose.yaw - yaw) < 1e-10);
         assert.ok(Math.abs(pose.tilt - expectedTilt) < 1e-10);
     }
+    const three = await import('../../../vendor/three/three.module.js');
+    const head = new three.Quaternion().setFromEuler(new three.Euler(0.6, 0.8, 0, 'YXZ'));
+    const pose = recenterPose(position, head);
+    const stage = new three.Group();
+    stage.rotation.order = 'YXZ';
+    stage.rotation.set(pose.tilt, pose.yaw, 0);
+    const forward = new three.Vector3(0, 0, -1);
+    const angle = forward.clone().applyEuler(stage.rotation).angleTo(forward.clone().applyQuaternion(head));
+    assert.ok(angle < 0.5 * Math.PI / 180, `angle ${angle} rad`);
 });

@@ -45,7 +45,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         partIndex = 0, keys = [], swap = false, projection = null, three = null;
     let view = { curve: 2, W: 10 / 3, d: 3 };
     let memoryKey = '', panel = null, input = null, panelMesh = null, panelTexture = null, flashMesh = null, flashTexture = null;
-    let controllers = [], frameNow = 0, more = false, abState = 'none', lastFrame = 0, keyRequest = 0;
+    let controllers = [], frameNow = 0, more = false, lastFrame = 0, keyRequest = 0;
     const ab = createAbLoop();
     const state = () => ({ phase, partIndex, partCount: parts.length, swap, projection, keys, panelVisible: panel?.visible() ?? false });
     function remember() {
@@ -171,6 +171,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             view = { ...view, ...readMemory(storage, 'oa-vr-view') };
             renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
+            stage.rotation.order = 'YXZ';
             texture = new three.VideoTexture(video); texture.colorSpace = three.SRGBColorSpace;
             const canvas = doc.createElement('canvas'); canvas.width = 640; canvas.height = 110;
             const context = canvas.getContext('2d');
@@ -231,7 +232,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     else if (id === 'more') more = !more;
                     else if (id === 'ab') {
                         const result = ab.press(video.currentTime);
-                        abState = abState === 'none' ? 'a' : abState === 'a' ? (result ? 'ab' : 'a') : 'none';
                         if (result) video.currentTime = result.seekTo;
                     }
                     else if (id === 'swap') handle.setSwap(!swap);
@@ -259,7 +259,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                             partIndex = next;
                             loadPartKeys();
                             ab.onSegmentChange();
-                            abState = 'none';
                             video.src = parts[next].url;
                             video.play().catch(() => {});
                         }
@@ -371,7 +370,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         vr: (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180',
                         paused: video.paused,
                         ended: video.ended,
-                        abState,
+                        abState: ab.state(),
                         more,
                         multiPart: parts.length > 1,
                         partIndex,
