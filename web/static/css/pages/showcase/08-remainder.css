@@ -764,6 +764,10 @@ body.sidebar-collapsed .showcase-footer {
     line-height: 1.3;
 }
 
+.filter-pill.filter-pill--typed {
+    background: transparent;
+}
+
 .filter-pill-value {
     max-width: 12rem;
     overflow: hidden;
