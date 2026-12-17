@@ -1,11 +1,11 @@
 /**
- * state-lightbox-samples.js — Showcase ESM（149a-T1）
+ * state-sample-gallery.js — 共用劇照廊狀態
  *
  * 樣本劇照廊（Sample Gallery）：燈箱內附加的縮圖劇照集，開／關／翻頁／跳號／觸控滑。
  * 從 state-lightbox.js 拆出，逐字搬移，見 plan-149a.md CD-149a-1／CD-149a-2。
  */
 
-export function stateLightboxSamples() {
+export function sampleGalleryState() {
     return {
         // Sample Gallery 狀態
         sampleGalleryOpen: false,
@@ -42,7 +42,7 @@ export function stateLightboxSamples() {
                 if (self._sgGeneration !== gen) return;
                 var imgEl = document.querySelector('.sg-main-img');
                 if (imgEl) {
-                    window.ShowcaseAnimations?.playSampleGallerySwitch?.(imgEl, 'prev', {});
+                    window.SampleGalleryMotion?.playSwitch?.(imgEl, 'prev', {});
                 }
             });
         },
@@ -59,7 +59,7 @@ export function stateLightboxSamples() {
                 if (self._sgGeneration !== gen) return;
                 var imgEl = document.querySelector('.sg-main-img');
                 if (imgEl) {
-                    window.ShowcaseAnimations?.playSampleGallerySwitch?.(imgEl, 'next', {});
+                    window.SampleGalleryMotion?.playSwitch?.(imgEl, 'next', {});
                 }
             });
         },
@@ -76,7 +76,7 @@ export function stateLightboxSamples() {
                 if (self._sgGeneration !== gen) return;
                 var imgEl = document.querySelector('.sg-main-img');
                 if (imgEl) {
-                    window.ShowcaseAnimations?.playSampleGallerySwitch?.(imgEl, direction, {});
+                    window.SampleGalleryMotion?.playSwitch?.(imgEl, direction, {});
                 }
             });
         },

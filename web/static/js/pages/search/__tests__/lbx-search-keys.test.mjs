@@ -36,6 +36,11 @@ test('test_lbx_search_backdrop_swallow_after_pop_close', (t) => {
     assert.equal(clicks, 0);
     assert.equal(closes, 0);
     assert.equal(fake._lbxPopSwallowClick, false);
+    fake.lbxStillsActive = () => true;
+    fake.handleLightboxBackdropClick(event);
+    assert.equal(closes, 1);
+    assert.equal(clicks, 0);
+    fake.lbxStillsActive = () => false;
     fake.handleLightboxBackdropClick(event);
     assert.equal(clicks, 1);
 });

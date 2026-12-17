@@ -873,3 +873,18 @@ class TestSerializeVideoPathMappingsReverse:
             f"cover_full_url 不應殘留裸 UNC 映射端字串，實際: {decoded}"
         )
 
+
+class TestSerializeVideoSampleNaturalOrder:
+    def test_sample_images_natural_order(self):
+        from urllib.parse import parse_qs, unquote, urlsplit
+        from web.routers.showcase import _serialize_video
+        def dec(uris):
+            v = Video(path=to_file_uri("/v.mp4"), number="X", title="t", sample_images=uris)
+            return [unquote(parse_qs(urlsplit(u).query)["path"][0]) for u in _serialize_video(v, {})["sample_images"]]
+        def names(uris):
+            return [p.rsplit("/", 1)[-1] for p in dec(uris)]
+        assert names([to_file_uri(f"/d/fanart{n}.jpg") for n in (1, 10, 11, 2, 20, 3)]) == [f"fanart{n}.jpg" for n in (1, 2, 3, 10, 11, 20)]
+        assert dec([to_file_uri("/a/same.jpg"), to_file_uri("/z/same.jpg")]) == ["/a/same.jpg", "/z/same.jpg"]  # 無數字／重複鍵原序
+        assert len(names([to_file_uri(p) for p in ("/d/1.jpg", "/d/a.jpg", "/d/fanart2.jpg", "/d/fanart10.jpg")])) == 4
+        assert names([]) == [] and _serialize_video(Video(path=to_file_uri("/v.mp4"), number="X", title="t", sample_images=None), {})["sample_images"] == []
+

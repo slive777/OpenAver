@@ -168,17 +168,10 @@ export function searchStateBase() {
         _activeConnections: [],    // Array<EventSource> — 追蹤所有進行中的 SSE 連線
         _searchSnapshot: null,     // cancelSearch 用的狀態快照
 
-        // ===== T8: Sample Gallery State =====
-        sampleGalleryOpen: false,
-        sampleGalleryImages: [],
-        sampleGalleryIndex: 0,
-        _sgTouchStartX: null,
         _lbTouchStartX: null,
         _lbTouchStartY: null,
         _dtTouchStartX: null,
         _dtTouchStartY: null,
-        _sgAnimating: false,
-        _sgGeneration: 0,
 
         // ===== T2a: Display Mode State =====
         displayMode: 'detail',     // 'detail' | 'grid'

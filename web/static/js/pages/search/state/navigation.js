@@ -296,18 +296,25 @@ export function searchStateNavigation() {
                     this.lbxPopClose({ restoreFocus: true });
                     return;
                 }
+                if (this.lbxStillsActive?.()) {
+                    event.preventDefault();
+                    this.lbxStillsExit();
+                    return;
+                }
                 event.preventDefault();
                 this.closeWishlistLightbox();
                 return;
             }
             if (event.key === 'ArrowLeft') {
                 event.preventDefault();
-                this.prevWishlistLightbox();
+                if (this.lbxStillsActive?.()) this.lbxStillsPrev();
+                else this.prevWishlistLightbox();
                 return;
             }
             if (event.key === 'ArrowRight') {
                 event.preventDefault();
-                this.nextWishlistLightbox();
+                if (this.lbxStillsActive?.()) this.lbxStillsNext();
+                else this.nextWishlistLightbox();
                 return;
             }
             return;
@@ -317,18 +324,21 @@ export function searchStateNavigation() {
         if (this.lightboxOpen) {
             if (event.key === 'Escape') {
                 if (this.lbxPop) { event.preventDefault(); this.lbxPopClose({ restoreFocus: true }); return; }
+                if (this.lbxStillsActive?.()) { event.preventDefault(); this.lbxStillsExit(); return; }
                 event.preventDefault();
                 this.closeLightbox();  // closeLightbox handles kill + cleanup + generation++
                 return;
             }
             if (event.key === 'ArrowLeft') {
                 event.preventDefault();
-                this.prevLightboxVideo();
+                if (this.lbxStillsActive?.()) this.lbxStillsPrev();
+                else this.prevLightboxVideo();
                 return;
             }
             if (event.key === 'ArrowRight') {
                 event.preventDefault();
-                this.nextLightboxVideo();
+                if (this.lbxStillsActive?.()) this.lbxStillsNext();
+                else this.nextLightboxVideo();
                 return;
             }
         }
@@ -406,6 +416,8 @@ export function searchStateNavigation() {
             }
             return;
         }
+
+        if (this.lbxStillsActive?.()) { this.lbxStillsWheel(event, horizontal); return; }
 
         // TASK-140-T11b: 書籤燈箱滾輪導航（sampleGalleryOpen 已排除後處理；插在 lightboxOpen
         // 之前，理由同 handleKeydown）

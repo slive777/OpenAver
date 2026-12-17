@@ -58,6 +58,21 @@ def _default_encode(s: str) -> str:
     return quote(s, safe='')
 
 
+def _natural_sample_key(img_uri: str):
+    """CD-222-10: 自然排序鍵。
+
+    取 URI 檔名（rsplit('/', 1)[-1]），小寫後以 re.split(r'(\\d+)', …) 切段；
+    奇數索引（數字）轉 int、偶數索引保持 str，避免 1.jpg / a.jpg 混排 TypeError。
+    """
+    name = img_uri.rsplit('/', 1)[-1].lower()
+    return [int(p) if i % 2 else p for i, p in enumerate(re.split(r'(\d+)', name))]
+
+
+def _sorted_sample_uris(uris):
+    """穩定排序 sample image URI（鍵同則維持原相對順序）。"""
+    return sorted(uris, key=_natural_sample_key)
+
+
 def _query_value(s: str) -> str:
     return re.sub(r'[\x00-\x7f]+', lambda m: quote(m.group(), safe=''), s)
 
@@ -106,7 +121,7 @@ def _serialize_video(v, path_mappings: dict, enabled: bool = False, probe=None, 
             cover_url = cover_full_url
 
     sample_urls = []
-    for img_uri in (v.sample_images or []):
+    for img_uri in _sorted_sample_uris(v.sample_images or []):
         local_path = uri_to_local_fs_path(img_uri, path_mappings)
         sample_urls.append(f"/api/gallery/image?path={encode(local_path)}")
 

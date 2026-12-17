@@ -1,3 +1,4 @@
+{% from '_macros/lbx_stills.html' import strip %}
 <div class="lbx-title-row">
                                 <div tabindex="0" data-lbx-anchor="title"
                                      :aria-expanded="lbxPopIs('title', 'title')"
@@ -10,7 +11,8 @@
                                 <div class="lbx-title-acts">
                                     <button type="button" class="lbx-sg-btn"
                                             x-show="(lbxView()?.sample_images || []).length > 0"
-                                            @click="lbxOpenSamples()"
+                                            @click="lbxStillsToggle()"
+                                            :aria-pressed="lbxStillsActive?.()"
                                             :aria-label="t('showcase.lightbox.samples_open_aria', { count: (lbxView()?.sample_images || []).length })"
                                             :data-tooltip="t('showcase.lightbox.samples_open_aria', { count: (lbxView()?.sample_images || []).length })">
                                         <i class="bi bi-images" aria-hidden="true"></i><span class="lbx-sg-count" x-text="(lbxView()?.sample_images || []).length"></span>
@@ -68,6 +70,7 @@
                                     </template>
                                 </div>
                             </div>
+                            {{ strip() }}
                             <template x-if="lbxView()?.summary">
     <button type="button" class="lbx-plot-row" data-lbx-anchor="plot" aria-haspopup="true"
             :aria-expanded="lbxPopIs('plot', 'plot')" @click.stop="lbxPlotTap($event)">

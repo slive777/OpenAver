@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_macros/lbx_stills.html' import stage, strip, nav %}
 
 {% block title %}{{ t('showcase.page_title') }} - OpenAver{% endblock %}
 
@@ -990,7 +991,7 @@
 
         <!-- Lightbox (M3a) -->
         <div class="showcase-lightbox"
-             :class="{ 'show': lightboxOpen }"
+             :class="{ 'show': lightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"
              x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen && !actressEditOpen"
              @touchstart.passive="_lbTouchStart($event)"
              @touchend.passive="_lbTouchEnd($event)"
@@ -1329,6 +1330,7 @@
                                  @error="_handleLbFullError($event)"
                                  alt=""
                                  aria-hidden="true">
+                            {{ stage() }}
                             <div class="lb-full-hint" x-show="_lbFullErrorPill && !_lbFullLoaded && !_maskVisible" x-cloak>{{ t('showcase.lightbox.cover_unavailable') }}</div>
                             <div class="lb-full-hint" x-show="!currentLightboxVideo?.has_cover && !currentLightboxVideo?.number && !_maskVisible" x-cloak>{{ t('showcase.lightbox.cover_escape_hint') }}</div>
                             <template x-if="!!currentLightboxVideo?.path && !_maskVisible && (currentLightboxVideo._badges || []).length">
@@ -1493,7 +1495,8 @@
                                     <!-- 劇照廊入口（圖示＋張數；有劇照才出現，開的是同一個全螢幕劇照廊） -->
                                     <button type="button" class="lbx-sg-btn"
                                             x-show="(currentLightboxVideo?.sample_images || []).length > 0"
-                                            @click="openSampleGallery(currentLightboxVideo.sample_images, 0)"
+                                            @click="lbxStillsToggle()"
+                                            :aria-pressed="lbxStillsActive?.()"
                                             :aria-label="t('showcase.lightbox.samples_open_aria', { count: (currentLightboxVideo?.sample_images || []).length })"
                                             :data-tooltip="t('showcase.lightbox.samples_open_aria', { count: (currentLightboxVideo?.sample_images || []).length })">
                                         <i class="bi bi-images" aria-hidden="true"></i><span class="lbx-sg-count" x-text="(currentLightboxVideo?.sample_images || []).length"></span>
@@ -1577,6 +1580,7 @@
                                     </template>
                                 </div>
                             </div>
+                            {{ strip() }}
                             <!-- Row 4（199a-T6）：簡介常駐（最多兩行）。有簡介才渲染（lbPlotRowVisible，同步可得）；列高固定，骨架／文字／讀不到三態同高。
                                  點一下往下浮出全文（kind: plot）。<button> 內只放 <span>。 -->
                             <template x-if="lbPlotRowVisible()">
@@ -1902,6 +1906,7 @@
                        @change="_uploadActressPhoto($event)">
             </div>
 
+            {{ nav() }}
             <!-- Navigation Arrows OUTSIDE lightbox-content (44a T4: dispatch based on showFavoriteActresses) -->
             <!-- 100c PR#108 nit-1：女優分支的 `!_pickerOpen &&` 是 prev/nextActressLightbox
                  開頭 `if (this._pickerOpen) return;`（P2-A guard）的**視覺對應**——沒有它，
@@ -2717,6 +2722,8 @@ window.__SHOWCASE_TRANSLATE__ = {{ {'enabled': ((config.translate or {}).get('en
 window.__SHOWCASE_AI_TAGS__ = {{ {'enabled': ((((config.ai_services or {}).get('tags') or {}).get('enabled', False) is true) and ((((config.ai_services or {}).get('tags') or {}).get('provider') or '') != '')), 'provider': (((((config.ai_services or {}).get('tags') or {}).get('provider') or '') if ((((config.ai_services or {}).get('tags') or {}).get('enabled', False) is true) and ((((config.ai_services or {}).get('tags') or {}).get('provider') or '') != '')) else ''))} | tojson | safe }};
 </script>
 <script src="/static/js/shared/grid-motion.js"></script>
+<script src="/static/js/shared/sample-gallery-motion.js"></script>
+<script src="/static/js/shared/lbx-stills-motion.js"></script>
 <!-- B5: animations.js 在 ESM main.js 之前載入（透過 extra_js defer） -->
 <script src="/static/js/pages/showcase/animations.js"></script>
 {% endblock %}

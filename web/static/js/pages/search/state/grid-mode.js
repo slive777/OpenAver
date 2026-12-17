@@ -67,6 +67,7 @@ export function searchStateGridMode() {
         }
         if (this._lightboxAnimating) return;  // D2: guard
         if (this.lightboxOpen && this.lightboxIndex === index) return;  // 同一張，不動作
+        this.lbxStillsReset?.();
 
         // Fix: lightbox 已開啟時走 switch 路徑（避免 backdrop click-through 重播 open 動畫）
         if (this.lightboxOpen && this.lightboxIndex !== index) {
@@ -143,6 +144,7 @@ export function searchStateGridMode() {
      * 關閉 Lightbox
      */
     closeLightbox() {
+        this.lbxStillsReset?.();
         // F2: cancel pending delayed clear from previous close
         if (this.lightboxCloseTimer) {
             clearTimeout(this.lightboxCloseTimer);
@@ -240,6 +242,7 @@ export function searchStateGridMode() {
      * Lightbox 上一部
      */
     prevLightboxVideo() {
+        this.lbxStillsReset?.();
         // C18: interrupt — kill open + switch timeline（進場動畫未完也要打斷）
         if (typeof gsap !== 'undefined') {
             gsap.getById('lightboxOpen')?.kill();
@@ -297,6 +300,7 @@ export function searchStateGridMode() {
      * Lightbox 下一部
      */
     async nextLightboxVideo() {
+        this.lbxStillsReset?.();
         // C18: interrupt — kill open + switch timeline（進場動畫未完也要打斷）
         if (typeof gsap !== 'undefined') {
             gsap.getById('lightboxOpen')?.kill();
@@ -401,6 +405,7 @@ export function searchStateGridMode() {
     // 呼叫點搶在方法定義前出現，誤導以 first-occurrence 定位方法體的既有守衛（C30 等）。
 
     _lbTouchStart(e) {
+        if (this.lbxStillsActive?.() && !e.target?.closest?.('.lbx-stills-stage')) { this.lbxStillsTouchStart(e); return; }
         if (e.touches && e.touches.length > 0) {
             this._lbTouchStartX = e.touches[0].clientX;
             this._lbTouchStartY = e.touches[0].clientY;
@@ -430,6 +435,7 @@ export function searchStateGridMode() {
         if (!this.lightboxOpen) {         // 燈箱沒開不換片
             this._lbTouchStartX = null; this._lbTouchStartY = null; return;
         }
+        if (this.lbxStillsActive?.()) { this.lbxStillsTouchEnd(endX, endY); return; }
         var dir = detectSwipe(this._lbTouchStartX, this._lbTouchStartY, endX, endY, 50);
         this._lbTouchStartX = null;
         this._lbTouchStartY = null;
@@ -454,6 +460,7 @@ export function searchStateGridMode() {
 
         // 如果點擊的是 lightbox-content 內部，不處理（對齊 showcase）
         if (event.target.closest('.lightbox-content')) return;
+        if (this.lbxStillsActive?.()) { this.closeLightbox(); return; }
 
         // 暫時隱藏 lightbox 來檢測下方元素
         const lightbox = event.currentTarget;
@@ -490,6 +497,7 @@ export function searchStateGridMode() {
      * @param {number} index - 搜尋結果索引
      */
     switchToDetail(index) {
+        this.lbxStillsReset?.();
         // 防禦：若 Lightbox 仍開啟，先關閉（避免覆蓋層影響 grid 卡片座標）
         if (this.lightboxOpen) {
             if (this.lightboxCloseTimer) {
@@ -588,94 +596,5 @@ export function searchStateGridMode() {
         this._heroLightboxImageError = true;
     },
 
-    // ==================== T8: Sample Gallery Methods ====================
-
-    openSampleGallery(images, startIdx) {
-        if (!images || images.length === 0) return;
-        this.sampleGalleryImages = images;
-        this.sampleGalleryIndex = startIdx || 0;
-        this._sgGeneration++;
-        this.sampleGalleryOpen = true;
-    },
-
-    closeSampleGallery() {
-        this.sampleGalleryOpen = false;
-        // 不影響 lightboxOpen 狀態（lightbox 維持開啟）
-    },
-
-    prevSampleGallery() {
-        if (this.sampleGalleryIndex <= 0) return;
-        var prevIdx = this.sampleGalleryIndex - 1;
-        this._sgGeneration++;
-        var gen = this._sgGeneration;
-        this.sampleGalleryIndex = prevIdx;
-        // C17: state-first，$nextTick 後播動畫
-        var self = this;
-        this.$nextTick(() => {
-            if (self._sgGeneration !== gen) return; // stale check
-            var imgEl = document.querySelector('.sg-main-img');
-            if (imgEl) {
-                window.SearchAnimations?.playSampleGallerySwitch?.(imgEl, 'prev', {});
-            }
-        });
-    },
-
-    nextSampleGallery() {
-        if (this.sampleGalleryIndex >= this.sampleGalleryImages.length - 1) return;
-        var nextIdx = this.sampleGalleryIndex + 1;
-        this._sgGeneration++;
-        var gen = this._sgGeneration;
-        this.sampleGalleryIndex = nextIdx;
-        // C17: state-first，$nextTick 後播動畫
-        var self = this;
-        this.$nextTick(() => {
-            if (self._sgGeneration !== gen) return; // stale check
-            var imgEl = document.querySelector('.sg-main-img');
-            if (imgEl) {
-                window.SearchAnimations?.playSampleGallerySwitch?.(imgEl, 'next', {});
-            }
-        });
-    },
-
-    jumpSampleGallery(idx) {
-        if (idx === this.sampleGalleryIndex) return;
-        var direction = idx > this.sampleGalleryIndex ? 'next' : 'prev';
-        this._sgGeneration++;
-        var gen = this._sgGeneration;
-        this.sampleGalleryIndex = idx;
-        // C17: state-first，$nextTick 後播動畫
-        var self = this;
-        this.$nextTick(() => {
-            if (self._sgGeneration !== gen) return; // stale check
-            var imgEl = document.querySelector('.sg-main-img');
-            if (imgEl) {
-                window.SearchAnimations?.playSampleGallerySwitch?.(imgEl, direction, {});
-            }
-        });
-    },
-
-    _sgTouchStart(e) {
-        if (e.touches && e.touches.length > 0) {
-            this._sgTouchStartX = e.touches[0].clientX;
-        }
-    },
-
-    _sgTouchEnd(e) {
-        if (this._sgTouchStartX === null) return;
-        var endX = e.changedTouches && e.changedTouches.length > 0
-            ? e.changedTouches[0].clientX
-            : null;
-        if (endX === null) { this._sgTouchStartX = null; return; }
-        var delta = endX - this._sgTouchStartX;
-        this._sgTouchStartX = null;
-        if (Math.abs(delta) < 50) return; // swipe threshold
-        if (delta < 0) {
-            this.nextSampleGallery(); // swipe left → next
-        } else {
-            this.prevSampleGallery(); // swipe right → prev
-        }
-    }
-
-    // ==================== End Sample Gallery Methods ====================
     };
 }

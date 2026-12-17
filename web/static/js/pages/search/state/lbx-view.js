@@ -23,12 +23,11 @@ export function searchStateLbxView() {
             return lbxItemKey(kind, item);
         },
         _isReleaseClickable() { return false; },
-        lbxOpenSamples() {
+        lbxSampleUrls() {
             const video = this.lbxView();
-            if (!video) return;
-            const urls = video.sample_images.map((url, i) =>
+            if (!video) return [];
+            return video.sample_images.map((url, i) =>
                 '/api/proxy-image?url=' + encodeURIComponent(video.preview_sample_images?.[i] || url));
-            this.openSampleGallery(urls, 0);
         },
         _actressLbChips() {
             const aliases = (this.actressProfile?.aliases || []).map(text => ({ kind: 'alias', text }));

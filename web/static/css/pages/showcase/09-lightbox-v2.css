@@ -11,6 +11,7 @@
 @media (min-width: 769px) and (min-height: 720px) {
     .lightbox-content:has(> .lb-video-branch) {
         --lbx-meta-h: 15.5rem;
+        --lbx-stills-ok: 1;
         --lbx-v-reserve: calc(3.125rem + var(--lbx-meta-h));
         min-width: min(calc(37.5rem + 3rem), 90vw);
         max-height: 96vh;
@@ -20,8 +21,9 @@
     }
 
     .lightbox-content:has(> .lb-video-branch) .lightbox-cover.has-cover {
-        width: min(90vw, calc((96vh - var(--lbx-v-reserve)) * var(--lb-cover-ar, 1.5)));
-        width: min(90vw, calc((96dvh - var(--lbx-v-reserve)) * var(--lb-cover-ar, 1.5)));
+        width: min(90vw, calc((96vh - var(--lbx-v-reserve)) * var(--lbx-stills-ar, var(--lb-cover-ar, 1.5))));
+        width: min(90vw, calc((96dvh - var(--lbx-v-reserve)) * var(--lbx-stills-ar, var(--lb-cover-ar, 1.5))));
+        aspect-ratio: var(--lbx-stills-ar, var(--lb-cover-ar, 1.5));
     }
 
     .lightbox-content:has(> .lb-video-branch) .lbx-meta {

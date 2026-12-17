@@ -22,7 +22,11 @@ import { stateLightboxTranslate } from '@/showcase/state-lightbox-translate.js';
 import { stateLightboxAiTags } from '@/showcase/state-lightbox-ai-tags.js';
 import { stateLightboxVersions } from '@/showcase/state-lightbox-versions.js';
 import { stateLightboxPlot } from '@/showcase/state-lightbox-plot.js';
-import { stateLightboxSamples } from '@/showcase/state-lightbox-samples.js';
+import { lbxStillsState } from '@/shared/state-lbx-stills.js';
+import { createStillsLoader } from '@/shared/lbx-stills.js';
+import { afterAlpinePatch } from '@/shared/same-beat.js';
+import { LIGHTBOX_ROOT_SELECTOR } from '@/shared/lightbox-flow.js';
+import { sampleGalleryState } from '@/shared/state-sample-gallery.js';
 import { stateLightboxPop } from '@/showcase/state-lightbox-pop.js';
 import { stateLightboxFit } from '@/showcase/state-lightbox-fit.js';
 import { stateLightboxApFit } from '@/showcase/state-lightbox-apfit.js';
@@ -60,7 +64,18 @@ window.showcaseState = function() {
         stateLightboxAiTags.call(this),
         stateLightboxVersions.call(this),
         stateLightboxPlot.call(this),
-        stateLightboxSamples.call(this),
+        sampleGalleryState(),
+        lbxStillsState({
+            key: s => s.currentLightboxVideo?.path,
+            isOpen: s => s.lightboxOpen === true,
+            urls: s => s.currentLightboxVideo?.sample_images || [],
+            coverUrl: s => s.currentLightboxVideo?.cover_url,
+            coverAr: () => window.LbxStillsMotion?.readCoverAr?.(document.querySelector(LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content')),
+            root: () => document.querySelector(LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content'),
+            rail: strip => strip.querySelector('.lbx-stills-rail'),
+            legacyOpen: (s, urls) => s.openSampleGallery(urls, 0),
+            motion: window.LbxStillsMotion?.create({ createStillsLoader, afterAlpinePatch }),
+        }),
         stateLightboxPop.call(this),
         stateLightboxFit.call(this),
         stateLightboxApFit.call(this),

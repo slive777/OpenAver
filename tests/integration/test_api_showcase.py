@@ -455,6 +455,23 @@ class TestShowcaseVideoSingle:
         assert data["success"] is False
         assert data["error"] == "video not found"
 
+    def test_sample_images_natural_order(self, client, tmp_path, mocker):
+        from urllib.parse import parse_qs, unquote, urlsplit
+        vd, fd = tmp_path / "videos", tmp_path / "extrafanart"; vd.mkdir(); fd.mkdir()
+        uris = []
+        for n in (1, 10, 11, 2, 20, 3):
+            p = fd / f"fanart{n}.jpg"; p.write_bytes(b"x"); uris.append(to_file_uri(str(p)))
+        uri = to_file_uri(str(vd / "v.mp4"), {}); db = tmp_path / "o.db"; init_db(db)
+        VideoRepository(db).upsert_batch([Video(path=uri, number="A-1", title="t", sample_images=uris)])
+        cfg = {"gallery": {"directories": [str(vd)], "path_mappings": {}, "min_size_mb": 0, "thumbnail_width": 400},
+               "scraper": {"video_extensions": [".mp4"], "image_extensions": [".jpg"]},
+               "database": {"path": ":memory:"}, "translate": {"provider": "ollama", "ollama_model": "llama3"}}
+        mocker.patch("web.routers.showcase.get_db_path", return_value=db)
+        mocker.patch("web.routers.showcase.load_config", return_value=cfg)
+        got = [unquote(parse_qs(urlsplit(u).query)["path"][0]).rsplit("/", 1)[-1]
+               for u in client.get(f"/api/showcase/video?path={uri}").json()["video"]["sample_images"]]
+        assert got == [f"fanart{n}.jpg" for n in (1, 2, 3, 10, 11, 20)]
+
 
 # ============ is_readonly_source field removed Tests (TASK-104-T4) ============
 # 90c-T2 引入的 is_readonly_source 欄位曾用來 disable 唯讀來源片的四顆寫入按鈕

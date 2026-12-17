@@ -80,7 +80,6 @@ const LIGHTBOX_SLICE_FILES = [
   'web/static/js/pages/showcase/state-lightbox.js',
   'web/static/js/pages/showcase/state-lightbox-mask.js',
   'web/static/js/pages/showcase/state-lightbox-picker.js',
-  'web/static/js/pages/showcase/state-lightbox-samples.js',
   'web/static/js/pages/showcase/state-lightbox-tags.js',
   'web/static/js/pages/showcase/state-lightbox-translate.js',
   'web/static/js/pages/showcase/state-lightbox-plot.js',
@@ -94,6 +93,21 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ["'lbx-stills-on'"], note: '[222-T4-roots] stills class' },
+  { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ nav() }}', count: 2, note: '[222-T4-nav] stills navigation' },
+  { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ stage() }}', count: 2, note: '[222-T4-stage] stills stage' },
+  { file: 'web/templates/_macros/lbx_search_video_meta.html', kind: 'required-string', pattern: '{{ strip() }}', note: '[222-T4-strip] stills strip' },
+  ...[['navigation.js', 'handleKeydown'], ['navigation.js', 'handleWheel'], ['grid-mode.js', '_lbTouchEnd'], ['wishlist.js', '_wishlistLbTouchEnd']].map(([file, method]) => ({ file: `web/static/js/pages/search/state/${file}`, kind: 'required-string', scope: { anchor: new RegExp(`${method}\\([^)]*\\)\\s*\\{`), braceBalanced: true }, pattern: method === 'handleKeydown' ? 'if (this.lbxStillsActive?.()) { event.preventDefault(); this.lbxStillsExit(); return; }' : 'lbxStillsActive?.()', stripLineComments: true, note: `[222-T4-dispatch] ${method}` })),
+  // 222-T3b: showcase wiring; search roots are connected by T4.
+  { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', required: ["'lbx-stills-on'", 'x-trap.inert='], forbidden: [/x-trap\.inert="[^"]*lbxStills/], note: '[222-stills-root] showcase root and trap' },
+  { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ['x-trap.inert='], forbidden: [/x-trap\.inert="[^"]*lbxStills/], note: '[222-stills-traps] search traps' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: '{{ nav() }}', note: '[222-stills-nav] root nav' },
+  { file: 'web/templates/_macros/lbx_stills.html', kind: 'required-string', pattern: ['x-effect="lbxStillsSync()"', '@resize.window="lbxStillsOnResize()"'], scope: /{% macro nav\(\) %}([\s\S]*?){% endmacro %}/, note: '[222-stills-sync] nav lifecycle' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', scope: { anchor: /handleKeydown\(e\)\s*\{/, braceBalanced: true }, pattern: 'if (this.lbxStillsActive?.()) { e.preventDefault(); this.lbxStillsExit(); return; }', stripLineComments: true, note: '[222-stills-key] keyboard dispatch' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', scope: { anchor: /handleWheel\(event\)\s*\{/, braceBalanced: true }, pattern: 'lbxStillsActive?.()', stripLineComments: true, note: '[222-stills-wheel] wheel dispatch' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', scope: { anchor: /_lbTouchEnd\(e\)\s*\{/, braceBalanced: true }, pattern: 'lbxStillsActive?.()', stripLineComments: true, note: '[222-stills-touch] touch dispatch' },
+  { file: 'web/static/js/shared/state-lbx-stills.js', kind: 'forbidden-string', scope: /import \{ clampIdx[\s\S]*/, pattern: /\bgsap\b/, stripLineComments: true, note: '[222-stills-no-gsap] state is animation independent' },
+
   { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag', tagPattern: /<button\b(?=[^>]*\bdata-actress-alias-remove\b)[^>]*>/, required: ['@click="requestActressAliasRemove('], id: '220-T7a-alias-remove', note: '[lint-guard:220-T7a-alias-remove] 使用者刪除有影片的別名前須先看到確認。' },
   { file: 'web/static/js/pages/showcase/state-actress-edit-alias.js', kind: 'required-string', scope: { anchor: /(?:^|\n)\s*async\s+confirmActressPrimary\s*\([^)]*\)\s*\{/, braceBalanced: true }, pattern: '_reloadAndRepointActress(newName', note: '[lint-guard:220-T7b-repoint] 使用者換主名後大圖需要指向新名，才不會誤關閉。' },
   { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /async\s+_fetchLiveAliases\s*\([^)]*\)\s*\{/, braceBalanced: true }, pattern: 'aliasView(', id: '220-T7a-alias-view', note: '[lint-guard:220-T7a-alias-view] 寄居卡的大圖別名不應列出自己。' },
@@ -2323,7 +2337,6 @@ const RULES = [
     ['state-lightbox.js', 'stateLightbox'],
     ['state-lightbox-mask.js', 'stateLightboxMask'],
     ['state-lightbox-picker.js', 'stateLightboxPicker'],
-    ['state-lightbox-samples.js', 'stateLightboxSamples'],
     ['state-lightbox-tags.js', 'stateLightboxTags'],
     ['state-lightbox-translate.js', 'stateLightboxTranslate'],
     ['state-lightbox-plot.js', 'stateLightboxPlot'],
@@ -2367,18 +2380,18 @@ const RULES = [
     pattern: /^[ \t]*return[ \t]*mergeState\(/m,
     note: '[TestShowcaseESMGuard] test_main_js_calls_merge_state — 實際呼叫 mergeState(...)，非 Object.assign 等替代品（防 descriptor 丟失假綠，Codex P2）',
   },
-  ...['stateBase()', 'stateVideos()', 'stateActress()', 'stateLightbox()', 'stateLightboxMask()', 'stateLightboxPicker()', 'stateLightboxTags()', 'stateLightboxSamples()', 'stateLightboxTranslate()', 'stateLightboxPlot()', 'stateLightboxPop()', 'stateLightboxFit()', 'stateLightboxApFit()', 'stateLightboxAp()', 'stateLightboxAiTags()'].map((fn) => ({
+  ...['stateBase()', 'stateVideos()', 'stateActress()', 'stateLightbox()', 'stateLightboxMask()', 'stateLightboxPicker()', 'stateLightboxTags()', 'stateLightboxTranslate()', 'stateLightboxPlot()', 'stateLightboxPop()', 'stateLightboxFit()', 'stateLightboxApFit()', 'stateLightboxAp()', 'stateLightboxAiTags()'].map((fn) => ({
     file: 'web/static/js/pages/showcase/main.js', kind: 'forbidden-string', pattern: `...${fn}`,
     note: '[TestShowcaseESMGuard] test_main_js_no_plain_spread_merge — 8 factory 全禁',
   })),
-  ...['stateBase', 'stateVideos', 'stateActress', 'stateLightbox', 'stateLightboxMask', 'stateLightboxPicker', 'stateLightboxSamples', 'stateLightboxTags', 'stateLightboxTranslate', 'stateLightboxPlot', 'stateLightboxPop', 'stateLightboxFit', 'stateLightboxApFit', 'stateLightboxAp', 'stateLightboxAiTags'].map((fn) => ({
+  ...['stateBase', 'stateVideos', 'stateActress', 'stateLightbox', 'stateLightboxMask', 'stateLightboxPicker', 'stateLightboxTags', 'stateLightboxTranslate', 'stateLightboxPlot', 'stateLightboxPop', 'stateLightboxFit', 'stateLightboxApFit', 'stateLightboxAp', 'stateLightboxAiTags'].map((fn) => ({
     file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', pattern: `${fn}.call(this)`,
     note: '[TestShowcaseESMGuard] test_main_js_factory_calls_use_call_this — 唯一有此斷言的頁（settings/scanner/search 皆未檢查）',
   })),
   { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', pattern: 'window.showcaseState', note: '[TestShowcaseESMGuard] test_main_js_has_window_showcase_state_bridge — 唯一有 window bridge 斷言的頁' },
-  ...['state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-samples.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js'].map((file) => ({
+  ...['state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js'].map((file) => ({
     file: `web/static/js/pages/showcase/${file}`, kind: 'forbidden-string',
-    pattern: /^\s*import\b[^\n]*\b(?:stateBase|stateVideos|stateActress|stateLightbox|stateLightboxMask|stateLightboxPicker|stateLightboxSamples|stateLightboxTags|stateLightboxTranslate|stateLightboxPlot|stateLightboxPop|stateLightboxFit|stateLightboxApFit|stateLightboxAp|stateLightboxAiTags)\b/m,
+    pattern: /^\s*import\b[^\n]*\b(?:stateBase|stateVideos|stateActress|stateLightbox|stateLightboxMask|stateLightboxPicker|stateLightboxTags|stateLightboxTranslate|stateLightboxPlot|stateLightboxPop|stateLightboxFit|stateLightboxApFit|stateLightboxAp|stateLightboxAiTags)\b/m,
     note: `[TestShowcaseESMGuard] test_no_circular_state_factory_imports — ${file} 頂層 import 不可含 6 個 factory 函式名（判斷單位是 factory 名非檔名；state-base.js 本身不驗）`,
   })),
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string',
@@ -2388,17 +2401,17 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/state-videos.js', kind: 'forbidden-string', pattern: 'addFavoriteActress', note: '[TestShowcaseESMGuard] test_state_videos_no_actress_functions' },
   { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'forbidden-string', pattern: /^\s+openLightbox\s*\(/m, note: '[TestShowcaseESMGuard] test_state_actress_no_lightbox_functions — 方法定義 regex（行首縮排+openLightbox(，防誤殺 this.openLightbox(...) 呼叫）' },
   { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'forbidden-string', pattern: /^\s+closeLightbox\s*\(/m, note: '[TestShowcaseESMGuard] test_state_actress_no_lightbox_functions' },
-  ...['state-base.js', 'state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-samples.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js', 'main.js'].map((file) => ({
+  ...['state-base.js', 'state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js', 'main.js'].map((file) => ({
     file: `web/static/js/pages/showcase/${file}`, kind: 'forbidden-string',
     pattern: /^(?!\s)(?!\/\/)(?!\*)[^\n]*window\.gsap/m,
     note: `[TestShowcaseESMGuard] test_no_gsap_at_module_top_level — ${file} 頂層非註解行不可含 window.gsap`,
   })),
-  ...['state-base.js', 'state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-samples.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js', 'main.js'].map((file) => ({
+  ...['state-base.js', 'state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js', 'main.js'].map((file) => ({
     file: `web/static/js/pages/showcase/${file}`, kind: 'forbidden-string',
     pattern: /^gsap\b/m,
     note: `[TestShowcaseESMGuard] test_no_gsap_at_module_top_level — ${file} 頂層行不可以 gsap 識別字開頭`,
   })),
-  ...['state-base.js', 'state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-samples.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js'].map((file) => ({
+  ...['state-base.js', 'state-videos.js', 'state-actress.js', 'state-lightbox.js', 'state-lightbox-mask.js', 'state-lightbox-picker.js', 'state-lightbox-tags.js', 'state-lightbox-translate.js', 'state-lightbox-plot.js', 'state-lightbox-pop.js', 'state-lightbox-fit.js', 'state-lightbox-apfit.js', 'state-lightbox-ap.js', 'state-lightbox-ai-tags.js'].map((file) => ({
     file: `web/static/js/pages/showcase/${file}`, kind: 'forbidden-string', pattern: 'this._PICKER_PARAMS',
     note: `[TestShowcaseESMGuard] test_no_this_picker_params_in_state_modules — ${file} 不可 this._PICKER_PARAMS（main.js 不在此列）`,
   })),
@@ -3662,6 +3675,10 @@ const RULES = [
     file: 'web/static/js/shared/grid-motion.js', kind: 'required-string', pattern: 'OpenAver.motion.DURATION.', count: 2,
     note: '[TestMotionDurationConstants] TASK-141b-T1：playEntry/playFlipFilter 搬家後的新家，接住從 animations.js 移出的那 2 次（min-bound）',
   },
+  {
+    file: 'web/static/js/shared/sample-gallery-motion.js', kind: 'required-string', pattern: 'OpenAver.motion.DURATION.', count: 1,
+    note: '[TestMotionDurationConstants] 劇照切換動畫搬至 shared 後仍須使用 duration token',
+  },
   { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: 'params.duration || 0.8', note: '[TestMotionDurationConstants] test_white_list_durations_preserved — showcaseSettle 招牌曲線白名單' },
   {
     file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: 'duration: 0.3',
@@ -3715,7 +3732,7 @@ const RULES = [
     file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: "ease: 'fluent-decel'", count: 2,
     note: '[TestShowcaseAnimationsFluent] test_animations_js_contains — playFlipFilter onEnter ×2（存在性斷言 + js.count(...) >= 2 合併為單一 count-based 列）',
   },
-  { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: "ease: 'fluent'", note: '[TestShowcaseAnimationsFluent] test_animations_js_contains — playLightboxSwitch/playSampleGallerySwitch' },
+  { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: "ease: 'fluent'", note: '[TestShowcaseAnimationsFluent] test_animations_js_contains — playLightboxSwitch' },
   { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: "options.ease || 'fluent-decel'", note: '[TestShowcaseAnimationsFluent] test_animations_js_contains — playContainerFadeIn/playSourcePulse' },
   { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: 'CustomEase.create("showcaseSettle"', note: '[TestShowcaseAnimationsFluent] test_animations_js_contains — white-list 招牌曲線' },
   { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', pattern: 'GhostFly.playLightboxOpen', note: '[TestShowcaseAnimationsFluent] test_animations_js_contains — T4.2 delegate' },
@@ -5897,7 +5914,7 @@ const RULES = [
   {
     file: 'web/static/js/pages/search/state/lbx-view.js',
     kind: 'required-string', stripLineComments: true,
-    scope: { anchor: /(?<![\w.])lbxOpenSamples\s*\(\s*\)\s*\{/, braceBalanced: true },
+    scope: { anchor: /(?<![\w.])lbxSampleUrls\s*\(\s*\)\s*\{/, braceBalanced: true },
     pattern: /preview_sample_images\?\.\[i\]\s*\|\|\s*url/,
     note: '[lint-guard 126-T3a] 燈箱劇照按鈕的 /api/proxy-image 必須吃 preview_sample_images?.[i] || raw（CD-126-3；FE-JS-01 用 || 不用 ??）',
   },
@@ -6205,7 +6222,7 @@ const RULES = [
   {
     file: 'web/templates/search.html',
     kind: 'required-string',
-    pattern: `:class="{ 'show': wishlistLightboxOpen }"`,
+    pattern: `:class="{ 'show': wishlistLightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"`,
     scope: { anchor: /class="showcase-lightbox wishlist-lightbox"/, window: 200 },
     note: '[TASK-140-T11a] 書籤燈箱必須綁 wishlistLightboxOpen，不得與既有 lightboxOpen 共用（研究題結論 #1、gotcha FE-ALPINE-04）',
   },
@@ -7289,7 +7306,7 @@ const RULES = [
 
   // 162c: TestShowcaseSampleGalleryGuard
   {
-    file: 'web/static/js/pages/showcase/state-lightbox-samples.js', kind: 'required-string',
+    file: 'web/static/js/shared/state-sample-gallery.js', kind: 'required-string',
     pattern: [
       'sampleGalleryOpen', 'sampleGalleryImages', 'sampleGalleryIndex',
       'openSampleGallery', 'closeSampleGallery', 'prevSampleGallery',
@@ -7298,9 +7315,9 @@ const RULES = [
     note: '[lint-guard 162c-test_showcase_sample_gallery_js_contains] showcase samples state／methods 須齊全 — 遷自 test_frontend_lint.py',
   },
   {
-    file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string',
-    pattern: ['playSampleGallerySwitch', 'killTweensOf', 'gsap-animating', 'clearProps'],
-    stripLineComments: true, note: '[lint-guard 162c-test_showcase_sample_gallery_js_contains] animations.js 須含 playSampleGallerySwitch 完整實作字面 — 遷自 test_frontend_lint.py',
+    file: 'web/static/js/shared/sample-gallery-motion.js', kind: 'required-string',
+    pattern: ['playSwitch', 'killTweensOf', 'gsap-animating', 'clearProps'],
+    stripLineComments: true, note: '[lint-guard 162c-test_showcase_sample_gallery_js_contains] sample-gallery-motion.js 須含 playSwitch 完整實作字面 — 遷自 test_frontend_lint.py',
   },
   {
     file: 'web/templates/showcase.html', kind: 'order',
@@ -7314,7 +7331,7 @@ const RULES = [
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: [
       'lbx-sg-btn',
-      'openSampleGallery(',
+      'lbxStillsToggle(',
       'lbx-title-row',
     ],
     note: '[lint-guard 162c-test_showcase_sample_gallery_html_structure] showcase 劇照集 bindings／lbx-title-row／縮圖高亮須存在 — 遷自 test_frontend_lint.py',
@@ -11090,7 +11107,7 @@ const RULES = [
     pattern: [/(?<![\w.])getVideo\s*:\s*\(\s*\w+\s*\)\s*=>\s*\w+\.lbxView\(\)/, /(?<![\w.])avatarClick\s*:/, /(?<![\w.])metaRef\s*:/, /(?<![\w.])hostRef\s*:/],
     id: '207b-T1-pop-options', note: '[lint-guard:207b-T1-pop-options] 燈箱選項缺失 → 女優列空白、頭像離開搜尋或兩個燈箱互刪捲動目標。' },
   { file: 'web/static/js/pages/search/state/lbx-view.js', kind: 'required-string', stripLineComments: true,
-    scope: { anchor: /(?<![\w.])lbxOpenSamples\s*\(\s*\)\s*\{/, braceBalanced: true },
+    scope: { anchor: /(?<![\w.])lbxSampleUrls\s*\(\s*\)\s*\{/, braceBalanced: true },
     pattern: /preview_sample_images\?\.\[i\]\s*\|\|\s*\w+/,
     id: '207b-T1-samples-proxy-or', note: '[lint-guard:207b-T1-samples-proxy-or] 劇照代理回退缺失 → 劇照廊破圖或載入原圖大檔。' },
   { file: 'web/static/js/pages/search/main.js', kind: 'required-string', stripLineComments: true,
@@ -11126,7 +11143,7 @@ const RULES = [
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<div\ class="lbx\-people\-row"/, window: 450 }, pattern: ["x-effect=\"lbxFitSchedule($el, lbxFitSig(lbxView(), false, lbxFavKey()))\"", "lbxFitMeasuring(lbxFitSig(lbxView(), false, lbxFavKey()))", ":data-crowded=\"lbxActressList().length >= 3\""], id: '207b-T3a-people-wired', note: '[lint-guard:207b-T3a-people-wired] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<div\ class="lbx\-measure"\ aria\-hidden="true"\ inert>/, window: 950 }, pattern: ["class=\"lbx-actor-text\"", "class=\"lbx-actor-sub\"", "lbxActorSub(name)", "<span class=\"lbx-avatar\""], id: '207b-T3a-measure-isomorphic', note: '[lint-guard:207b-T3a-measure-isomorphic] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\b[^>]*\bclass="lbx-avatar"[^>]*>/, window: 440 }, pattern: ["lbxPopHoverStart($event, 'actorCard', name, { dwell: true })", "@focus=", "@pointerleave=", "@blur=", "lbxPopTapOpen($event, 'actorCard', name)"], id: '207b-T3a-avatar-wired', note: '[lint-guard:207b-T3a-avatar-wired] 搜尋燈箱結構與接線。' },
-  { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\ type="button"\ class="lbx\-sg\-btn"/, window: 280 }, pattern: ["lbxOpenSamples()"], id: '207b-T3a-sg-wired', note: '[lint-guard:207b-T3a-sg-wired] 搜尋燈箱結構與接線。' },
+  { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\ type="button"\ class="lbx\-sg\-btn"/, window: 280 }, pattern: ["lbxStillsToggle()"], id: '207b-T3a-sg-wired', note: '[lint-guard:207b-T3a-sg-wired] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\ type="button"\ class="lbx\-plot\-row"/, window: 320 }, pattern: ["@click.stop=\"lbxPlotTap($event)\"", "x-text=\"lbxView().summary\""], id: '207b-T3a-plot-wired', note: '[lint-guard:207b-T3a-plot-wired] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /class="lb\-tag\ lbx\-work\ lbx\-work\-\-src"/, window: 90 }, pattern: ["x-show=\"lbxSrcPillShown()\""], id: '207b-T3a-src-pill', note: '[lint-guard:207b-T3a-src-pill] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_pop_host.html", kind: "required-string", scope: { anchor: /<template\ x\-if="lbxPop">/, window: 6510 }, pattern: ["lbxPop.kind === 'title'", "lbxPop.kind === 'otitle'", "lbxPop.kind === 'actresses'", "lbxPop.kind === 'info'", "lbxPop.kind === 'plot'", "lbxPop.kind === 'actorCard'"], id: '207b-T3a-pop-kinds', note: '[lint-guard:207b-T3a-pop-kinds] 搜尋燈箱結構與接線。' },
