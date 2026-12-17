@@ -106,7 +106,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         video.pause();
     video.removeAttribute('src');
         video.load(); video.remove();
-        if (renderer) { renderer.setAnimationLoop(null); renderer.dispose(); }
+        if (renderer) { renderer.setAnimationLoop(null); renderer.dispose(); renderer.forceContextLoss(); }
         for (const { controller, listeners } of controllers) {
             for (const [name, fn] of Object.entries(listeners)) controller.removeEventListener(name, fn);
             scene?.remove(controller);
@@ -143,7 +143,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     };
     active = handle;
     video.addEventListener('error', () => end('error'));
-    video.addEventListener('loadedmetadata', build);
+    video.addEventListener('loadedmetadata', () => { if (video.videoWidth === 0) end('error'); else build(); });
     video.addEventListener('ended', () => {
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') { partIndex = next.index; loadPartKeys(); phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
@@ -341,21 +341,22 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                             const uv = point(controller);
                             if (uv) panel.touch(frameNow);
                             if (held) input.selectMove(uv, aim(controller));
+                            return uv ? panel.hit(uv) ?? (panel.progress(uv) !== null ? 'progress' : null) : null;
                         },
                     });
                 }
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
+            let lastPanelDraw = 0, lastPanelState = null;
             renderer.setAnimationLoop(now => {
                 frameNow = now;
-                if (video.readyState >= 2) {
-                    texture.needsUpdate = true;
+                if (video.readyState >= 2 && phase !== 'playing') {
                     loading.visible = false;
                     phase = 'playing';
                 }
                 if (input && panel) {
-                    controllers.forEach(c => c.move());
+                    const targets = controllers.map(c => c.move());
                     input.tick({
                         pads: controllers.map(c => c.pad()).filter(Boolean),
                         now,
@@ -365,20 +366,19 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     const vr = (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
                     panelMesh.scale.setScalar(vr ? 0.75 : 1);
                     panelMesh.position.y = vr ? -0.8 : -0.65;
-                    panel.draw({
-                        dragging: input.isDraggingProgress(),
-                        vr: (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180',
-                        paused: video.paused,
-                        ended: video.ended,
-                        abState: ab.state(),
-                        more,
-                        multiPart: parts.length > 1,
-                        partIndex,
-                        partCount: parts.length,
-                        current: video.currentTime,
-                        duration: video.duration,
-                        title: path.split(/[\\/]/).pop(),
-                    });
+                    if (panel.visible()) {
+                        const dragging = input.isDraggingProgress(), abState = ab.state();
+                        const panelState = JSON.stringify([targets, dragging, vr, video.paused, video.ended, abState, more, partIndex, parts.length, swap, video.duration]);
+                        if (panelState !== lastPanelState || now - lastPanelDraw >= 250) {
+                            panel.draw({
+                                dragging, vr, paused: video.paused, ended: video.ended, abState, more,
+                                multiPart: parts.length > 1, partIndex, partCount: parts.length,
+                                current: video.currentTime, duration: video.duration, title: path.split(/[\\/]/).pop(),
+                            });
+                            lastPanelState = panelState;
+                            lastPanelDraw = now;
+                        }
+                    } else lastPanelState = null;
                     flashMesh.visible = Boolean(panel.flashText()) && !panel.visible();
                     const loop = ab.onTime(video.currentTime);
                     if (loop) video.currentTime = loop.seekTo;

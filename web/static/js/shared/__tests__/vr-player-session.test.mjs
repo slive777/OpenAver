@@ -29,13 +29,14 @@ function fixture() {
             };
         },
     };
-    const renderer = { xr: { setReferenceSpaceType() {}, setSession: async () => {} }, setAnimationLoop(fn) { if (!fn) calls.push('loop:null'); }, dispose() { calls.push('dispose'); }, render() {} };
+    let animationLoop, videoTexture;
+    const renderer = { xr: { setReferenceSpaceType() {}, setSession: async () => {} }, setAnimationLoop(fn) { animationLoop = fn; if (!fn) calls.push('loop:null'); }, dispose() { calls.push('dispose'); }, forceContextLoss() { calls.push('forceContextLoss'); }, render() {} };
     class Obj { constructor() { this.layers = { set() {} }; this.position = {}; this.rotation = {}; this.attributes = { uv: { count: 0 }, position: { count: 0 } }; } add() {} remove() {} dispose() {} scale() {} translate() {} computeBoundingSphere() {} }
     let stage;
-    const three = { WebGLRenderer: class { constructor() { return renderer; } }, Scene: Obj, PerspectiveCamera: Obj, Group: class extends Obj { constructor() { super(); stage = this; } }, VideoTexture: Obj, SphereGeometry: Obj, PlaneGeometry: Obj, MeshBasicMaterial: Obj, Mesh: class extends Obj { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } }, CanvasTexture: Obj };
+    const three = { WebGLRenderer: class { constructor() { return renderer; } }, Scene: Obj, PerspectiveCamera: Obj, Group: class extends Obj { constructor() { super(); stage = this; } }, VideoTexture: class extends Obj { constructor() { super(); this.updates = 0; videoTexture = this; } set needsUpdate(value) { if (value) this.updates++; } }, SphereGeometry: Obj, PlaneGeometry: Obj, MeshBasicMaterial: Obj, Mesh: class extends Obj { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } }, CanvasTexture: Obj };
     const toasts = [], exits = [];
     const deps = { document, navigator: { xr: { requestSession() { calls.push('requestSession'); return Promise.resolve(session); } } }, fetch: async url => ({ ok: true, json: async () => url.includes('/parts') ? { parts: [{ url: '/api/gallery/video?path=%2Fa' }, { url: '/api/gallery/video?path=%2Fb' }], index: 0 } : { keys: [] } }), localStorage: { getItem() { return null; }, setItem() {} }, t: key => key, loadThree: async () => three, toast: (...args) => toasts.push(args), webPlay() {} };
-    return { calls, videos, session, deps, toasts, exits, renderer, getStage: () => stage };
+    return { calls, videos, session, deps, toasts, exits, renderer, getStage: () => stage, tick: now => animationLoop(now), getTexture: () => videoTexture };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -47,11 +48,38 @@ test('T7a-teardown-reenter', async () => {
     assert.equal(f.getStage().rotation.order, 'YXZ');
     handle.exit();
     await settle();
-    for (const call of ['remove:src', 'load', 'remove', 'loop:null', 'dispose']) assert.ok(f.calls.includes(call), call);
+    for (const call of ['remove:src', 'load', 'remove', 'loop:null', 'dispose', 'forceContextLoss']) assert.ok(f.calls.includes(call), call);
     assert.equal(f.videos.length, 0);
     playInVr({ path: '/a' }, f.deps);
     assert.equal(f.videos.length, 1);
     f.videos[0].emit('error');
+});
+
+test('PM1-zero-video-width-exits-with-fallback', async () => {
+    const f = fixture();
+    const handle = playInVr({ path: '/a', onExit: x => f.exits.push(x) }, f.deps);
+    try {
+        await settle();
+        f.videos[0].videoWidth = 0;
+        f.videos[0].emit('loadedmetadata');
+        assert.deepEqual(f.exits, [{ reason: 'error' }]);
+        assert.equal(f.toasts[0][3].label, 'showcase.vr.web_fallback');
+    } finally { handle.exit(); }
+});
+
+test('PM1-frame-ticks-do-not-reupload-video', async () => {
+    const f = fixture();
+    const handle = playInVr({ path: '/a' }, f.deps);
+    try {
+        await settle();
+        f.videos[0].paused = true;
+        const before = f.getTexture().updates;
+        f.tick(0); f.tick(16); f.tick(32);
+        assert.equal(f.getTexture().updates, before);
+        assert.equal(handle.state().phase, 'playing');
+        handle.setSwap(true);
+        assert.equal(f.getTexture().updates, before + 1);
+    } finally { handle.exit(); }
 });
 
 test('T7a-video-error-exit', async () => {
