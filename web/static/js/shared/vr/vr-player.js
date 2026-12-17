@@ -6,6 +6,16 @@ import { createPanel, videoMemoryKey, readMemory, writeMemory } from './vr-panel
 let active = null;
 const videoUrl = path => `/api/gallery/video?path=${encodeURIComponent(path)}`;
 
+export function recenterPose(position, quaternion) {
+    const { x, y, z, w } = quaternion;
+    const m23 = 2 * (y * z - x * w);
+    const pitch = Math.asin(-Math.max(-1, Math.min(1, m23)));
+    const yaw = Math.abs(m23) < 0.9999999
+        ? Math.atan2(2 * (x * z + y * w), 1 - 2 * (x * x + y * y))
+        : Math.atan2(2 * (y * w - x * z), 1 - 2 * (y * y + z * z));
+    return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: Math.abs(pitch) > 0.35 ? pitch : 0 };
+}
+
 export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps = {}) {
     if (active) return active;
     const doc = deps.document ?? globalThis.document;
@@ -35,12 +45,28 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         partIndex = 0, keys = [], swap = false, projection = null, three = null;
     let view = { curve: 2, W: 10 / 3, d: 3 };
     let memoryKey = '', panel = null, input = null, panelMesh = null, panelTexture = null, flashMesh = null, flashTexture = null;
-    let controllers = [], frameNow = 0, more = false, abState = 'none', lastFrame = 0;
+    let controllers = [], frameNow = 0, more = false, abState = 'none', lastFrame = 0, keyRequest = 0;
     const ab = createAbLoop();
     const state = () => ({ phase, partIndex, partCount: parts.length, swap, projection, keys, panelVisible: panel?.visible() ?? false });
     function remember() {
         if (!memoryKey) return;
         try { storage.setItem(memoryKey, JSON.stringify({ swap, projection })); } catch { /* storage unavailable */ }
+    }
+    async function get(endpoint, requestPath) {
+        try {
+            const response = await fetcher(`/api/gallery/video/${endpoint}?path=${encodeURIComponent(requestPath)}`);
+            return response.ok ? await response.json() : {};
+        } catch { return {}; }
+    }
+    async function loadKeys(requestPath) {
+        const index = partIndex, requestId = ++keyRequest;
+        keys = [];
+        const data = await get('keyframes', requestPath);
+        if (!stopped && partIndex === index && requestId === keyRequest) keys = Array.isArray(data.keys) ? data.keys : [];
+    }
+    function loadPartKeys() {
+        const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? path;
+        loadKeys(partPath);
     }
     function clearMeshes() {
         for (const mesh of meshes) { stage.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
@@ -120,7 +146,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     video.addEventListener('loadedmetadata', build);
     video.addEventListener('ended', () => {
         const next = onEnded({ index: partIndex, count: parts.length });
-        if (next.action === 'next') { partIndex = next.index; phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
+        if (next.action === 'next') { partIndex = next.index; loadPartKeys(); phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
         else { video.pause(); panel?.show(frameNow); onSummon(); }
     });
     Promise.resolve(playPromise).catch(() => {});
@@ -142,22 +168,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         try {
             phase = 'loading'; three = await loadThree();
             if (stopped) return;
-            const get = async (endpoint, fallback) => {
-                try {
-                    const response = await fetcher(`/api/gallery/video/${endpoint}?path=${encodeURIComponent(path)}`);
-                    if (!response.ok) return fallback;
-                    return await response.json();
-                } catch { return fallback; }
-            };
-            const [partData, keyData] = await Promise.all([get('parts', {}), get('keyframes', {})]);
-            if (stopped) return;
-            if (Array.isArray(partData.parts) && partData.parts.length) { parts = partData.parts; partIndex = partData.index ?? 0; }
-            if (Array.isArray(keyData.keys)) keys = keyData.keys;
-            memoryKey = videoMemoryKey(path, parts);
             view = { ...view, ...readMemory(storage, 'oa-vr-view') };
-            const saved = readMemory(storage, memoryKey);
-            swap = Boolean(saved.swap);
-            projection = saved.projection ?? null;
             renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             texture = new three.VideoTexture(video); texture.colorSpace = three.SRGBColorSpace;
@@ -205,8 +216,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     return false;
                 };
                 const recenter = () => {
-                    stage.rotation.y = 0;
-                    stage.rotation.x = 0;
+                    const position = new three.Vector3(), quaternion = new three.Quaternion();
+                    (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
+                    const pose = recenterPose(position, quaternion);
+                    stage.position.copy(pose.position);
+                    stage.rotation.set(pose.tilt, pose.yaw, 0);
                 };
                 const saveView = () => writeMemory(storage, 'oa-vr-view', view);
                 const activate = (id, now) => {
@@ -243,6 +257,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         const next = step(partIndex, parts.length, id === 'part_prev' ? -1 : 1);
                         if (next !== partIndex) {
                             partIndex = next;
+                            loadPartKeys();
                             ab.onSegmentChange();
                             abState = 'none';
                             video.src = parts[next].url;
@@ -371,6 +386,18 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 }
                 lastFrame = now;
                 renderer.render(scene, camera);
+            });
+            loadKeys(path);
+            get('parts', path).then(partData => {
+                if (stopped) return;
+                const oldIndex = partIndex;
+                if (Array.isArray(partData.parts) && partData.parts.length) { parts = partData.parts; partIndex = partData.index ?? 0; }
+                if (partIndex !== oldIndex) loadKeys(path);
+                memoryKey = videoMemoryKey(path, parts);
+                const saved = readMemory(storage, memoryKey);
+                swap = Boolean(saved.swap);
+                projection = saved.projection ?? null;
+                build();
             });
         } catch { end('load-failed'); }
     }

@@ -21,7 +21,7 @@ export function snapToKey(keys, t, dir, duration) {
     let k = a;
     if (dir === 0 && b !== undefined && b - t < t - a) k = b;
     if (dir === 1 && b !== undefined && a < t) k = b;
-    return Math.max(0, k) + 0.01;
+    return clamp(Math.max(0, k) + 0.01, 0, Math.max(0, duration - 0.5));
 }
 
 /** @param {{from:number,sum:number,keys:number[],duration:number}} opts */

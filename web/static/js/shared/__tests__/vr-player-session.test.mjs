@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { playInVr } from '../vr/vr-player.js';
+import { playInVr, recenterPose } from '../vr/vr-player.js';
+import { snapToKey } from '../vr/vr-seek.js';
 
 function fixture() {
     const calls = [];
@@ -96,4 +97,60 @@ test('T7a-parts-advance', async () => {
     assert.equal(summons, 1);
     assert.ok(!f.calls.includes('session.end'));
     handle.exit();
+});
+
+test('BR1-segment-keyframes-follow-current-part', async () => {
+    const f = fixture(), requests = [], pending = new Map();
+    f.deps.fetch = async url => {
+        const parsed = new URL(url, 'http://localhost');
+        if (parsed.pathname.endsWith('/parts')) return { ok: true, json: async () => ({ parts: [{ url: '/api/gallery/video?path=%2Fa' }, { url: '/api/gallery/video?path=%2Fb' }], index: 0 }) };
+        const path = parsed.searchParams.get('path');
+        requests.push(path);
+        return new Promise(resolve => pending.set(path, keys => resolve({ ok: true, json: async () => ({ keys }) })));
+    };
+    const handle = playInVr({ path: '/a' }, f.deps);
+    try {
+        await settle();
+        assert.ok(requests.includes('/a'));
+        pending.get('/a')([1, 3]);
+        await settle();
+        assert.deepEqual(handle.state().keys, [1, 3]);
+        f.videos[0].emit('ended');
+        assert.deepEqual(handle.state().keys, []);
+        assert.ok(requests.includes('/b'));
+        pending.get('/b')([2, 4]);
+        await settle();
+        assert.deepEqual(handle.state().keys, [2, 4]);
+        assert.equal(snapToKey([0, 9.5, 10], 9.5, 0, 10), 9.5);
+    } finally { handle.exit(); }
+    const second = fixture();
+    second.deps.fetch = f.deps.fetch;
+    const nextHandle = playInVr({ path: '/a' }, second.deps);
+    try {
+        await settle();
+        second.videos[0].emit('ended');
+        assert.deepEqual(nextHandle.state().keys, []);
+        pending.get('/a')([1, 3]);
+        await settle();
+        assert.deepEqual(nextHandle.state().keys, []);
+        pending.get('/b')([2, 4]);
+        await settle();
+        assert.deepEqual(nextHandle.state().keys, [2, 4]);
+    } finally { nextHandle.exit(); }
+});
+
+test('BR1-recenter-follows-head-position-and-orientation', () => {
+    const quaternion = (pitch, yaw) => ({
+        x: Math.sin(pitch / 2) * Math.cos(yaw / 2),
+        y: Math.cos(pitch / 2) * Math.sin(yaw / 2),
+        z: -Math.sin(pitch / 2) * Math.sin(yaw / 2),
+        w: Math.cos(pitch / 2) * Math.cos(yaw / 2),
+    });
+    const position = { x: 1.25, y: 0.7, z: -2 };
+    for (const [pitch, yaw, expectedTilt] of [[0.1, 1.1, 0], [0.8, -0.6, 0.8]]) {
+        const pose = recenterPose(position, quaternion(pitch, yaw));
+        assert.deepEqual(pose.position, position);
+        assert.ok(Math.abs(pose.yaw - yaw) < 1e-10);
+        assert.ok(Math.abs(pose.tilt - expectedTilt) < 1e-10);
+    }
 });
