@@ -106,7 +106,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         video.pause();
     video.removeAttribute('src');
         video.load(); video.remove();
-        if (renderer) { renderer.setAnimationLoop(null); renderer.dispose(); renderer.forceContextLoss(); }
+        if (renderer) renderer.setAnimationLoop(null);
         for (const { controller, listeners } of controllers) {
             for (const [name, fn] of Object.entries(listeners)) controller.removeEventListener(name, fn);
             scene?.remove(controller);
@@ -120,7 +120,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (loading) { loading.geometry.dispose(); loading.material.dispose(); }
         loadingTexture?.dispose();
         const oldSession = session; session = null;
-        if (oldSession && reason !== 'session-end') Promise.resolve(oldSession.end()).catch(() => {});
+        const oldRenderer = renderer;
+        const disposeRenderer = () => { if (oldRenderer) { oldRenderer.dispose(); oldRenderer.forceContextLoss(); } };
+        if (oldSession && reason !== 'session-end') {
+            try { Promise.resolve(oldSession.end()).then(disposeRenderer, disposeRenderer); }
+            catch { disposeRenderer(); }
+        } else disposeRenderer();
         active = null;
         onExit({ reason });
     }
@@ -172,7 +177,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
-            texture = new three.VideoTexture(video); texture.colorSpace = three.SRGBColorSpace;
+            texture = new three.VideoTexture(video);
+            texture.colorSpace = three.SRGBColorSpace;
             const canvas = doc.createElement('canvas'); canvas.width = 640; canvas.height = 110;
             const context = canvas.getContext('2d');
             context.fillStyle = 'white';
@@ -348,9 +354,13 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
-            let lastPanelDraw = 0, lastPanelState = null;
+            let lastPanelDraw = 0, lastPanelState = null, lastVideoTime = video.currentTime;
             renderer.setAnimationLoop(now => {
                 frameNow = now;
+                if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+                    lastVideoTime = video.currentTime;
+                    texture.needsUpdate = true;
+                }
                 if (video.readyState >= 2 && phase !== 'playing') {
                     loading.visible = false;
                     phase = 'playing';

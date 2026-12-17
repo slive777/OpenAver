@@ -19,7 +19,7 @@ function fixture() {
             if (type === 'canvas') return { getContext: () => ({ fillText() {} }) };
             const events = {};
             return {
-                style: {}, readyState: 2, videoWidth: 320, videoHeight: 180,
+                style: {}, readyState: 2, currentTime: 0, videoWidth: 320, videoHeight: 180,
                 setAttribute() {}, removeAttribute(name) { calls.push(`remove:${name}`); },
                 play() { calls.push('play'); return Promise.resolve(); },
                 pause() { calls.push('pause'); }, load() { calls.push('load'); },
@@ -42,11 +42,18 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 test('T7a-teardown-reenter', async () => {
     const f = fixture();
+    let finishSession;
+    f.session.end = () => { f.calls.push('session.end'); return new Promise(resolve => { finishSession = resolve; }); };
     const handle = playInVr({ path: '/a', onExit: x => f.exits.push(x) }, f.deps);
     assert.deepEqual(f.calls.slice(0, 2), ['play', 'requestSession']);
     await settle();
     assert.equal(f.getStage().rotation.order, 'YXZ');
     handle.exit();
+    assert.deepEqual(f.exits, [{ reason: 'user' }]);
+    assert.ok(f.calls.includes('session.end'));
+    assert.ok(!f.calls.includes('dispose'));
+    assert.ok(!f.calls.includes('forceContextLoss'));
+    finishSession();
     await settle();
     for (const call of ['remove:src', 'load', 'remove', 'loop:null', 'dispose', 'forceContextLoss']) assert.ok(f.calls.includes(call), call);
     assert.equal(f.videos.length, 0);
@@ -77,14 +84,18 @@ test('PM1-frame-ticks-do-not-reupload-video', async () => {
         f.tick(0); f.tick(16); f.tick(32);
         assert.equal(f.getTexture().updates, before);
         assert.equal(handle.state().phase, 'playing');
-        handle.setSwap(true);
+        f.videos[0].currentTime = 0.5;
+        f.tick(48); f.tick(64);
         assert.equal(f.getTexture().updates, before + 1);
+        handle.setSwap(true);
+        assert.equal(f.getTexture().updates, before + 2);
     } finally { handle.exit(); }
 });
 
 test('T7a-video-error-exit', async () => {
     for (const entering of [true, false]) {
         const f = fixture();
+        if (!entering) f.session.end = () => { f.calls.push('session.end'); return Promise.reject(new Error('end failed')); };
         playInVr({ path: '/a', onExit: x => f.exits.push(x) }, f.deps);
         assert.equal(f.videos.length, 1);
         if (!entering) await settle();
@@ -93,6 +104,7 @@ test('T7a-video-error-exit', async () => {
         assert.deepEqual(f.exits, [{ reason: 'error' }]);
         assert.equal(f.toasts[0][3].label, 'showcase.vr.web_fallback');
         assert.ok(f.calls.includes('session.end'));
+        if (!entering) assert.ok(f.calls.includes('dispose') && f.calls.includes('forceContextLoss'));
     }
 });
 
