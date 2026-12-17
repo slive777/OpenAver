@@ -52,6 +52,7 @@ def test_whitelist_rejects_same_as_video(
         f"/api/gallery/video/{endpoint}?path={quote(to_file_uri(str(target)))}"
     )
     assert resp.status_code == status
+    # [lint-guard: pytest-justified] API 回應內容契約，非靜態字串
     assert resp.text == body
     assert "keys" not in resp.text and "parts" not in resp.text
 
