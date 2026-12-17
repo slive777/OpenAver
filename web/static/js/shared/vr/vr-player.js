@@ -1,5 +1,7 @@
 import { detectProjection } from './vr-projection.js';
-import { onEnded } from './vr-playlist.js';
+import { onEnded, step, createAbLoop } from './vr-playlist.js';
+import { createInput } from './vr-input.js';
+import { createPanel, videoMemoryKey, readMemory, writeMemory } from './vr-panel.js';
 
 let active = null;
 const videoUrl = path => `/api/gallery/video?path=${encodeURIComponent(path)}`;
@@ -17,7 +19,10 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     video.preload = 'auto';
     video.src = videoUrl(path);
     video.setAttribute('data-vr-player', '');
-    Object.assign(video.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', background: 'black', objectFit: 'contain', zIndex: '9999' });
+    Object.assign(video.style, {
+        position: 'fixed', inset: '0', width: '100%', height: '100%',
+        background: 'black', objectFit: 'contain', zIndex: '9999',
+    });
     doc.body.appendChild(video);
     const playPromise = video.play();
     let request;
@@ -26,10 +31,13 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     const loadThree = deps.loadThree ?? (() => import('/static/vendor/three/three.module.js'));
 
     let session = null, renderer = null, texture = null, stage = null, scene = null, camera = null, loading = null, loadingTexture = null;
-    let meshes = [], stopped = false, phase = 'entering', parts = [{ url: videoUrl(path) }], partIndex = 0, keys = [], swap = false, projection = null, three = null;
+    let meshes = [], stopped = false, phase = 'entering', parts = [{ url: videoUrl(path) }],
+        partIndex = 0, keys = [], swap = false, projection = null, three = null;
     let view = { curve: 2, W: 10 / 3, d: 3 };
-    let memoryKey = '';
-    const state = () => ({ phase, partIndex, partCount: parts.length, swap, projection, keys });
+    let memoryKey = '', panel = null, input = null, panelMesh = null, panelTexture = null, flashMesh = null, flashTexture = null;
+    let controllers = [], frameNow = 0, more = false, abState = 'none', lastFrame = 0;
+    const ab = createAbLoop();
+    const state = () => ({ phase, partIndex, partCount: parts.length, swap, projection, keys, panelVisible: panel?.visible() ?? false });
     function remember() {
         if (!memoryKey) return;
         try { storage.setItem(memoryKey, JSON.stringify({ swap, projection })); } catch { /* storage unavailable */ }
@@ -57,7 +65,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             const width = view.W, height = width * (video.videoHeight / video.videoWidth || 9 / 16);
             const geometry = new three.PlaneGeometry(width, height, 64, 1), positions = geometry.attributes.position;
             const radius = view.curve === 2 ? Math.max(view.d, width / 2.6) : view.curve === 1 ? Math.max(view.d * 2, width / 2.6) : 0;
-            if (radius) for (let i = 0; i < positions.count; i++) { const angle = positions.getX(i) / radius; positions.setX(i, radius * Math.sin(angle)); positions.setZ(i, radius - radius * Math.cos(angle)); }
+            if (radius) for (let i = 0; i < positions.count; i++) {
+                const angle = positions.getX(i) / radius;
+                positions.setX(i, radius * Math.sin(angle));
+                positions.setZ(i, radius - radius * Math.cos(angle));
+            }
             geometry.translate(0, 0, -view.d); geometry.computeBoundingSphere(); add(geometry, 0);
         }
         texture.needsUpdate = true;
@@ -69,6 +81,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     video.removeAttribute('src');
         video.load(); video.remove();
         if (renderer) { renderer.setAnimationLoop(null); renderer.dispose(); }
+        for (const { controller, listeners } of controllers) {
+            for (const [name, fn] of Object.entries(listeners)) controller.removeEventListener(name, fn);
+            scene?.remove(controller);
+        }
+        controllers = [];
+        if (panelMesh) { scene.remove(panelMesh); panelMesh.geometry.dispose(); panelMesh.material.dispose(); }
+        if (flashMesh) { scene.remove(flashMesh); flashMesh.geometry.dispose(); flashMesh.material.dispose(); }
+        panelTexture?.dispose(); flashTexture?.dispose();
         if (stage) clearMeshes();
         texture?.dispose();
         if (loading) { loading.geometry.dispose(); loading.material.dispose(); }
@@ -89,14 +109,19 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             } });
         }
     }
-    const handle = { exit: () => end('user'), state, setSwap(value) { swap = Boolean(value); remember(); build(); }, setProjection(value) { projection = value; remember(); build(); } };
+    const handle = {
+        exit: () => end('user'),
+        state,
+        setSwap(value) { swap = Boolean(value); remember(); build(); },
+        setProjection(value) { projection = value; remember(); build(); },
+    };
     active = handle;
     video.addEventListener('error', () => end('error'));
     video.addEventListener('loadedmetadata', build);
     video.addEventListener('ended', () => {
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') { partIndex = next.index; phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
-        else { video.pause(); onSummon(); }
+        else { video.pause(); panel?.show(frameNow); onSummon(); }
     });
     Promise.resolve(playPromise).catch(() => {});
     async function start() {
@@ -118,28 +143,235 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             phase = 'loading'; three = await loadThree();
             if (stopped) return;
             const get = async (endpoint, fallback) => {
-                try { const response = await fetcher(`/api/gallery/video/${endpoint}?path=${encodeURIComponent(path)}`); if (!response.ok) return fallback; return await response.json(); } catch { return fallback; }
+                try {
+                    const response = await fetcher(`/api/gallery/video/${endpoint}?path=${encodeURIComponent(path)}`);
+                    if (!response.ok) return fallback;
+                    return await response.json();
+                } catch { return fallback; }
             };
             const [partData, keyData] = await Promise.all([get('parts', {}), get('keyframes', {})]);
             if (stopped) return;
             if (Array.isArray(partData.parts) && partData.parts.length) { parts = partData.parts; partIndex = partData.index ?? 0; }
             if (Array.isArray(keyData.keys)) keys = keyData.keys;
-            let hash = 2166136261;
-            const firstPath = new URL(parts[0].url, 'http://localhost').searchParams.get('path') ?? path;
-            for (const char of firstPath) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-            memoryKey = `oa-vr-video-${hash >>> 0}`;
-            try { view = { ...view, ...JSON.parse(storage.getItem('oa-vr-view') || '{}') }; const saved = JSON.parse(storage.getItem(memoryKey) || '{}'); swap = Boolean(saved.swap); projection = saved.projection ?? null; } catch { /* storage unavailable */ }
+            memoryKey = videoMemoryKey(path, parts);
+            view = { ...view, ...readMemory(storage, 'oa-vr-view') };
+            const saved = readMemory(storage, memoryKey);
+            swap = Boolean(saved.swap);
+            projection = saved.projection ?? null;
             renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             texture = new three.VideoTexture(video); texture.colorSpace = three.SRGBColorSpace;
             const canvas = doc.createElement('canvas'); canvas.width = 640; canvas.height = 110;
-            const context = canvas.getContext('2d'); context.fillStyle = 'white'; context.font = '48px sans-serif'; context.textAlign = 'center'; context.fillText(t('showcase.vr_player.loading'), 320, 70);
+            const context = canvas.getContext('2d');
+            context.fillStyle = 'white';
+            context.font = '48px sans-serif';
+            context.textAlign = 'center';
+            context.fillText(t('showcase.vr_player.loading'), 320, 70);
             loadingTexture = new three.CanvasTexture(canvas);
-            loading = new three.Mesh(new three.PlaneGeometry(0.64, 0.11), new three.MeshBasicMaterial({ map: loadingTexture, transparent: true, depthTest: false }));
+            loading = new three.Mesh(
+                new three.PlaneGeometry(0.64, 0.11),
+                new three.MeshBasicMaterial({ map: loadingTexture, transparent: true, depthTest: false }),
+            );
             loading.position.z = -1.4; scene.add(loading); build();
+            // The legacy session fixture supplies a minimal canvas and no XR controllers.
+            if (context.clearRect && renderer.xr.getController) {
+                const panelCanvas = doc.createElement('canvas'); panelCanvas.width = 1200; panelCanvas.height = 500;
+                const panelContext = panelCanvas.getContext('2d'); panelTexture = new three.CanvasTexture(panelCanvas);
+                panelMesh = new three.Mesh(
+                    new three.PlaneGeometry(1.8, 0.75),
+                    new three.MeshBasicMaterial({ map: panelTexture, transparent: true, depthTest: false }),
+                );
+                panelMesh.position.z = -2; panelMesh.position.y = -0.65; panelMesh.visible = false; scene.add(panelMesh);
+                panel = createPanel({ ctx: panelContext, width: 1200, height: 500, t, texture: panelTexture, mesh: panelMesh });
+                const flashCanvas = doc.createElement('canvas'); flashCanvas.width = 600; flashCanvas.height = 80;
+                const flashContext = flashCanvas.getContext('2d'); flashTexture = new three.CanvasTexture(flashCanvas);
+                flashMesh = new three.Mesh(
+                    new three.PlaneGeometry(0.9, 0.12),
+                    new three.MeshBasicMaterial({ map: flashTexture, transparent: true, depthTest: false }),
+                );
+                flashMesh.position.z = -1.5; flashMesh.position.y = -0.35; flashMesh.visible = false; scene.add(flashMesh);
+                const isVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+                const seek = target => {
+                    video.currentTime = target;
+                    ab.onManualSeek(target);
+                };
+                const togglePlay = () => {
+                    if (video.paused) {
+                        if (video.ended) video.currentTime = 0;
+                        video.play().catch(() => {});
+                        return true;
+                    }
+                    video.pause();
+                    return false;
+                };
+                const recenter = () => {
+                    stage.rotation.y = 0;
+                    stage.rotation.x = 0;
+                };
+                const saveView = () => writeMemory(storage, 'oa-vr-view', view);
+                const activate = (id, now) => {
+                    const skips = { seek_m60: -60, seek_m10: -10, seek_p10: 10, seek_p60: 60 };
+                    if (id in skips) input.skip(skips[id], now);
+                    else if (id === 'play') togglePlay();
+                    else if (id === 'leave') handle.exit();
+                    else if (id === 'more') more = !more;
+                    else if (id === 'ab') {
+                        const result = ab.press(video.currentTime);
+                        abState = abState === 'none' ? 'a' : abState === 'a' ? (result ? 'ab' : 'a') : 'none';
+                        if (result) video.currentTime = result.seekTo;
+                    }
+                    else if (id === 'swap') handle.setSwap(!swap);
+                    else if (id === 'proj_toggle') handle.setProjection(isVr() ? 'flat' : '180');
+                    else if (id === 'recenter') recenter();
+                    else if (id === 'tilt_up' || id === 'tilt_down') stage.rotation.x += id === 'tilt_up' ? 0.1 : -0.1;
+                    else if (id.startsWith('curve_')) {
+                        view.curve = { curve_flat: 0, curve_mild: 1, curve_curve: 2 }[id];
+                        build();
+                        saveView();
+                    }
+                    else if (id === 'size_down' || id === 'size_up') {
+                        view.W = Math.max(0.5, view.W + (id === 'size_up' ? 0.2 : -0.2));
+                        build();
+                        saveView();
+                    }
+                    else if (id === 'dist_in' || id === 'dist_out') {
+                        view.d = Math.max(0.5, view.d + (id === 'dist_out' ? 0.2 : -0.2));
+                        build();
+                        saveView();
+                    }
+                    else if (id === 'part_prev' || id === 'part_next') {
+                        const next = step(partIndex, parts.length, id === 'part_prev' ? -1 : 1);
+                        if (next !== partIndex) {
+                            partIndex = next;
+                            ab.onSegmentChange();
+                            abState = 'none';
+                            video.src = parts[next].url;
+                            video.play().catch(() => {});
+                        }
+                    }
+                    panel.touch(now);
+                };
+                input = createInput({
+                    t,
+                    getCurrent: () => video.currentTime,
+                    getDuration: () => video.duration || 0,
+                    getKeys: () => keys,
+                    seekTo: seek,
+                    isPanelVisible: () => panel.visible(),
+                    touchPanel: () => panel.touch(frameNow),
+                    summon: () => panel.show(frameNow),
+                    flash: text => {
+                        flashContext.clearRect(0, 0, 600, 80);
+                        flashContext.fillStyle = 'white';
+                        flashContext.font = '36px sans-serif';
+                        flashContext.textAlign = 'center';
+                        flashContext.fillText(text, 300, 50);
+                        flashTexture.needsUpdate = true;
+                        panel.flash(text, frameNow);
+                    },
+                    togglePlay,
+                    recenter,
+                    adjust: (y, dt) => {
+                        if (isVr()) stage.rotation.x += y * dt * 0.0005;
+                        else {
+                            view.W = Math.max(0.5, view.W - y * dt * 0.001);
+                            build();
+                        }
+                    },
+                    finishAdjust: saveView,
+                    togglePanel: now => panel.visible() ? panel.hide() : panel.show(now),
+                    hitPanel: uv => panel.visible() ? panel.hit(uv) : null,
+                    progress: uv => panel.visible() ? panel.progress(uv) : null,
+                    activate,
+                    onManualSeek: target => ab.onManualSeek(target),
+                    drag: (dx, dy) => {
+                        stage.rotation.y += dx;
+                        stage.rotation.x += dy;
+                    },
+                });
+                const raycaster = new three.Raycaster(), matrix = new three.Matrix4();
+                const point = controller => {
+                    if (!panel.visible()) return null;
+                    matrix.identity().extractRotation(controller.matrixWorld);
+                    raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+                    raycaster.ray.direction.set(0, 0, -1).applyMatrix4(matrix);
+                    return raycaster.intersectObject(panelMesh)[0]?.uv ?? null;
+                };
+                const aim = controller => {
+                    matrix.identity().extractRotation(controller.matrixWorld);
+                    const direction = new three.Vector3(0, 0, -1).applyMatrix4(matrix);
+                    return { x: direction.x, y: direction.y };
+                };
+                for (let i = 0; i < 2; i++) {
+                    const controller = renderer.xr.getController(i);
+                    let source = null, held = false;
+                    const listeners = {
+                        connected: event => { source = event.data; },
+                        disconnected: () => { source = null; held = false; },
+                        selectstart: () => {
+                            held = true;
+                            input.selectStart(point(controller), aim(controller));
+                        },
+                        selectend: () => {
+                            held = false;
+                            input.selectEnd(point(controller), frameNow);
+                        },
+                    };
+                    for (const [name, fn] of Object.entries(listeners)) controller.addEventListener(name, fn);
+                    scene.add(controller);
+                    controllers.push({
+                        controller,
+                        listeners,
+                        pad: () => source?.gamepad,
+                        move: () => {
+                            const uv = point(controller);
+                            if (uv) panel.touch(frameNow);
+                            if (held) input.selectMove(uv, aim(controller));
+                        },
+                    });
+                }
+            }
             await renderer.xr.setSession(session);
             if (stopped) return;
-            renderer.setAnimationLoop(() => { if (video.readyState >= 2) { texture.needsUpdate = true; loading.visible = false; phase = 'playing'; } renderer.render(scene, camera); });
+            renderer.setAnimationLoop(now => {
+                frameNow = now;
+                if (video.readyState >= 2) {
+                    texture.needsUpdate = true;
+                    loading.visible = false;
+                    phase = 'playing';
+                }
+                if (input && panel) {
+                    controllers.forEach(c => c.move());
+                    input.tick({
+                        pads: controllers.map(c => c.pad()).filter(Boolean),
+                        now,
+                        dt: lastFrame ? now - lastFrame : 0,
+                    });
+                    panel.tick(now, !video.paused);
+                    const vr = (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+                    panelMesh.scale.setScalar(vr ? 0.75 : 1);
+                    panelMesh.position.y = vr ? -0.8 : -0.65;
+                    panel.draw({
+                        dragging: input.isDraggingProgress(),
+                        vr: (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180',
+                        paused: video.paused,
+                        ended: video.ended,
+                        abState,
+                        more,
+                        multiPart: parts.length > 1,
+                        partIndex,
+                        partCount: parts.length,
+                        current: video.currentTime,
+                        duration: video.duration,
+                        title: path.split(/[\\/]/).pop(),
+                    });
+                    flashMesh.visible = Boolean(panel.flashText()) && !panel.visible();
+                    const loop = ab.onTime(video.currentTime);
+                    if (loop) video.currentTime = loop.seekTo;
+                }
+                lastFrame = now;
+                renderer.render(scene, camera);
+            });
         } catch { end('load-failed'); }
     }
     start();
