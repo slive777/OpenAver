@@ -269,7 +269,7 @@ export function stateVideos() {
         },
 
         // TASK-123-T6：「只看精選」漏斗選單項 ＋ pill chip 的一組讀寫入口（CD-123-9：
-        // addPill()/removePill() 本體一行都不改，togglePickPill() 完全複用它們既有的（195d 起 addPill 多一行白名單清文字；pick 不在白名單，行為不變）
+        // addPill()/removePill() 本體一行都不改，togglePickPill() 完全複用它們既有的（折疊成手打 keyword pill 由 _foldSearchText 負責；pick 不在折疊維度，行為不變）
         // _animateFilter()/_reconcileHeroCard()/持久化副作用鏈）。
         _hasPickPill() {
             return this.pills.some(p => p.dim === 'pick');
@@ -456,8 +456,6 @@ export function stateVideos() {
             this._reconcileHeroCard();
         },
 
-        // 入口 adapter（燈箱 metadata 點擊 / searchFromMetadata 分派用）：dateStr 切前 7 字
-        // （與 parseReleaseKey() 內部 RELEASE_KEY_RE 判定「解析得出」的同一段字元，不會有落差）。
         // TASK-221c-T1（CD-221c-3）：手打字折疊成 keyword pill（取代 195d 純數字清除）。
         // 判斷順序：空→不動；純數字→只清字；被包含→只清字；其餘→清字並附加 keyword。
         // 不呼叫 _animateFilter（由 addPill／adapter 的唯一一次動畫負責，INV-A）。
@@ -481,6 +479,8 @@ export function stateVideos() {
             if (exists) return;
             this.pills = this.pills.concat([{ dim: 'keyword', value: literal }]);
         },
+        // 入口 adapter（燈箱 metadata 點擊 / searchFromMetadata 分派用）：dateStr 切前 7 字
+        // （與 parseReleaseKey() 內部 RELEASE_KEY_RE 判定「解析得出」的同一段字元，不會有落差）。
         _setReleasePillFromDate(dateStr, opts) {
             var key = parseReleaseKey(dateStr);
             if (key == null) return;                       // 解析不出年月：不產生 pill（spec §4.4）
