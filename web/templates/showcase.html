@@ -88,9 +88,11 @@
                                placeholder="{{ t('showcase.placeholder.search') }}"
                                :placeholder="pills.length ? '' : t('showcase.placeholder.search')"
                                x-model="search"
+                               data-recent-input x-bind="recentInput"
                                @input.debounce.300ms="onSearchChange()"
                                @keydown.backspace="onSearchBackspace($event)">
                     </div>
+                    {% include '_recent_searches.html' %}
                     <!-- 女優搜尋框 (CD-11) — pill 容器包住 input（TASK-116a-T3） -->
                     <div class="filter-pill-group actress-filter-pill-group" x-show="showFavoriteActresses">
                         <span class="filter-pill-list" role="list" x-show="actressPills.length">
