@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.4] - 2026-12-17
+
+> 桌面 App 按右鍵可以複製、貼上，只用滑鼠也能把番號、路徑貼進輸入框。
+
+### Added
+
+- 桌面 App（Windows、Mac）在輸入框按右鍵，會出現「複製／貼上／全選」，搜尋框、影片牆的搜尋框、設定頁的路徑與金鑰欄都能用；沒有可複製的內容時，該項目會變灰。
+- 選取一段文字（標題、路徑、簡介等）後按右鍵，會出現「複製」。
+- 貼上的結果與 Ctrl+V（Mac 是 Cmd+V）相同，貼錯可以 Ctrl+Z（Mac 是 Cmd+Z）復原；金鑰欄可以貼上，不能複製。
+- 封面、按鈕、空白處按右鍵不會出現選單。
+
+### 已知限制
+
+- 要更新電腦上的 OpenAver App（Windows、Mac）才有這個功能，只更新 NAS 上的 OpenAver 不會有；舊版 App 連到新版 NAS 也一樣沒有。
+- 用瀏覽器開 OpenAver 時，右鍵維持瀏覽器原本的樣子。
+- 選單是系統的樣式，不是 OpenAver 的樣式；Windows 的選單文字跟著系統語言。
+- Mac 在文字上按右鍵會自動選取那個詞，所以沒選取也會出現「複製」；剪貼簿是空的時，「貼上」不會變灰，按了沒有反應。
+
 ## [0.20.3] - 2026-12-17
 
 > 收藏的女優資料可以自己編輯、換主名和合併，抓不到資料時也會說明原因。
