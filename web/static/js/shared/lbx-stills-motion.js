@@ -83,9 +83,16 @@
                     if (spec.ok) layer.appendChild(spec.node);
                     else { layer.classList.add('lbx-stills-bad'); layer.textContent = stage.dataset.failText || ''; }
                     var old = Array.from(stage.children);
-                    old.slice(0, -1).forEach(function (node) { node.remove(); });
                     var previous = old[old.length - 1];
-                    if (!skip() && previous) gsap.killTweensOf(previous);
+                    if (previous) {
+                        if (typeof gsap !== 'undefined') gsap.killTweensOf(previous);
+                        previous.style.removeProperty('opacity');
+                        previous.style.removeProperty('transform');
+                    }
+                    old.slice(0, -1).forEach(function (node) {
+                        if (typeof gsap !== 'undefined') gsap.killTweensOf(node);
+                        node.remove();
+                    });
                     stage.appendChild(layer);
                     if (skip()) { if (previous) previous.remove(); return; }
                     gsap.fromTo(layer, { opacity: 0, x: spec.dir ? spec.dir * SHIFT : 0 }, {
@@ -155,7 +162,10 @@
                 sessions.delete(root);
                 var stage = stageOf(root);
                 var strip = root.querySelector('.lbx-stills-strip');
-                var focus = document.activeElement === document.body || strip?.contains(document.activeElement);
+                var lightbox = root.closest('.showcase-lightbox');
+                var active = document.activeElement;
+                var focus = active === document.body || strip?.contains(active) ||
+                    (lightbox?.contains(active) && active.closest('.lbx-stills-nav'));
                 function finish() {
                     clear(root);
                     if (focus) root.querySelector('.lbx-sg-btn')?.focus();

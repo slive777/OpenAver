@@ -6,7 +6,7 @@
 .lbx-stills-bad { color: var(--text-primary); padding: 1rem; text-align: center; }
 .lbx-stills-on .lbx-meta { display: flex; flex-direction: column; }
 .lbx-stills-on .lbx-meta > * { flex: none; }
-.lbx-stills-on .lbx-meta > .lbx-stills-strip { flex: 1 1 0; min-height: 0; }
+.lbx-stills-on .lbx-meta > .lbx-stills-strip { flex: 1 1 0; min-height: 3.5rem; }
 .lbx-stills-on .lbx-plot-row,
 .lbx-stills-on .lbx-tag-row,
 .lbx-stills-on .cover-actions,
