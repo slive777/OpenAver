@@ -93,6 +93,16 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  // 222-T3b: showcase wiring; search roots are connected by T4.
+  { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', required: ["'lbx-stills-on'", 'x-trap.inert='], forbidden: [/x-trap\.inert="[^"]*lbxStills/], note: '[222-stills-root] showcase root and trap' },
+  { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ['x-trap.inert='], forbidden: [/x-trap\.inert="[^"]*lbxStills/], note: '[222-stills-traps] search traps' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: '{{ nav() }}', note: '[222-stills-nav] root nav' },
+  { file: 'web/templates/_macros/lbx_stills.html', kind: 'required-string', pattern: ['x-effect="lbxStillsSync()"', '@resize.window="lbxStillsOnResize()"'], scope: /{% macro nav\(\) %}([\s\S]*?){% endmacro %}/, note: '[222-stills-sync] nav lifecycle' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', scope: { anchor: /handleKeydown\(e\)\s*\{/, braceBalanced: true }, pattern: 'if (this.lbxStillsActive?.()) { e.preventDefault(); this.lbxStillsExit(); return; }', stripLineComments: true, note: '[222-stills-key] keyboard dispatch' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', scope: { anchor: /handleWheel\(event\)\s*\{/, braceBalanced: true }, pattern: 'lbxStillsActive?.()', stripLineComments: true, note: '[222-stills-wheel] wheel dispatch' },
+  { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', scope: { anchor: /_lbTouchEnd\(e\)\s*\{/, braceBalanced: true }, pattern: 'lbxStillsActive?.()', stripLineComments: true, note: '[222-stills-touch] touch dispatch' },
+  { file: 'web/static/js/shared/state-lbx-stills.js', kind: 'forbidden-string', scope: /import \{ clampIdx[\s\S]*/, pattern: /\bgsap\b/, stripLineComments: true, note: '[222-stills-no-gsap] state is animation independent' },
+
   { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag', tagPattern: /<button\b(?=[^>]*\bdata-actress-alias-remove\b)[^>]*>/, required: ['@click="requestActressAliasRemove('], id: '220-T7a-alias-remove', note: '[lint-guard:220-T7a-alias-remove] 使用者刪除有影片的別名前須先看到確認。' },
   { file: 'web/static/js/pages/showcase/state-actress-edit-alias.js', kind: 'required-string', scope: { anchor: /(?:^|\n)\s*async\s+confirmActressPrimary\s*\([^)]*\)\s*\{/, braceBalanced: true }, pattern: '_reloadAndRepointActress(newName', note: '[lint-guard:220-T7b-repoint] 使用者換主名後大圖需要指向新名，才不會誤關閉。' },
   { file: 'web/static/js/pages/showcase/state-actress.js', kind: 'required-string', scope: { anchor: /async\s+_fetchLiveAliases\s*\([^)]*\)\s*\{/, braceBalanced: true }, pattern: 'aliasView(', id: '220-T7a-alias-view', note: '[lint-guard:220-T7a-alias-view] 寄居卡的大圖別名不應列出自己。' },
@@ -7316,7 +7326,7 @@ const RULES = [
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: [
       'lbx-sg-btn',
-      'openSampleGallery(',
+      'lbxStillsToggle(',
       'lbx-title-row',
     ],
     note: '[lint-guard 162c-test_showcase_sample_gallery_html_structure] showcase 劇照集 bindings／lbx-title-row／縮圖高亮須存在 — 遷自 test_frontend_lint.py',

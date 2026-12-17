@@ -109,6 +109,7 @@ export function stateLightboxMask() {
             };
         },
         async openMask() {
+            this.lbxStillsReset?.();
             if (this._maskVisible) return;   // 98b-T6：re-entry guard——按鈕在遮罩開啟時仍可見，
                                              // 再點不重複裝 resize listener。
             // 100b-T1（CD-4/§B-1b，G4）：凍結 kind，_maskTarget() 內部不得重判。

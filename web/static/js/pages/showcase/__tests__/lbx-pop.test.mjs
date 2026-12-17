@@ -382,6 +382,14 @@ test('test_outside_pointerdown_closing_pop_swallows_backdrop_click', () => {
         c.lbxPopOnPointerDown({ target: outside });
         c.handleLightboxBackdropClick(backdropClick());
         assert.equal(closeCount, 1, 'without an open pop the backdrop click still closes the lightbox');
+
+        let clicks = 0;
+        const card = { click() { clicks++; } };
+        globalThis.document.elementFromPoint = () => ({ closest: sel => sel === '.av-card-preview' ? card : null });
+        c.lbxStillsActive = () => true;
+        c.handleLightboxBackdropClick(backdropClick());
+        assert.equal(closeCount, 2, 'stills backdrop closes the lightbox');
+        assert.equal(clicks, 0, 'stills backdrop does not click through');
     } finally {
         globalThis.document = prevDoc;
     }

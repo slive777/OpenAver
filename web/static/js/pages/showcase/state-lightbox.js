@@ -297,6 +297,7 @@ export function stateLightbox() {
             // B16: 動畫進行中 guard
             if (this._lightboxAnimating) return;
             if (this.lightboxOpen && this.lightboxIndex === index) return;  // 同一張，不動作
+            this.lbxStillsReset?.();
 
             // Fix: lightbox 已開啟時走 switch 路徑
             if (this.lightboxOpen && this.lightboxIndex !== index) {
@@ -412,6 +413,7 @@ export function stateLightbox() {
         },
 
         closeLightbox() {
+            this.lbxStillsReset?.();
             this._lbPrefetchCancel();
             // F2: cancel pending delayed clear from previous close / searchFromMetadata
             if (this.lightboxCloseTimer) {
@@ -537,6 +539,7 @@ export function stateLightbox() {
         // _animateFilter/_checkPreciseActressMatch/_clearPreciseMatch 等舊職責，未來新增
         // pill 相關行為請改 addPill 那個方法，不要在這裡加回分支。
         searchFromMetadata(value, dim) {
+            this.lbxStillsReset?.();
             // F2: cancel pending delayed clear from previous close
             if (this.lightboxCloseTimer) {
                 clearTimeout(this.lightboxCloseTimer);
@@ -770,6 +773,7 @@ export function stateLightbox() {
         // 呼叫點搶在方法定義前出現，誤導以 first-occurrence 定位方法體的既有 sentinel 守衛。
 
         _lbTouchStart(e) {
+            if (this.lbxStillsActive?.() && !e.target?.closest?.('.lbx-stills-stage')) { this.lbxStillsTouchStart(e); return; }
             const strip = e.target?.closest?.('.lbx-ap-strip');
             if (strip && strip.scrollWidth > strip.clientWidth) { this._lbTouchStartX = null; this._lbTouchStartY = null; return; }   // [T5-touch-strip]
             if (e.touches && e.touches.length > 0) {
@@ -816,6 +820,7 @@ export function stateLightbox() {
             if (!this.lightboxOpen) {        // 燈箱沒開不換片
                 this._lbTouchStartX = null; this._lbTouchStartY = null; return;
             }
+            if (this.lbxStillsActive?.()) { this.lbxStillsTouchEnd(endX, endY); return; }
             var dir = detectSwipe(this._lbTouchStartX, this._lbTouchStartY, endX, endY, 50);
             this._lbTouchStartX = null;
             this._lbTouchStartY = null;
@@ -838,6 +843,7 @@ export function stateLightbox() {
             }
             // 如果點擊的是 lightbox-content 內部，不處理
             if (e.target.closest('.lightbox-content')) return;
+            if (this.lbxStillsActive?.()) { this.closeLightbox(); return; }
 
             // 暫時隱藏 lightbox 來檢測下方元素
             const lightbox = e.currentTarget;
@@ -1132,6 +1138,7 @@ export function stateLightbox() {
                         // （與 patch 分支共用 _lbPlotRefreshAfterDataChange；refreshVideoData 成功且燈箱仍開著的出口只有這兩處）
                         if (this.lightboxOpen === true && bustPaths.includes(anchor) && this.currentLightboxVideo?.path === anchor) {
                             this._lbPlotRefreshAfterDataChange();
+                            this.lbxStillsOnDataChange?.();
                         }
                         return;
                     }
@@ -1161,6 +1168,7 @@ export function stateLightbox() {
                     const lbNow = this.currentLightboxVideo;
                     if (lbNow && lbNow.path && byPath[lbNow.path]) {
                         this._lbPlotRefreshAfterDataChange();
+                        this.lbxStillsOnDataChange?.();
                         this._refreshLbFullBlurUp();
                         this._refreshLbActorAges();
                     }
@@ -1339,15 +1347,16 @@ export function stateLightbox() {
                         if (this._maskVisible) { e.preventDefault(); this.cancelMask(); return; }
                         if (this.lbxPop) { e.preventDefault(); this.lbxPopClose({ restoreFocus: true }); return; }
                         if (this.addingLbTag) { e.preventDefault(); this.cancelAddLbTag(); return; }
+                        if (this.lbxStillsActive?.()) { e.preventDefault(); this.lbxStillsExit(); return; }
                         if (this.currentLightboxActress && this._actressChipsIsExpanded?.()) { e.preventDefault(); this._collapseActressChips?.(); return; }   // [T5-esc-hero-chips]
                         e.preventDefault();
                         this.closeLightbox();
                     } else if (key === 'ARROWLEFT') {
                         e.preventDefault();
-                        this.prevLightboxVideo();
+                        if (this.lbxStillsActive?.()) this.lbxStillsPrev(); else this.prevLightboxVideo();
                     } else if (key === 'ARROWRIGHT') {
                         e.preventDefault();
-                        this.nextLightboxVideo();
+                        if (this.lbxStillsActive?.()) this.lbxStillsNext(); else this.nextLightboxVideo();
                     }
                 }
                 return;
@@ -1453,6 +1462,8 @@ export function stateLightbox() {
                 }
                 return;
             }
+
+            if (this.lbxStillsActive?.()) { this.lbxStillsWheel(event, horizontal); return; }
 
             // ④⑤ Showcase Lightbox（按 content type 分發，比照 handleKeydown 段 5）
             if (this.lightboxOpen) {

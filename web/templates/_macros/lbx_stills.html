@@ -1,0 +1,30 @@
+{% macro stage() %}
+<div class="lbx-stills-stage" :data-fail-text="t('showcase.lightbox.stills_load_failed')"></div>
+{% endmacro %}
+
+{% macro strip() %}
+<template x-if="lbxStillsActive?.()">
+    <div class="lbx-stills-strip">
+        <button type="button" class="lbx-stills-cover" @click="lbxStillsExit()" :aria-label="t('showcase.lightbox.stills_cover_aria')">
+            <img :src="lbxStillsCoverUrl()" :alt="t('showcase.lightbox.stills_cover')">
+        </button>
+        <div class="lbx-stills-rail">
+            <template x-for="(url, i) in lbxStillsUrls()" :key="url">
+                <button type="button" class="lbx-stills-cell" :tabindex="i === lbxStillsIdx ? 0 : -1" :aria-current="i === lbxStillsIdx ? 'true' : 'false'" :aria-label="t('showcase.lightbox.stills_cell_aria', { n: i + 1 })" @click="lbxStillsJump(i)">
+                    <img :src="url" alt="" loading="lazy" decoding="async" @error="$el.style.visibility = 'hidden'">
+                </button>
+            </template>
+            <span class="lbx-stills-sel" aria-hidden="true"></span>
+        </div>
+        <span class="lbx-stills-count" aria-live="polite" :aria-label="t('showcase.lightbox.stills_count_aria', { n: lbxStillsIdx + 1, total: lbxStillsUrls().length })" x-text="`${lbxStillsIdx + 1} / ${lbxStillsUrls().length}`"></span>
+    </div>
+</template>
+{% endmacro %}
+
+{% macro nav() %}
+<span hidden
+      x-effect="lbxStillsSync()"
+      @resize.window="lbxStillsOnResize()"></span>
+<button type="button" class="lightbox-nav lightbox-nav-prev lbx-stills-nav" x-show="lbxStillsActive?.() && lbxStillsIdx > 0" @click.stop="lbxStillsPrev()" :aria-label="t('showcase.gallery.prev')"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+<button type="button" class="lightbox-nav lightbox-nav-next lbx-stills-nav" x-show="lbxStillsActive?.() && lbxStillsIdx < lbxStillsUrls().length - 1" @click.stop="lbxStillsNext()" :aria-label="t('showcase.gallery.next')"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+{% endmacro %}

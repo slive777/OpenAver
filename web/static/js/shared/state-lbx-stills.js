@@ -7,6 +7,8 @@
  */
 
 import { clampIdx, stepIdx } from './lbx-stills.js';
+import { createWheelNav } from './wheel-nav.js';
+import { detectSwipe } from './swipe.js';
 
 /**
  * @param {{
@@ -35,6 +37,8 @@ export function lbxStillsState(deps = {}) {
     const legacyOpenFn = deps.legacyOpen || (() => {});
     const motion = deps.motion;
     const coverArFn = deps.coverAr;
+    const wheelH = createWheelNav();
+    const wheelV = createWheelNav({ axis: 'vertical' });
 
     function urlsOf(s) {
         const u = urlsFn(s);
@@ -51,6 +55,35 @@ export function lbxStillsState(deps = {}) {
         lbxStillsKey: '',
         lbxStillsIdx: 0,
         lbxStillsSig: '',
+
+        lbxStillsWheel(event, horizontal) {
+            const strip = event.target.closest('.lbx-stills-strip');
+            if (strip) {
+                const rail = deps.rail?.(strip);
+                if (rail) rail.scrollLeft += horizontal ? event.deltaX : event.deltaY;
+                event.preventDefault();
+                return;
+            }
+            const callbacks = { onLeft: () => this.lbxStillsPrev(), onRight: () => this.lbxStillsNext(),
+                onUp: () => this.lbxStillsPrev(), onDown: () => this.lbxStillsNext() };
+            const triggered = (horizontal ? wheelH : wheelV).feed(event, callbacks);
+            if (!horizontal || triggered) event.preventDefault();
+        },
+
+        lbxStillsTouchStart(event) {
+            if (!event.target?.closest?.('.lbx-stills-stage')) {
+                this._lbTouchStartX = null;
+                this._lbTouchStartY = null;
+            }
+        },
+
+        lbxStillsTouchEnd(endX, endY) {
+            const dir = detectSwipe(this._lbTouchStartX, this._lbTouchStartY, endX, endY, 50);
+            this._lbTouchStartX = null;
+            this._lbTouchStartY = null;
+            if (dir === 'left') this.lbxStillsNext();
+            else if (dir === 'right') this.lbxStillsPrev();
+        },
 
         lbxStillsActive() {
             return this.lbxStillsOn && this.lbxStillsKey === keyFn(this) && openFn(this);

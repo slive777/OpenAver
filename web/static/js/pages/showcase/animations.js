@@ -696,6 +696,7 @@
          * @param {object} [options] - { killOpen: true, killSwitch: true }
          */
         killLightboxAnimations: function (options) {
+            window.LbxStillsMotion?.kill?.(document.querySelector('.showcase-lightbox .lightbox-content'));
             ShowcaseAnimations.killGhosts();
             killApStripReveal(); // FE-MOTION-17：縮圖排依序浮現的 teardown
             options = options || {};

@@ -2,6 +2,7 @@
 // 交還：.lbx-pop 浮層內、女優 .lightbox-metadata（今天可捲），以及 .lbx-meta 在「可捲且真的溢出」時
 // （overflow-y 為 auto／scroll）。不溢出時滾輪仍用於換片。
 export function shouldYieldVerticalWheel(target) {
+    if (target.closest('.lbx-stills-strip')) return false;
     if (target.closest(WHEEL_VERTICAL_EXCLUDE_SELECTOR)) return true;
     const meta = target.closest('.lbx-meta, .lbx-ap-meta');
     if (!meta) return false;

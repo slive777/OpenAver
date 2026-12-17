@@ -357,6 +357,26 @@ function checkContainerMinHeightUsesMobileTopbar(ctx, { id, selector }) {
 const SHOWCASE_FULL = 'virtual:showcase-full';
 
 const RULES = [
+  {
+    id: 'CG-222-STILLS-SELECTORS', file: 'pages/showcase/13-lbx-stills.css', kind: 'fn',
+    check(ctx) {
+      const blocks = flattenRuleBlocks(ctx.blocks);
+      if (!blocks.length) ctx.fail('CG-222-STILLS-SELECTORS: missing rules');
+      for (const block of blocks) {
+        for (const selector of block.selector.split(',')) {
+          if (!selector.includes('.lbx-stills')) ctx.fail(`CG-222-STILLS-SELECTORS: missing scope ${selector}`);
+        }
+      }
+    },
+  },
+  {
+    id: 'CG-222-STILLS-GATE', file: 'pages/showcase/09-lightbox-v2.css', kind: 'fn',
+    check(ctx) {
+      const blocks = flattenWithMedia(ctx.blocks).filter(({ media, selector }) => media.length === 1 && media[0] === '(min-width: 769px) and (min-height: 720px)' && selector.trim() === '.lightbox-content:has(> .lb-video-branch)');
+      if (!blocks.some(({ declarations }) => /--lbx-meta-h\s*:/.test(declarations) && /--lbx-stills-ok\s*:\s*1\s*;/.test(declarations))) ctx.fail('CG-222-STILLS-GATE: both properties required in same gate and selector');
+    },
+  },
+
   // CG-FLU-01 ← test_non_shell_backdrop_filter_dim_scoped
   {
     id: 'CG-FLU-01',

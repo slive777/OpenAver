@@ -11,6 +11,7 @@
 @media (min-width: 769px) and (min-height: 720px) {
     .lightbox-content:has(> .lb-video-branch) {
         --lbx-meta-h: 15.5rem;
+        --lbx-stills-ok: 1;
         --lbx-v-reserve: calc(3.125rem + var(--lbx-meta-h));
         min-width: min(calc(37.5rem + 3rem), 90vw);
         max-height: 96vh;
