@@ -14,6 +14,7 @@
 import { expandPill, matchesReleasePill, parseEndpoint } from './release-window.js';
 import { tierRank } from './resolution-tier.js';
 import { matchesPickPill, PICK_OPS } from './pick-tier.js';
+import { buildFreeTextMatcher } from './free-text-match.js';
 
 export function normalizePillValue(s) {
     if (s === null || s === undefined) return '';
@@ -77,6 +78,12 @@ function _buildSingleMatcher(pill, nameToGroup, tagToGroup) {
     }
     if (dim === 'actress' || dim === 'tag') {
         return _actressOrTagMatcher(dim, pill.value, nameToGroup, tagToGroup);
+    }
+    // TASK-221c-T1：keyword 維度委派自由文字比對唯一實作（CD-221c-2）；回 null 時 fail-closed。
+    if (dim === 'keyword') {
+        var kwMatch = buildFreeTextMatcher(pill.value, nameToGroup, tagToGroup);
+        if (!kwMatch) return function () { return false; };
+        return kwMatch;
     }
     if (Object.prototype.hasOwnProperty.call(WHOLE_FIELD_DIMS, dim)) {
         var field = WHOLE_FIELD_DIMS[dim];

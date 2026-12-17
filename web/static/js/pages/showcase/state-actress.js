@@ -261,6 +261,13 @@ export function stateActress() {
                     && this.search.trim() === ''
                     && normalizePillValue(this.pills[0].value) === normalizePillValue(capturedTerm);
             }
+            // TASK-221c-T1（CD-221c-6）：keyword 與 manual 同尺度（trim 字面相等，查無不出佔位）
+            if (source === 'keyword') {
+                return this.pills.length === 1
+                    && this.pills[0].dim === 'keyword'
+                    && this.search.trim() === ''
+                    && this.pills[0].value.trim() === capturedTerm;
+            }
             return this.search.trim() === capturedTerm;
         },
 
@@ -1039,6 +1046,7 @@ export function stateActress() {
         _onActressMetadataClick(dim, value) {
             if (this.actressLightboxSource !== 'grid') return;   // 防禦性：markup 已用 x-show 擋掉按鈕，這裡是第二層
             this.closeLightbox();
+            this.actressSearch = '';
             this.addActressPill(dim, value);
             // 116b-T4：手機上剛從燈箱產生的 pill 必須看得見（toolbar 預設收合）。
             // 桌機無副作用：.mobile-toolbar-open 只在 ≤480px 有樣式、navbar 鈕 lg:hidden。
@@ -1187,6 +1195,7 @@ export function stateActress() {
         // 剛產生的 pill 若看不見就刪不掉。桌機無副作用（.mobile-toolbar-open 只在
         // ≤480px 有樣式）。
         _onActressCardMetadataClick(dim, value) {
+            this.actressSearch = '';
             this.addActressPill(dim, value);
             Alpine.store('ui').toolbarOpen = true;
         },
@@ -1647,14 +1656,12 @@ export function stateActress() {
         },
 
         // --- 44c T7: Search actress films（49a-T7：跨模式 Ghost Fly 動畫）---
-        // TASK-115-T8（RULING 1）：本函式是 CD-8 六個既有觸發點清單之外的第 7 個
-        // _checkPreciseActressMatch 呼叫點（plan 研究階段漏列，Opus 裁決併入）。
-        // 理由：pill 跨模式保留（spec §4.10），使用者可能帶著非女優 pill（例如片商）
-        // 從女優模式點「查看她的作品」——此時 this.search 被設成非空的女優名，若直接呼叫
-        // _checkPreciseActressMatch 而不經 _reconcileHeroCard，會無視 pills 直接顯示卡，
-        // 違反 spec §4.8「有 pill＋有自由文字→不顯示」。改成一律先設定 this.search 再呼叫
-        // _reconcileHeroCard()，讓它自然算出「有 pill 則不顯示」——與其餘六個呼叫點同一
-        // 決策點（CD-8「六處各自加條件必然漏一處」的教訓，本身就是這條 ruling 的證據）。
+        // TASK-115-T8（RULING 1）：本函式是第 7 個 _checkPreciseActressMatch 呼叫點
+        // （plan 研究階段漏列，現統一經 _reconcileHeroCard 收斂）。
+        // 現行（spec-221c §2.A）：女優牆（或任何模式）點「查看她的作品」→
+        // _startFreshFilters() 重新開始 → this.pills = [{dim:'actress', value}] 單枚女優 pill →
+        // _animateFilter() → _reconcileHeroCard()；從女優牆過去一律重新開始，
+        // 不帶舊篩選／舊搜尋字。
         async searchActressFilms(actressName, fromEl) {
             if (!actressName) return;
             if (this._ghostFlyInFlight) return;   // CD-13: 連點保護
@@ -1686,7 +1693,8 @@ export function stateActress() {
                     this.showFavoriteActresses = false;
                     this.actressSearch = '';
                 }
-                this.search = actressName;
+                this._startFreshFilters();
+                this.pills = [{ dim: 'actress', value: actressName }];
                 this._animateFilter();
 
                 // 非女優模式 / 無 fromEl / 無 coverSrc → fallback

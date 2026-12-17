@@ -1,8 +1,8 @@
-// TASK-195-T9（195d）：搜尋框純數字 → 點 metadata 新增 pill 後自動清除的接線測試。
+// TASK-195-T9（195d）＋ TASK-221c-T1：搜尋框文字 → 點 metadata 新增 pill 後折疊的接線測試。
 // 檔頭（importmap resolve hook、window／document stub、_setActresses fixture）照
 // pill-entry.test.mjs；stateActress 合併亦照 pill-entry（addPill 內部會呼叫
 // _clearPreciseMatch／_checkPreciseActressMatch）。入口一律經 searchFromMetadata／
-// togglePickPill，不直接呼叫 _clearDigitsOnlySearch。
+// togglePickPill，不直接呼叫 _foldSearchText。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
@@ -98,15 +98,31 @@ test('搜尋框是純數字時，點七種 metadata 新增 pill 就清文字（�
     }
 });
 
-test('搜尋框不是純數字時，點 metadata 疊加並保留文字', () => {
-    const inputs = ['三上', 'SSIS-001', 'SSIS', '2024-05', '199 三上', '三上 NTR'];
-    for (const search of inputs) {
+test('[221c-T1-2] 折疊決策表：純數字／被包含／其他／多詞／已有同字 keyword／文字空', () => {
+    const rows = [
+        { search: '199', pills: [], click: ['NTR', 'tag'], wantSearch: '', wantPills: [{ dim: 'tag', value: 'NTR' }] },
+        { search: '三上', pills: [], click: ['三上悠亞', 'actress'], wantSearch: '', wantPills: [{ dim: 'actress', value: '三上悠亞' }] },
+        { search: 'Yui', pills: [], click: ['Yui Hatano', 'actress'], wantSearch: '', wantPills: [{ dim: 'actress', value: 'Yui Hatano' }] },
+        { search: 'ｙｕｉ', pills: [], click: ['Yui Hatano', 'actress'], wantSearch: '', wantPills: [{ dim: 'actress', value: 'Yui Hatano' }] },
+        { search: '三上', pills: [], click: ['NTR', 'tag'], wantSearch: '', wantPills: [{ dim: 'keyword', value: '三上' }, { dim: 'tag', value: 'NTR' }] },
+        { search: '三上 NTR', pills: [], click: ['中出', 'tag'], wantSearch: '', wantPills: [{ dim: 'keyword', value: '三上 NTR' }, { dim: 'tag', value: '中出' }] },
+        { search: '三上', pills: [{ dim: 'keyword', value: '三上' }], click: ['NTR', 'tag'], wantSearch: '', wantPills: [{ dim: 'keyword', value: '三上' }, { dim: 'tag', value: 'NTR' }] },
+        { search: '', pills: [], click: ['NTR', 'tag'], wantSearch: '', wantPills: [{ dim: 'tag', value: 'NTR' }] },
+    ];
+    for (const row of rows) {
         const c = makeComponent();
-        c.search = search;
-        click(c, 'NTR', 'tag');
-        assert.equal(c.search, search, JSON.stringify(search));
-        assert.equal(c.pills.length, 1, JSON.stringify(search));
-        assert.equal(c.animLog.length, 1, JSON.stringify(search));
+        c.search = row.search;
+        c.pills = row.pills.slice();
+        click(c, row.click[0], row.click[1]);
+        const tag = JSON.stringify(row);
+        assert.equal(c.search, row.wantSearch, tag);
+        assert.equal(c.pills.length, row.wantPills.length, tag);
+        for (let i = 0; i < row.wantPills.length; i++) {
+            assert.equal(c.pills[i].dim, row.wantPills[i].dim, tag + ' dim@' + i);
+            assert.equal(c.pills[i].value, row.wantPills[i].value, tag + ' value@' + i);
+        }
+        assert.equal(c.animLog.length, 1, tag);
+        assert.equal(c.animLog[0].search, row.wantSearch, tag + ' anim.search');
     }
 });
 
@@ -121,6 +137,18 @@ test('沒有新增 pill（重複點／發售日同值／發售日解析不出／
         assert.equal(c.search, '199', 'repeat actress');
         assert.equal(c.pills.length, 1, 'repeat actress');
         assert.equal(c.animLog.length, n, 'repeat actress');
+    }
+    {
+        // 非純數字文字：重複點同一 pill 時 search／pills／anim 原封不動
+        const c = makeComponent();
+        c.search = '三上';
+        click(c, '三上悠亞', 'actress');
+        c.search = '三上';
+        const n = c.animLog.length;
+        click(c, '三上悠亞', 'actress');
+        assert.equal(c.search, '三上', 'repeat actress non-digit');
+        assert.equal(c.pills.length, 1, 'repeat actress non-digit');
+        assert.equal(c.animLog.length, n, 'repeat actress non-digit');
     }
     {
         const c = makeComponent();
@@ -148,5 +176,35 @@ test('沒有新增 pill（重複點／發售日同值／發售日解析不出／
         assert.equal(c.pills.length, 1, 'pick funnel');
         assert.equal(c.pills[0].dim, 'pick', 'pick funnel');
         assert.equal(c.animLog.length, 1, 'pick funnel');
+    }
+});
+
+test('[221c-T1-3] release／resolution adapter 折疊與點 tag 一致', () => {
+    {
+        const c = makeComponent();
+        c.search = '05-12';
+        click(c, '2023-05-12', 'release');
+        assert.equal(c.search, '');
+        assert.equal(c.pills.length, 2);
+        assert.equal(c.pills[0].dim, 'keyword');
+        assert.equal(c.pills[0].value, '05-12');
+        assert.equal(c.pills[1].dim, 'release');
+        assert.equal(c.pills[1].op, '=');
+        assert.equal(c.pills[1].value, '2023-05');
+        assert.equal(c.animLog.length, 1);
+        assert.equal(c.animLog[0].search, '');
+    }
+    {
+        const c = makeComponent();
+        c.search = '三上';
+        click(c, '4K', 'resolution');
+        assert.equal(c.search, '');
+        assert.equal(c.pills.length, 2);
+        assert.equal(c.pills[0].dim, 'keyword');
+        assert.equal(c.pills[0].value, '三上');
+        assert.equal(c.pills[1].dim, 'resolution');
+        assert.equal(c.pills[1].value, '4K');
+        assert.equal(c.animLog.length, 1);
+        assert.equal(c.animLog[0].search, '');
     }
 });

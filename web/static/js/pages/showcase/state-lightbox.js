@@ -581,12 +581,14 @@ export function stateLightbox() {
             var pillsBefore = this.pills;
             // TASK-124a-T2（CD-124a-6）：release 維度改走發售日入口 adapter，不經 addPill
             // （addPill 的正規化/去重路徑不適用 release 的 op/value2 結構）。
+            // TASK-221c-T2（CD-221c-4）：切牆時傳 fresh，有效點擊後先重置再加 pill。
+            var opts = switchingActressWall ? { fresh: true } : undefined;
             if (dim === 'release') {
-                this._setReleasePillFromDate(value);
+                this._setReleasePillFromDate(value, opts);
             } else if (dim === 'resolution') {
-                this._setResolutionPillFromTier(value);   // 198a-T4：等級膠囊，同樣不經 addPill
+                this._setResolutionPillFromTier(value, opts);   // 198a-T4：等級膠囊，同樣不經 addPill
             } else {
-                this.addPill(dim, value);
+                this.addPill(dim, value, opts);
             }
             if (switchingActressWall) {
                 if (this.pills === pillsBefore) { this.saveState(); this._reconcileHeroCard(); }   // [T7b-meta-dup]

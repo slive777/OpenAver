@@ -153,15 +153,24 @@ test('call site 6/9 — clearAllFilters() 後 hero 狀態依規則重算（清�
 
 // ===== RULING 1：searchActressFilms() 必須尊重「有 pill」的 gating 規則 =====
 
-test('RULING 1：帶著非女優 pill 點「查看她的作品」不應違規顯示 hero card', async () => {
+test('[221c-T2-2] searchActressFilms 從女優牆帶非女優 pill＋文字 → 只剩女優 pill、資料卡出現', async () => {
+    const prev = null;
     _setActresses([{ name: 'Foo', is_favorite: true }]);
-    const c = makeComponent({
-        showFavoriteActresses: false,
-        pills: [{ dim: 'maker', value: 'Moodyz' }],
-        search: '',
-    });
-    await c.searchActressFilms('Foo', null);
-    assert.equal(c._isPreciseActressMatch, false, '有非女優 pill 時，即使文字命中收藏女優也不該顯示');
+    try {
+        const c = makeComponent({
+            showFavoriteActresses: true,
+            pills: [{ dim: 'maker', value: 'Moodyz' }],
+            search: '手打字',
+        });
+        await c.searchActressFilms('Foo', null);
+        assert.deepEqual(c.pills, [{ dim: 'actress', value: 'Foo' }]);
+        assert.equal(c.search, '');
+        assert.equal(c.animateCalls, 1);
+        assert.equal(c._isPreciseActressMatch, true);
+        assert.equal(c._matchedActress && c._matchedActress.name, 'Foo');
+    } finally {
+        _setActresses(prev);
+    }
 });
 
 
@@ -181,6 +190,49 @@ test("source === 'pill' 找不到本地收藏記錄仍放行，_matchedActress �
     c._checkPreciseActressMatch('NotFavorited', 'pill');
     assert.equal(c._isPreciseActressMatch, true);
     assert.deepEqual(c._matchedActress, { name: 'NotFavorited', is_favorite: false });
+});
+
+test('[221c-T1-4] 單枚 keyword pill 資料卡與字在搜尋框相同（收藏／未收藏／查無＋過期）', async () => {
+    const roster = [
+        { name: 'FavActress', is_favorite: true },
+        { name: 'UnfavActress', is_favorite: false },
+    ];
+    async function snap(overrides) {
+        _setActresses(roster);
+        const c = makeComponent(overrides);
+        await c._reconcileHeroCard();
+        return {
+            match: c._isPreciseActressMatch,
+            name: c._matchedActress && c._matchedActress.name,
+            fav: c._matchedActress && c._matchedActress.is_favorite,
+        };
+    }
+    for (const name of ['FavActress', 'UnfavActress', 'Nobody']) {
+        const viaSearch = await snap({ pills: [], search: name });
+        const viaKeyword = await snap({ pills: [{ dim: 'keyword', value: name }], search: '' });
+        assert.deepEqual(viaKeyword, viaSearch, name);
+    }
+
+    // await loadActresses 期間 pills 被改 → 結果丟棄
+    const { _setActressesLoaded } = stateBaseMod;
+    _setActresses([]);
+    _setActressesLoaded(false);
+    const c = makeComponent({ pills: [{ dim: 'keyword', value: 'FavActress' }], search: '' });
+    let releaseLoad;
+    const loadGate = new Promise((resolve) => { releaseLoad = resolve; });
+    c.loadActresses = async () => {
+        await loadGate;
+        _setActresses([{ name: 'FavActress', is_favorite: true }]);
+        _setActressesLoaded(true);
+    };
+    const pending = c._reconcileHeroCard();
+    c.pills = [{ dim: 'tag', value: 'NTR' }];
+    releaseLoad();
+    await pending;
+    assert.equal(c._isPreciseActressMatch, false, 'stale keyword result discarded');
+    assert.equal(c._matchedActress, null, 'stale keyword result discarded');
+    _setActresses(roster);
+    _setActressesLoaded(true);
 });
 
 // ===== Opus review 補洞：call site 1 與 3 原本只用 spy 驗「有沒有被呼叫」 =====

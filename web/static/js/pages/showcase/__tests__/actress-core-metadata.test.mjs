@@ -154,6 +154,50 @@ test('_onActressMetadataClick：先 closeLightbox() 再 addActressPill(dim, valu
     ]);
 });
 
+/** 真 addActressPill／_setActressPill；動畫換成計數器（本檔 makeComponent 會把 addActressPill 換成記錄器）。 */
+function makeRealActressComponent(overrides) {
+    const c = Object.assign({}, stateActress(), {
+        actressSearch: '三宮',
+        actressPills: [{ dim: 'cup', op: '=', value: 'F', value2: null }],
+        actressLightboxSource: 'grid',
+        closeLightbox() {},
+        applyActressFilterAndSort() {},
+        saveState() {},
+        animCalls: 0,
+    }, overrides);
+    c._animateActressFilter = function () { c.animCalls++; };
+    return c;
+}
+
+test('[221c-T2-3] 女優牆 adapter 清 actressSearch；精選／改條件不清', () => {
+    // 燈箱 adapter：清字＋疊加 age
+    let c = makeRealActressComponent();
+    c._onActressMetadataClick('age', 28);
+    assert.equal(c.actressSearch, '');
+    assert.equal(c.actressPills.length, 2);
+    assert.ok(c.actressPills.some(p => p.dim === 'cup' && p.value === 'F'));
+    assert.ok(c.actressPills.some(p => p.dim === 'age' && p.value === '28'));
+    assert.equal(c.animCalls, 1);
+    // 卡片 adapter：同維度換值
+    c = makeRealActressComponent({
+        actressPills: [{ dim: 'age', op: '=', value: '25', value2: null }],
+    });
+    c._onActressCardMetadataClick('age', 28);
+    assert.equal(c.actressSearch, '');
+    assert.equal(c.actressPills.length, 1);
+    assert.equal(c.actressPills[0].value, '28');
+    assert.equal(c.animCalls, 1);
+    // 負向：精選／浮層改條件不清字
+    c = makeRealActressComponent();
+    c.toggleActressPickPill();
+    assert.equal(c.actressSearch, '三宮');
+    c = makeRealActressComponent({
+        _pillEditor: { dim: 'cup', op: '=', value: 'F', rangeLo: null, rangeHi: null, badLo: false, badHi: false },
+    });
+    c._applyPillOp('>=');
+    assert.equal(c.actressSearch, '三宮');
+});
+
 
 // ── 視覺零回歸：多組缺值組合下，join 輸出與舊版逐字相同（至少 5 組）────────
 
