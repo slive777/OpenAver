@@ -1,0 +1,11 @@
+{
+  "source": "ffprobe",
+  "select_streams": "v:0",
+  "skip_frame": "nokey",
+  "pts_time": [
+    0.0,
+    1.25,
+    2.5,
+    3.75
+  ]
+}
