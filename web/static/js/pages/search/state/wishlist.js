@@ -715,6 +715,7 @@ export function searchStateWishlist() {
         // 共用主搜尋燈箱那兩支 id 是安全的——兩個燈箱互斥不能同時開，且每條 timeline 的
         // onComplete/onInterrupt 都閉包持有自己的 lightboxEl。
         _animateWishlistLightboxSwitch(newIndex, direction) {
+            this.lbxStillsReset?.();
             if (typeof gsap !== 'undefined') {
                 gsap.getById('lightboxOpen')?.kill();
                 gsap.getById('lightboxSwitch')?.kill();

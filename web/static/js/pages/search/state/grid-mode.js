@@ -242,6 +242,7 @@ export function searchStateGridMode() {
      * Lightbox 上一部
      */
     prevLightboxVideo() {
+        this.lbxStillsReset?.();
         // C18: interrupt — kill open + switch timeline（進場動畫未完也要打斷）
         if (typeof gsap !== 'undefined') {
             gsap.getById('lightboxOpen')?.kill();
@@ -299,6 +300,7 @@ export function searchStateGridMode() {
      * Lightbox 下一部
      */
     async nextLightboxVideo() {
+        this.lbxStillsReset?.();
         // C18: interrupt — kill open + switch timeline（進場動畫未完也要打斷）
         if (typeof gsap !== 'undefined') {
             gsap.getById('lightboxOpen')?.kill();
