@@ -2717,6 +2717,7 @@ window.__SHOWCASE_TRANSLATE__ = {{ {'enabled': ((config.translate or {}).get('en
 window.__SHOWCASE_AI_TAGS__ = {{ {'enabled': ((((config.ai_services or {}).get('tags') or {}).get('enabled', False) is true) and ((((config.ai_services or {}).get('tags') or {}).get('provider') or '') != '')), 'provider': (((((config.ai_services or {}).get('tags') or {}).get('provider') or '') if ((((config.ai_services or {}).get('tags') or {}).get('enabled', False) is true) and ((((config.ai_services or {}).get('tags') or {}).get('provider') or '') != '')) else ''))} | tojson | safe }};
 </script>
 <script src="/static/js/shared/grid-motion.js"></script>
+<script src="/static/js/shared/sample-gallery-motion.js"></script>
 <!-- B5: animations.js 在 ESM main.js 之前載入（透過 extra_js defer） -->
 <script src="/static/js/pages/showcase/animations.js"></script>
 {% endblock %}

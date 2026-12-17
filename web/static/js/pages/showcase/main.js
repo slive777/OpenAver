@@ -22,7 +22,7 @@ import { stateLightboxTranslate } from '@/showcase/state-lightbox-translate.js';
 import { stateLightboxAiTags } from '@/showcase/state-lightbox-ai-tags.js';
 import { stateLightboxVersions } from '@/showcase/state-lightbox-versions.js';
 import { stateLightboxPlot } from '@/showcase/state-lightbox-plot.js';
-import { stateLightboxSamples } from '@/showcase/state-lightbox-samples.js';
+import { sampleGalleryState } from '@/shared/state-sample-gallery.js';
 import { stateLightboxPop } from '@/showcase/state-lightbox-pop.js';
 import { stateLightboxFit } from '@/showcase/state-lightbox-fit.js';
 import { stateLightboxApFit } from '@/showcase/state-lightbox-apfit.js';
@@ -60,7 +60,7 @@ window.showcaseState = function() {
         stateLightboxAiTags.call(this),
         stateLightboxVersions.call(this),
         stateLightboxPlot.call(this),
-        stateLightboxSamples.call(this),
+        sampleGalleryState(),
         stateLightboxPop.call(this),
         stateLightboxFit.call(this),
         stateLightboxApFit.call(this),

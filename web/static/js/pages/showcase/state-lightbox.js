@@ -5,7 +5,7 @@
  * 鍵盤／滾輪／觸控手勢、metadata 搜尋連結。
  * 焦點裁切遮罩、女優換圖挑選器、燈箱自訂標籤、樣本劇照廊已拆成獨立分片
  * （state-lightbox-mask.js / state-lightbox-picker.js / state-lightbox-tags.js /
- * state-lightbox-samples.js），見 plan-149a.md CD-149a-1。
+ * shared/state-sample-gallery.js），見 plan-149a.md CD-149a-1。
  *
  * 從 state-base.js import 共用大陣列（F1：移出 Alpine reactive scope）。
  */

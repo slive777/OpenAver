@@ -8,6 +8,7 @@ import { searchStateFileList }    from '@/search/state/file-list.js';
 import { searchStateGridMode }    from '@/search/state/grid-mode.js';
 import { searchStateAdvancedPicker } from '@/search/state/advanced-picker.js';
 import { rescrapeState }           from '@/shared/state-rescrape.js';
+import { sampleGalleryState } from '@/shared/state-sample-gallery.js';
 import { browseDirState }          from '@/shared/state-browse-dir.js';
 import { toastState }              from '@/shared/state-toast.js';
 import { searchStateWishlist }    from '@/search/state/wishlist.js';
@@ -41,6 +42,7 @@ export function searchPage() {
         searchStateResultCard(),
         searchStateFileList(),
         searchStateGridMode(),
+        sampleGalleryState(),
         searchStateAdvancedPicker(),
         rescrapeState(),
         browseDirState(),
