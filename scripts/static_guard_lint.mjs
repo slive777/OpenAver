@@ -2504,12 +2504,12 @@ const RULES = [
     note: '[TestBurstPickerGuard] test_base_html_loads_burst_picker — 每個 burst-picker.js script tag 需 defer 或 type="module"（OR，非 AND；與 TestESMExportGuard 對同一 tag 有重疊但不同斷言，兩者各自需要各自的替代網，T6 才能各自判斷是否可刪）',
   },
 
-  // ---- [TestShowcaseCoreJsSearchableFields] showcase/state-videos.js searchable fields（required-only subset，非 exact-set，勿加禁多餘欄位半邊）----
+  // ---- [TestShowcaseCoreJsSearchableFields] free-text-match.js searchable fields（221c-T1 自 state-videos 搬移；required-only subset，非 exact-set，勿加禁多餘欄位半邊）----
   ...[
     'title', 'original_title', 'actresses', 'number', 'maker', 'tags',
     'release_date', 'path', 'director', 'series', 'label', 'user_tags',
   ].map((f) => ({
-    file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string', pattern: `video.${f}`,
+    file: 'web/static/js/shared/free-text-match.js', kind: 'required-string', pattern: `video.${f}`,
     scope: /const\s+searchable\s*=\s*\[([\s\S]*?)\]\.filter\(Boolean\)/,
     note: `[TestShowcaseCoreJsSearchableFields] searchable array 必須含 video.${f}（required-only subset，允許多餘欄位，不驗 exact-set，見 CD-96-9 忠實原則）`,
   })),
@@ -8842,8 +8842,9 @@ const RULES = [
     note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
   },
   {
-    file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string',
-    pattern: '_nameToGroup[term]',
+    // 221c-T1：自由文字比對搬到 free-text-match.js，參數名為 nameToGroup（原 _nameToGroup[term]）
+    file: 'web/static/js/shared/free-text-match.js', kind: 'required-string',
+    pattern: 'nameToGroup[term]',
     note: '[lint-guard 162c-test_alias_js_contains] 使用者用別名搜尋女優 → 若別名表沒載入或沒展開，搜別名找不到這位女優（無聲少結果） — 遷自 test_contract_api_routes.py',
   },
   {
@@ -10179,17 +10180,17 @@ const RULES = [
   },
   {
     file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string',
-    pattern: '_clearDigitsOnlySearch',
+    pattern: '_foldSearchText',
     scope: { anchor: /^\s*addPill\s*\([^)]*\)\s*\{/m, braceBalanced: true },
     stripLineComments: true,
-    note: '[lint-guard 195d] addPill 必須呼叫 _clearDigitsOnlySearch，否則純數字搜尋點 metadata 後文字不清掉 — TASK-195-T9',
+    note: '[lint-guard 195d] addPill 必須呼叫 _foldSearchText，否則手打字／純數字搜尋點 metadata 後文字不折疊 — TASK-195-T9／TASK-221c-T1',
   },
   {
     file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string',
-    pattern: '_clearDigitsOnlySearch',
+    pattern: '_foldSearchText',
     scope: { anchor: /^\s*_setReleasePillFromDate\s*\([^)]*\)\s*\{/m, braceBalanced: true },
     stripLineComments: true,
-    note: '[lint-guard 195d] _setReleasePillFromDate 必須呼叫 _clearDigitsOnlySearch，否則純數字搜尋點發售日後文字不清掉 — TASK-195-T9',
+    note: '[lint-guard 195d] _setReleasePillFromDate 必須呼叫 _foldSearchText，否則手打字／純數字搜尋點發售日後文字不折疊 — TASK-195-T9／TASK-221c-T1',
   },
   { file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string', anyOf: true,
     pattern: ["$watch('search'", '$watch("search"'],

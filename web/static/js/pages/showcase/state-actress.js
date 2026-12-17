@@ -261,6 +261,13 @@ export function stateActress() {
                     && this.search.trim() === ''
                     && normalizePillValue(this.pills[0].value) === normalizePillValue(capturedTerm);
             }
+            // TASK-221c-T1（CD-221c-6）：keyword 與 manual 同尺度（trim 字面相等，查無不出佔位）
+            if (source === 'keyword') {
+                return this.pills.length === 1
+                    && this.pills[0].dim === 'keyword'
+                    && this.search.trim() === ''
+                    && this.pills[0].value.trim() === capturedTerm;
+            }
             return this.search.trim() === capturedTerm;
         },
 

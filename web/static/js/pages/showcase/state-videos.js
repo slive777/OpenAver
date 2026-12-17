@@ -15,6 +15,7 @@ import { openLocal } from '@/shared/open-local.js';
 import { playVideo } from '@/shared/play-video.js';
 import { normalizePillValue, buildPillPredicate } from '@/shared/pill-filter.js';
 import { isDigitsOnlySearch } from '@/shared/digits-only-search.js';
+import { buildFreeTextMatcher } from '@/shared/free-text-match.js';
 import { RESOLUTION_TIERS, tierRank } from '@/shared/resolution-tier.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-198b-T6：一部作品多版本的純函式（CD-198b-8／9）。牆上每格是「作品」，不是檔案。
@@ -23,8 +24,8 @@ import { normalizeWorkItem, versionsOf, sameWork, pickDisplayVersion, sortSource
 // （matchesReleasePill 屬 pill-filter.js 內部使用，state 層不直接呼叫）。
 import { parseReleaseKey, parseEndpoint, expandPill, composeEndpoint, videoYearRange } from '@/shared/release-window.js';
 
-// TASK-195-T9（195d／CD-195-16）：純數字搜尋自動清除的白名單，不含 pick。
-const CLEAR_SEARCH_DIMS = ['actress', 'maker', 'series', 'director', 'label', 'tag'];
+// TASK-195-T9（195d／CD-195-16）＋ TASK-221c-T1：手打字折疊白名單，不含 pick。
+const FOLD_SEARCH_DIMS = ['actress', 'maker', 'series', 'director', 'label', 'tag'];
 // TASK-124a-T2：鏡射 state-actress.js 的 _trimOrNull（模組私有，無法 import，各自一份）。
 function _trimOrNull(v) {
     if (v == null) return null;
@@ -227,8 +228,9 @@ export function stateVideos() {
             var key = dim + '::' + norm;
             var exists = this.pills.some(p => p.dim + '::' + normalizePillValue(p.value) === key);
             if (exists) return;  // 靜默去重：不重跑 _animateFilter/_reconcileHeroCard
+            // 折疊必須在寫入新 pill 之前（CD-221c-3）：keyword 會先附加到 pills 尾端
+            if (FOLD_SEARCH_DIMS.includes(dim)) this._foldSearchText(value);
             this.pills = [...this.pills, { dim: dim, value: value }];  // value 存原始字面（CD-3）
-            if (CLEAR_SEARCH_DIMS.includes(dim)) this._clearDigitsOnlySearch();
             this._animateFilter();
             this._reconcileHeroCard();
         },
@@ -455,15 +457,35 @@ export function stateVideos() {
 
         // 入口 adapter（燈箱 metadata 點擊 / searchFromMetadata 分派用）：dateStr 切前 7 字
         // （與 parseReleaseKey() 內部 RELEASE_KEY_RE 判定「解析得出」的同一段字元，不會有落差）。
-        _clearDigitsOnlySearch() {
-            if (isDigitsOnlySearch(this.search)) this.search = '';
+        // TASK-221c-T1（CD-221c-3）：手打字折疊成 keyword pill（取代 195d 純數字清除）。
+        // 判斷順序：空→不動；純數字→只清字；被包含→只清字；其餘→清字並附加 keyword。
+        // 不呼叫 _animateFilter（由 addPill／adapter 的唯一一次動畫負責，INV-A）。
+        _foldSearchText(clickedLiteral) {
+            var search = this.search;
+            if (!search || search.trim() === '') return;
+            if (isDigitsOnlySearch(search)) {
+                this.search = '';
+                return;
+            }
+            if (normalizePillValue(clickedLiteral).includes(normalizePillValue(search))) {
+                this.search = '';
+                return;
+            }
+            var literal = search.trim();
+            this.search = '';
+            var normLit = normalizePillValue(literal);
+            var exists = this.pills.some(function (p) {
+                return p.dim === 'keyword' && normalizePillValue(p.value) === normLit;
+            });
+            if (exists) return;
+            this.pills = this.pills.concat([{ dim: 'keyword', value: literal }]);
         },
         _setReleasePillFromDate(dateStr) {
             var key = parseReleaseKey(dateStr);
             if (key == null) return;                       // 解析不出年月：不產生 pill（spec §4.4）
             var month = dateStr.slice(0, 7);
             var same = this.pills.some(function (p) { return p.dim === 'release' && p.op === '=' && p.value === month; });
-            if (!same) this._clearDigitsOnlySearch();      // 同值＝沒新增：不清，仍照常委派（動畫 1 次，與今天相同）
+            if (!same) this._foldSearchText(month);      // 同值＝沒新增：不清，仍照常委派（動畫 1 次，與今天相同）
             this._setReleasePill({ dim: 'release', op: '=', value: month });
         },
 
@@ -516,7 +538,7 @@ export function stateVideos() {
         _setResolutionPillFromTier(tier) {
             if (tierRank(tier) < 0) return;
             var same = this.pills.some(function (p) { return p.dim === 'resolution' && p.op === '=' && p.value === tier; });
-            if (!same) this._clearDigitsOnlySearch();      // 同值＝沒新增：不清（同 _setReleasePillFromDate）
+            if (!same) this._foldSearchText(tier);      // 同值＝沒新增：不清（同 _setReleasePillFromDate）
             this._setResolutionPill({ dim: 'resolution', op: '=', value: tier });
         },
 
@@ -619,8 +641,9 @@ export function stateVideos() {
         // 自由文字為空才顯示（spec §4.8）。
         _shouldShowHeroCard() {
             if (this.pills.length === 0) return true;
+            var dim = this.pills[0].dim;
             return this.pills.length === 1
-                && this.pills[0].dim === 'actress'
+                && (dim === 'actress' || dim === 'keyword')
                 && this.search.trim() === '';
         },
 
@@ -644,8 +667,10 @@ export function stateVideos() {
                 return;
             }
             if (this.pills.length === 1) {
-                // 有 pill 分支：唯一一枚女優 pill、文字為空（_shouldShowHeroCard 已保證）
-                return this._checkPreciseActressMatch(this.pills[0].value, 'pill');
+                // 有 pill 分支：唯一一枚 actress／keyword pill、文字為空（_shouldShowHeroCard 已保證）
+                // keyword 走 'keyword' source＝與搜尋框 manual 相同（查無不出佔位，CD-221c-6）
+                var src = this.pills[0].dim === 'keyword' ? 'keyword' : 'pill';
+                return this._checkPreciseActressMatch(this.pills[0].value, src);
             }
             // 無 pill 分支：逐位元組保留現況（onSearchChange 舊有的 if/else）
             var trimmed = this.search.trim();
@@ -974,51 +999,10 @@ export function stateVideos() {
             var pillPredicate = buildPillPredicate(this.pills, _nameToGroup, _tagToGroup);
             var hasPills = !!(this.pills && this.pills.length > 0);
 
-            // --- Stage 2: 自由文字模糊比對 (M4a)（現況邏輯，body 逐字保留，僅改輸入來源陣列）---
+            // --- Stage 2: 自由文字模糊比對 (M4a) — 唯一實作在 free-text-match.js（CD-221c-2）---
             // 198b-T6（CD-198b-9）：pill 與搜尋框合成「單一版本 dict 述詞」，牆上每部作品依 _versions 順序
             // 取第一個符合者當顯示版本（都不符 → 整部作品不在牆上）。無 pill 且無搜尋字 → 傳 null 取預設版本。
-            var searchMatch = null;
-            if (this.search && this.search.trim()) {
-                // 分割多個關鍵字（用空格分隔，過濾空字串）
-                const terms = this.search.toLowerCase().trim().split(/\s+/).filter(t => t.length > 0);
-
-                searchMatch = video => {
-                    const searchable = [
-                        video.title,
-                        video.original_title,
-                        video.actresses,
-                        video.number,
-                        video.maker,
-                        video.tags,
-                        video.release_date,
-                        video.path,
-                        video.director,
-                        video.series,
-                        video.label,
-                        video.user_tags,
-                        video.resolution_tier
-                    ].filter(Boolean).join(' ').toLowerCase();
-
-                    // 番號的正規化版本（移除空格和連字號）
-                    const numNorm = video.number ? video.number.toLowerCase().replace(/[\s\-]/g, '') : '';
-
-                    // 每個關鍵字都要匹配（AND 邏輯）
-                    return terms.every(term => {
-                        const termNorm = term.replace(/[\s\-]/g, '');
-                        // 番號模糊匹配
-                        if (numNorm && numNorm.includes(termNorm)) return true;
-                        // alias 展開 match：搜尋詞反查 alias group，任一 alias name 命中即可
-                        var termNames = _nameToGroup[term] || [term];
-                        if (termNames.some(function(n) { return searchable.includes(n.toLowerCase()); })) return true;
-                        // tag alias 展開：搜尋詞反查 tag alias group，任一同義 tag 命中即可（A3-4）
-                        var termTagNames = _tagToGroup[term] || null;
-                        if (termTagNames) {
-                            if (termTagNames.some(function(tn) { return searchable.includes(tn.toLowerCase()); })) return true;
-                        }
-                        return false;
-                    });
-                };
-            }
+            var searchMatch = buildFreeTextMatcher(this.search, _nameToGroup, _tagToGroup);
             var matches = (hasPills || searchMatch)
                 ? function (version) { return pillPredicate(version) && (!searchMatch || searchMatch(version)); }
                 : null;
