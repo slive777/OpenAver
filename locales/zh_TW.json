@@ -1496,6 +1496,15 @@
     "fetch_failed": "載入失敗"
   },
   "showcase": {
+    "vr": {
+      "web_fallback": "用網頁播放"
+    },
+    "vr_player": {
+      "loading": "載入中…",
+      "fail_enter": "進不了 VR：請確認頭盔沒有被別的程式占用，再試一次",
+      "fail_media": "這部片在 VR 裡播不了（格式不支援或檔案讀不到）",
+      "fail_load": "VR 播放器載入失敗"
+    },
     "frame_search": {
       "searching": "番號查不到，改用截圖找…",
       "sources_unreachable": "部分來源連不上，這次沒查到資料",
