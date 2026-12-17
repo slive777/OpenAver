@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from '_macros/source_pill.html' import source_pill %}
+{% from '_macros/lbx_stills.html' import stage, nav %}
 
 {% block title %}{{ t('search.page_title') }} - OpenAver{% endblock %}
 
@@ -21,7 +22,7 @@
 
     <!-- T2a: Lightbox（Grid 模式） -->
     <div class="showcase-lightbox"
-         :class="{ 'show': lightboxOpen }"
+         :class="{ 'show': lightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"
          x-trap.inert="lightboxOpen && !sampleGalleryOpen && !rescrapeOpen && !browseDirOpen && !duplicateModalOpen"
          @touchstart.passive="_lbTouchStart($event)"
          @touchend.passive="_lbTouchEnd($event)"
@@ -46,6 +47,7 @@
                 <img class="lb-full" alt="" aria-hidden="true" :src="lbFullSrc() || null"
                      @load="lbFullLoadedUrl = $event.target.currentSrc; _setCoverAspect($event)"
                      :class="{'lb-full-shown': lbFullShown()}">
+                {{ stage() }}
                 <!-- A6-1: Lightbox fallback placeholder -->
                 <div x-show="_heroLightboxImageError"
                      class="cover-error-placeholder">
@@ -191,6 +193,7 @@
             <div class="lbx-pop-host" x-ref="lbxPopHost" @click.stop @pointerdown.window="lbxPopOnPointerDown($event)" @resize.window="lbxPopClose()">{% include '_macros/lbx_search_pop_host.html' %}</div>
         </template>
 
+        {{ nav() }}
         <!-- Navigation Arrows -->
         <button class="lightbox-nav lightbox-nav-prev"
                 @click.stop="prevLightboxVideo()"
@@ -217,7 +220,7 @@
              .result-area 之外，祖先鏈上無 pageState／listMode 閘，只認 wishlistLightboxOpen。
              鍵盤/滾輪導航不在本卡（T11b），此區塊只靠上方導航箭頭與關閉鈕互動。 -->
         <div class="showcase-lightbox wishlist-lightbox"
-             :class="{ 'show': wishlistLightboxOpen }"
+             :class="{ 'show': wishlistLightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"
              x-trap.inert="wishlistLightboxOpen && !sampleGalleryOpen && !rescrapeOpen && !browseDirOpen && !duplicateModalOpen"
              @touchstart.passive="_wishlistLbTouchStart($event)"
              @touchend.passive="_wishlistLbTouchEnd($event)"
@@ -248,6 +251,7 @@
                          :alt="currentWishlistLightboxItem()?.number"
                          x-show="!_wishlistLbImgError"
                          @error="_wishlistLbImgError = true">
+                    {{ stage() }}
                     <div x-show="_wishlistLbImgError" class="cover-error-placeholder">
                         <i class="bi bi-image text-5xl"></i>
                         <p class="mt-2" x-text="t('common.no_image')"></p>
@@ -274,6 +278,7 @@
 
             <template x-if="lbxOwner() === 'wishlist'"><div class="lbx-pop-host" x-ref="lbxPopHostW" @click.stop @pointerdown.window="lbxPopOnPointerDown($event)" @resize.window="lbxPopClose()">{% include '_macros/lbx_search_pop_host.html' %}</div></template>
 
+            {{ nav() }}
             <!-- Navigation Arrows：純陣列邊界導航，無 loadMore -->
             <button class="lightbox-nav lightbox-nav-prev"
                     @click.stop="prevWishlistLightbox()"
@@ -1513,6 +1518,7 @@
 </script>
 <script src="/static/js/shared/grid-motion.js"></script>
 <script src="/static/js/shared/sample-gallery-motion.js"></script>
+<script src="/static/js/shared/lbx-stills-motion.js"></script>
 <!-- T5: 動畫模組（GSAP 已在 base.html defer 載入）-->
 <script src="/static/js/pages/search/animations.js"></script>
 <!-- Existing JS modules -->

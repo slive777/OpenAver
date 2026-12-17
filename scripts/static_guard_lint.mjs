@@ -93,6 +93,11 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ["'lbx-stills-on'"], note: '[222-T4-roots] stills class' },
+  { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ nav() }}', count: 2, note: '[222-T4-nav] stills navigation' },
+  { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ stage() }}', count: 2, note: '[222-T4-stage] stills stage' },
+  { file: 'web/templates/_macros/lbx_search_video_meta.html', kind: 'required-string', pattern: '{{ strip() }}', note: '[222-T4-strip] stills strip' },
+  ...[['navigation.js', 'handleKeydown'], ['navigation.js', 'handleWheel'], ['grid-mode.js', '_lbTouchEnd'], ['wishlist.js', '_wishlistLbTouchEnd']].map(([file, method]) => ({ file: `web/static/js/pages/search/state/${file}`, kind: 'required-string', scope: { anchor: new RegExp(`${method}\\([^)]*\\)\\s*\\{`), braceBalanced: true }, pattern: method === 'handleKeydown' ? 'if (this.lbxStillsActive?.()) { event.preventDefault(); this.lbxStillsExit(); return; }' : 'lbxStillsActive?.()', stripLineComments: true, note: `[222-T4-dispatch] ${method}` })),
   // 222-T3b: showcase wiring; search roots are connected by T4.
   { file: 'web/templates/showcase.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', required: ["'lbx-stills-on'", 'x-trap.inert='], forbidden: [/x-trap\.inert="[^"]*lbxStills/], note: '[222-stills-root] showcase root and trap' },
   { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ['x-trap.inert='], forbidden: [/x-trap\.inert="[^"]*lbxStills/], note: '[222-stills-traps] search traps' },
@@ -5909,7 +5914,7 @@ const RULES = [
   {
     file: 'web/static/js/pages/search/state/lbx-view.js',
     kind: 'required-string', stripLineComments: true,
-    scope: { anchor: /(?<![\w.])lbxOpenSamples\s*\(\s*\)\s*\{/, braceBalanced: true },
+    scope: { anchor: /(?<![\w.])lbxSampleUrls\s*\(\s*\)\s*\{/, braceBalanced: true },
     pattern: /preview_sample_images\?\.\[i\]\s*\|\|\s*url/,
     note: '[lint-guard 126-T3a] 燈箱劇照按鈕的 /api/proxy-image 必須吃 preview_sample_images?.[i] || raw（CD-126-3；FE-JS-01 用 || 不用 ??）',
   },
@@ -6217,7 +6222,7 @@ const RULES = [
   {
     file: 'web/templates/search.html',
     kind: 'required-string',
-    pattern: `:class="{ 'show': wishlistLightboxOpen }"`,
+    pattern: `:class="{ 'show': wishlistLightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"`,
     scope: { anchor: /class="showcase-lightbox wishlist-lightbox"/, window: 200 },
     note: '[TASK-140-T11a] 書籤燈箱必須綁 wishlistLightboxOpen，不得與既有 lightboxOpen 共用（研究題結論 #1、gotcha FE-ALPINE-04）',
   },
@@ -11102,7 +11107,7 @@ const RULES = [
     pattern: [/(?<![\w.])getVideo\s*:\s*\(\s*\w+\s*\)\s*=>\s*\w+\.lbxView\(\)/, /(?<![\w.])avatarClick\s*:/, /(?<![\w.])metaRef\s*:/, /(?<![\w.])hostRef\s*:/],
     id: '207b-T1-pop-options', note: '[lint-guard:207b-T1-pop-options] 燈箱選項缺失 → 女優列空白、頭像離開搜尋或兩個燈箱互刪捲動目標。' },
   { file: 'web/static/js/pages/search/state/lbx-view.js', kind: 'required-string', stripLineComments: true,
-    scope: { anchor: /(?<![\w.])lbxOpenSamples\s*\(\s*\)\s*\{/, braceBalanced: true },
+    scope: { anchor: /(?<![\w.])lbxSampleUrls\s*\(\s*\)\s*\{/, braceBalanced: true },
     pattern: /preview_sample_images\?\.\[i\]\s*\|\|\s*\w+/,
     id: '207b-T1-samples-proxy-or', note: '[lint-guard:207b-T1-samples-proxy-or] 劇照代理回退缺失 → 劇照廊破圖或載入原圖大檔。' },
   { file: 'web/static/js/pages/search/main.js', kind: 'required-string', stripLineComments: true,
@@ -11138,7 +11143,7 @@ const RULES = [
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<div\ class="lbx\-people\-row"/, window: 450 }, pattern: ["x-effect=\"lbxFitSchedule($el, lbxFitSig(lbxView(), false, lbxFavKey()))\"", "lbxFitMeasuring(lbxFitSig(lbxView(), false, lbxFavKey()))", ":data-crowded=\"lbxActressList().length >= 3\""], id: '207b-T3a-people-wired', note: '[lint-guard:207b-T3a-people-wired] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<div\ class="lbx\-measure"\ aria\-hidden="true"\ inert>/, window: 950 }, pattern: ["class=\"lbx-actor-text\"", "class=\"lbx-actor-sub\"", "lbxActorSub(name)", "<span class=\"lbx-avatar\""], id: '207b-T3a-measure-isomorphic', note: '[lint-guard:207b-T3a-measure-isomorphic] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\b[^>]*\bclass="lbx-avatar"[^>]*>/, window: 440 }, pattern: ["lbxPopHoverStart($event, 'actorCard', name, { dwell: true })", "@focus=", "@pointerleave=", "@blur=", "lbxPopTapOpen($event, 'actorCard', name)"], id: '207b-T3a-avatar-wired', note: '[lint-guard:207b-T3a-avatar-wired] 搜尋燈箱結構與接線。' },
-  { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\ type="button"\ class="lbx\-sg\-btn"/, window: 280 }, pattern: ["lbxOpenSamples()"], id: '207b-T3a-sg-wired', note: '[lint-guard:207b-T3a-sg-wired] 搜尋燈箱結構與接線。' },
+  { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\ type="button"\ class="lbx\-sg\-btn"/, window: 280 }, pattern: ["lbxStillsToggle()"], id: '207b-T3a-sg-wired', note: '[lint-guard:207b-T3a-sg-wired] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /<button\ type="button"\ class="lbx\-plot\-row"/, window: 320 }, pattern: ["@click.stop=\"lbxPlotTap($event)\"", "x-text=\"lbxView().summary\""], id: '207b-T3a-plot-wired', note: '[lint-guard:207b-T3a-plot-wired] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_video_meta.html", kind: "required-string", scope: { anchor: /class="lb\-tag\ lbx\-work\ lbx\-work\-\-src"/, window: 90 }, pattern: ["x-show=\"lbxSrcPillShown()\""], id: '207b-T3a-src-pill', note: '[lint-guard:207b-T3a-src-pill] 搜尋燈箱結構與接線。' },
   { file: "web/templates/_macros/lbx_search_pop_host.html", kind: "required-string", scope: { anchor: /<template\ x\-if="lbxPop">/, window: 6510 }, pattern: ["lbxPop.kind === 'title'", "lbxPop.kind === 'otitle'", "lbxPop.kind === 'actresses'", "lbxPop.kind === 'info'", "lbxPop.kind === 'plot'", "lbxPop.kind === 'actorCard'"], id: '207b-T3a-pop-kinds', note: '[lint-guard:207b-T3a-pop-kinds] 搜尋燈箱結構與接線。' },

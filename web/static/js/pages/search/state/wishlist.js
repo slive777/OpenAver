@@ -600,6 +600,7 @@ export function searchStateWishlist() {
             this._wishlistLbLastRemoved = null;
             this.lbxFavsLoad?.();
             if (this.wishlistLightboxOpen && this.wishlistLightboxIndex === index) return;
+            this.lbxStillsReset?.();
             if (this.wishlistLightboxOpen && this.wishlistLightboxIndex !== index) {
                 var dir = index > this.wishlistLightboxIndex ? 'next' : 'prev';
                 this._animateWishlistLightboxSwitch(index, dir);
@@ -636,6 +637,7 @@ export function searchStateWishlist() {
         },
 
         closeWishlistLightbox() {
+            this.lbxStillsReset?.();
             // ★ fly-back capture（對照 grid-mode.js closeLightbox() :176-180）——
             // 🔴 必須在 wishlistLightboxOpen=false 之前抓（設計決策 2）：Alpine 一旦把燈箱
             // 隱藏，getBoundingClientRect() 就會回傳寬高皆 0，playLightboxToGrid 的
@@ -734,10 +736,20 @@ export function searchStateWishlist() {
         // TASK-141b-T5：書籤燈箱觸控滑動（CD-1，對照 grid-mode.js:427-466 的 _lbTouchStart/_lbTouchEnd）。
         // 獨立一對 state／handler，不與主燈箱共用（FE-ALPINE-04：書籤燈箱是獨立狀態機）。
         _wishlistLbTouchStart(e) {
+            if (this.lbxStillsActive?.() && !e.target?.closest?.('.lbx-stills-stage')) {
+                [this._wishlistLbTouchStartX, this._wishlistLbTouchStartY] = this.lbxStillsTouchStart(e, this._wishlistLbTouchStartX, this._wishlistLbTouchStartY);
+                return;
+            }
             if (e.touches && e.touches.length > 0) {
                 this._wishlistLbTouchStartX = e.touches[0].clientX;
                 this._wishlistLbTouchStartY = e.touches[0].clientY;
             }
+        },
+
+        _wishlistLbStillsTouchEnd(endX, endY) {
+            this.lbxStillsTouchEnd(endX, endY, this._wishlistLbTouchStartX, this._wishlistLbTouchStartY);
+            this._wishlistLbTouchStartX = null;
+            this._wishlistLbTouchStartY = null;
         },
 
         _wishlistLbTouchEnd(e) {
@@ -769,6 +781,7 @@ export function searchStateWishlist() {
                 this._wishlistLbTouchStartY = null;
                 return;
             }
+            if (this.lbxStillsActive?.()) { this._wishlistLbStillsTouchEnd(endX, endY); return; }
             // 🔴 順序不變式（設計決策 2）：先讀座標算 dir，再清空 state——
             // 顛倒的話 detectSwipe(null, null, endX, endY, 50) 因為 null 在算術運算會
             // 被當成 0（不是 NaN），結果會依 endX/endY 的絕對值而定，不是穩定的「沒反應」，

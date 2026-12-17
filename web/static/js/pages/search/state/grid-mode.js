@@ -67,6 +67,7 @@ export function searchStateGridMode() {
         }
         if (this._lightboxAnimating) return;  // D2: guard
         if (this.lightboxOpen && this.lightboxIndex === index) return;  // 同一張，不動作
+        this.lbxStillsReset?.();
 
         // Fix: lightbox 已開啟時走 switch 路徑（避免 backdrop click-through 重播 open 動畫）
         if (this.lightboxOpen && this.lightboxIndex !== index) {
@@ -143,6 +144,7 @@ export function searchStateGridMode() {
      * 關閉 Lightbox
      */
     closeLightbox() {
+        this.lbxStillsReset?.();
         // F2: cancel pending delayed clear from previous close
         if (this.lightboxCloseTimer) {
             clearTimeout(this.lightboxCloseTimer);
@@ -401,6 +403,7 @@ export function searchStateGridMode() {
     // 呼叫點搶在方法定義前出現，誤導以 first-occurrence 定位方法體的既有守衛（C30 等）。
 
     _lbTouchStart(e) {
+        if (this.lbxStillsActive?.() && !e.target?.closest?.('.lbx-stills-stage')) { this.lbxStillsTouchStart(e); return; }
         if (e.touches && e.touches.length > 0) {
             this._lbTouchStartX = e.touches[0].clientX;
             this._lbTouchStartY = e.touches[0].clientY;
@@ -430,6 +433,7 @@ export function searchStateGridMode() {
         if (!this.lightboxOpen) {         // 燈箱沒開不換片
             this._lbTouchStartX = null; this._lbTouchStartY = null; return;
         }
+        if (this.lbxStillsActive?.()) { this.lbxStillsTouchEnd(endX, endY); return; }
         var dir = detectSwipe(this._lbTouchStartX, this._lbTouchStartY, endX, endY, 50);
         this._lbTouchStartX = null;
         this._lbTouchStartY = null;
@@ -454,6 +458,7 @@ export function searchStateGridMode() {
 
         // 如果點擊的是 lightbox-content 內部，不處理（對齊 showcase）
         if (event.target.closest('.lightbox-content')) return;
+        if (this.lbxStillsActive?.()) { this.closeLightbox(); return; }
 
         // 暫時隱藏 lightbox 來檢測下方元素
         const lightbox = event.currentTarget;
@@ -490,6 +495,7 @@ export function searchStateGridMode() {
      * @param {number} index - 搜尋結果索引
      */
     switchToDetail(index) {
+        this.lbxStillsReset?.();
         // 防禦：若 Lightbox 仍開啟，先關閉（避免覆蓋層影響 grid 卡片座標）
         if (this.lightboxOpen) {
             if (this.lightboxCloseTimer) {

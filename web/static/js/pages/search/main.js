@@ -9,6 +9,10 @@ import { searchStateGridMode }    from '@/search/state/grid-mode.js';
 import { searchStateAdvancedPicker } from '@/search/state/advanced-picker.js';
 import { rescrapeState }           from '@/shared/state-rescrape.js';
 import { sampleGalleryState } from '@/shared/state-sample-gallery.js';
+import { lbxStillsState } from '@/shared/state-lbx-stills.js';
+import { createStillsLoader } from '@/shared/lbx-stills.js';
+import { afterAlpinePatch } from '@/shared/same-beat.js';
+import { LIGHTBOX_ROOT_SELECTOR, WISHLIST_LIGHTBOX_ROOT_SELECTOR } from '@/shared/lightbox-flow.js';
 import { browseDirState }          from '@/shared/state-browse-dir.js';
 import { toastState }              from '@/shared/state-toast.js';
 import { searchStateWishlist }    from '@/search/state/wishlist.js';
@@ -43,6 +47,20 @@ export function searchPage() {
         searchStateFileList(),
         searchStateGridMode(),
         sampleGalleryState(),
+        lbxStillsState({
+            key: s => s.lbxViewKey(),
+            isOpen: s => s.lbxOwner() === 'wishlist' ? s.wishlistLightboxOpen === true : s.lightboxOpen === true,
+            urls: s => s.lbxSampleUrls(),
+            coverUrl: s => {
+                if (s.lbxOwner() !== 'wishlist') return s.lbBaseSrc();
+                const number = s.currentWishlistLightboxItem()?.number;
+                return number ? `/api/wishlist/cover?number=${encodeURIComponent(number)}` : '';
+            },
+            root: s => document.querySelector(s.lbxOwner() === 'wishlist' ? WISHLIST_LIGHTBOX_ROOT_SELECTOR : LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content'),
+            rail: strip => strip.querySelector('.lbx-stills-rail'),
+            legacyOpen: (s, urls) => s.openSampleGallery(urls, 0),
+            motion: window.LbxStillsMotion?.create({ createStillsLoader, afterAlpinePatch }),
+        }),
         searchStateAdvancedPicker(),
         rescrapeState(),
         browseDirState(),

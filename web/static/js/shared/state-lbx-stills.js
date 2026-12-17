@@ -70,17 +70,20 @@ export function lbxStillsState(deps = {}) {
             if (!horizontal || triggered) event.preventDefault();
         },
 
-        lbxStillsTouchStart(event) {
+        lbxStillsTouchStart(event, startX, startY) {
             if (!event.target?.closest?.('.lbx-stills-stage')) {
+                if (arguments.length > 1) return [null, null];
                 this._lbTouchStartX = null;
                 this._lbTouchStartY = null;
             }
         },
 
-        lbxStillsTouchEnd(endX, endY) {
-            const dir = detectSwipe(this._lbTouchStartX, this._lbTouchStartY, endX, endY, 50);
-            this._lbTouchStartX = null;
-            this._lbTouchStartY = null;
+        lbxStillsTouchEnd(endX, endY, startX = this._lbTouchStartX, startY = this._lbTouchStartY) {
+            const dir = detectSwipe(startX, startY, endX, endY, 50);
+            if (arguments.length < 3) {
+                this._lbTouchStartX = null;
+                this._lbTouchStartY = null;
+            }
             if (dir === 'left') this.lbxStillsNext();
             else if (dir === 'right') this.lbxStillsPrev();
         },
