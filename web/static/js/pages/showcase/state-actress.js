@@ -1046,6 +1046,7 @@ export function stateActress() {
         _onActressMetadataClick(dim, value) {
             if (this.actressLightboxSource !== 'grid') return;   // 防禦性：markup 已用 x-show 擋掉按鈕，這裡是第二層
             this.closeLightbox();
+            this.actressSearch = '';
             this.addActressPill(dim, value);
             // 116b-T4：手機上剛從燈箱產生的 pill 必須看得見（toolbar 預設收合）。
             // 桌機無副作用：.mobile-toolbar-open 只在 ≤480px 有樣式、navbar 鈕 lg:hidden。
@@ -1194,6 +1195,7 @@ export function stateActress() {
         // 剛產生的 pill 若看不見就刪不掉。桌機無副作用（.mobile-toolbar-open 只在
         // ≤480px 有樣式）。
         _onActressCardMetadataClick(dim, value) {
+            this.actressSearch = '';
             this.addActressPill(dim, value);
             Alpine.store('ui').toolbarOpen = true;
         },
@@ -1693,7 +1695,8 @@ export function stateActress() {
                     this.showFavoriteActresses = false;
                     this.actressSearch = '';
                 }
-                this.search = actressName;
+                this._startFreshFilters();
+                this.pills = [{ dim: 'actress', value: actressName }];
                 this._animateFilter();
 
                 // 非女優模式 / 無 fromEl / 無 coverSrc → fallback

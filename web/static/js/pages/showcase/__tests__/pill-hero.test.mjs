@@ -153,15 +153,24 @@ test('call site 6/9 — clearAllFilters() 後 hero 狀態依規則重算（清�
 
 // ===== RULING 1：searchActressFilms() 必須尊重「有 pill」的 gating 規則 =====
 
-test('RULING 1：帶著非女優 pill 點「查看她的作品」不應違規顯示 hero card', async () => {
+test('[221c-T2-2] searchActressFilms 從女優牆帶非女優 pill＋文字 → 只剩女優 pill、資料卡出現', async () => {
+    const prev = null;
     _setActresses([{ name: 'Foo', is_favorite: true }]);
-    const c = makeComponent({
-        showFavoriteActresses: false,
-        pills: [{ dim: 'maker', value: 'Moodyz' }],
-        search: '',
-    });
-    await c.searchActressFilms('Foo', null);
-    assert.equal(c._isPreciseActressMatch, false, '有非女優 pill 時，即使文字命中收藏女優也不該顯示');
+    try {
+        const c = makeComponent({
+            showFavoriteActresses: true,
+            pills: [{ dim: 'maker', value: 'Moodyz' }],
+            search: '手打字',
+        });
+        await c.searchActressFilms('Foo', null);
+        assert.deepEqual(c.pills, [{ dim: 'actress', value: 'Foo' }]);
+        assert.equal(c.search, '');
+        assert.equal(c.animateCalls, 1);
+        assert.equal(c._isPreciseActressMatch, true);
+        assert.equal(c._matchedActress && c._matchedActress.name, 'Foo');
+    } finally {
+        _setActresses(prev);
+    }
 });
 
 

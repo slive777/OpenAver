@@ -381,17 +381,70 @@ test('[T7b-meta-switch] 標籤切換影片牆', () => withHarness(({ c, videos }
     assert.equal(scrollFlags.length, 0);
 }));
 
-test('[T7b-meta-dup-pill] 已有標籤仍儲存模式', () => withHarness(({ c, videos }) => {
-    setupT7b(c, videos.vDefault, [{ dim: 'tag', value: 'NTR' }]);
+test('[221c-T2-1] searchFromMetadata 重置表', () => withHarness(({ c, videos }) => {
     window.scrollTo = () => {};
+    const oldPill = { dim: 'tag', value: '水手服' };
+    function assertFreshOne(dim, value) {
+        assert.equal(c.search, '');
+        assert.equal(c.pills.length, 1);
+        assert.equal(c.pills[0].dim, dim);
+        if (dim === 'release') {
+            assert.equal(c.pills[0].op, '=');
+            assert.equal(c.pills[0].value, value);
+        } else if (dim === 'resolution') {
+            assert.equal(c.pills[0].op, '=');
+            assert.equal(c.pills[0].value, value);
+        } else {
+            assert.equal(c.pills[0].value, value);
+        }
+        assert.notEqual(c.pills, oldPillArr);
+    }
+    // 切牆＋有效點擊（tag／actress／發售日／解析度）→ 只剩一枚、search 空
+    let oldPillArr;
+    for (const [value, dim, expectVal] of [
+        ['NTR', 'tag', 'NTR'],
+        ['三上悠亞', 'actress', '三上悠亞'],
+        ['2023-05-12', 'release', '2023-05'],
+        ['4K', 'resolution', '4K'],
+    ]) {
+        oldPillArr = [oldPill];
+        setupT7b(c, videos.vDefault, oldPillArr);
+        c.search = '手打字';
+        c.searchFromMetadata(value, dim);
+        assert.equal(c.showFavoriteActresses, false);
+        assertFreshOne(dim, expectVal);
+    }
+    // 舊條件已有同一枚 NTR（另帶水手服＋手打字）→ 只剩 NTR
+    oldPillArr = [{ dim: 'tag', value: '水手服' }, { dim: 'tag', value: 'NTR' }];
+    setupT7b(c, videos.vDefault, oldPillArr);
+    c.search = '手打字';
     c.searchFromMetadata('NTR', 'tag');
-    assert.equal(c.showFavoriteActresses, false);
-    assert.equal(c.saveCalls, 1);
-    assert.equal(c.heroCalls, 1);
-    console.log('[T7b-meta-dup-pill] saveCalls=1, heroCalls=1');
-    setupT7b(c, videos.vDefault);
+    assert.equal(c.search, '');
+    assert.equal(c.pills.length, 1);
+    assert.equal(c.pills[0].dim, 'tag');
+    assert.equal(c.pills[0].value, 'NTR');
+    assert.notEqual(c.pills, oldPillArr);
+    // 無效發售日／無效解析度／空值 → 原狀不變（同陣列物件）且走 dup 分支
+    for (const [value, dim] of [['not-a-date', 'release'], ['Bogus', 'resolution'], ['', 'tag']]) {
+        oldPillArr = [{ dim: 'tag', value: '水手服' }];
+        setupT7b(c, videos.vDefault, oldPillArr);
+        c.search = '手打字';
+        c.searchFromMetadata(value, dim);
+        assert.equal(c.pills, oldPillArr, `${dim}/${value} 應保留同一陣列`);
+        assert.deepEqual(c.pills, [{ dim: 'tag', value: '水手服' }]);
+        assert.equal(c.search, '手打字');
+        assert.equal(c.saveCalls, 1);
+        assert.equal(c.heroCalls, 1);
+    }
+    // 影片牆內點 → 不重置（舊 pill 仍在；T1 折疊可另加 keyword）
+    oldPillArr = [{ dim: 'tag', value: '水手服' }];
+    setupT7b(c, videos.vDefault, oldPillArr);
+    c.showFavoriteActresses = false;
+    c.search = '手打字';
     c.searchFromMetadata('NTR', 'tag');
-    assert.equal(c.heroCalls, 1);
+    assert.ok(c.pills.some(p => p.dim === 'tag' && p.value === '水手服'), '影片牆內點不得清舊 pill');
+    assert.ok(c.pills.some(p => p.dim === 'tag' && p.value === 'NTR'));
+    assert.ok(c.pills.length >= 2, '不重置時不得只剩被點的那一枚');
 }));
 
 test('[T7b-clickthrough] 暗幕外女優卡關閉時飛回', () => withHarness(({ c, videos, ghostCalls }) => {

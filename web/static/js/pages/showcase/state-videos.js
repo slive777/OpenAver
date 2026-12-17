@@ -222,9 +222,10 @@ export function stateVideos() {
         // TASK-115-T1: metadata pill filter mutations（UI 殼屬 T5；比對屬 T2）
         normalizePillValue,
 
-        addPill(dim, value) {
+        addPill(dim, value, opts) {
             var norm = normalizePillValue(value);
             if (!dim || !norm) return;
+            if (opts && opts.fresh) this._startFreshFilters();
             var key = dim + '::' + norm;
             var exists = this.pills.some(p => p.dim + '::' + normalizePillValue(p.value) === key);
             if (exists) return;  // 靜默去重：不重跑 _animateFilter/_reconcileHeroCard
@@ -480,9 +481,10 @@ export function stateVideos() {
             if (exists) return;
             this.pills = this.pills.concat([{ dim: 'keyword', value: literal }]);
         },
-        _setReleasePillFromDate(dateStr) {
+        _setReleasePillFromDate(dateStr, opts) {
             var key = parseReleaseKey(dateStr);
             if (key == null) return;                       // 解析不出年月：不產生 pill（spec §4.4）
+            if (opts && opts.fresh) this._startFreshFilters();
             var month = dateStr.slice(0, 7);
             var same = this.pills.some(function (p) { return p.dim === 'release' && p.op === '=' && p.value === month; });
             if (!same) this._foldSearchText(month);      // 同值＝沒新增：不清，仍照常委派（動畫 1 次，與今天相同）
@@ -535,8 +537,9 @@ export function stateVideos() {
         },
 
         // 入口 adapter（燈箱等級膠囊 / searchFromMetadata 分派用）：tier 不在等級表 → 不產生 pill。
-        _setResolutionPillFromTier(tier) {
+        _setResolutionPillFromTier(tier, opts) {
             if (tierRank(tier) < 0) return;
+            if (opts && opts.fresh) this._startFreshFilters();
             var same = this.pills.some(function (p) { return p.dim === 'resolution' && p.op === '=' && p.value === tier; });
             if (!same) this._foldSearchText(tier);      // 同值＝沒新增：不清（同 _setReleasePillFromDate）
             this._setResolutionPill({ dim: 'resolution', op: '=', value: tier });
@@ -598,6 +601,13 @@ export function stateVideos() {
             this._releaseEditor = null;
             this._resolutionEditor = null;
             this._pickEditor = null;
+        },
+
+        // TASK-221c-T2（CD-221c-4）：切牆／搜尋相關影片的「重新開始」——清浮層、搜尋框、全部 pill。
+        _startFreshFilters() {
+            this._teardownPillEditors();
+            this.search = '';
+            this.pills = [];
         },
 
         // TASK-115-T9: 搜尋框 Backspace 刪最後一枚 pill（IME 組字中一律不刪）
