@@ -3169,6 +3169,23 @@ const RULES = [
     },
   },
   {
+    id: 'CG-222-01', file: 'pages/showcase/09-lightbox-v2.css', kind: 'fn',
+    check(ctx) {
+      const covers = flattenWithMedia(ctx.blocks).filter(({ media, selector }) => media.length === 1
+        && media[0] === '(min-width: 769px) and (min-height: 720px)'
+        && /:has\(\s*>\s*\.lb-video-branch\s*\)/.test(selector)
+        && /\.lightbox-cover\.has-cover\s*$/.test(selector));
+      const values = (declarations, property) => [...declarations.matchAll(new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`, 'g'))].map((m) => m[1].trim());
+      if (!covers.length) ctx.fail('CG-222-01: 封面規則不存在');
+      for (const { declarations } of covers) {
+        const ratios = values(declarations, 'aspect-ratio');
+        const widths = values(declarations, 'width');
+        if (!ratios.length || ratios.some((v) => !v.startsWith('var(--lbx-stills-ar'))) ctx.fail('CG-222-01: 封面 aspect-ratio 必須使用 --lbx-stills-ar');
+        if (!widths.length || widths.some((v) => !v.includes('var(--lbx-stills-ar, var(--lb-cover-ar'))) ctx.fail('CG-222-01: 封面 width 必須使用 --lbx-stills-ar 與 --lb-cover-ar');
+      }
+    },
+  },
+  {
     id: 'CG-207A-01',
     file: 'pages/showcase/09-lightbox-v2.css',
     kind: 'fn',

@@ -21,8 +21,9 @@
     }
 
     .lightbox-content:has(> .lb-video-branch) .lightbox-cover.has-cover {
-        width: min(90vw, calc((96vh - var(--lbx-v-reserve)) * var(--lb-cover-ar, 1.5)));
-        width: min(90vw, calc((96dvh - var(--lbx-v-reserve)) * var(--lb-cover-ar, 1.5)));
+        width: min(90vw, calc((96vh - var(--lbx-v-reserve)) * var(--lbx-stills-ar, var(--lb-cover-ar, 1.5))));
+        width: min(90vw, calc((96dvh - var(--lbx-v-reserve)) * var(--lbx-stills-ar, var(--lb-cover-ar, 1.5))));
+        aspect-ratio: var(--lbx-stills-ar, var(--lb-cover-ar, 1.5));
     }
 
     .lightbox-content:has(> .lb-video-branch) .lbx-meta {

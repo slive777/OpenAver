@@ -6,6 +6,17 @@
     function skip() { return typeof gsap === 'undefined' || window.OpenAver?.prefersReducedMotion; }
     function duration() { return window.OpenAver.motion.DURATION.medium; }
     function stageOf(root) { return root?.querySelector('.lbx-stills-stage'); }
+    function readCoverAr(root) {
+        var cover = root?.querySelector('.lightbox-cover');
+        var ar = cover ? parseFloat(getComputedStyle(cover).getPropertyValue('--lb-cover-ar')) : NaN;
+        return Number.isFinite(ar) ? ar : 1.5;
+    }
+    function clearCover(root) {
+        var cover = root?.querySelector('.lightbox-cover');
+        if (!cover) return;
+        if (typeof gsap !== 'undefined') gsap.killTweensOf(cover, '--lbx-stills-ar');
+        cover.style.removeProperty('--lbx-stills-ar');
+    }
     function clear(root) {
         var stage = stageOf(root);
         if (!stage) return;
@@ -22,6 +33,7 @@
     }
     function kill(root) {
         if (!root) return;
+        clearCover(root);
         sessions.get(root)?.reset();
         sessions.delete(root);
         clear(root);
@@ -90,6 +102,13 @@
             enter: function (root, spec) {
                 if (!root) return;
                 kill(root);
+                var frame = root.querySelector('.lightbox-cover');
+                if (frame && Number.isFinite(spec.ar)) {
+                    if (spec.ar >= 1.3 || skip()) frame.style.setProperty('--lbx-stills-ar', spec.ar < 1.3 ? 1.5 : spec.ar);
+                    else gsap.fromTo(frame, { '--lbx-stills-ar': spec.ar }, {
+                        '--lbx-stills-ar': 1.5, duration: duration(), ease: 'fluent',
+                    });
+                }
                 var stage = stageOf(root);
                 if (!stage) return;
                 var placeholder = document.createElement('div');
@@ -118,8 +137,20 @@
                 loader(root).request(spec.urls[spec.idx], spec.dir);
                 mark(root, spec.idx);
             },
-            exit: function (root) {
+            exit: function (root, spec) {
                 if (!root) return;
+                var frame = root.querySelector('.lightbox-cover');
+                if (frame && Number.isFinite(spec.ar)) {
+                    if (spec.ar >= 1.3 || skip()) clearCover(root);
+                    else {
+                        var current = parseFloat(getComputedStyle(frame).getPropertyValue('--lbx-stills-ar'));
+                        gsap.killTweensOf(frame, '--lbx-stills-ar');
+                        gsap.fromTo(frame, { '--lbx-stills-ar': Number.isFinite(current) ? current : 1.5 }, {
+                            '--lbx-stills-ar': spec.ar, duration: duration(), ease: 'fluent',
+                            onComplete: function () { if (frame.isConnected) frame.style.removeProperty('--lbx-stills-ar'); },
+                        });
+                    }
+                }
                 sessions.get(root)?.reset();
                 sessions.delete(root);
                 var stage = stageOf(root);
@@ -137,5 +168,5 @@
             resize: function (root, spec) { mark(root, spec.idx); },
         };
     }
-    window.LbxStillsMotion = { create: create, kill: kill };
+    window.LbxStillsMotion = { create: create, kill: kill, readCoverAr: readCoverAr };
 }());

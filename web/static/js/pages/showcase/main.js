@@ -70,6 +70,7 @@ window.showcaseState = function() {
             isOpen: s => s.lightboxOpen === true,
             urls: s => s.currentLightboxVideo?.sample_images || [],
             coverUrl: s => s.currentLightboxVideo?.cover_url,
+            coverAr: () => window.LbxStillsMotion?.readCoverAr?.(document.querySelector(LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content')),
             root: () => document.querySelector(LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content'),
             rail: strip => strip.querySelector('.lbx-stills-rail'),
             legacyOpen: (s, urls) => s.openSampleGallery(urls, 0),

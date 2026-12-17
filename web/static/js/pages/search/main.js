@@ -57,6 +57,7 @@ export function searchPage() {
                 return number ? `/api/wishlist/cover?number=${encodeURIComponent(number)}` : '';
             },
             root: s => document.querySelector(s.lbxOwner() === 'wishlist' ? WISHLIST_LIGHTBOX_ROOT_SELECTOR : LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content'),
+            coverAr: s => s.lbxOwner() === 'wishlist' ? undefined : window.LbxStillsMotion?.readCoverAr?.(document.querySelector(LIGHTBOX_ROOT_SELECTOR)?.querySelector('.lightbox-content')),
             rail: strip => strip.querySelector('.lbx-stills-rail'),
             legacyOpen: (s, urls) => s.openSampleGallery(urls, 0),
             motion: window.LbxStillsMotion?.create({ createStillsLoader, afterAlpinePatch }),
