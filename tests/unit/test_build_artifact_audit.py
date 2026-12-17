@@ -35,12 +35,22 @@ from audit_build_artifact import audit  # noqa: E402  (after path insert)
 
 _FACEFINDER_ENTRY = "OpenAver/app/core/focal/facefinder"
 
+# TASK-223-T8: unconditional VR assets gate — default-inject so pre-existing
+# "expected green" cases stay green after the new check lands.
+_VR_ASSET_ENTRIES = {
+    "OpenAver/app/web/static/vendor/three/three.module.js": b"\0" * 700_000,
+    "OpenAver/app/web/static/vendor/three/three.core.js": b"\0" * 1_400_000,
+    "OpenAver/app/core/vr_tls/vr-cert.pem": b"\0" * 400,
+    "OpenAver/app/core/vr_tls/vr-key.pem": b"\0" * 400,
+}
+
 
 def _make_zip(
     tmp_path: Path,
     entries: dict[str, bytes | None],
     name: str = "test.zip",
     include_facefinder: bool = True,
+    include_vr_assets: bool = True,
 ) -> Path:
     """Build a ZIP at tmp_path/name with the given {entry_path: content} mapping.
 
@@ -52,10 +62,17 @@ def _make_zip(
     provided that exact key, or passed include_facefinder=False) — this keeps
     every pre-existing "expected green" case green without each of them having
     to know about the new gate.
+
+    include_vr_assets (TASK-223-T8): same pattern for the four VR release
+    assets (three.js module/core + vr-cert/vr-key PEMs).
     """
     zip_path = tmp_path / name
     if include_facefinder and _FACEFINDER_ENTRY not in entries:
         entries = {**entries, _FACEFINDER_ENTRY: b"\0" * 240_000}
+    if include_vr_assets:
+        missing = {k: v for k, v in _VR_ASSET_ENTRIES.items() if k not in entries}
+        if missing:
+            entries = {**entries, **missing}
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for entry_name, content in entries.items():
             zf.writestr(entry_name, content if content is not None else b"test")
@@ -157,6 +174,29 @@ def test_facefinder_undersized_fails(tmp_path):
     assert any("FACEFINDER" in m and "FAIL" in m for m in msgs)
 
 
+def test_vr_assets_mislocated_fails(tmp_path):
+    """Same-named VR assets at paths missing the app/ prefix must not pass
+    the anchored gate (TASK-223-T8). Sizes are above the floors so this
+    exercises path anchoring, not the size check."""
+    zp = _make_zip(
+        tmp_path,
+        {
+            _site("fastapi", "__init__.py"): b"x",
+            "OpenAver/web/static/vendor/three/three.module.js": b"\0" * 700_000,
+            "OpenAver/web/static/vendor/three/three.core.js": b"\0" * 1_400_000,
+            "OpenAver/core/vr_tls/vr-cert.pem": b"\0" * 400,
+            "OpenAver/core/vr_tls/vr-key.pem": b"\0" * 400,
+        },
+        include_vr_assets=False,
+    )
+    code, msgs = audit(zp, "win", 55.0, False)
+    assert code == 1, (
+        "mislocated VR assets must not satisfy the anchored gate,"
+        f" got {code}\n" + "\n".join(msgs)
+    )
+    assert any("VR-ASSETS" in m for m in msgs)
+
+
 # ── Glob resolution errors ────────────────────────────────────────────────────
 
 
@@ -197,6 +237,7 @@ def _make_tar(
     machine: int = 0x3E,
     drop: tuple[str, ...] = (),
     wheel_text: str | None = None,
+    include_vr_assets: bool = True,
 ) -> Path:
     tar_path = tmp_path / name
     entries: dict[str, bytes | None] = {
@@ -205,6 +246,9 @@ def _make_tar(
         f"{_SITE_PREFIX}/uvloop/__init__.py": b"x",
         "OpenAver/app/linux/openaver": b"\0" * 64,
     }
+    if include_vr_assets:
+        for key, val in _VR_ASSET_ENTRIES.items():
+            entries.setdefault(key, val)
     if wheel_tag is not None or wheel_text is None:
         tag = wheel_tag if wheel_tag is not None else "py3-none-any"
         entries[f"{_SITE_PREFIX}/dummy-1.0.dist-info/WHEEL"] = (

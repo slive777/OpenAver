@@ -72,6 +72,18 @@ facefinder cascade existence check (TASK-98a-T1, added in feature/98):
     The match is anchored to the exact release path so a same-named file
     elsewhere (app/core/facefinder, site-packages/x/facefinder) does not
     satisfy the check.
+
+VR assets existence check (TASK-223-T8, feature/223):
+    ONE HARD-FAIL check (both platforms + SPK, see _vr_assets_check),
+    unconditional and positive: four release assets must always be present
+    under app/ and meet decimal-byte size floors —
+    web/static/vendor/three/three.module.js (>= 600,000),
+    web/static/vendor/three/three.core.js (>= 1,300,000),
+    core/vr_tls/vr-cert.pem (>= 200), core/vr_tls/vr-key.pem (>= 200).
+    These are non-import assets (BE-BUILD-03); a missing/mislocated/truncated
+    copy means the helmet VR player or TLS handshake fails silently after
+    install. Paths are anchored with (^|/)app/ so a same-named file outside
+    the app tree does not satisfy the check.
 """
 
 from __future__ import annotations
@@ -97,6 +109,18 @@ _FACEFINDER_RE = re.compile(r"(^|/)app/core/focal/facefinder$")
 
 # Real cascade is 239,632 bytes; guard against an empty/truncated stand-in.
 _FACEFINDER_MIN_BYTES = 200_000
+
+# VR assets path anchor (TASK-223-T8). Single-line constant so mutation can
+# blank it to prove the mislocated-same-name negative case depends on it.
+_VR_APP_ROOT = r"(^|/)app/"
+
+# (relative path under app/, min uncompressed bytes, display label)
+_VR_ASSET_SPECS: tuple[tuple[str, int, str], ...] = (
+    ("web/static/vendor/three/three.module.js", 600_000, "three.module.js"),
+    ("web/static/vendor/three/three.core.js", 1_300_000, "three.core.js"),
+    ("core/vr_tls/vr-cert.pem", 200, "vr-cert.pem"),
+    ("core/vr_tls/vr-key.pem", 200, "vr-key.pem"),
+)
 
 # Top-level scale at/above which the dist-info ratio sanity net engages. Real
 # artifacts bundle ~50 packages; synthetic test ZIPs stay well below this.
@@ -265,6 +289,37 @@ def _facefinder_check(zf: zipfile.ZipFile) -> list[str]:
             f" bytes (< {_FACEFINDER_MIN_BYTES} minimum; real cascade is"
             f" 239,632 bytes) — looks empty or truncated."
         )
+    return messages
+
+
+def _vr_assets_check(entries) -> list[str]:
+    """Return HARD-FAIL messages for missing/mislocated/undersized VR assets
+    (TASK-223-T8, feature/223).
+
+    ``entries`` is an iterable of ``(name, size)`` pairs (zip/tar
+    ``infolist()`` filename/file_size, or SPK ``members`` name/member.size).
+    Each of the four targets must match ``(^|/)app/<rel>$`` and meet its
+    decimal-byte floor; a same-named file outside the app tree does not count.
+    """
+    sizes_by_name = {name: size for name, size in entries}
+    messages: list[str] = []
+    for rel, min_bytes, label in _VR_ASSET_SPECS:
+        pattern = re.compile(_VR_APP_ROOT + re.escape(rel) + r"$")
+        match = next((n for n in sizes_by_name if pattern.search(n)), None)
+        if match is None:
+            messages.append(
+                f"[FAIL] VR-ASSETS: app/{rel} not found in the artifact"
+                f" ({label}) — VR playback / helmet TLS will fail after"
+                f" install."
+            )
+            continue
+        size = sizes_by_name[match]
+        if size < min_bytes:
+            messages.append(
+                f"[FAIL] VR-ASSETS: app/{rel} is only {size} bytes"
+                f" (< {min_bytes} minimum; {label}) — looks empty or"
+                f" truncated."
+            )
     return messages
 
 
@@ -515,11 +570,17 @@ def audit(
         top_dirs = _site_packages_top_dirs(view)
         dist_info_msgs = _dist_info_check(view, top_dirs)
         facefinder_msgs = _facefinder_check(view)
+        vr_assets_msgs = _vr_assets_check(
+            (e.filename, e.file_size) for e in view.infolist()
+        )
     else:
         with zipfile.ZipFile(zip_path) as zf:
             top_dirs = _site_packages_top_dirs(zf)
             dist_info_msgs = _dist_info_check(zf, top_dirs)
             facefinder_msgs = _facefinder_check(zf)
+            vr_assets_msgs = _vr_assets_check(
+                (e.filename, e.file_size) for e in zf.infolist()
+            )
 
     messages.append(
         f"[INFO] Scanned {zip_path.name} — platform={platform},"
@@ -534,6 +595,11 @@ def audit(
     # ── facefinder cascade existence (TASK-98a-T1; both platforms) ─────────────
     if facefinder_msgs:
         messages.extend(facefinder_msgs)
+        failed = True
+
+    # ── VR assets existence (TASK-223-T8; both platforms) ──────────────────────
+    if vr_assets_msgs:
+        messages.extend(vr_assets_msgs)
         failed = True
 
     if platform == "linux":

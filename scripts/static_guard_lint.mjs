@@ -93,6 +93,9 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  // TASK-223-T8: PEM/key must not land under the publicly served static tree
+  // (URL-downloadable). pattern /^/ hits any content including empty files.
+  { file: { dir: 'web/static', ext: ['.pem', '.key'], recursive: true }, kind: 'forbidden-string', pattern: /^/, note: '[lint-guard:223-T8-no-key-in-static] 靜態目錄會被網址直接下載，禁止放置 .pem／.key' },
   { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ["'lbx-stills-on'"], note: '[222-T4-roots] stills class' },
   { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ nav() }}', count: 2, note: '[222-T4-nav] stills navigation' },
   { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ stage() }}', count: 2, note: '[222-T4-stage] stills stage' },

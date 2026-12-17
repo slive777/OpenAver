@@ -13,6 +13,14 @@ import pytest
 
 AUDITOR = Path(__file__).resolve().parents[2] / "scripts/audit_spk_artifact.py"
 
+# TASK-223-T8: SPK package.tgz paths are app/<rel> (no OpenAver/ prefix).
+_VR_SPK_ENTRIES = {
+    "app/web/static/vendor/three/three.module.js": b"\0" * 700_000,
+    "app/web/static/vendor/three/three.core.js": b"\0" * 1_400_000,
+    "app/core/vr_tls/vr-cert.pem": b"\0" * 400,
+    "app/core/vr_tls/vr-key.pem": b"\0" * 400,
+}
+
 
 def _add_file(archive: tarfile.TarFile, name: str, content: bytes = b"x") -> None:
     info = tarfile.TarInfo(name)
@@ -25,6 +33,7 @@ def _make_spk(
     archs: tuple[str, ...],
     dist_counts: dict[str, int] | None = None,
     extra: dict[str, bytes] | None = None,
+    include_vr_assets: bool = True,
 ) -> None:
     package_bytes = io.BytesIO()
     with tarfile.open(fileobj=package_bytes, mode="w:gz") as package:
@@ -36,7 +45,11 @@ def _make_spk(
                     package,
                     f"python-{arch}/lib/python3.12/site-packages/pkg{number}-1.0.dist-info/METADATA",
                 )
-        for name, content in (extra or {}).items():
+        extras = dict(extra or {})
+        if include_vr_assets:
+            for name, content in _VR_SPK_ENTRIES.items():
+                extras.setdefault(name, content)
+        for name, content in extras.items():
             _add_file(package, name, content)
     with tarfile.open(path, mode="w") as spk:
         _add_file(spk, "package.tgz", package_bytes.getvalue())

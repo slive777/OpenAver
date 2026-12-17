@@ -12,7 +12,11 @@ import sys
 import tarfile
 from pathlib import Path
 
-from audit_build_artifact import RICH_GROUP_TOP_DIRS, rich_group_dist_info_dirs
+from audit_build_artifact import (
+    RICH_GROUP_TOP_DIRS,
+    _vr_assets_check,  # noqa: PLC2701 — TASK-223-T8：build／spk 共用同一支 VR 資產檢查，不另寫第二份
+    rich_group_dist_info_dirs,
+)
 
 
 ARCHS = ("aarch64", "x86_64")
@@ -102,6 +106,11 @@ def audit(spk_path: str | Path, strict: bool = False, max_mb: float | None = Non
                 f"aarch64={counts['aarch64']}, x86_64={counts['x86_64']} "
                 f"(ratio {ratio:.2f} < {MIN_DIST_INFO_RATIO:.2f})"
             )
+
+    # VR assets (TASK-223-T8): shared check; members keys already drop ./ and /
+    messages.extend(
+        _vr_assets_check((name, member.size) for name, member in members.items())
+    )
 
     if messages:
         return 1, messages
