@@ -106,10 +106,9 @@ export function recentSearchState(deps = {}) {
             if (result.submit) this._recentCommit(result.submit);
         },
 
-        _recentArmTimer() {
+        _recentArmTimer(settleText) {
             this._recentClearTimer();
             if (!typingEnabled || this._recentComposing) return;
-            const settleText = textOf(this).trim();
             if (settleText === '') return;
             this._recentSettleText = settleText;
             const self = this;
@@ -135,7 +134,8 @@ export function recentSearchState(deps = {}) {
         },
 
         _recentOnUserInput(event) {
-            const v = textOf(this).trim();
+            const eventValue = event?.target?.value;
+            const v = (typeof eventValue === 'string' ? eventValue : textOf(this)).trim();
             if (v === '') {
                 this._recentOpenList();
             } else {
@@ -150,7 +150,7 @@ export function recentSearchState(deps = {}) {
 
             const result = typingStep(this._recentCand, { type: 'input', v });
             this._recentApplyStep(result);
-            this._recentArmTimer();
+            this._recentArmTimer(v);
         },
 
         _recentLeave() {
@@ -238,9 +238,9 @@ export function recentSearchState(deps = {}) {
                 this._recentComposing = true;
                 this._recentClearTimer();
             },
-            '@compositionend'() {
+            '@compositionend'(event) {
                 this._recentComposing = false;
-                this._recentOnUserInput({ isComposing: false });
+                this._recentOnUserInput({ target: event?.target, isComposing: false });
             },
             '@focusout'(event) {
                 const related = event?.relatedTarget;

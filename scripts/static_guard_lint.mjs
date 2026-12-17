@@ -2850,6 +2850,8 @@ const RULES = [
     scope: /<form\b[^>]*\bid="searchForm"[^>]*@submit\.prevent="([^"]*)"/,
     note: '[TestSearchRescrapeEntryGuard] test_form_submit_guard_removed — form @submit 應直接走 doSearch()',
   },
+  { file: 'web/templates/search.html', kind: 'required-string', pattern: 'x-bind="recentInput"', note: '[lint-guard:221b-T2-input-bind] 最近搜尋輸入框接線' },
+  { file: 'web/templates/search.html', kind: 'required-string', pattern: 'recentRecord(', scope: /<form\b[^>]*\bid="searchForm"[^>]*@submit\.prevent="([^"]*)"/, note: '[lint-guard:221b-T2-form-record] 最近搜尋送出記錄' },
   { file: 'web/templates/search.html', kind: 'forbidden-string', pattern: 'advancedLongPressStart', note: '[TestSearchRescrapeEntryGuard] test_search_html_no_advanced_long_press_wiring' },
   { file: 'web/templates/search.html', kind: 'forbidden-string', pattern: 'advancedLongPressEnd', note: '[TestSearchRescrapeEntryGuard] test_search_html_no_advanced_long_press_wiring' },
   { file: 'web/templates/search.html', kind: 'forbidden-string', pattern: 'advancedLongPressCancel', note: '[TestSearchRescrapeEntryGuard] test_search_html_no_advanced_long_press_wiring' },

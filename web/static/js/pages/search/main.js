@@ -22,6 +22,7 @@ import { stateLightboxFit } from '@/showcase/state-lightbox-fit.js';
 import { stateLightboxApFit } from '@/showcase/state-lightbox-apfit.js';
 import { mergeState }              from '@/shared/merge-state.js';
 import { dragKindOf }              from '@/search/image-search-rules.js';
+import { recentSearchState }       from '@/shared/state-recent-search.js';
 
 let _dragTimeoutHandle = null;
 
@@ -51,6 +52,11 @@ export function searchPage() {
         searchStateImageSearch(),
         searchStateLbxView(),
         searchStateLbxFavs(),
+        recentSearchState({
+            getText: (s) => s.searchQuery,
+            pick: (s, w) => { s.searchQuery = w; s.doSearch(w); },
+            isBlocked: (s) => s.imgThumbSrc !== '',
+        }),
         stateLightboxPop({
             getVideo: (s) => s.lbxView(),
             avatarClick: () => {},

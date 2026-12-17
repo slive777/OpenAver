@@ -465,4 +465,29 @@ test('[221b-T1-4] 開關狀態轉移', () => {
     assert.deepEqual(s.recentItems, []);
     assert.equal(s.recentOpen, false);
     assert.equal(s.recentShown(), false);
+
+    // Alpine 的 x-bind 先於 x-model 執行：事件的框值才是這次輸入。
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const h = makeHarness({ storage: memStorage({ openaver_recent_searches: '["alpha"]' }) });
+        h.focus();
+        h.s.recentInput['@input'].call(h.s, { target: { value: 'new' } });
+        assert.equal(h.s.recentOpen, false);
+        h.setText('new');
+        mock.timers.tick(1000);
+        h.s.recentInput['@input'].call(h.s, { target: { value: '' } });
+        assert.equal(h.s.recentOpen, true);
+        assert.deepEqual(readList(h.storage), ['new', 'alpha']);
+        h.setText('');
+        assert.equal(h.s.recentShown(), true);
+
+        h.compositionStart();
+        h.s.recentInput['@compositionend'].call(h.s, { target: { value: '組字' } });
+        h.setText('組字');
+        mock.timers.tick(1000);
+        h.leave();
+        assert.deepEqual(readList(h.storage), ['組字', 'new', 'alpha']);
+    } finally {
+        mock.timers.reset();
+    }
 });
