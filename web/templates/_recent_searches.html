@@ -1,5 +1,5 @@
 {# 最近搜尋清單：由頁面分片提供狀態。 #}
-<div class="recent-search" data-recent-list role="group" :aria-label="t('common.recent_search.title')" x-cloak x-show="recentShown()" @mousedown.prevent @keydown.escape.stop="recentClose()" @focusout="if (!$event.relatedTarget?.closest('[data-recent-input], [data-recent-list]')) recentClose()" @pointerdown.window="recentOutsidePointerdown($event)" @wheel.window.passive="recentWheel()">
+<div class="recent-search" data-recent-list role="group" :aria-label="t('common.recent_search.title')" x-cloak x-show="recentShown()" @mousedown.prevent @keydown.escape.stop="recentClose()" @focusout="if (!$event.relatedTarget?.closest('[data-recent-input], [data-recent-list]')) recentClose()" @pointerdown.window="recentOutsidePointerdown($event)" @pointercancel="recentClose()" @wheel.window.passive="recentWheel()">
     <template x-for="w in recentItems" :key="w">
         <button type="button" class="recent-search__item" @click="recentPick(w)" x-text="w"></button>
     </template>
