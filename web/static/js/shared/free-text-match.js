@@ -36,10 +36,18 @@ export function buildFreeTextMatcher(text, nameToGroup, tagToGroup) {
             // 番號模糊匹配
             if (numNorm && numNorm.includes(termNorm)) return true;
             // alias 展開 match：搜尋詞反查 alias group，任一 alias name 命中即可
-            var termNames = nameToGroup[term] || [term];
+            // hasOwn + Array.isArray：擋 Object.prototype 繼承鍵（constructor／__proto__），
+            // 否則 termNames.some 會 TypeError → 牆停在舊結果（221c-fix-F1，樣板見 pill-filter _buildAliasSet）
+            var termNames = (Object.prototype.hasOwnProperty.call(nameToGroup || {}, term)
+                && Array.isArray(nameToGroup[term]))
+                ? nameToGroup[term]
+                : [term];
             if (termNames.some(function(n) { return searchable.includes(n.toLowerCase()); })) return true;
             // tag alias 展開：搜尋詞反查 tag alias group，任一同義 tag 命中即可（A3-4）
-            var termTagNames = tagToGroup[term] || null;
+            var termTagNames = (Object.prototype.hasOwnProperty.call(tagToGroup || {}, term)
+                && Array.isArray(tagToGroup[term]))
+                ? tagToGroup[term]
+                : null;
             if (termTagNames) {
                 if (termTagNames.some(function(tn) { return searchable.includes(tn.toLowerCase()); })) return true;
             }

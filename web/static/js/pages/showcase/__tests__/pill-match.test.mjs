@@ -227,6 +227,28 @@ test('自由文字回歸（DoD ②）：tag alias 展開，零 pill', () => {
     assert.equal(_filteredVideos.length, 1);
 });
 
+test('[221c-fix-F1] constructor／__proto__ 查別名表不拋錯且對無關影片回 false', () => {
+    const video = { path: '/f1/safe', title: 'safe', number: 'SAFE-1', maker: '', tags: '', actresses: '' };
+    for (const term of ['constructor', '__proto__']) {
+        const pred = buildPillPredicate([{ dim: 'keyword', value: term }], {}, {});
+        assert.doesNotThrow(() => pred(video), term + ' keyword predicate');
+        assert.equal(pred(video), false, term + ' keyword false');
+    }
+    _setVideos([video]);
+    try {
+        for (const term of ['constructor', '__proto__']) {
+            const viaSearch = makeComponent({ search: term, pills: [] });
+            assert.doesNotThrow(() => viaSearch.applyFilterAndSort(true), term + ' search');
+            assert.equal(_filteredVideos.length, 0, term + ' search empty');
+            const viaPill = makeComponent({ search: '', pills: [{ dim: 'keyword', value: term }] });
+            assert.doesNotThrow(() => viaPill.applyFilterAndSort(true), term + ' keyword-pill');
+            assert.equal(_filteredVideos.length, 0, term + ' keyword-pill empty');
+        }
+    } finally {
+        _setVideos([]);
+    }
+});
+
 test('[221c-T1-1] search 與 keyword pill 片數相同（番號／alias／多詞／另帶 tag）', () => {
     const videos = [
         { path: '/kw/mikami', title: '三上作品', number: 'SSIS-001', maker: 'S1', tags: 'NTR', actresses: '三上悠亞' },
