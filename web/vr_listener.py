@@ -11,6 +11,7 @@ from core.logger import get_logger
 from web.lan_listener import lan_listener
 
 logger = get_logger(__name__)
+VR_PORT_START = 8443
 _TLS_DIR = Path(__file__).resolve().parent.parent / "core" / "vr_tls"
 
 
@@ -47,7 +48,7 @@ class VrListenerManager:
                            and self._server.started and not self._server.should_exit)
             return VrStatus(running, self._port if running else None, self._last_error)
 
-    def start(self, port: int | None = None) -> VrStatus:
+    def start(self, port: int | None = None, exclude=None) -> VrStatus:
         with self._operation:
             current = self.status()
             if current.running:
@@ -57,9 +58,9 @@ class VrListenerManager:
                 if self._app is None:
                     from web.app import app
                     self._app = app
-                candidates = [port] if port is not None else range(8443, 8543)
+                candidates = [port] if port is not None else range(VR_PORT_START, VR_PORT_START + 100)
                 for candidate in candidates:
-                    if port is None and candidate in (self._main_port, lan_listener.lan_port):
+                    if port is None and candidate in {self._main_port, lan_listener.lan_port, *(exclude or ())}:
                         continue
                     result = self._start_one(candidate)
                     if result.running or result.last_error != "port_in_use":
@@ -146,6 +147,23 @@ class VrListenerManager:
                 return current
             self.stop()
             return self.start(port)
+
+    def autostart(self, logger=None):
+        from core.config import load_config, mutate_config
+        from core.platform_info import is_headless_server
+        from web.routers.config import _server_mode_toggle_lock  # noqa: PLC2701 — 共用切換鎖
+
+        try:
+            with _server_mode_toggle_lock:
+                general = load_config().get("general", {})
+                desired = bool(general.get("vr_mode") and (is_headless_server() or general.get("server_mode")))
+                result = self.sync(desired, general.get("vr_port"))
+                if desired and result.running and result.port != general.get("vr_port"):
+                    mutate_config(lambda cfg: cfg.setdefault("general", {}).update(vr_port=result.port))
+                if desired and not result.running:
+                    (logger or globals()["logger"]).warning("VR listener startup failed: %s", result.last_error)
+        except Exception:
+            (logger or globals()["logger"]).exception("VR autostart failed")
 
 
 vr_listener = VrListenerManager()

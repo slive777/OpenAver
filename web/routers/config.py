@@ -75,6 +75,26 @@ router = APIRouter(prefix="/api", tags=["config"])
 # →lan_listener._lock（單向，無死鎖）。本機端點、執行於 threadpool，故用 threading.Lock。
 _server_mode_toggle_lock = threading.Lock()
 
+def _vr_sync_safely(desired, port=None):
+    from web.vr_listener import vr_listener
+    try:
+        result = vr_listener.sync(desired, port)
+        if desired and not result.running:
+            logger.warning("VR listener startup failed: %s", result.last_error)
+        return result
+    except Exception:
+        logger.exception("VR listener sync failed")
+        return None
+
+
+def _vr_sync_config():
+    general = load_config().get("general", {})
+    desired = bool(general.get("vr_mode") and (is_headless_server() or general.get("server_mode")))
+    result = _vr_sync_safely(desired, general.get("vr_port"))
+    if desired and result and result.running and result.port != general.get("vr_port"):
+        mutate_config(lambda cfg: cfg.setdefault("general", {}).update(vr_port=result.port))
+
+
 # Import reset function (避免循環導入，在需要時才導入)
 def _reset_translate_service():
     """延遲導入並調用 reset_translate_service()"""
@@ -204,6 +224,8 @@ def update_config(config: AppConfig) -> dict:
             def _write_preserving_server_owned(cfg: dict) -> None:
                 current_server_mode = cfg.get("general", {}).get("server_mode", False)
                 payload["general"]["server_mode"] = current_server_mode
+                payload["general"]["vr_mode"] = cfg.get("general", {}).get("vr_mode", False)
+                payload["general"]["vr_port"] = cfg.get("general", {}).get("vr_port")
                 payload["general"]["last_notified_update_version"] = cfg.get("general", {}).get("last_notified_update_version", "")
                 # focal_device 是**伺服器擁有狀態**：前端只透過專用 toggle 端點
                 # PUT /api/config/focal-device/disabled 寫它（另有背景
@@ -271,6 +293,7 @@ def reset_config() -> dict:
         # 後同步 stop，避免 runtime/persisted 分離。
         from web.lan_listener import lan_listener
         with _server_mode_toggle_lock:
+            _vr_sync_safely(False)
             reset_config_file()  # 鎖內 exists/unlink，無 TOCTOU（CD-66b-1）
             if is_headless_server():
                 mutate_config(lambda cfg: cfg.setdefault("general", {}).update({"server_mode": True}))
@@ -385,6 +408,7 @@ def update_general_field(field: str, request: GeneralFieldRequest, raw_request: 
                         except Exception:                     # noqa: BLE001,S110 — rollback best-effort
                             pass
                         return {"success": False, "error": "無法儲存伺服器模式設定"}
+                    _vr_sync_config()
                     from web.lan_listener import get_lan_ip, is_public_exposure
                     lan_ip = get_lan_ip()
                     return {
@@ -404,6 +428,7 @@ def update_general_field(field: str, request: GeneralFieldRequest, raw_request: 
                     except Exception as e:                    # noqa: BLE001
                         logger.error("server_mode disable persist 失敗: %s", e)
                         return {"success": False, "error": "無法儲存伺服器模式設定"}
+                    _vr_sync_safely(False)
                     lan_listener.stop()
                     return {"success": True, "lan_port": None}
 

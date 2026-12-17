@@ -880,6 +880,9 @@ def _local_boot_worker(window, boot_state, logger, cf_set, cf_supported, cf_agen
         from web.lan_listener import lan_listener
         lan_listener.wire(_app, local_port=port)
         _maybe_autostart_lan_listener(lan_listener, logger)
+        from web.vr_listener import vr_listener
+        vr_listener.wire(_app, main_port=port)
+        vr_listener.autostart(logger)
         local_origin = f'http://{CLIENT_HOST}:{port}'
         cf_agent = _make_cf_agent(cf_set, local_origin, None, False, cf_supported)
         cf_agent_box["agent"] = cf_agent
