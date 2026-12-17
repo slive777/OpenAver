@@ -43,7 +43,7 @@
     border-top: 1px solid var(--stroke-default);
 }
 
-@media (width <= 480px) {
+@media (max-width: 480px) {
     .recent-search__item,
     .recent-search__clear {
         min-height: 44px;

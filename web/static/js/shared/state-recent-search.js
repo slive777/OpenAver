@@ -48,6 +48,7 @@ export function recentSearchState(deps = {}) {
         recentOpen: false,
         recentItems: [],
         _recentCand: null,
+        _recentCandProvisional: false,
         _recentTimerId: null,
         _recentSettleText: null,
         _recentComposing: false,
@@ -103,12 +104,13 @@ export function recentSearchState(deps = {}) {
 
         _recentApplyStep(result) {
             this._recentCand = result.cand;
+            if (result.cand == null) this._recentCandProvisional = false;
             if (result.submit) this._recentCommit(result.submit);
         },
 
         _recentArmTimer(settleText) {
             this._recentClearTimer();
-            if (!typingEnabled || this._recentComposing) return;
+            if (!typingEnabled) return;
             if (settleText === '') return;
             this._recentSettleText = settleText;
             const self = this;
@@ -131,6 +133,9 @@ export function recentSearchState(deps = {}) {
                 found,
             });
             this._recentApplyStep(result);
+            if (this._recentCand != null) {
+                this._recentCandProvisional = this._recentComposing;
+            }
         },
 
         _recentOnUserInput(event) {
@@ -143,18 +148,18 @@ export function recentSearchState(deps = {}) {
             }
 
             if (!typingEnabled) return;
-            if (this._recentComposing || event?.isComposing) {
-                this._recentClearTimer();
-                return;
-            }
 
-            const result = typingStep(this._recentCand, { type: 'input', v });
+            let result = typingStep(this._recentCand, { type: 'input', v });
+            if ((this._recentComposing || event?.isComposing) && this._recentCandProvisional && result.submit && v !== '') {
+                result = { cand: null, submit: null };
+            }
             this._recentApplyStep(result);
             this._recentArmTimer(v);
         },
 
         _recentLeave() {
             this._recentClearTimer();
+            this._recentCandProvisional = false;
             if (typingEnabled) {
                 const result = typingStep(this._recentCand, { type: 'leave' });
                 this._recentApplyStep(result);
@@ -192,6 +197,7 @@ export function recentSearchState(deps = {}) {
             pickFn(this, word);
             this._recentClearTimer();
             this._recentCand = null;
+            this._recentCandProvisional = false;
             this.recentClose();
             if (typeof document !== 'undefined' && document.activeElement?.blur) {
                 document.activeElement.blur();
@@ -206,6 +212,7 @@ export function recentSearchState(deps = {}) {
             }
             this._recentClearTimer();
             this._recentCand = null;
+            this._recentCandProvisional = false;
             this.recentClose();
         },
 
@@ -236,10 +243,10 @@ export function recentSearchState(deps = {}) {
             },
             '@compositionstart'() {
                 this._recentComposing = true;
-                this._recentClearTimer();
             },
             '@compositionend'(event) {
                 this._recentComposing = false;
+                this._recentCandProvisional = false;
                 this._recentOnUserInput({ target: event?.target, isComposing: false });
             },
             '@focusout'(event) {
@@ -247,6 +254,7 @@ export function recentSearchState(deps = {}) {
                 if (typeof related?.closest === 'function' && related.closest('[data-recent-list]')) {
                     return;
                 }
+                if (globalThis.document?.hasFocus?.() === false) return;
                 this._recentLeave();
                 this.recentClose();
             },

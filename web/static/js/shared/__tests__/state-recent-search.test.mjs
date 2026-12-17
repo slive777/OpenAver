@@ -76,12 +76,16 @@ function makeHarness({
             currentText = v;
             s.recentInput['@input'].call(s, { isComposing: false });
         },
+        composeInput(v) {
+            currentText = v;
+            s.recentInput['@input'].call(s, { isComposing: true });
+        },
         compositionStart() {
             s.recentInput['@compositionstart'].call(s);
         },
         compositionEnd(v) {
             currentText = v;
-            s.recentInput['@compositionend'].call(s);
+            s.recentInput['@compositionend'].call(s, { target: { value: v } });
         },
         leave(relatedTarget = null) {
             s.recentInput['@focusout'].call(s, { relatedTarget });
@@ -276,17 +280,48 @@ test('[221b-T1-1] 打字狀態機：半截／漏記／多記／I4／組字', () 
         h9.leave();
         assert.deepEqual(readList(h9.storage), []);
 
-        // 組字中不記；compositionend 後才開始計
-        const h10 = makeHarness();
-        h10.compositionStart();
-        h10.setText('組');
-        h10.s.recentInput['@input'].call(h10.s, { isComposing: true });
-        mock.timers.tick(2000);
-        assert.deepEqual(readList(h10.storage), []);
-        h10.compositionEnd('組字');
+        // 組字：與一般打字同樣計時；暫定 cand 在組字換詞時不提交
+        // ① 組字中 FC2-49 停 → 清空 ⇒ 記
+        const c1 = makeHarness();
+        c1.compositionStart();
+        c1.composeInput('FC2-49');
         mock.timers.tick(1000);
-        h10.leave();
-        assert.deepEqual(readList(h10.storage), ['組字']);
+        c1.composeInput('');
+        assert.deepEqual(readList(c1.storage), ['FC2-49']);
+
+        // ② 巨 停 → 選成 具（組字換詞）⇒ 不記巨；確認後停→離開 ⇒ [具]
+        const c2 = makeHarness();
+        c2.compositionStart();
+        c2.composeInput('巨');
+        mock.timers.tick(1000);
+        c2.composeInput('具');
+        assert.deepEqual(readList(c2.storage), []);
+        c2.compositionEnd('具');
+        mock.timers.tick(1000);
+        c2.leave();
+        assert.deepEqual(readList(c2.storage), ['具']);
+
+        // ③ 巨停 → 巨ㄖㄨˇ（0 片）停 → 巨乳停 → 清空 ⇒ [巨乳]
+        const c3 = makeHarness();
+        c3.compositionStart();
+        c3.composeInput('巨');
+        mock.timers.tick(1000);
+        c3.setFound(0);
+        c3.composeInput('巨ㄖㄨˇ');
+        mock.timers.tick(1000);
+        c3.setFound(1);
+        c3.composeInput('巨乳');
+        mock.timers.tick(1000);
+        c3.composeInput('');
+        assert.deepEqual(readList(c3.storage), ['巨乳']);
+
+        // ④ 非組字 abc 停 → compositionStart → 組字換詞 ⇒ 仍記 abc（非暫定）
+        const c4 = makeHarness();
+        c4.type('abc');
+        mock.timers.tick(1000);
+        c4.compositionStart();
+        c4.composeInput('ㄐ');
+        assert.deepEqual(readList(c4.storage), ['abc']);
 
         // 搜尋頁（無 foundCount）打字不記
         const h11 = makeHarness({ withFoundCount: false });
