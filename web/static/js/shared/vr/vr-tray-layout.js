@@ -15,6 +15,8 @@ const TIME_W = 200;
 const BAR_X = 264;
 const BAR_W = 1392;
 const MARK_W = 112;
+const MARK_RING_W = 48;
+const MARK_TEXT_HALF = 56;
 const ROW2_Y = 200;
 const RULE_Y = 384;
 const ROW3_Y = 400;
@@ -137,10 +139,13 @@ export function layoutTray({
 
     const bar = { id: 'bar', x: BAR_X, y: ROW1_Y, w: BAR_W, h: ROW1_H };
     let mark = null;
+    let markRing = null;
     if (markFrac != null) {
         const frac = clamp(markFrac, 0, 1);
-        const mx = bar.x + frac * bar.w - MARK_W / 2;
-        mark = { id: 'mark', x: mx, y: ROW1_Y, w: MARK_W, h: ROW1_H };
+        const cx = bar.x + frac * bar.w;
+        const trackBottom = ROW1_Y + ROW1_H / 2 + 11;
+        mark = { id: 'mark', x: cx - MARK_TEXT_HALF, y: trackBottom, w: MARK_W, h: ROW2_Y - trackBottom };
+        markRing = { id: 'markRing', x: cx - MARK_RING_W / 2, y: bar.y, w: MARK_RING_W, h: bar.h };
     }
 
     const helpMaxW = NUMBER_X - 24 - PAD;
@@ -152,6 +157,7 @@ export function layoutTray({
         buttons,
         bar,
         mark,
+        markRing,
         time: {
             left: { x: PAD, y: ROW1_Y, w: TIME_W, h: ROW1_H, align: 'left' },
             right: { x: TRAY_CANVAS.w - PAD - TIME_W, y: ROW1_Y, w: TIME_W, h: ROW1_H, align: 'right' },
@@ -175,7 +181,8 @@ function inRect(r, x, y) {
 
 /** @param {*} layout @param {number} x @param {number} y */
 export function hitTray(layout, x, y) {
-    if (layout.mark && inRect(layout.mark, x, y)) return 'mark';
+    if ((layout.markRing && inRect(layout.markRing, x, y))
+        || (layout.mark && inRect(layout.mark, x, y))) return 'mark';
     for (const b of layout.buttons) {
         if (inRect(b, x, y)) return b.id;
     }

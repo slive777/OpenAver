@@ -67,8 +67,9 @@ test('T4-angle：六組矩形 ≥4°、在貼圖內、不重疊', () => {
         const L = layout({ ...c, markFrac: 0.5 });
         const rs = rectsOf(L);
         for (const r of rs) {
+            const minH = r.id === 'mark' ? 2.5 : HIT_MIN_DEG;
             assert.ok(deg(r.w) >= HIT_MIN_DEG - 1e-6, `${c.vr}/${c.partCount} ${r.id} w°=${deg(r.w)}`);
-            assert.ok(deg(r.h) >= HIT_MIN_DEG - 1e-6, `${c.vr}/${c.partCount} ${r.id} h°=${deg(r.h)}`);
+            assert.ok(deg(r.h) >= minH - 1e-6, `${c.vr}/${c.partCount} ${r.id} h°=${deg(r.h)}`);
             assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= L.size.w && r.y + r.h <= L.size.h, r.id);
         }
         const check = [...L.buttons, L.bar];
@@ -108,6 +109,17 @@ test('T4-hit：中心命中、縫／角 null、長標籤不溢', () => {
     const mcy = L.mark.y + L.mark.h / 2;
     const mpx = uvToPx(L, { x: mcx / L.size.w, y: 1 - mcy / L.size.h });
     assert.equal(hitTray(L, mpx.x, mpx.y), 'mark');
+
+    // 2 小時片：記號在 10 分；軌道高度上 ±24px 內才算 mark，文字區 ±56px
+    const longMark = layout({ vr: true, partCount: 1, markFrac: 10 / 120 });
+    assert.ok(longMark.mark && longMark.markRing);
+    const barCy = longMark.bar.y + longMark.bar.h / 2;
+    const markCx = longMark.mark.x + longMark.mark.w / 2;
+    assert.equal(hitTray(longMark, markCx + 10, barCy), 'mark');
+    assert.equal(hitTray(longMark, markCx + 35, barCy), 'bar');
+    const textY = longMark.bar.y + longMark.bar.h / 2 + 11 + 20;
+    assert.equal(hitTray(longMark, markCx + 50, textY), 'mark');
+    assert.equal(hitTray(longMark, markCx + 60, textY), 'bar');
 
     const long = layout({
         vr: false, partCount: 1,

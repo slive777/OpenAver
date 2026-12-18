@@ -84,15 +84,23 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         const open = isOpen();
         let hover = null;
         pointed = false;
+        const current = activity.current();
+        const currentEntry = current != null ? entries.find((e) => e.id === current) : null;
+        const hold = Boolean(
+            open && current != null && currentEntry != null
+            && currentEntry._hit != null
+            && currentEntry.controller.visible !== false,
+        );
         for (const entry of entries) {
             const { id, line, dot, controller } = entry;
             const lost = controller.visible === false;
+            const entryHold = id !== current ? hold : false;
             if (lost) {
-                activity.update(id, null, Boolean(inputs?.[id]));
+                activity.update(id, null, Boolean(inputs?.[id]), entryHold);
             } else {
                 controller.updateMatrixWorld(true);
                 readRay(controller);
-                activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]));
+                activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]), entryHold);
             }
             entry._hit = null;
             line.visible = false;

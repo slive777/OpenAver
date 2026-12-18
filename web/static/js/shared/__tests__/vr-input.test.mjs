@@ -84,20 +84,24 @@ test('T13fix-input-reset-on-part-change', () => {
     input.reset();
     assert.equal(input.hudState().seekTarget, null);
 
-    for (let now = 16; now <= 500; now += 16) input.tick({ pads, now });
-    input.tick({ pads, now: 500 });
+    // reset 後搖桿仍推著 → 一直不累加（需回中心才重新開始）
+    for (let now = 16; now <= 1000; now += 16) input.tick({ pads, now });
     assert.equal(calls.seek.length, 0);
     assert.equal(input.hudState().seekTarget, null);
 
-    input.tick({ pads, now: 600 });
+    right.axes[2] = 0; right.axes[3] = 0;
+    input.tick({ pads, now: 1016 });
+
+    right.axes[2] = 1; right.axes[3] = 0;
+    input.tick({ pads, now: 1032 });
     assert.equal(input.hudState().seekTarget, 110);
     assert.equal(calls.seek.length, 0);
 
     right.axes[2] = 0; right.axes[3] = 0;
-    input.tick({ pads, now: 616 });
-    input.tick({ pads, now: 999 });
+    input.tick({ pads, now: 1048 });
+    input.tick({ pads, now: 1431 });
     assert.equal(calls.seek.length, 0);
-    input.tick({ pads, now: 1000 });
+    input.tick({ pads, now: 1432 });
     assert.equal(calls.seek.length, 1);
     assert.equal(calls.seek[0], commitTarget({ from: 100, sum: 10, keys: [], duration: 200 }));
 

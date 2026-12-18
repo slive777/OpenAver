@@ -1,6 +1,6 @@
 import { createSeeker, createStickRepeater } from './vr-seek.js';
 import { createHold } from './vr-hold.js';
-import { createStickLock } from './vr-stick.js';
+import { createStickLock, STICK_CENTER } from './vr-stick.js';
 
 export function createInput(deps) {
     const seeker = createSeeker();
@@ -8,6 +8,7 @@ export function createInput(deps) {
     const repeaters = [createStickRepeater(), createStickRepeater()];
     const holds = [createHold(), createHold()];
     const aHeld = [false, false];
+    const disarmed = [false, false];
     const hands = [null, null];
     const lastHold = [
         { fired: false, progress: 0, hint: false },
@@ -29,7 +30,19 @@ export function createInput(deps) {
             const a = Boolean(p?.pad.buttons[4]?.pressed);
             if (a && !aHeld[i]) deps.toggleTray(now);
             aHeld[i] = a;
-            const locked = locks[i].read(p?.pad.axes?.[2] ?? 0, p?.pad.axes?.[3] ?? 0);
+            const ax = p?.pad.axes?.[2] ?? 0;
+            const ay = p?.pad.axes?.[3] ?? 0;
+            if (disarmed[i]) {
+                if (Math.abs(ax) < STICK_CENTER && Math.abs(ay) < STICK_CENTER) {
+                    disarmed[i] = false;
+                    locks[i].reset();
+                } else {
+                    locks[i].read(0, 0);
+                    repeaters[i].step(0, now);
+                    continue;
+                }
+            }
+            const locked = locks[i].read(ax, ay);
             if (locked.y !== 0 && (y === 0 || Math.abs(locked.y) > Math.abs(y))) y = locked.y;
             const dir = repeaters[i].step(locked.x, now);
             if (dir) seeker.add(dir * 10, now, { current: deps.getCurrent() });
@@ -57,6 +70,8 @@ export function createInput(deps) {
 
     function reset() {
         seeker.reset();
+        disarmed[0] = true;
+        disarmed[1] = true;
     }
 
     return { tick, skip, hudState, reset };

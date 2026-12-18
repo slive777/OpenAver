@@ -540,6 +540,14 @@ def test_vr_scrub_and_mark(page, long_video):
     x_cur = page.evaluate('() => handle.state().time.current')
     print(f'after_stick_current={x_cur} mark={page.evaluate("() => handle.state().tray.mark")}')
     page.wait_for_function("() => handle.probe.trayPoint('mark') != null", timeout=5000)
+    # 軌道上離記號中心 +35 px 應命中 bar（記號可按範圍縮小後）
+    mark_frac = 40 / 120
+    bar_near_mark = page.evaluate(
+        f"() => handle.probe.trayPoint('bar', {mark_frac} + 35/1392)"
+    )
+    assert bar_near_mark is not None
+    _aim_right_at(page, right, bar_near_mark)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
     mark_pt = page.evaluate("() => handle.probe.trayPoint('mark')")
     _aim_right_at(page, right, mark_pt)
     page.wait_for_function("() => handle.state().tray.hover === 'mark'", timeout=5000)

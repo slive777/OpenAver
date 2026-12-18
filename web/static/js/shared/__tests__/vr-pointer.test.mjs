@@ -80,15 +80,42 @@ test('BR1-pointing-active-only', () => {
     assert.equal(ptr.frame([false, false]), 'play');
     assert.equal(ptr.pointing(), true);
 
-    // 正在用的指開；另一支（未成為 current）仍對準托盤 → false
+    // (a) c0 正指著托盤時，c1 只晃動 5° 不能搶；帶 input 才能搶
+    yaw(c1, 5);
+    assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.active(), 0);
+    assert.equal(ptr.frame([false, true]), 'play');
+    assert.equal(ptr.active(), 1);
+
+    // 回到 c0 指著：先讓 c1 姿態安定，再用 input 把 current 還給 c0
+    yaw(c1, 0);
+    ptr.frame([false, false]);
+    assert.equal(ptr.active(), 1);
+    ptr.frame([true, false]);
+    assert.equal(ptr.active(), 0);
+    assert.equal(ptr.pointing(), true);
+
+    // (b) c0 沒指著托盤時，c1 晃動 → 照舊換成 c1
     yaw(c0, 90);
     assert.equal(ptr.frame([false, false]), null);
     assert.equal(ptr.pointing(), false);
-
-    // 換成另一支成為正在用且指著 → true
-    yaw(c1, 2);
+    yaw(c1, 7);
     assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.active(), 1);
+
+    // 換成 c0 指著再測 (c)：先安定 c1 再 input 還給 c0
+    yaw(c1, 0);
+    ptr.frame([false, false]);
+    yaw(c0, 2);
+    ptr.frame([true, false]);
+    assert.equal(ptr.active(), 0);
     assert.equal(ptr.pointing(), true);
+
+    // (c) c0 指著、失去追蹤後 c1 晃動 → 可換
+    c0.visible = false;
+    yaw(c1, 12);
+    assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.active(), 1);
 
     // BR2：用過的手把指著 → 失去追蹤 → 不算 pointed、無 hover、無線無點；恢復後回來
     c1.visible = false;
@@ -98,4 +125,25 @@ test('BR1-pointing-active-only', () => {
     c1.visible = true;
     assert.equal(ptr.frame([false, false]), 'play');
     assert.equal(ptr.pointing(), true);
+
+    // 還給 c0 指著，準備 (d)：閒置手把失去追蹤後換姿再回來
+    yaw(c1, 0);
+    ptr.frame([false, false]);
+    yaw(c0, 2);
+    c0.visible = true;
+    ptr.frame([true, false]);
+    assert.equal(ptr.active(), 0);
+    assert.equal(ptr.pointing(), true);
+
+    // (d) 閒置 c1 失去追蹤；c0 先轉開使 hold=false；c1 換姿再回來（靜止）→ 不成為 active
+    c1.visible = false;
+    ptr.frame([false, false]);
+    yaw(c0, 90);
+    ptr.frame([false, false]);
+    assert.equal(ptr.active(), 0);
+    assert.equal(ptr.pointing(), false);
+    yaw(c1, 25);
+    c1.visible = true;
+    assert.equal(ptr.frame([false, false]), null);
+    assert.equal(ptr.active(), 0);
 });
