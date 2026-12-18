@@ -1,59 +1,133 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInput } from '../vr/vr-input.js';
-import { createPanel, videoMemoryKey, readMemory, writeMemory } from '../vr/vr-panel.js';
 import { commitTarget } from '../vr/vr-seek.js';
 
-function fixture() {
-    const calls = { seek: [], flash: [], show: 0, summon: 0, play: 0, center: 0, adjust: [] };
-    const deps = { getCurrent: () => 5, getDuration: () => 200, getKeys: () => [], seekTo: t => calls.seek.push(t), flash: t => calls.flash.push(t), show: () => calls.show++, summon: () => calls.summon++, isPanelVisible: () => false, touchPanel() {}, togglePlay: () => calls.play++, recenter: () => calls.center++, adjust: y => calls.adjust.push(y), t: k => k };
-    const pad = { axes: [1, 1, 0, 0], buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i < 4 })) };
-    return { input: createInput(deps), calls, pad, deps };
+function makePad(axes = [0, 0, 0, 0]) {
+    return { axes: axes.slice(), buttons: Array.from({ length: 6 }, () => ({ pressed: false })) };
 }
 
-test('T7b-input-map-and-hold', () => {
-    const { input, calls, pad } = fixture();
-    pad.axes[2] = 1;
-    for (let now = 0; now <= 2000; now += 16) input.tick({ pads: [pad], now, dt: 16 });
+function fixture() {
+    const calls = { tray: 0, exit: 0, seek: [] };
+    const deps = {
+        getCurrent: () => 5, getDuration: () => 200, getKeys: () => [],
+        seekTo: t => calls.seek.push(t), toggleTray: () => { calls.tray++; }, exit: () => { calls.exit++; },
+    };
+    return { input: createInput(deps), calls };
+}
+
+test('T9-input-map', () => {
+    const { input, calls } = fixture();
+    const right = makePad(), left = makePad();
+    const pads = [{ pad: left, hand: 'left' }, { pad: right, hand: 'right' }];
+
+    right.buttons[4].pressed = true;
+    input.tick({ pads, now: 0 }); assert.equal(calls.tray, 1);
+    input.tick({ pads, now: 16 }); assert.equal(calls.tray, 1);
+    right.buttons[4].pressed = false; input.tick({ pads, now: 32 });
+    left.buttons[4].pressed = true;
+    input.tick({ pads, now: 48 }); assert.equal(calls.tray, 2);
+    left.buttons[4].pressed = false; input.tick({ pads, now: 64 });
+
+    right.buttons[5].pressed = true;
+    input.tick({ pads, now: 100 }); input.tick({ pads, now: 500 }); assert.equal(calls.exit, 0);
+    right.buttons[5].pressed = false; input.tick({ pads, now: 516 }); assert.equal(calls.exit, 0);
+    right.buttons[5].pressed = true;
+    input.tick({ pads, now: 2000 }); input.tick({ pads, now: 2999 }); assert.equal(calls.exit, 0);
+    input.tick({ pads, now: 3000 }); assert.equal(calls.exit, 1);
+    input.tick({ pads, now: 3100 }); assert.equal(calls.exit, 1);
+    right.buttons[5].pressed = false; input.tick({ pads, now: 3200 });
+
+    right.axes[2] = 1; right.axes[3] = 0;
+    const ySeen = [];
+    for (let now = 4000; now <= 4500; now += 16) ySeen.push(input.tick({ pads, now }).y);
+    right.axes[2] = 0.6; right.axes[3] = 0.5;
+    for (let now = 4516; now <= 4899; now += 16) ySeen.push(input.tick({ pads, now }).y);
+    assert.ok(ySeen.every(y => y === 0));
     assert.equal(calls.seek.length, 0);
-    pad.axes[2] = 0; input.tick({ pads: [pad], now: 2016, dt: 16 });
-    input.tick({ pads: [pad], now: 2399, dt: 16 }); assert.equal(calls.seek.length, 0);
-    input.tick({ pads: [pad], now: 2400, dt: 1 });
-    assert.deepEqual(calls.seek, [commitTarget({ from: 5, sum: 70, keys: [], duration: 200 })]);
-    for (let i = 1; i <= 30; i++) input.tick({ pads: [pad], now: 2400 + i * 16, dt: 16 });
+    input.tick({ pads, now: 4900 });
     assert.equal(calls.seek.length, 1);
-    pad.buttons[4].pressed = true; input.tick({ pads: [pad], now: 3000, dt: 16 }); input.tick({ pads: [pad], now: 3016, dt: 16 }); assert.equal(calls.play, 1);
-    pad.buttons[5].pressed = true; input.tick({ pads: [pad], now: 3100, dt: 16 }); input.tick({ pads: [pad], now: 3599, dt: 16 }); assert.equal(calls.center, 0);
-    input.tick({ pads: [pad], now: 3600, dt: 1 }); input.tick({ pads: [pad], now: 4200, dt: 16 }); assert.equal(calls.center, 1);
-    pad.buttons[5].pressed = false; input.tick({ pads: [pad], now: 4216, dt: 16 }); pad.buttons[5].pressed = true; input.tick({ pads: [pad], now: 4232, dt: 16 }); input.tick({ pads: [pad], now: 4732, dt: 16 }); assert.equal(calls.center, 2);
-    pad.axes[3] = 1; input.tick({ pads: [pad], now: 4750, dt: 16 }); assert.ok(calls.adjust.length);
+    assert.equal(calls.seek[0], commitTarget({ from: 5, sum: 10, keys: [], duration: 200 }));
+    input.tick({ pads, now: 5000 }); assert.equal(calls.seek.length, 1);
+    right.axes[2] = 0; right.axes[3] = 0; input.tick({ pads, now: 5100 });
+
+    left.axes[2] = 0; left.axes[3] = 1;
+    assert.ok(input.tick({ pads, now: 5200 }).y !== 0);
+    left.axes[3] = 0; input.tick({ pads, now: 5216 });
+
+    const { input: input2, calls: c2 } = fixture();
+    for (const now of [0, 100, 200]) input2.skip(10, now);
+    input2.tick({ pads: [null, null], now: 599 }); assert.equal(c2.seek.length, 0);
+    input2.tick({ pads: [null, null], now: 600 });
+    assert.deepEqual(c2.seek, [commitTarget({ from: 5, sum: 30, keys: [], duration: 200 })]);
+    const hs = input.hudState();
+    assert.ok('exit' in hs && 'seekDelta' in hs && 'seekTarget' in hs);
 });
 
-test('T7b-skip-no-summon', () => {
-    const { input, calls, pad, deps } = fixture();
-    deps.hitPanel = point => point.x > 0 ? 'seek_p10' : 'seek_m10';
-    deps.activate = (id, now) => input.skip(id === 'seek_p10' ? 10 : -10, now);
-    for (const now of [0, 100, 200]) { input.selectStart({ x: 1, y: 0 }); input.selectEnd({ x: 1, y: 0 }, now); }
-    input.tick({ pads: [pad], now: 600, dt: 16 }); assert.deepEqual(calls.seek, [commitTarget({ from: 5, sum: 30, keys: [], duration: 200 })]);
-    input.selectStart({ x: -1, y: 0 }); input.selectEnd({ x: -1, y: 0 }, 650);
-    pad.axes[2] = 1; input.tick({ pads: [pad], now: 700, dt: 16 }); pad.axes[2] = 0;
-    pad.buttons[4].pressed = true; pad.buttons[5].pressed = true; input.tick({ pads: [pad], now: 716, dt: 16 }); input.tick({ pads: [pad], now: 1216, dt: 16 });
-    assert.equal(calls.show, 0); assert.equal(calls.summon, 0); assert.ok(calls.flash.length >= 7); assert.equal(calls.play, 1); assert.equal(calls.center, 1);
+test('T13fix-input-reset-on-part-change', () => {
+    let current = 5;
+    const calls = { seek: [] };
+    const deps = {
+        getCurrent: () => current, getDuration: () => 200, getKeys: () => [],
+        seekTo: t => calls.seek.push(t), toggleTray: () => {}, exit: () => {},
+    };
+    const input = createInput(deps);
+    const right = makePad(), left = makePad();
+    const pads = [{ pad: left, hand: 'left' }, { pad: right, hand: 'right' }];
+
+    right.axes[2] = 1; right.axes[3] = 0;
+    input.tick({ pads, now: 0 });
+    assert.equal(input.hudState().seekTarget, 15);
+    assert.equal(calls.seek.length, 0);
+
+    current = 100;
+    input.reset();
+    assert.equal(input.hudState().seekTarget, null);
+
+    // reset 後搖桿仍推著 → 一直不累加（需回中心才重新開始）
+    for (let now = 16; now <= 1000; now += 16) input.tick({ pads, now });
+    assert.equal(calls.seek.length, 0);
+    assert.equal(input.hudState().seekTarget, null);
+
+    right.axes[2] = 0.35; right.axes[3] = 0;
+    input.tick({ pads, now: 1016 });
+
+    right.axes[2] = 1; right.axes[3] = 0;
+    input.tick({ pads, now: 1032 });
+    assert.equal(input.hudState().seekTarget, 110);
+    assert.equal(calls.seek.length, 0);
+
+    right.axes[2] = 0.35; right.axes[3] = 0;
+    input.tick({ pads, now: 1048 });
+    input.tick({ pads, now: 1431 });
+    assert.equal(calls.seek.length, 0);
+    input.tick({ pads, now: 1432 });
+    assert.equal(calls.seek.length, 1);
+    assert.equal(calls.seek[0], commitTarget({ from: 100, sum: 10, keys: [], duration: 200 }));
+
+    const calls2 = { seek: [] };
+    const input2 = createInput({
+        getCurrent: () => 5, getDuration: () => 200, getKeys: () => [],
+        seekTo: t => calls2.seek.push(t), toggleTray: () => {}, exit: () => {},
+    });
+    input2.skip(10, 0);
+    assert.equal(input2.hudState().seekTarget, 15);
+    input2.reset();
+    assert.equal(input2.hudState().seekTarget, null);
+    input2.tick({ pads: [null, null], now: 400 });
+    input2.tick({ pads: [null, null], now: 1000 });
+    assert.equal(calls2.seek.length, 0);
 });
 
-test('T7b-panel-hit-matches-draw', () => {
-    const ctx = { font: '', measureText(text) { return { width: text.length * parseInt(this.font, 10) * 0.45 }; }, fillRect() {}, clearRect() {}, fillText() {} };
-    const panel = createPanel({ ctx, width: 1200, height: 500, t: key => key.includes('swap') ? '左右の目を入れ替え' : key.includes('ab_cancel') ? 'Cancel A-B' : 'Swap eyes' });
-    panel.draw({ more: true, vr: true, abState: 'ab' });
-    const rects = panel.rects(); assert.ok(rects.length > 8); assert.ok(rects.some(r => r.fontPx < 30));
-    for (const r of rects) { assert.equal(r.overflow, false); assert.equal(panel.hit({ x: (r.x + r.w / 2) / 1200, y: 1 - (r.y + r.h / 2) / 500 }), r.id); }
-    assert.equal(panel.hit({ x: 0, y: 0 }), null);
-    assert.equal(videoMemoryKey('/a'), videoMemoryKey('/a')); assert.notEqual(videoMemoryKey('/a'), videoMemoryKey('/b'));
-    const data = new Map(), storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
-    const parts = [{ url: '/api/gallery/video?path=%2Fa' }, { url: '/api/gallery/video?path=%2Fb' }];
-    writeMemory(storage, videoMemoryKey('/a', parts), { swap: true });
-    assert.equal(readMemory(storage, videoMemoryKey('/b', parts)).swap, true);
-    const broken = { getItem() { throw Error('unavailable'); }, setItem() { throw Error('unavailable'); } };
-    assert.deepEqual(readMemory(broken, 'key'), {}); assert.doesNotThrow(() => writeMemory(broken, 'key', {}));
-    assert.deepEqual(readMemory(null, 'key'), {}); assert.doesNotThrow(() => writeMemory(null, 'key', {}));
+test('BR1-reset-before-manual-seek', () => {
+    const { input, calls } = fixture();
+    input.skip(10, 0);
+    assert.equal(input.hudState().seekTarget, 15);
+    assert.equal(calls.seek.length, 0);
+    input.reset();
+    assert.equal(input.hudState().seekTarget, null);
+    input.tick({ pads: [null, null], now: 400 });
+    assert.equal(calls.seek.length, 0);
+    input.tick({ pads: [null, null], now: 1000 });
+    assert.equal(calls.seek.length, 0);
 });

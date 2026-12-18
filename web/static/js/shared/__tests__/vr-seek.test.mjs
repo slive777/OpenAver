@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const {
-    snapToKey, commitTarget, createSeeker, createStickRepeater, classifyStick,
+    snapToKey, commitTarget, createSeeker, createStickRepeater,
 } = await import('../vr/vr-seek.js');
 
 test('T5b-seek-accumulate：連按一次提交、推住零次、稀疏往方向動、sum 回 0 不 seek', () => {
@@ -66,11 +66,5 @@ test('T5b-seek-accumulate：連按一次提交、推住零次、稀疏往方向�
     assert.ok(after && after.target > 12, `release commit ${JSON.stringify(after)}`);
     assert.equal(hold.poll(2500, { keys: keys5, duration: dur }), null);
 
-    // classifyStick：|x|>=0.7 左右優先；否則 |y|>=0.4 上下
-    assert.deepEqual(classifyStick(0.8, 0.5), { x: 1, y: 0 });
-    assert.equal(classifyStick(0.2, -0.5).y < 0, true);
-    const mid = classifyStick(0.6, 0.5);
-    assert.equal(mid.x, 0, '0.6 not left/right');
-    assert.ok(mid.y !== 0 && Math.abs(mid.y - 0.5) < 1e-9, `y continuous got ${mid.y}`);
     assert.equal(snapToKey([], 3, 0, 10) >= 0, true);
 });

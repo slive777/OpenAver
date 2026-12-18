@@ -79,6 +79,29 @@ def test_parts_returns_all_members_in_order(client, tmp_path, monkeypatch):
     assert unquote(data["parts"][0]["url"].split("path=", 1)[1]) == cd1_uri
     assert unquote(data["parts"][1]["url"].split("path=", 1)[1]) == cd2_uri
     assert data["parts"][0]["token"] == "cd1" and data["parts"][1]["token"] == "cd2"
+    assert data["number"] == "ABC-123"
+
+
+def test_parts_number_field(client, tmp_path, monkeypatch):
+    """單檔有 DB 列 → number；同目錄無 DB 列 → 空字串。"""
+    from core.database import Video, VideoRepository, init_db
+
+    video_dir = tmp_path / "number_videos"
+    video_dir.mkdir()
+    with_num = video_dir / "with-number.mp4"
+    no_num = video_dir / "no-number.mp4"
+    with_num.write_bytes(b"\x00has\x00")
+    no_num.write_bytes(b"\x00none\x00")
+    with_uri, no_uri = to_file_uri(str(with_num)), to_file_uri(str(no_num))
+    db_path = tmp_path / "number.db"
+    init_db(db_path)
+    repo = VideoRepository(db_path)
+    repo.upsert(Video(path=with_uri, number="XYZ-9", title=with_num.name, mtime=1.0, nfo_mtime=0.0))
+    _cfg(monkeypatch, [video_dir], db_path=db_path)
+    hit = client.get(f"/api/gallery/video/parts?path={quote(with_uri)}").json()
+    assert hit["success"] is True and hit["number"] == "XYZ-9"
+    miss = client.get(f"/api/gallery/video/parts?path={quote(no_uri)}").json()
+    assert miss["success"] is True and isinstance(miss["number"], str) and miss["number"] == ""
 
 
 def test_keyframes_bad_file_empty_and_fixture_ok(client, tmp_path, monkeypatch):

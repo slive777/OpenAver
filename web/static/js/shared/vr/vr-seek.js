@@ -104,9 +104,3 @@ export function createStickRepeater({ firstMs = 600, repeatMs = 250 } = {}) {
     };
 }
 
-/** |x|>=0.7 → 左右（y=0）；否則 |y|>=0.4 → 上下（y 連續量）；其餘 0。 */
-export function classifyStick(x, y) {
-    if (Math.abs(x) >= 0.7) return { x: Math.sign(x), y: 0 };
-    if (Math.abs(y) >= 0.4) return { x: 0, y };
-    return { x: 0, y: 0 };
-}

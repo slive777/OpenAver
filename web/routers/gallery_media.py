@@ -342,23 +342,26 @@ def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 
     gallery_config = config.get('gallery', {})
     path_mappings = gallery_config.get('path_mappings', {})
 
-    single = {
-        "success": True,
-        "parts": [{"url": f"/api/gallery/video?path={quote(path, safe='')}", "token": ""}],
-        "index": 0,
-    }
-
     group = None
+    number = ""
     try:
         db_path = get_db_path()
         if db_path.exists():
             repo = VideoRepository(db_path)
             v = repo.get_by_path(path)
             if v is not None:
+                number = v.number or ""
                 group = resolve_group(repo, path, path_mappings, folder_source_uri=v.path)
     except Exception:
         logger.warning("video_parts: 分組查詢失敗，退回單檔", exc_info=True)
         group = None
+
+    single = {
+        "success": True,
+        "parts": [{"url": f"/api/gallery/video?path={quote(path, safe='')}", "token": ""}],
+        "index": 0,
+        "number": number,
+    }
 
     if group is not None and len(group.members) > 1:
         parts = []
@@ -371,7 +374,7 @@ def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 
             })
             if m.path == path:
                 index = i
-        return {"success": True, "parts": parts, "index": index}
+        return {"success": True, "parts": parts, "index": index, "number": number}
 
     return single
 

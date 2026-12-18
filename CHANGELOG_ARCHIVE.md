@@ -1,4 +1,4 @@
-# Changelog Archive (v0.1.0 ~ v0.19.16)
+# Changelog Archive (v0.1.0 ~ v0.20.0)
 
 All notable changes to this project will be documented in this file.
 
@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## 版本索引
 
 > 定位某版完整內容：搜尋 `## [版本號]`（編輯器 Ctrl-F 或 `grep -n '## \[X.Y.Z\]'`），再讀該段；無需載入整檔。
+
+### 0.20.x
+
+- [0.20.0] 2026-12-10 — 開頁不等 Google 字型、版面跳動減少、搜尋結果 DMM 封面改載小圖、從搜尋結果開燈箱先看牆上的圖
 
 ### 0.19.x
 
@@ -282,6 +286,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [0.1.3] 2026-01-17 — path_utils 集中化路徑處理，NFO updater / image proxy 全部改用
 - [0.1.1] 2026-01-17 — 圖片 proxy Windows 路徑修正 + Settings 手動更新檢查按鈕
 - [0.1.0] 2026-01-15 — 初始版本（Spotlight Search + Gallery Generator + Ollama 翻譯 + PyWebView）
+
+## [0.20.0] - 2026-12-10
+
+> 開頁更穩定，搜尋結果往下捲也更順暢。
+
+### Added
+
+- 從搜尋結果開啟燈箱時，先看到牆上的圖片，原圖載好後再換上。
+
+### Changed
+
+- 開頁不再等待 Google 的字型；斷網或 Google 連不上時，也不會因此整頁空白。
+- 說明、片庫管理與設定頁開啟時，版面跳動減少。
+- 搜尋結果牆上來自 DMM 的封面改載較小的圖片（約 100 張的牆，圖片量降到約 1/6），往下捲更順；整理與書籤仍使用原圖。
+
+### 已知限制
+
+- 在 5K 螢幕上把視窗開到約 2560 寬以上，牆上的封面可能略模糊；燈箱與詳細模式仍顯示原圖。
+- 搜尋還在進行時，如果過渡卡的小圖剛好載入失敗，會短暫顯示破圖；結果到齊後會恢復。
+- 手機使用很慢的網路時，片庫管理頁開頁仍可能有小幅跳動（約為以前的三分之一），設定頁則已幾乎不跳。
+- 設定頁的表單與片庫管理的三張折疊卡會等設定或統計讀取後晚一步出現；讀取失敗時也會出現。
 
 ## [0.19.16] - 2026-12-07
 

@@ -119,7 +119,8 @@ def page():
           window.vrModule = await import('/static/js/shared/vr/vr-player.js');
           window.exits = []; window.toasts = []; window.fallbacks = [];
           window.startVr = path => { window.handle = vrModule.playInVr({path, onExit: x => exits.push(x)}, {
-            webPlay: path => fallbacks.push(path)
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree
           }); };
         }""")
         yield page
@@ -202,3 +203,973 @@ def test_vr_parts_advance(page):
     page.wait_for_function("document.querySelector('[data-vr-player]').currentTime > 0.2 && !document.querySelector('[data-vr-player]').paused", timeout=10000)
     assert page.evaluate('handle.state().swap') is True
     page.evaluate('handle.exit()')
+
+
+@pytest.fixture(scope='module')
+def long_video(isolated_server):
+    target = ROOT / 'library' / 'long.mp4'
+    subprocess.run([
+        'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+        '-i', 'testsrc=size=160x90:rate=15', '-t', '120', '-c:v', 'libvpx-vp9',
+        '-pix_fmt', 'yuv420p', '-threads', '1', '-r', '15', '-g', '30', '-keyint_min', '30',
+        str(target),
+    ], check=True)
+    return target
+
+
+def test_vr_tray_entry_pose(page, long_video):
+    import math
+    page.evaluate("""async () => {
+      window.__loadThree = async () => {
+        const T = await import('/static/vendor/three/three.module.js');
+        window.__canvasTextures = [];
+        return {...T, CanvasTexture: class extends T.CanvasTexture {
+          constructor(c) { super(c); window.__canvasTextures.push(this); }
+        }};
+      };
+    }""")
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    data = page.evaluate("""() => ({
+      head: handle.probe.head(),
+      tray: handle.probe.trayPose(),
+      duration: handle.state().time.duration,
+      canvasTextures: (window.__canvasTextures || []).map(t => t.colorSpace),
+    })""")
+    head, tray = data['head'], data['tray']
+    assert head and tray
+    dx = tray['center']['x'] - head['position']['x']
+    dy = tray['center']['y'] - head['position']['y']
+    dz = tray['center']['z'] - head['position']['z']
+    dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+    assert abs(dist - 1.0) <= 0.05, f'dist={dist}'
+    inv = 1.0 / dist
+    to_tray = (dx * inv, dy * inv, dz * inv)
+    hd = (head['dir']['x'], head['dir']['y'], head['dir']['z'])
+    dot = hd[0] * to_tray[0] + hd[1] * to_tray[1] + hd[2] * to_tray[2]
+    angle_deg = math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+    assert abs(angle_deg - 25.0) <= 3.0, f'angle={angle_deg}'
+    head_pitch = math.degrees(math.asin(max(-1.0, min(1.0, hd[1]))))
+    tray_pitch = math.degrees(math.asin(max(-1.0, min(1.0, to_tray[1]))))
+    assert abs((head_pitch - tray_pitch) - 25.0) <= 3.0, f'pitch_delta={head_pitch - tray_pitch}'
+    to_head = (-to_tray[0], -to_tray[1], -to_tray[2])
+    nd = (tray['normalDir']['x'], tray['normalDir']['y'], tray['normalDir']['z'])
+    nlen = math.sqrt(nd[0] ** 2 + nd[1] ** 2 + nd[2] ** 2) or 1.0
+    nd = (nd[0] / nlen, nd[1] / nlen, nd[2] / nlen)
+    assert nd[0] * to_head[0] + nd[1] * to_head[1] + nd[2] * to_head[2] > 0.99
+    assert abs(data['duration'] - 120) <= 1.5
+    assert len(data['canvasTextures']) == 2, data['canvasTextures']
+    assert data['canvasTextures'] == ['srgb', 'srgb'], data['canvasTextures']
+    print(f'tray_dist_m={dist:.4f} tray_angle_deg={angle_deg:.4f}')
+    page.evaluate('handle.exit()')
+
+
+def _quat_from_to(fx, fy, fz, tx, ty, tz):
+    import math
+    dot = fx * tx + fy * ty + fz * tz
+    if dot > 0.999999:
+        return (0.0, 0.0, 0.0, 1.0)
+    if dot < -0.999999:
+        ax, ay, az = (0.0, 1.0, 0.0) if abs(fx) > 0.9 else (1.0, 0.0, 0.0)
+        cx, cy, cz = fy * az - fz * ay, fz * ax - fx * az, fx * ay - fy * ax
+        n = math.sqrt(cx * cx + cy * cy + cz * cz) or 1.0
+        return (cx / n, cy / n, cz / n, 0.0)
+    cx, cy, cz = fy * tz - fz * ty, fz * tx - fx * tz, fx * ty - fy * tx
+    w = 1.0 + dot
+    n = math.sqrt(cx * cx + cy * cy + cz * cz + w * w) or 1.0
+    return (cx / n, cy / n, cz / n, w / n)
+
+
+def _right_controller_index(page):
+    import math
+    page.evaluate('() => { xrDevice.controllers.right.quaternion.set(0, 0, 0, 1); }')
+    page.evaluate("""async () => {
+      for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+    }""")
+    dirs = page.evaluate('() => [handle.probe.controller(0)?.dir, handle.probe.controller(1)?.dir]')
+    assert dirs[0] and dirs[1], f'probe.controller missing: {dirs}'
+    for d in dirs:
+        assert abs(d['x']) < 0.02 and abs(d['y']) < 0.02 and abs(d['z'] + 1) < 0.02, (
+            f'IWER/three rotation mismatch dir={d}'
+        )
+    before = page.evaluate('() => [handle.probe.controller(0).origin, handle.probe.controller(1).origin]')
+    page.evaluate('() => { xrDevice.controllers.right.position.x += 0.05; }')
+    page.wait_for_function("""(before) => {
+      const a = handle.probe.controller(0).origin, b = handle.probe.controller(1).origin;
+      const d0 = Math.hypot(a.x - before[0].x, a.y - before[0].y, a.z - before[0].z);
+      const d1 = Math.hypot(b.x - before[1].x, b.y - before[1].y, b.z - before[1].z);
+      return d0 > 0.01 || d1 > 0.01;
+    }""", arg=before, timeout=5000)
+    after = page.evaluate('() => [handle.probe.controller(0).origin, handle.probe.controller(1).origin]')
+    d0 = math.hypot(*(after[0][k] - before[0][k] for k in ('x', 'y', 'z')))
+    d1 = math.hypot(*(after[1][k] - before[1][k] for k in ('x', 'y', 'z')))
+    page.evaluate('() => { xrDevice.controllers.right.position.x -= 0.05; }')
+    page.evaluate("""async () => {
+      for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+    }""")
+    assert max(d0, d1) > 0.01
+    return 0 if d0 > d1 else 1
+
+
+def _aim_right_at(page, right_index, target):
+    pose = page.evaluate(f'() => handle.probe.controller({right_index})')
+    assert pose and target
+    ox, oy, oz = pose['origin']['x'], pose['origin']['y'], pose['origin']['z']
+    dx, dy, dz = target['x'] - ox, target['y'] - oy, target['z'] - oz
+    import math
+    n = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+    qx, qy, qz, qw = _quat_from_to(0.0, 0.0, -1.0, dx / n, dy / n, dz / n)
+    page.evaluate(
+        """([x, y, z, w]) => { xrDevice.controllers.right.quaternion.set(x, y, z, w); }""",
+        [qx, qy, qz, qw],
+    )
+
+
+def test_vr_pointer_active_only(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+    pointers = page.evaluate('() => handle.state().pointers')
+    assert pointers and len(pointers) == 2
+    assert all(not p['drawLine'] for p in pointers)
+    right = _right_controller_index(page)
+    play = page.evaluate("() => handle.probe.trayPoint('play')")
+    assert play is not None
+    _aim_right_at(page, right, play)
+    page.wait_for_function(
+        """(right) => {
+          const ps = handle.state().pointers;
+          return ps && ps.filter(p => p.drawLine).length === 1 && ps[right].drawLine === true;
+        }""",
+        arg=right, timeout=5000,
+    )
+    print('pointers_right_only=' + page.evaluate('() => JSON.stringify(handle.state().pointers)'))
+    page.evaluate("() => document.querySelector('[data-vr-player]').play()")
+    qx, qy, qz, qw = _quat_from_to(0.0, 0.0, -1.0, 0.0, 1.0, 0.0)
+    page.evaluate(
+        """([x, y, z, w]) => { xrDevice.controllers.right.quaternion.set(x, y, z, w); }""",
+        [qx, qy, qz, qw],
+    )
+    page.wait_for_function('handle.state().tray.visible === false', timeout=10000)
+    pointers = page.evaluate('() => handle.state().pointers')
+    assert all(not p['drawLine'] and not p['drawDot'] for p in pointers)
+    page.evaluate('handle.exit()')
+
+
+@pytest.mark.parametrize('mode,ids', [
+    ('vr3', ['back10', 'play', 'fwd10', 'part:0', 'part:1', 'part:2', 'center', 'swap', 'proj180', 'exit', 'bar']),
+    ('flat', ['back10', 'play', 'fwd10', 'center', 'curve', 'proj180', 'exit', 'bar']),
+])
+def test_vr_tray_hover_all_buttons(page, long_video, mode, ids):
+    if mode == 'vr3':
+        url = f'/api/gallery/video?path={quote(str(long_video), safe="")}'
+        page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+            'success': True,
+            'parts': [{'url': url, 'token': ''} for _ in range(3)],
+            'index': 0,
+        }))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    if mode == 'vr3':
+        page.wait_for_function('handle.state().partCount === 3', timeout=10000)
+        proj = '180'
+    else:
+        proj = 'flat'
+    # parts fetch resets projection from memory; retry until it sticks.
+    page.wait_for_function("""(proj) => {
+      if (handle.state().projection === proj) return true;
+      handle.setProjection(proj);
+      return handle.state().projection === proj;
+    }""", arg=proj, timeout=15000)
+    page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+    page.wait_for_function('handle.state().tray.visible === true', timeout=5000)
+    need = 'swap' if mode == 'vr3' else 'curve'
+    page.wait_for_function('(id) => handle.probe.trayPoint(id) != null', arg=need, timeout=5000)
+    right = _right_controller_index(page)
+    seen = []
+    for button_id in ids:
+        point = page.evaluate('(id) => handle.probe.trayPoint(id)', button_id)
+        assert point is not None, f'missing trayPoint for {button_id}'
+        _aim_right_at(page, right, point)
+        page.wait_for_function(
+            '(id) => handle.state().tray.hover === id', arg=button_id, timeout=5000,
+        )
+        seen.append(page.evaluate('() => handle.state().tray.hover'))
+    print(f'hover_ids_{mode}=' + ' '.join(seen))
+    play = page.evaluate("() => handle.probe.trayPoint('play')")
+    _aim_right_at(page, right, play)
+    page.wait_for_function("() => handle.state().tray.hover === 'play'", timeout=5000)
+    assert page.evaluate('() => handle.state().time.paused') is True
+    page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 1)")
+    page.evaluate("""async () => {
+      for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+    }""")
+    page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 0)")
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+    page.evaluate('handle.exit()')
+
+def _aim_right_dir(page, dx, dy, dz):
+    import math
+    n = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+    qx, qy, qz, qw = _quat_from_to(0.0, 0.0, -1.0, dx / n, dy / n, dz / n)
+    page.evaluate(
+        """([x, y, z, w]) => { xrDevice.controllers.right.quaternion.set(x, y, z, w); }""",
+        [qx, qy, qz, qw],
+    )
+
+
+def _trigger(page, value):
+    page.evaluate(
+        "(v) => xrDevice.controllers.right.updateButtonValue('trigger', v)", value,
+    )
+    page.evaluate("""async () => {
+      for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+    }""")
+
+
+def _wait_frames(page, n=3):
+    page.evaluate(f"""async () => {{
+      for (let i = 0; i < {n}; i++) await new Promise(r => requestAnimationFrame(r));
+    }}""")
+
+
+def _dir_yaw_pitch(yaw, pitch):
+    import math
+    return (-math.sin(yaw) * math.cos(pitch), math.sin(pitch), -math.cos(yaw) * math.cos(pitch))
+
+
+@pytest.mark.parametrize('proj', ['180', 'flat'])
+def test_vr_drag_view_direction(page, long_video, proj):
+    import math
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function("""(proj) => {
+      if (handle.state().projection === proj) return true;
+      handle.setProjection(proj);
+      return handle.state().projection === proj;
+    }""", arg=proj, timeout=15000)
+    page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+    page.wait_for_function('handle.state().time.paused === true', timeout=5000)
+    right = _right_controller_index(page)
+    assert right in (0, 1)
+    pitch0 = math.radians(20)
+    _aim_right_dir(page, *_dir_yaw_pitch(0.0, pitch0))
+    _wait_frames(page, 3)
+    before = page.evaluate('() => ({ view: handle.state().view, paused: handle.state().time.paused })')
+    assert before.get('view') is not None, f'missing view: {before}'
+    yaw0, tilt0 = before['view']['yaw'], before['view']['tilt']
+    paused0 = before['paused']
+    _trigger(page, 1)
+    hand_yaw = -0.2
+    _aim_right_dir(page, *_dir_yaw_pitch(hand_yaw, pitch0))
+    page.wait_for_function("""(y0) => {
+      const v = handle.state().view; if (!v) return false;
+      return Math.abs((v.yaw - y0) - (-0.2)) < 0.03;
+    }""", arg=yaw0, timeout=5000)
+    mid = page.evaluate('() => handle.state().view')
+    dyaw = mid['yaw'] - yaw0
+    print(f'drag_yaw_{proj}_before={yaw0} after={mid["yaw"]} dyaw={dyaw}')
+    assert abs(dyaw - (-0.2)) <= 0.03, f'dyaw={dyaw}'
+    assert -math.sin(dyaw) > 0, f'content should go right, dyaw={dyaw}'
+    _aim_right_dir(page, *_dir_yaw_pitch(hand_yaw, pitch0 + 0.2))
+    page.wait_for_function("""(t0) => {
+      const v = handle.state().view; if (!v) return false;
+      return Math.abs((v.tilt - t0) - 0.2) < 0.03;
+    }""", arg=tilt0, timeout=5000)
+    after = page.evaluate('() => handle.state().view')
+    dtilt = after['tilt'] - tilt0
+    print(f'drag_tilt_{proj}_before={tilt0} after={after["tilt"]} dtilt={dtilt}')
+    assert abs(dtilt - 0.2) <= 0.03, f'dtilt={dtilt}'
+    _trigger(page, 0)
+    page.wait_for_function('(p) => handle.state().time.paused === p', arg=paused0, timeout=5000)
+    assert page.evaluate('() => handle.state().time.paused') is paused0
+    page.evaluate('handle.exit()')
+
+
+def test_vr_scrub_and_mark(page, long_video):
+    page.evaluate("""() => {
+      const original = navigator.xr.requestSession.bind(navigator.xr);
+      navigator.xr.requestSession = (...args) => original(...args).then(session => {
+        window.__vrSession = session;
+        return session;
+      });
+    }""")
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 40;
+    }""")
+    page.wait_for_function('handle.state().time.paused === true && Math.abs(handle.state().time.current - 40) < 1', timeout=5000)
+    right = _right_controller_index(page)
+    bar05 = page.evaluate("() => handle.probe.trayPoint('bar', 0.5)")
+    assert bar05 is not None
+    _aim_right_at(page, right, bar05)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    page.wait_for_function('() => { const f = handle.state().tray.hoverFrac; return f != null && Math.abs(f - 0.5) < 0.02; }', timeout=5000)
+    # aim away → hoverFrac null
+    _aim_right_dir(page, 0.0, 1.0, 0.0)
+    page.wait_for_function('() => handle.state().tray.hoverFrac === null', timeout=5000)
+    bar40 = page.evaluate("() => handle.probe.trayPoint('bar', 40/120)")
+    _aim_right_at(page, right, bar40)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    assert bar100 is not None
+    away = {'x': bar100['x'], 'y': bar100['y'] + 0.3, 'z': bar100['z']}
+    _aim_right_at(page, right, away)
+    page.wait_for_function("""() => {
+      const s = handle.state().tray.scrub; const h = handle.state().tray.hover;
+      return h === null && s && Math.abs(s.frac - 100/120) < 0.04;
+    }""", timeout=5000)
+    print('scrub_frac=' + page.evaluate('() => JSON.stringify(handle.state().tray.scrub)'))
+    _trigger(page, 0)
+    page.wait_for_function("""() => {
+      const t = handle.state();
+      return t.tray.scrub === null && Math.abs(t.time.current - 100) < 2.5 && t.tray.mark != null && Math.abs(t.tray.mark - 40) < 2;
+    }""", timeout=5000)
+    mark_after_scrub = page.evaluate('() => ({ mark: handle.state().tray.mark, current: handle.state().time.current })')
+    print(f'after_scrub={mark_after_scrub}')
+    # stick seek should not clear mark
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    _wait_frames(page, 20)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    page.wait_for_function('() => Math.abs(handle.state().time.current - 100) > 8', timeout=10000)
+    assert abs(page.evaluate('() => handle.state().tray.mark') - 40) < 2
+    x_cur = page.evaluate('() => handle.state().time.current')
+    print(f'after_stick_current={x_cur} mark={page.evaluate("() => handle.state().tray.mark")}')
+    page.wait_for_function("() => handle.probe.trayPoint('mark') != null", timeout=5000)
+    # 軌道上離記號中心 +35 px 應命中 bar（記號可按範圍縮小後）
+    mark_frac = 40 / 120
+    bar_near_mark = page.evaluate(
+        f"() => handle.probe.trayPoint('bar', {mark_frac} + 35/1392)"
+    )
+    assert bar_near_mark is not None
+    _aim_right_at(page, right, bar_near_mark)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    mark_pt = page.evaluate("() => handle.probe.trayPoint('mark')")
+    _aim_right_at(page, right, mark_pt)
+    page.wait_for_function("() => handle.state().tray.hover === 'mark'", timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function(f"""() => {{
+      const t = handle.state();
+      return Math.abs(t.time.current - 40) < 2 && Math.abs(t.tray.mark - {x_cur}) < 2;
+    }}""", timeout=5000)
+    print(f'after_mark1_current={page.evaluate("() => handle.state().time.current")} mark={page.evaluate("() => handle.state().tray.mark")}')
+    _aim_right_at(page, right, page.evaluate("() => handle.probe.trayPoint('mark')"))
+    page.wait_for_function("() => handle.state().tray.hover === 'mark'", timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function(f"""() => {{
+      const t = handle.state();
+      return Math.abs(t.time.current - {x_cur}) < 2 && Math.abs(t.tray.mark - 40) < 2;
+    }}""", timeout=5000)
+    print(f'after_mark2_current={page.evaluate("() => handle.state().time.current")} mark={page.evaluate("() => handle.state().tray.mark")}')
+    # BR1/BR2：推搖桿放開後 400ms 內點進度條；按下前 seekTarget 須仍在（最多重做 3 次）
+    race_ready = False
+    for attempt in range(3):
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          v.pause(); v.currentTime = 50;
+        }""")
+        page.wait_for_function(
+            'handle.state().time.paused === true && Math.abs(handle.state().time.current - 50) < 1',
+            timeout=5000,
+        )
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+        _wait_frames(page, 3)
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+        bar70 = page.evaluate("() => handle.probe.trayPoint('bar', 70/120)")
+        assert bar70 is not None
+        _aim_right_at(page, right, bar70)
+        page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=2000)
+        seek_target = page.evaluate('() => handle.state().tray.seekTarget')
+        print(f'br2_race_attempt={attempt} seekTarget={seek_target}')
+        if seek_target is not None:
+            race_ready = True
+            break
+    assert race_ready, 'seekTarget already committed before scrub after 3 attempts'
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=2000)
+    _trigger(page, 0)
+    page.wait_for_function(
+        '() => handle.state().tray.scrub === null && Math.abs(handle.state().time.current - 70) < 2.5',
+        timeout=5000,
+    )
+    page.wait_for_timeout(1000)
+    after_race = page.evaluate('() => handle.state().time.current')
+    print(f'br1_stick_scrub_race_current={after_race}')
+    assert abs(after_race - 70) < 2.5, f'stick accumulate pulled back: current={after_race}'
+    # visibility hidden cancels in-progress scrub without committing (stub session
+    # visibilityState so IWER does not remove input sources / fire disconnected)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 55;
+    }""")
+    page.wait_for_function(
+        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 55) < 1',
+        timeout=5000,
+    )
+    before_vis = page.evaluate('() => ({ current: handle.state().time.current, mark: handle.state().tray.mark })')
+    bar_vis = page.evaluate("() => handle.probe.trayPoint('bar', 0.6)")
+    assert bar_vis is not None
+    _aim_right_at(page, right, bar_vis)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    page.evaluate("""() => {
+      const s = window.__vrSession;
+      Object.defineProperty(s, 'visibilityState', { get: () => 'hidden', configurable: true });
+      s.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    page.wait_for_function('() => handle.state().tray.scrub === null', timeout=5000)
+    page.evaluate("""() => {
+      const s = window.__vrSession;
+      Object.defineProperty(s, 'visibilityState', { get: () => 'visible', configurable: true });
+      s.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    _trigger(page, 0)
+    after_vis = page.evaluate('() => ({ current: handle.state().time.current, mark: handle.state().tray.mark })')
+    assert abs(after_vis['current'] - before_vis['current']) < 1.5, after_vis
+    assert after_vis['mark'] == before_vis['mark'], after_vis
+    print(f'visibility_cancel_scrub before={before_vis} after={after_vis}')
+    page.evaluate('handle.exit()')
+
+
+def test_vr_tap_pauses_without_tray(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    import math
+    _right_controller_index(page)
+    _aim_right_dir(page, 0.0, math.sin(math.radians(20)), -math.cos(math.radians(20)))
+    _wait_frames(page, 3)
+    view0 = page.evaluate('() => handle.state().view')
+    assert view0 is not None, f'missing view: {view0}'
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    s1 = page.evaluate('() => ({ paused: handle.state().time.paused, tray: handle.state().tray.visible, view: handle.state().view })')
+    print(f'tap1={s1}')
+    assert s1['paused'] is True and s1['tray'] is True
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+    s2 = page.evaluate('() => ({ paused: handle.state().time.paused, tray: handle.state().tray.visible, view: handle.state().view })')
+    print(f'tap2={s2}')
+    assert s2['paused'] is False and s2['tray'] is True
+    assert abs(s2['view']['yaw'] - view0['yaw']) < 0.02 and abs(s2['view']['tilt'] - view0['tilt']) < 0.02
+    page.evaluate('handle.exit()')
+
+
+def test_vr_part_button_clears_mark(page, long_video):
+    urls = [f'/api/gallery/video?path={quote(str(long_video), safe="")}',
+            f'/api/gallery/video?path={quote(path("a.mp4"), safe="")}']
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True, 'parts': [{'url': url, 'token': ''} for url in urls], 'index': 0,
+    }))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function("handle.state().phase === 'playing' && handle.state().partCount === 2", timeout=20000)
+    page.wait_for_function('handle.state().tray.visible === true', timeout=10000)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 0;
+    }""")
+    page.wait_for_function('handle.state().time.paused === true', timeout=5000)
+    page.wait_for_function("() => handle.probe.trayPoint('part:1') != null", timeout=5000)
+    right = _right_controller_index(page)
+    bar0 = page.evaluate("() => handle.probe.trayPoint('bar', 0.02)")
+    assert bar0 is not None
+    _aim_right_at(page, right, bar0)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    _aim_right_at(page, right, bar100)
+    page.wait_for_function('() => handle.state().tray.scrub && Math.abs(handle.state().tray.scrub.frac - 100/120) < 0.04', timeout=5000)
+    _trigger(page, 0)
+    page.wait_for_function('() => handle.state().tray.mark !== null', timeout=5000)
+    part1 = page.evaluate("() => handle.probe.trayPoint('part:1')")
+    assert part1 is not None
+    _aim_right_at(page, right, part1)
+    page.wait_for_function("() => handle.state().tray.hover === 'part:1'", timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function("""() => {
+      const t = handle.state();
+      return t.partIndex === 1 && t.tray.mark === null && t.time.paused === false && t.time.current < 3;
+    }""", timeout=15000)
+    print('part_clear=' + page.evaluate('() => JSON.stringify({partIndex:handle.state().partIndex,mark:handle.state().tray.mark,paused:handle.state().time.paused,current:handle.state().time.current})'))
+    page.evaluate('handle.exit()')
+
+
+def _press_button(page, hand, name, value):
+    page.evaluate(
+        "([hand, name, value]) => xrDevice.controllers[hand].updateButtonValue(name, value)",
+        [hand, name, value],
+    )
+    _wait_frames(page, 3)
+
+
+def test_vr_a_toggles_tray(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('handle.state().time.paused === false', timeout=5000)
+    before = page.evaluate('() => ({ tray: handle.state().tray.visible, paused: handle.state().time.paused })')
+    assert before['tray'] is True and before['paused'] is False
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    mid = page.evaluate('() => ({ tray: handle.state().tray.visible, paused: handle.state().time.paused })')
+    print(f'a_toggle_hide={mid}')
+    assert mid['tray'] is False and mid['paused'] is False
+    _press_button(page, 'left', 'x-button', 1)
+    _press_button(page, 'left', 'x-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+    after = page.evaluate('() => ({ tray: handle.state().tray.visible, paused: handle.state().time.paused })')
+    print(f'a_toggle_show={after}')
+    assert after['tray'] is True and after['paused'] is False
+    page.evaluate('handle.exit()')
+
+
+@pytest.mark.parametrize('hand,btn,key', [
+    ('right', 'b-button', 'B'),
+    ('left', 'y-button', 'Y'),
+], ids=['right', 'left'])
+def test_vr_b_tap_hold_exit(page, long_video, hand, btn, key):
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().phase === "playing"', timeout=20000)
+    page.evaluate('() => { window.exits = []; }')
+    _press_button(page, hand, btn, 1)
+    _press_button(page, hand, btn, 0)
+    page.wait_for_function('() => handle.state().hud && handle.state().hud.mode === "exit"', timeout=5000)
+    text = page.evaluate('() => handle.state().hud.text')
+    print(f'b_tap_{hand}_text={text}')
+    assert key in text
+    assert '退出播放' in text
+    assert page.evaluate('() => exits.length') == 0
+    page.wait_for_function('() => handle.state().hud.mode === null', timeout=5000)
+    _press_button(page, hand, btn, 1)
+    page.wait_for_function('() => exits.length === 1', timeout=3000)
+    exits = page.evaluate('() => exits')
+    print(f'b_hold_{hand}_exits={exits}')
+    assert exits == [{'reason': 'user'}]
+    assert page.locator('[data-vr-player]').count() == 0
+    assert errors == [], errors
+
+
+def test_vr_stick_hud_and_bar(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('handle.state().time.paused === false', timeout=5000)
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    page.wait_for_function('() => { const h = handle.state().hud; return h && h.text && h.text.includes("+10 秒 →"); }', timeout=5000)
+    hud1 = page.evaluate('() => handle.state().hud')
+    print(f'stick_hud_closed={hud1}')
+    cur = page.evaluate('() => handle.state().time.current')
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+    page.wait_for_function(
+        f'() => {{ const t = handle.state().tray.seekTarget; return t != null && Math.abs(t - ({cur} + 10)) < 2; }}',
+        timeout=5000,
+    )
+    st = page.evaluate('() => ({ seekTarget: handle.state().tray.seekTarget, current: handle.state().time.current })')
+    print(f'stick_bar_open={st}')
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    page.wait_for_function('() => handle.state().tray.seekTarget === null', timeout=5000)
+    page.wait_for_function(f'() => Math.abs(handle.state().time.current - ({cur} + 10)) < 3 || handle.state().time.current > {cur} + 5', timeout=10000)
+    after = page.evaluate('() => ({ seekTarget: handle.state().tray.seekTarget, current: handle.state().time.current, hud: handle.state().hud })')
+    print(f'stick_after_release={after}')
+    assert after['seekTarget'] is None
+    assert after['current'] > cur + 5
+    page.evaluate('handle.exit()')
+
+
+def test_vr_flat_zoom_memory(page, long_video):
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    defaults = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    print(f'zoom_defaults={defaults}')
+    assert defaults['W'] == pytest.approx(10 / 3)
+    assert defaults['curve'] == 2
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -1)")
+    page.wait_for_function('() => handle.state().view.W > 4', timeout=10000)
+    w_up = page.evaluate('() => handle.state().view.W')
+    print(f'zoom_up_W={w_up}')
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 1)")
+    page.wait_for_function('(prev) => handle.state().view.W < prev - 0.3', arg=w_up, timeout=10000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    released = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    print(f'zoom_released={released}')
+    stored = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'zoom_stored={stored}')
+    assert stored is not None
+    assert json.loads(stored)['W'] == pytest.approx(released['W'])
+    right = _right_controller_index(page)
+    curves = []
+    for _ in range(3):
+        page.wait_for_function("() => handle.probe.trayPoint('curve') != null", timeout=5000)
+        pt = page.evaluate("() => handle.probe.trayPoint('curve')")
+        _aim_right_at(page, right, pt)
+        page.wait_for_function("() => handle.state().tray.hover === 'curve'", timeout=5000)
+        _trigger(page, 1)
+        _trigger(page, 0)
+        page.wait_for_function(
+            '(prev) => handle.state().view.curve !== prev',
+            arg=curves[-1] if curves else 2,
+            timeout=5000,
+        )
+        curves.append(page.evaluate('() => handle.state().view.curve'))
+    print(f'curve_seq={curves}')
+    assert curves == [0, 1, 2]
+    clear = page.evaluate('() => handle.probe.clearColor()')
+    print(f'clearColor={clear}')
+    assert clear == {'hex': 0, 'alpha': 1}
+    released = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    again = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    print(f'zoom_reenter={again}')
+    assert again['W'] == pytest.approx(released['W'])
+    assert again['curve'] == released['curve']
+    assert errors == [], errors
+    page.evaluate('handle.exit()')
+
+
+def test_vr_vr_stick_vertical_noop(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    # parts fetch can reset projection after setProjection; hold until it stays.
+    page.wait_for_function("""() => {
+      if (handle.state().projection !== '180') {
+        handle.setProjection('180');
+        window.__projHold = null;
+        return false;
+      }
+      if (window.__projHold == null) window.__projHold = performance.now();
+      return performance.now() - window.__projHold > 1500;
+    }""", timeout=20000)
+    assert page.evaluate("() => handle.state().projection") == '180'
+    before = page.evaluate('() => ({ W: handle.state().view.W, tilt: handle.state().view.tilt, projection: handle.state().projection })')
+    print(f'vr_vert_before={before}')
+    assert isinstance(before['W'], (int, float)) and before['W'] == pytest.approx(10 / 3)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -1)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 5)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 1)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 5)
+    after = page.evaluate('() => ({ W: handle.state().view.W, tilt: handle.state().view.tilt, projection: handle.state().projection })')
+    print(f'vr_vert_after={after}')
+    assert after['projection'] == '180'
+    assert after['W'] == pytest.approx(before['W'])
+    assert after['tilt'] == pytest.approx(before['tilt'])
+    page.evaluate('handle.exit()')
+
+def test_vr_flat_diagonal_no_zoom(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    before = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    storage0 = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'diag_before={before} storage0={storage0}')
+    assert isinstance(before['W'], (int, float)) and before['W'] == pytest.approx(10 / 3)
+    assert before['curve'] == 2
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    _wait_frames(page, 10)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0.6, -0.5)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    after = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    storage1 = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'diag_after={after} storage1={storage1}')
+    assert after['W'] == pytest.approx(before['W'])
+    assert after['curve'] == before['curve']
+    if storage1 and storage1 != storage0:
+        parsed = json.loads(storage1)
+        assert parsed.get('W') == pytest.approx(before['W'])
+    page.evaluate('handle.exit()')
+
+
+def test_vr_auto_recenter(page, long_video):
+    page.evaluate("""p => {
+      window.exits = []; window.fallbacks = [];
+      window.handle = vrModule.playInVr(
+        {path: p, onExit: x => exits.push(x)},
+        {webPlay: p => fallbacks.push(p), recenterFrames: 90}
+      );
+    }""", str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("""() => {
+      const half = Math.sin(0.4), c = Math.cos(0.4);
+      xrDevice.quaternion.set(0, half, 0, c);
+    }""")
+    _wait_frames(page, 5)
+    head = page.evaluate('() => handle.probe.head()')
+    print(f'auto_recenter_head={head}')
+    assert abs(head['yaw']) > 0.5, f'head yaw not rotated: {head}'
+    page.wait_for_function("""() => {
+      const v = handle.state().view, h = handle.probe.head();
+      return v && h && Math.abs(v.yaw - h.yaw) < 0.05;
+    }""", timeout=15000)
+    after = page.evaluate('() => ({ view: handle.state().view, head: handle.probe.head() })')
+    print(f'auto_recenter_after={after}')
+    assert abs(after['view']['yaw'] - after['head']['yaw']) < 0.05
+    page.evaluate('handle.exit()')
+
+
+def test_vr_tray_title_number(page):
+    """parts 回 number 時托盤右側顯示番號，換段後仍不變。"""
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    urls = [f'/api/gallery/video?path={quote(path(name), safe="")}' for name in ('a.mp4', 'b.mp4')]
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True,
+        'parts': [{'url': url, 'token': ''} for url in urls],
+        'index': 0,
+        'number': 'ABC-123',
+    }))
+    page.evaluate('p => startVr(p)', path('a.mp4'))
+    page.wait_for_function("handle.state().phase === 'playing' && handle.state().partCount === 2", timeout=15000)
+    page.wait_for_function("() => handle.state().tray && handle.state().tray.title === 'ABC-123'", timeout=10000)
+    before = page.evaluate("() => handle.state().tray.title")
+    print(f'tray_title_before={before}')
+    page.wait_for_function('handle.state().partIndex === 1', timeout=15000)
+    after = page.evaluate("() => handle.state().tray.title")
+    print(f'tray_title_after={after}')
+    assert before == 'ABC-123' and after == 'ABC-123'
+    assert errors == []
+    page.evaluate('handle.exit()')
+
+
+def _install_tray_canvas_hook(page):
+    page.evaluate("""() => {
+      window.__trayCanvas = null;
+      if (window.__trayCreateWrapped) return;
+      window.__trayCreateWrapped = true;
+      const orig = document.createElement.bind(document);
+      document.createElement = function(tag, ...rest) {
+        const el = orig(tag, ...rest);
+        if (String(tag).toLowerCase() === 'canvas') {
+          queueMicrotask(() => {
+            if (!window.__trayCanvas && el.width === 1920 && el.height === 528) {
+              window.__trayCanvas = el;
+            }
+          });
+        }
+        return el;
+      };
+    }""")
+
+
+def _reset_tray_canvas_hook(page):
+    page.evaluate('() => { window.__trayCanvas = null; }')
+
+
+def _set_projection(page, proj):
+    page.wait_for_function("""(proj) => {
+      if (handle.state().projection === proj) return true;
+      handle.setProjection(proj);
+      return handle.state().projection === proj;
+    }""", arg=proj, timeout=15000)
+
+
+def _set_paused(page, paused):
+    if paused:
+        page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+        page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    else:
+        page.evaluate("() => document.querySelector('[data-vr-player]').play()")
+        page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+
+
+def _ensure_tray_visible(page):
+    if page.evaluate('() => handle.state().tray && handle.state().tray.visible') is True:
+        return
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+
+
+def _refresh_tray_for_playing_capture(page):
+    """Reset autohide deadline so a playing capture stays visible long enough."""
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    if page.evaluate('() => handle.state().tray.visible') is True:
+        _press_button(page, 'right', 'a-button', 1)
+        _press_button(page, 'right', 'a-button', 0)
+        page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+    _set_paused(page, False)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+
+
+def _capture_tray_png(page, out_path):
+    import base64
+    _aim_right_dir(page, 0.0, 1.0, 0.0)
+    page.wait_for_function("""() => {
+      const t = handle.state().tray;
+      return t && t.visible === true && t.hover == null;
+    }""", timeout=5000)
+    _wait_frames(page, 5)
+    data_url = page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      if (!c) return null;
+      return c.toDataURL('image/png');
+    }""")
+    assert data_url and data_url.startswith('data:image/png;base64,'), (
+        f'tray canvas missing or not png: {data_url!r}'
+    )
+    raw = base64.b64decode(data_url.split(',', 1)[1])
+    assert raw[:4] == b'\x89PNG'
+    path = Path(out_path)
+    path.write_bytes(raw)
+    assert path.stat().st_size > 0
+    return path
+
+
+def _start_vr3(page, long_video):
+    url = f'/api/gallery/video?path={quote(str(long_video), safe="")}'
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True,
+        'parts': [{'url': url, 'token': ''} for _ in range(3)],
+        'index': 0,
+    }))
+    _reset_tray_canvas_hook(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('handle.state().partCount === 3', timeout=10000)
+    _set_projection(page, '180')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+
+
+def _start_flat(page, long_video):
+    _reset_tray_canvas_hook(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    _set_projection(page, 'flat')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+
+
+def test_vr_tray_png_export(page, long_video):
+    out_dir = os.environ.get('OPENAVER_TRAY_PNG_DIR')
+    if not out_dir:
+        pytest.skip('OPENAVER_TRAY_PNG_DIR not set')
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    _install_tray_canvas_hook(page)
+
+    # --- VR 三分段：playing / paused ---
+    _start_vr3(page, long_video)
+    _refresh_tray_for_playing_capture(page)
+    assert page.evaluate('() => handle.state().time.paused') is False
+    _capture_tray_png(page, out / 'tray-vr3-playing.png')
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    assert page.evaluate('() => handle.state().time.paused') is True
+    _capture_tray_png(page, out / 'tray-vr3-paused.png')
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+    # --- 一般片 flat：playing / paused ---
+    _start_flat(page, long_video)
+    _refresh_tray_for_playing_capture(page)
+    assert page.evaluate('() => handle.state().time.paused') is False
+    _capture_tray_png(page, out / 'tray-flat-playing.png')
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    assert page.evaluate('() => handle.state().time.paused') is True
+    _capture_tray_png(page, out / 'tray-flat-paused.png')
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+    # --- 記號 + 拖曳中 scrub ---
+    _start_flat(page, long_video)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 40;
+    }""")
+    page.wait_for_function(
+        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 40) < 1',
+        timeout=5000,
+    )
+    right = _right_controller_index(page)
+    bar40 = page.evaluate("() => handle.probe.trayPoint('bar', 40/120)")
+    assert bar40 is not None
+    _aim_right_at(page, right, bar40)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    assert bar100 is not None
+    away = {'x': bar100['x'], 'y': bar100['y'] + 0.3, 'z': bar100['z']}
+    _aim_right_at(page, right, away)
+    page.wait_for_function("""() => {
+      const s = handle.state().tray.scrub; const h = handle.state().tray.hover;
+      return h === null && s && Math.abs(s.frac - 100/120) < 0.04;
+    }""", timeout=5000)
+    _trigger(page, 0)
+    page.wait_for_function("""() => {
+      const t = handle.state();
+      return t.tray.scrub === null && Math.abs(t.time.current - 100) < 2.5
+        && t.tray.mark != null && Math.abs(t.tray.mark - 40) < 2;
+    }""", timeout=5000)
+
+    # 再瞄進度條按下扳機，拖曳中且無 hover 時擷圖
+    bar_mid = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    _aim_right_at(page, right, bar_mid)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    away2 = {'x': bar_mid['x'], 'y': bar_mid['y'] + 0.3, 'z': bar_mid['z']}
+    _aim_right_at(page, right, away2)
+    page.wait_for_function("""() => {
+      const t = handle.state().tray;
+      return t.visible === true && t.hover == null && t.scrub !== null && t.mark != null;
+    }""", timeout=5000)
+    mark_scrub = page.evaluate('() => ({ mark: handle.state().tray.mark, scrub: handle.state().tray.scrub })')
+    (out / 'tray-scrub-mark-state.json').write_text(json.dumps(mark_scrub), encoding='utf-8')
+    assert mark_scrub['mark'] is not None
+    assert mark_scrub['scrub'] is not None
+    _wait_frames(page, 5)
+    data_url = page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      if (!c) return null;
+      return c.toDataURL('image/png');
+    }""")
+    assert data_url and data_url.startswith('data:image/png;base64,'), (
+        f'tray canvas missing or not png: {data_url!r}'
+    )
+    import base64
+    raw = base64.b64decode(data_url.split(',', 1)[1])
+    assert raw[:4] == b'\x89PNG'
+    mark_path = out / 'tray-scrub-mark.png'
+    mark_path.write_bytes(raw)
+    assert mark_path.stat().st_size > 0
+    _trigger(page, 0)
+    page.evaluate('handle.exit()')
+
+    for name in (
+        'tray-vr3-playing.png',
+        'tray-vr3-paused.png',
+        'tray-flat-playing.png',
+        'tray-flat-paused.png',
+        'tray-scrub-mark.png',
+    ):
+        p = out / name
+        assert p.is_file() and p.stat().st_size > 0
+        assert p.read_bytes()[:4] == b'\x89PNG'

@@ -1,0 +1,55 @@
+import { dirOf, beginDrag, dragMove } from './vr-view.js';
+import { createJumpMark } from './vr-jump-mark.js';
+import { snapToKey } from './vr-seek.js';
+
+export function createGestures(deps) {
+    let x = null;
+    const mark = createJumpMark();
+    function track(x) {
+        if (x.kind === 'bar') {
+            x.frac = deps.frac(x.i) ?? x.frac;
+        } else if (x.kind === 'screen') {
+            const dir = deps.dir(x.i);
+            if (!dir) return;
+            const result = dragMove(x.grab, dirOf(dir));
+            x.moved ||= result.moved;
+            if (!x.moved) return;
+            deps.setView({ yaw: result.yaw, tilt: result.tilt });
+        }
+    }
+    function cancel(i) { if (i === undefined || x?.i === i) x = null; }
+    return {
+        press(i, now) {
+            if (x) return;
+            const id = deps.hitId(i);
+            if (id === 'tray') return;
+            if (id === 'bar') { x = { i, kind: 'bar', frac: deps.frac(i) ?? 0, from: deps.getCurrent() }; return; }
+            if (id) {
+                x = { i, kind: id };
+                if (id === 'mark') { const to = mark.jumpBack(deps.getCurrent()); if (to != null) deps.seekTo(to); }
+                else deps.run(id, now);
+                return;
+            }
+            const dir = deps.dir(i);
+            if (dir) x = { i, kind: 'screen', moved: false, grab: beginDrag(dirOf(dir), deps.getView()) };
+        },
+        frame() { if (x) track(x); },
+        release(i) {
+            if (!x || x.i !== i) return;
+            track(x);
+            if (x.kind === 'bar') {
+                const duration = deps.getDuration();
+                const to = snapToKey(deps.getKeys(), x.frac * duration, 0, duration);
+                mark.commitScrub(x.from, to); deps.seekTo(to);
+            }
+            if (x.kind === 'screen' && !x.moved) deps.togglePlay();
+            x = null;
+        },
+        cancel,
+        reset() { cancel(); mark.clear(); },
+        pressed: () => x && x.kind !== 'screen' ? x.kind : null,
+        scrub: () => x?.kind === 'bar' ? { frac: x.frac, from: x.from } : null,
+        dragging: () => x?.kind === 'screen',
+        mark: () => mark.get(),
+    };
+}
