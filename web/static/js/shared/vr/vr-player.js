@@ -46,7 +46,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let view = { curve: 2, W: 10 / 3, d: 3 };
     let memoryKey = '', panel = null, input = null, panelMesh = null, panelTexture = null, flashMesh = null, flashTexture = null;
     let controllers = [], frameNow = 0, more = false, lastFrame = 0, keyRequest = 0;
-    const ab = createAbLoop();
+    const ab = createAbLoop(() => video.src);
     const state = () => ({ phase, partIndex, partCount: parts.length, swap, projection, keys, panelVisible: panel?.visible() ?? false });
     function remember() {
         if (!memoryKey) return;
@@ -264,7 +264,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         if (next !== partIndex) {
                             partIndex = next;
                             loadPartKeys();
-                            ab.onSegmentChange();
                             video.src = parts[next].url;
                             video.play().catch(() => {});
                         }

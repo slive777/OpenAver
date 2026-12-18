@@ -14,20 +14,24 @@ export function step(index, count, delta) {
     return next;
 }
 
-export function createAbLoop() {
+export function createAbLoop(getSegment = () => null) {
     let a = null;
     let b = null;
+    let owner;
 
     const clear = () => {
         a = null;
         b = null;
     };
+    const sync = () => { if (a !== null && owner !== getSegment()) clear(); };
 
     return {
-        state() { return a === null ? 'none' : b === null ? 'a' : 'ab'; },
+        state() { sync(); return a === null ? 'none' : b === null ? 'a' : 'ab'; },
         press(currentTime) {
+            sync();
             if (a === null) {
                 a = currentTime;
+                owner = getSegment();
                 return null;
             }
             if (b === null) {
@@ -42,14 +46,13 @@ export function createAbLoop() {
             return null;
         },
         onTime(currentTime) {
+            sync();
             if (b !== null && currentTime >= b) return { seekTo: a };
             return null;
         },
-        cancel: clear,
         onManualSeek(t) {
+            sync();
             if (b !== null && t > b) clear();
         },
-        onSegmentChange: clear,
-        onLeave: clear,
     };
 }

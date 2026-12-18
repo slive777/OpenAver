@@ -34,11 +34,12 @@ test('T5b-playlist-ab：onEnded 接續／停、邊界不動、A-B 三段與取�
     assert.equal(ab2.state(), 'none');
     assert.equal(ab2.onTime(12), null);
 
-    const ab3 = createAbLoop();
-    ab3.press(1);
-    ab3.press(5);
-    ab3.onSegmentChange();
-    assert.equal(ab3.onTime(6), null);
+    let seg = 'p1'; const ab3 = createAbLoop(() => seg);
+    ab3.press(100); seg = 'p2';
+    assert.equal(ab3.state(), 'none');
+    assert.equal(ab3.press(300), null);
+    assert.deepEqual(ab3.press(320), { seekTo: 300 });
+    seg = 'p3'; assert.equal(ab3.onTime(999), null);
 
     const ab4 = createAbLoop();
     ab4.press(1);
