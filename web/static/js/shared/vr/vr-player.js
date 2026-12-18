@@ -10,6 +10,11 @@ import { titleOf } from './vr-format.js';
 import { createPointers, padActive } from './vr-pointer.js';
 import { createGestures } from './vr-gesture.js';
 import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M } from './vr-hud.js';
+import { parseDiag, diagBadge } from './vr-diag.js';
+import {
+    createUploader, configureUiTexture, uiTexturePx,
+    TRAY_TEX_SCALE, OLD_TRAY_TEX_SCALE,
+} from './vr-upload.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 
@@ -68,6 +73,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     let zoomed = false, lastNow = null, loopFrames = 0;
+    let uploader = null, notice = null;
+    const diag = parseDiag('', (() => { try { return storage.getItem('oa-vr-diag'); } catch { return null; } })());
+    const badge = diagBadge(diag);
     const trayTitle = () => titleOf({ path, number });
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
@@ -81,6 +89,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve },
         pointers: pointers?.state() ?? [],
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
+        diag: { ...diag },
+        notice,
     });
     function remember() {
         if (!memoryKey) return;
@@ -263,7 +273,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             phase = 'loading'; three = await loadThree();
             if (stopped) return;
             view = normalizeView(readMemory(storage, 'oa-vr-view'));
-            renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+            renderer = new three.WebGLRenderer({ antialias: diag.aa }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
@@ -274,25 +284,29 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             build();
             // The legacy session fixture supplies a minimal canvas and no XR controllers.
             if (context.clearRect && renderer.xr.getController) {
-                const trayCanvas = doc.createElement('canvas'); trayCanvas.width = TRAY_CANVAS.w; trayCanvas.height = TRAY_CANVAS.h;
+                uploader = createUploader({ renderer, diag });
+                const trayScale = diag.oldTray ? OLD_TRAY_TEX_SCALE : TRAY_TEX_SCALE;
+                const trayPx = uiTexturePx(TRAY_CANVAS, trayScale);
+                const trayCanvas = doc.createElement('canvas'); trayCanvas.width = trayPx.w; trayCanvas.height = trayPx.h;
                 const trayContext = trayCanvas.getContext('2d'); trayTexture = new three.CanvasTexture(trayCanvas);
-                trayTexture.colorSpace = three.SRGBColorSpace;
+                configureUiTexture(trayTexture, three, { mipmaps: diag.oldTray });
                 const trayH = TRAY_WIDTH_M * TRAY_CANVAS.h / TRAY_CANVAS.w;
                 trayMesh = new three.Mesh(
                     new three.PlaneGeometry(TRAY_WIDTH_M, trayH),
                     new three.MeshBasicMaterial({ map: trayTexture, transparent: true, depthTest: false }),
                 );
                 trayMesh.renderOrder = 10; trayMesh.visible = false; scene.add(trayMesh);
-                tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t });
-                const hudCanvas = doc.createElement('canvas'); hudCanvas.width = HUD_CANVAS.w; hudCanvas.height = HUD_CANVAS.h;
+                tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t, scale: trayScale });
+                const hudPx = uiTexturePx(HUD_CANVAS, TRAY_TEX_SCALE);
+                const hudCanvas = doc.createElement('canvas'); hudCanvas.width = hudPx.w; hudCanvas.height = hudPx.h;
                 const hudContext = hudCanvas.getContext('2d'); hudTexture = new three.CanvasTexture(hudCanvas);
-                hudTexture.colorSpace = three.SRGBColorSpace;
+                configureUiTexture(hudTexture, three, { mipmaps: false });
                 hudMesh = new three.Mesh(
                     new three.PlaneGeometry(0.64, 0.128),
                     new three.MeshBasicMaterial({ map: hudTexture, transparent: true, depthTest: false }),
                 );
                 hudMesh.renderOrder = 9; hudMesh.visible = false; scene.add(hudMesh);
-                hud = createHud({ ctx: hudContext, t });
+                hud = createHud({ ctx: hudContext, t, scale: TRAY_TEX_SCALE });
                 const seek = target => { video.currentTime = target; };
                 const togglePlay = () => {
                     if (video.paused) {
@@ -396,11 +410,16 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();
-                    const h = hud.draw({ seeking: video.seeking || phase !== 'playing' || waiting, trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget, exit: hs.exit }, now);
+                    const h = hud.draw({
+                        seeking: video.seeking || phase !== 'playing' || waiting,
+                        trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget,
+                        exit: hs.exit, hudOverTray: diag.hudOverTray,
+                    }, now);
                     hudView = { mode: h.mode, text: h.text };
+                    notice = (h.loading && tray.visible()) ? t('showcase.vr_player.loading') : null;
                     if (h.mode != null) placeMesh(hudMesh, HUD_DROP_RAD, HUD_DIST_M);
                     hudMesh.visible = h.mode != null;
-                    if (h.redrawn) hudTexture.needsUpdate = true;
+                    if (h.redrawn) uploader.upload(hudTexture);
                     tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0 });
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
@@ -409,8 +428,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                             current: video.currentTime, duration: video.duration, curve: view.curve, swap,
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
+                            notice, diagBadge: badge,
                         };
-                        if (tray.draw(s, now)) trayTexture.needsUpdate = true;
+                        if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }
                 }
                 renderer.render(scene, camera);

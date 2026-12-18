@@ -35,7 +35,7 @@ const state = (extra = {}) => ({ vr: true, partCount: 3, partIndex: 1, paused: f
     ended: false, current: 20, duration: 100, curve: 0, swap: false, hover: null,
     hoverFrac: null, pressed: null, mark: null, scrub: null, seekTarget: null,
     title: 'ABC-001', ...extra });
-function setup(t = (k) => T_SHORT[k] || k) {
+function setup(t = (k) => T_SHORT[k] || k, { scale } = {}) {
     const calls = [];
     const ctx = new Proxy({ globalAlpha: 1, measureText: (s) => ({ width: measureText(s, 30) }) }, {
         get(target, key) {
@@ -44,7 +44,7 @@ function setup(t = (k) => T_SHORT[k] || k) {
         },
         set(target, key, value) { target[key] = value; return true; },
     });
-    const tray = createTray({ ctx, Path2D: class {}, t, measureText });
+    const tray = createTray({ ctx, Path2D: class {}, t, measureText, scale });
     return { tray, calls };
 }
 const uv = (r, L) => ({ x: (r.x + r.w / 2) / L.size.w, y: 1 - (r.y + r.h / 2) / L.size.h });
@@ -157,4 +157,28 @@ test('T5-ray continues beyond edges and hits buttons', () => {
     assert.equal(tray.rayToTray({ origin: { x: 0, y: 0, z: 0 }, dir: { x: 0, y: 0, z: 1 } }, pose).valid, false);
     const b = L.buttons[0], p = uv(b, L);
     assert.equal(tray.hit(tray.rayToTray(ray(p.x, p.y), pose).uv), b.id);
+});
+
+test('T4a-R1', () => {
+    const { tray } = setup();
+    tray.show(0);
+    assert.equal(tray.draw(state(), 0), true);
+    assert.equal(tray.draw(state(), 10000), false);
+
+    tray.hide();
+    tray.show(20000);
+    assert.equal(tray.draw(state(), 20000), true);
+
+    const a = setup(undefined, { scale: 1 });
+    const b = setup(undefined, { scale: 1.4 });
+    a.tray.show(0); b.tray.show(0);
+    a.tray.draw(state(), 0); b.tray.draw(state(), 0);
+    const La = a.tray.layout(), Lb = b.tray.layout();
+    for (const btn of La.buttons) {
+        const p = uv(btn, La);
+        assert.equal(a.tray.hit(p), b.tray.hit(p));
+        assert.equal(a.tray.hit(p), btn.id);
+    }
+    assert.equal(La.size.w, Lb.size.w);
+    assert.equal(La.size.h, Lb.size.h);
 });

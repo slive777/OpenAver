@@ -132,6 +132,27 @@ test('T6-text-ring', () => {
     // null mode clears and does not draw
     calls.length = 0;
     const none = hud.draw(base(), 40);
-    assert.deepEqual(none, { mode: null, text: '', redrawn: false });
+    assert.deepEqual(none, { mode: null, text: '', redrawn: false, loading: false });
     assert.equal(calls.length, 0);
+});
+
+test('T4a-H1', () => {
+    const { hud } = setup();
+    const open = base({ trayVisible: true, seeking: true });
+    hud.model(open, 1000);
+    const mid = hud.model(open, 1300);
+    assert.notEqual(mid.mode, 'loading');
+    assert.equal(mid.loading, true);
+
+    const over = base({ trayVisible: true, seeking: true, hudOverTray: true });
+    const { hud: h2 } = setup();
+    h2.model(over, 1000);
+    assert.equal(h2.model(over, 1300).mode, 'loading');
+    assert.equal(h2.model(over, 1300).loading, true);
+
+    const closed = base({ trayVisible: false, seeking: true });
+    const { hud: h3 } = setup();
+    h3.model(closed, 1000);
+    assert.equal(h3.model(closed, 1300).mode, 'loading');
+    assert.equal(h3.model(closed, 1300).loading, true);
 });

@@ -952,6 +952,119 @@ def test_vr_tray_title_number(page):
     page.evaluate('handle.exit()')
 
 
+def _install_gl_recorder(page):
+    """Wrap WebGLRenderer + GL upload/draw before startVr so every frame is logged."""
+    page.evaluate("""async () => {
+      window.__gl = { frame: 0, n: 0, events: [] };
+      window.__glTextures = [];
+      const classify = (args) => {
+        for (const a of args) {
+          if (a instanceof HTMLVideoElement) return 'video';
+          if (a instanceof HTMLCanvasElement) return 'canvas';
+          if (typeof HTMLImageElement !== 'undefined' && a instanceof HTMLImageElement) return 'image';
+          if (typeof ImageBitmap !== 'undefined' && a instanceof ImageBitmap) return 'image';
+        }
+        return 'other';
+      };
+      const wrapGl = (proto, names, kind) => {
+        for (const name of names) {
+          const orig = proto[name];
+          if (typeof orig !== 'function') continue;
+          proto[name] = function(...args) {
+            if (window.__gl.frame > 0) {
+              window.__gl.events.push({
+                seq: ++window.__gl.n,
+                frame: window.__gl.frame,
+                kind,
+                src: kind === 'upload' ? classify(args) : 'other',
+              });
+            }
+            return orig.apply(this, args);
+          };
+        }
+      };
+      if (!window.__glProtoWrapped) {
+        window.__glProtoWrapped = true;
+        wrapGl(WebGL2RenderingContext.prototype, ['texImage2D', 'texSubImage2D'], 'upload');
+        wrapGl(WebGL2RenderingContext.prototype, ['drawElements', 'drawArrays'], 'draw');
+      }
+      window.__loadThree = async () => {
+        const T = await import('/static/vendor/three/three.module.js');
+        return {
+          ...T,
+          WebGLRenderer: class extends T.WebGLRenderer {
+            constructor(p) {
+              super(p);
+              const orig = this.setAnimationLoop;
+              this.setAnimationLoop = (cb) => orig.call(
+                this,
+                cb
+                  ? (t, f) => { window.__gl.frame++; return cb(t, f); }
+                  : null,
+              );
+            }
+          },
+          CanvasTexture: class extends T.CanvasTexture {
+            constructor(c) {
+              super(c);
+              window.__glTextures.push(this);
+            }
+          },
+        };
+      };
+    }""")
+
+
+def _gl_report(page):
+    return page.evaluate("""() => {
+      const events = window.__gl.events.slice();
+      const byFrame = new Map();
+      for (const e of events) {
+        if (!byFrame.has(e.frame)) byFrame.set(e.frame, []);
+        byFrame.get(e.frame).push(e);
+      }
+      let violations = 0;
+      let frames_with_draw = 0;
+      for (const [, list] of byFrame) {
+        const firstDraw = list.find((e) => e.kind === 'draw');
+        if (!firstDraw) continue;
+        frames_with_draw++;
+        for (const e of list) {
+          if (e.kind === 'upload' && e.src !== 'video' && e.seq > firstDraw.seq) violations++;
+        }
+      }
+      const canvas_uploads = events.filter((e) => e.kind === 'upload' && e.src === 'canvas').length;
+      return { violations, canvas_uploads, frames_with_draw, events };
+    }""")
+
+
+def _gl_seek_and_toggle_script(page):
+    """Seek 20 times with pointer on tray; toggle tray with A a few times."""
+    right = _right_controller_index(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    assert center is not None
+    _aim_right_at(page, right, center)
+    page.wait_for_function("() => handle.state().tray && handle.state().tray.visible === true", timeout=5000)
+    for _ in range(20):
+        page.evaluate("""() => {
+          const v = document.querySelector('video[data-vr-player]');
+          v.currentTime = Math.min((v.currentTime || 0) + 1.5, (v.duration || 120) - 1);
+        }""")
+        page.wait_for_timeout(150)
+        _aim_right_at(page, right, center)
+    for _ in range(3):
+        _press_button(page, 'right', 'a-button', 1)
+        _press_button(page, 'right', 'a-button', 0)
+        page.wait_for_timeout(200)
+        center = page.evaluate("() => handle.probe.trayPoint('center')")
+        if center is not None:
+            _aim_right_at(page, right, center)
+        _ensure_tray_visible(page)
+        center = page.evaluate("() => handle.probe.trayPoint('center')")
+        if center is not None:
+            _aim_right_at(page, right, center)
+
+
 def _install_tray_canvas_hook(page):
     page.evaluate("""() => {
       window.__trayCanvas = null;
@@ -962,7 +1075,7 @@ def _install_tray_canvas_hook(page):
         const el = orig(tag, ...rest);
         if (String(tag).toLowerCase() === 'canvas') {
           queueMicrotask(() => {
-            if (!window.__trayCanvas && el.width === 1088 && el.height === 320) {
+            if (!window.__trayCanvas && el.width === 1523 && el.height === 448) {
               window.__trayCanvas = el;
             }
           });
@@ -1172,3 +1285,211 @@ def test_vr_tray_png_export(page, long_video):
         p = out / name
         assert p.is_file() and p.stat().st_size > 0
         assert p.read_bytes()[:4] == b'\x89PNG'
+
+
+def _start_gl_session(page, long_video, mode):
+    if mode == 'vr3':
+        url = f'/api/gallery/video?path={quote(str(long_video), safe="")}'
+        page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+            'success': True,
+            'parts': [{'url': url, 'token': ''} for _ in range(3)],
+            'index': 0,
+        }))
+        page.evaluate('p => startVr(p)', str(long_video))
+        page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+        page.wait_for_function('handle.state().partCount === 3', timeout=10000)
+        _set_projection(page, '180')
+    else:
+        page.evaluate('p => startVr(p)', str(long_video))
+        page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+        _set_projection(page, 'flat')
+
+
+@pytest.mark.parametrize('mode', ['vr3', 'flat'])
+def test_vr_gl_upload_order(page, long_video, mode):
+    """INV-U1: non-video uploads must finish before the frame's first draw."""
+    _install_gl_recorder(page)
+    _start_gl_session(page, long_video, mode)
+    _gl_seek_and_toggle_script(page)
+    report = _gl_report(page)
+    print(
+        'gl_upload_order='
+        + json.dumps({
+            'mode': mode,
+            'violations': report['violations'],
+            'canvas_uploads': report['canvas_uploads'],
+            'frames_with_draw': report['frames_with_draw'],
+        })
+    )
+    assert report['violations'] == 0, report
+    assert report['canvas_uploads'] >= 10, report
+    assert report['frames_with_draw'] > 0, report
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+    if mode != 'flat':
+        return
+    # Recorder falsify with no-init: uploads fall after draw again.
+    page.evaluate("() => localStorage.setItem('oa-vr-diag', 'no-init')")
+    _install_gl_recorder(page)
+    _start_gl_session(page, long_video, 'flat')
+    assert page.evaluate('() => handle.state().diag.preUpload') is False
+    _gl_seek_and_toggle_script(page)
+    bad = _gl_report(page)
+    print('gl_upload_order_no_init=' + json.dumps({
+        'violations': bad['violations'],
+        'canvas_uploads': bad['canvas_uploads'],
+    }))
+    assert bad['violations'] > 0, bad
+    page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")
+
+
+def test_vr_ui_texture_spec(page, long_video):
+    """INV-T2: tray/HUD canvas texture size, filters, colorSpace, diag defaults."""
+    _install_gl_recorder(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    data = page.evaluate("""async () => {
+      const T = await import('/static/vendor/three/three.module.js');
+      const list = window.__glTextures || [];
+      return {
+        count: list.length,
+        tray: list[0] ? {
+          w: list[0].image.width, h: list[0].image.height,
+          generateMipmaps: list[0].generateMipmaps,
+          minFilter: list[0].minFilter,
+          colorSpace: list[0].colorSpace,
+        } : null,
+        hud: list[1] ? {
+          w: list[1].image.width, h: list[1].image.height,
+          generateMipmaps: list[1].generateMipmaps,
+          minFilter: list[1].minFilter,
+          colorSpace: list[1].colorSpace,
+        } : null,
+        linearFilter: T.LinearFilter,
+        diag: handle.state().diag,
+      };
+    }""")
+    print('ui_texture_spec=' + json.dumps(data))
+    assert data['count'] == 2
+    assert data['tray']['w'] == 1523 and data['tray']['h'] == 448
+    assert data['hud']['w'] == 739 and data['hud']['h'] == 148
+    assert data['tray']['generateMipmaps'] is False
+    assert data['hud']['generateMipmaps'] is False
+    assert data['tray']['minFilter'] == data['linearFilter']
+    assert data['hud']['minFilter'] == data['linearFilter']
+    assert data['tray']['colorSpace'] == 'srgb'
+    assert data['hud']['colorSpace'] == 'srgb'
+    assert 1.35 <= data['tray']['w'] / 1088 <= 1.45
+    assert data['diag'] == {
+        'preUpload': True, 'freeze': True, 'hudOverTray': False, 'oldTray': False, 'aa': True,
+    }
+    page.evaluate('handle.exit()')
+
+
+def test_vr_loading_notice_not_over_tray(page, long_video):
+    """INV-H1: tray open → notice cell, not HUD loading; tray closed → HUD loading."""
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("""() => {
+      document.querySelector('video[data-vr-player]').dispatchEvent(new Event('waiting'));
+    }""")
+    samples = []
+    for _ in range(16):
+        page.wait_for_timeout(50)
+        samples.append(page.evaluate("""() => ({
+          mode: handle.state().hud.mode, notice: handle.state().notice,
+        })"""))
+    print('loading_notice_open=' + json.dumps(samples[-1]))
+    assert all(s['mode'] != 'loading' for s in samples), samples
+    assert samples[-1]['notice'] == '載入中…'
+    page.evaluate("""() => {
+      document.querySelector('video[data-vr-player]').dispatchEvent(new Event('playing'));
+    }""")
+    page.wait_for_function('() => handle.state().notice === null', timeout=5000)
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    page.evaluate("""() => {
+      document.querySelector('video[data-vr-player]').dispatchEvent(new Event('waiting'));
+    }""")
+    page.wait_for_function("() => handle.state().hud.mode === 'loading'", timeout=5000)
+    closed = page.evaluate('() => ({ mode: handle.state().hud.mode, notice: handle.state().notice })')
+    print('loading_notice_closed=' + json.dumps(closed))
+    assert closed['mode'] == 'loading'
+    assert closed['notice'] is None
+    page.evaluate("""() => {
+      document.querySelector('video[data-vr-player]').dispatchEvent(new Event('playing'));
+    }""")
+    page.evaluate('handle.exit()')
+
+
+def test_vr_ui_upload_rate(page, long_video):
+    """INV-U4: paused tray → 0 canvas uploads / 5s; playing → ≤6 / 5s."""
+    _install_gl_recorder(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    right = _right_controller_index(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    assert center is not None
+    _aim_right_at(page, right, center)
+    page.evaluate("() => document.querySelector('video[data-vr-player]').pause()")
+    page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    page.wait_for_timeout(1000)
+    _aim_right_at(page, right, center)
+    page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        visible = page.evaluate('() => handle.state().tray && handle.state().tray.visible')
+        assert visible is True, f'paused-window tray collapsed: visible={visible}'
+        _aim_right_at(page, right, center)
+        page.wait_for_timeout(200)
+    paused = _gl_report(page)
+    print('upload_rate_paused=' + json.dumps({
+        'canvas_uploads': paused['canvas_uploads'],
+    }))
+    assert paused['canvas_uploads'] == 0, paused
+    page.evaluate("() => document.querySelector('video[data-vr-player]').play()")
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+    page.wait_for_timeout(1000)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    _aim_right_at(page, right, center)
+    page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        visible = page.evaluate('() => handle.state().tray && handle.state().tray.visible')
+        assert visible is True, f'playing-window tray collapsed: visible={visible}'
+        center = page.evaluate("() => handle.probe.trayPoint('center')")
+        if center is not None:
+            _aim_right_at(page, right, center)
+        page.wait_for_timeout(200)
+    playing = _gl_report(page)
+    print('upload_rate_playing=' + json.dumps({
+        'canvas_uploads': playing['canvas_uploads'],
+    }))
+    assert playing['canvas_uploads'] >= 2, playing
+    assert playing['canvas_uploads'] <= 6, playing
+    page.evaluate('handle.exit()')
+
+
+def test_vr_diag_url_capture(page, long_video):
+    """?vrdiag= persists via localStorage; reset clears; playInVr reads it."""
+    page.goto(URL + '?vrdiag=no-init', wait_until='domcontentloaded')
+    page.wait_for_function("() => localStorage.getItem('oa-vr-diag') === 'no-init'", timeout=10000)
+    page.goto(URL, wait_until='domcontentloaded')
+    assert page.evaluate("() => localStorage.getItem('oa-vr-diag')") == 'no-init'
+    page.goto(URL + '?vrdiag=reset', wait_until='domcontentloaded')
+    page.wait_for_function("() => localStorage.getItem('oa-vr-diag') === null", timeout=10000)
+    page.evaluate("() => localStorage.setItem('oa-vr-diag', 'no-init')")
+    page.evaluate("""async () => {
+      window.vrModule = await import('/static/js/shared/vr/vr-player.js');
+      window.exits = []; window.toasts = []; window.fallbacks = [];
+      window.startVr = path => { window.handle = vrModule.playInVr({path, onExit: x => exits.push(x)}, {
+        webPlay: path => fallbacks.push(path),
+        loadThree: window.__loadThree
+      }); };
+    }""")
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    assert page.evaluate('() => handle.state().diag.preUpload') is False
+    page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")

@@ -5,12 +5,12 @@ import { formatClock, formatSigned } from './vr-format.js';
 export const HUD_DROP_RAD = 0.2;
 export const HUD_DIST_M = 1.4;
 export const LOADING_HUD_DELAY_MS = 300;
-export const HUD_CANVAS = { w: 640, h: 128 };
+export const HUD_CANVAS = { w: 528, h: 106 };
 
-const FONT_PX = 36;
-const PILL_H = 56;
-const PAD_X = 28;
-const RING_GAP = 14;
+const FONT_PX = 30;
+const PILL_H = 46;
+const PAD_X = 23;
+const RING_GAP = 12;
 
 export function formatHudSeek(delta, target, t) {
     const time = formatClock(target);
@@ -26,7 +26,7 @@ export function formatHudSeek(delta, target, t) {
         .replace('{time}', time);
 }
 
-export function createHud({ ctx, t, measureText }) {
+export function createHud({ ctx, t, measureText, scale = 1 }) {
     const measure = measureText || ((value, px) => {
         ctx.font = `${px}px sans-serif`;
         return ctx.measureText(value).width;
@@ -42,7 +42,8 @@ export function createHud({ ctx, t, measureText }) {
         }
         const exitOn = s.exit != null;
         const seekOn = !s.trayVisible && Number.isFinite(s.seekDelta) && s.seekDelta !== 0;
-        const loadingOn = seekingSince != null && (now - seekingSince) >= LOADING_HUD_DELAY_MS;
+        const loadingElapsed = seekingSince != null && (now - seekingSince) >= LOADING_HUD_DELAY_MS;
+        const loadingOn = loadingElapsed && (!s.trayVisible || s.hudOverTray === true);
         let mode = null;
         if (exitOn) mode = 'exit';
         else if (seekOn) mode = 'seek';
@@ -55,7 +56,7 @@ export function createHud({ ctx, t, measureText }) {
         } else if (mode === 'loading') {
             text = t('showcase.vr_player.loading');
         }
-        return { mode, text };
+        return { mode, text, loading: Boolean(loadingElapsed) };
     }
 
     function fillText(value, x, y, color, align, maxWidth) {
@@ -69,6 +70,7 @@ export function createHud({ ctx, t, measureText }) {
     function paint(mode, text, progress) {
         const C = TRAY_COLORS;
         const { w: cw, h: ch } = HUD_CANVAS;
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
         ctx.clearRect(0, 0, cw, ch);
 
         const ringOn = mode === 'exit';
@@ -126,17 +128,17 @@ export function createHud({ ctx, t, measureText }) {
     }
 
     function draw(s, now) {
-        const { mode, text } = model(s, now);
+        const { mode, text, loading } = model(s, now);
         if (mode == null) {
             signature = null;
-            return { mode: null, text: '', redrawn: false };
+            return { mode: null, text: '', redrawn: false, loading };
         }
         const progress = s.exit ? s.exit.progress : 0;
         const sig = `${mode}|${text}|${Math.round(progress * 60)}`;
-        if (sig === signature) return { mode, text, redrawn: false };
+        if (sig === signature) return { mode, text, redrawn: false, loading };
         paint(mode, text, progress);
         signature = sig;
-        return { mode, text, redrawn: true };
+        return { mode, text, redrawn: true, loading };
     }
 
     return { model, draw };

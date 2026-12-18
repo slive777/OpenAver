@@ -5,7 +5,6 @@ import { formatClock, formatSigned } from './vr-format.js';
 export const TRAY_AUTOHIDE_MS = 4000;
 export const ENTRY_SHOW_MS = 4000;
 export const DRAG_REDRAW_MS = 33;
-export const IDLE_REDRAW_MS = 250;
 export const TRAY_FILL_ALPHA = 0.88;
 export const TRAY_COLORS = {
     fill: 'rgba(11, 16, 22, 0.88)', // --tray-fill
@@ -24,7 +23,7 @@ const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
-export function createTray({ ctx, Path2D, t, measureText }) {
+export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
     const measure = measureText || ((value, px) => { ctx.font = `${px}px sans-serif`; return ctx.measureText(value).width; });
     const iconCtx = new Proxy(ctx, {
         get(target, key) {
@@ -103,6 +102,7 @@ export function createTray({ ctx, Path2D, t, measureText }) {
     }
     function paint(s, groups, target, fraction) {
         const C = TRAY_COLORS, bar = L.bar, cy = bar.y + bar.h / 2;
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
         ctx.clearRect(0, 0, L.size.w, L.size.h);
         rect(0, 0, L.size.w, L.size.h, 20, C.fill);
         ctx.strokeStyle = C.border; ctx.lineWidth = 2; ctx.beginPath();
@@ -154,13 +154,20 @@ export function createTray({ ctx, Path2D, t, measureText }) {
         for (const d of L.dividers) { ctx.beginPath(); ctx.moveTo(d.x, d.y + 25); ctx.lineTo(d.x, d.y + d.h - 25); ctx.stroke(); }
         ctx.beginPath(); ctx.moveTo(L.rule.x, L.rule.y); ctx.lineTo(L.rule.x + L.rule.w, L.rule.y); ctx.stroke();
         drawHelp(groups);
-        if (L.number.text) text(L.number.text, L.number.x + L.number.w, L.number.y + L.number.h / 2, L.number.fontPx, C.ink2, 'right', L.number.w);
+        const numberLabel = s.notice || L.number.text;
+        if (s.diagBadge) {
+            const n = L.number;
+            if (numberLabel) text(numberLabel, n.x + n.w, n.y + n.h * 0.36, 18, C.ink3, 'right', n.w);
+            text(s.diagBadge, n.x + n.w, n.y + n.h * 0.76, 18, C.ink3, 'right', n.w);
+        } else if (numberLabel) {
+            text(numberLabel, L.number.x + L.number.w, L.number.y + L.number.h / 2, L.number.fontPx, C.ink2, 'right', L.number.w);
+        }
     }
     function draw(s, now) {
         if (!shown) return false;
         const sig = JSON.stringify({ ...s, current: Math.floor(s.current) });
         if ((s.scrub || (s.hover === 'bar' && s.hoverFrac != null)) && now - lastTime < DRAG_REDRAW_MS) return false;
-        if (sig === signature && now - lastTime < IDLE_REDRAW_MS) return false;
+        if (sig === signature) return false;
         const groups = helpGroups(s.vr);
         const duration = Number.isFinite(s.duration) && s.duration > 0 ? s.duration : 0;
         const target = s.scrub ? clamp(s.scrub.frac, 0, 1) * duration : s.seekTarget != null ? s.seekTarget : s.current;
