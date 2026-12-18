@@ -17,7 +17,7 @@ test('T8a-pointer-active-only', () => {
     assert.equal(padActive({ axes: [0, 0, 0, 0.4], buttons: [] }), true);
     const scene = new three.Scene();
     const mesh = new three.Mesh(
-        new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),
+        new three.PlaneGeometry(1.0, 1.0 * 320 / 1088), new three.MeshBasicMaterial(),
     );
     mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
     let open = false;
@@ -63,7 +63,7 @@ test('T8a-pointer-active-only', () => {
 test('BR1-pointing-active-only', () => {
     const scene = new three.Scene();
     const mesh = new three.Mesh(
-        new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),
+        new three.PlaneGeometry(1.0, 1.0 * 320 / 1088), new three.MeshBasicMaterial(),
     );
     mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
     let open = true;

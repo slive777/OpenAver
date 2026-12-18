@@ -1518,6 +1518,7 @@
       "help_seek": "快轉",
       "help_key_zoom": "▲▼",
       "help_zoom": "放大縮小",
+      "help_zoom_vr": "拉近推遠",
       "help_key_trigger": "扳機",
       "help_pause": "暫停",
       "help_key_drag": "按住拖",
@@ -1527,6 +1528,9 @@
       "help_tray": "收起",
       "help_key_exit": "按住 B／Y",
       "help_exit": "退出播放",
+      "star": "精選",
+      "stills": "劇照",
+      "similar": "相似片",
       "hud_seek_sec": "{delta} 秒 → {time}",
       "hud_seek_clock": "{delta} → {time}",
       "hud_exit": "按住 {key} 退出播放"

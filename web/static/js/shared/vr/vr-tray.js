@@ -46,89 +46,112 @@ export function createTray({ ctx, Path2D, t, measureText }) {
     function helpGroups(vr) {
         const seek = [t('showcase.vr_player.help_key_seek'), t('showcase.vr_player.help_seek')];
         const zoom = [t('showcase.vr_player.help_key_zoom'), t('showcase.vr_player.help_zoom')];
+        const zoomVr = [t('showcase.vr_player.help_key_zoom'), t('showcase.vr_player.help_zoom_vr')];
         const trigger = [t('showcase.vr_player.help_key_trigger'), t('showcase.vr_player.help_pause')];
         const drag = [t('showcase.vr_player.help_key_drag'), vr ? t('showcase.vr_player.help_drag_vr') : t('showcase.vr_player.help_drag_flat')];
         const tray = [t('showcase.vr_player.help_key_tray'), t('showcase.vr_player.help_tray')];
         const exit = [t('showcase.vr_player.help_key_exit'), t('showcase.vr_player.help_exit')];
-        return vr ? [seek, trigger, drag, tray, exit] : [seek, zoom, trigger, drag, tray, exit];
+        return vr ? [seek, zoomVr, trigger, drag, tray, exit] : [seek, zoom, trigger, drag, tray, exit];
     }
     function drawHelp(groups) {
-        const h = L.help, base = h.fontPx;
+        // 字級固定；放不下就從最左組起丟按鍵框，不縮到 18 以下、不默默截尾。
+        const h = L.help, font = h.fontPx;
         const keyWidth = (key, px) => Array.from(key).reduce((sum, ch) => sum + ('◀▶▲▼'.includes(ch) ? px * 0.8 : measure(ch, px)), 0);
-        const width = groups.reduce((sum, [key, label]) => sum + keyWidth(key, base) + measure(label, base) + base * 1.8, 0);
-        const font = base * Math.min(1, h.w / width), pad = font * 0.5, gap = font * 0.3;
-        let x = h.x;
-        for (const [key, label] of groups) {
-            const kw = keyWidth(key, font) + pad * 2, labelW = measure(label, font);
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'; ctx.lineWidth = 1.5; ctx.beginPath();
-            ctx.roundRect(x, h.y + (h.h - font * 1.45) / 2, kw, font * 1.45, font * 0.25); ctx.stroke();
-            let kx = x + pad;
+        const pad = font * 0.5, gap = font * 0.3;
+        const groupW = (key, label, boxed) => {
+            const labelW = measure(label, font);
+            if (boxed) return keyWidth(key, font) + pad * 2 + gap + labelW + font * 0.5;
+            return keyWidth(key, font) + gap + labelW + font * 0.5;
+        };
+        const drawKeyChars = (key, startX, midY) => {
+            let kx = startX;
             for (const ch of key) {
-                const cw = keyWidth(ch, font), mid = h.y + h.h / 2;
+                const cw = keyWidth(ch, font);
                 if ('◀▶▲▼'.includes(ch)) {
                     const cx = kx + cw / 2, r = font * 0.3;
                     const points = ch === '◀' ? [[-1, 0], [1, -1], [1, 1]] : ch === '▶' ? [[1, 0], [-1, -1], [-1, 1]] : ch === '▲' ? [[0, -1], [-1, 1], [1, 1]] : [[0, 1], [-1, -1], [1, -1]];
                     ctx.fillStyle = TRAY_COLORS.ink2; ctx.beginPath();
-                    ctx.moveTo(cx + points[0][0] * r, mid + points[0][1] * r);
-                    for (const p of points.slice(1)) ctx.lineTo(cx + p[0] * r, mid + p[1] * r);
+                    ctx.moveTo(cx + points[0][0] * r, midY + points[0][1] * r);
+                    for (const p of points.slice(1)) ctx.lineTo(cx + p[0] * r, midY + p[1] * r);
                     ctx.closePath(); ctx.fill();
-                } else text(ch, kx, mid, font, TRAY_COLORS.ink2, 'left', cw);
+                } else text(ch, kx, midY, font, TRAY_COLORS.ink2, 'left', cw);
                 kx += cw;
             }
-            x += kw + gap;
-            text(label, x, h.y + h.h / 2, font, TRAY_COLORS.ink3, 'left', labelW);
+            return kx;
+        };
+        let drop = 0;
+        const total = () => groups.reduce((sum, [key, label], i) => sum + groupW(key, label, i >= drop), 0);
+        while (drop < groups.length && total() > h.w) drop += 1;
+        let x = h.x;
+        for (let i = 0; i < groups.length; i++) {
+            const [key, label] = groups[i];
+            const boxed = i >= drop;
+            const labelW = measure(label, font);
+            const mid = h.y + h.h / 2;
+            if (boxed) {
+                const kw = keyWidth(key, font) + pad * 2;
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'; ctx.lineWidth = 1.5; ctx.beginPath();
+                ctx.roundRect(x, h.y + (h.h - font * 1.45) / 2, kw, font * 1.45, font * 0.25); ctx.stroke();
+                drawKeyChars(key, x + pad, mid);
+                x += kw + gap;
+            } else {
+                x = drawKeyChars(key, x, mid) + gap;
+            }
+            text(label, x, mid, font, TRAY_COLORS.ink3, 'left', labelW);
             x += labelW + font * 0.5;
         }
     }
     function paint(s, groups, target, fraction) {
         const C = TRAY_COLORS, bar = L.bar, cy = bar.y + bar.h / 2;
         ctx.clearRect(0, 0, L.size.w, L.size.h);
-        rect(0, 0, L.size.w, L.size.h, 36, C.fill);
+        rect(0, 0, L.size.w, L.size.h, 20, C.fill);
         ctx.strokeStyle = C.border; ctx.lineWidth = 2; ctx.beginPath();
-        ctx.roundRect(1, 1, L.size.w - 2, L.size.h - 2, 35); ctx.stroke();
-        const thick = s.hover === 'bar' || s.scrub ? 22 : 16;
+        ctx.roundRect(1, 1, L.size.w - 2, L.size.h - 2, 20); ctx.stroke();
+        const thick = s.hover === 'bar' || s.scrub ? 12 : 9;
         rect(bar.x, cy - thick / 2, bar.w, thick, thick / 2, C.track);
         if (fraction > 0) rect(bar.x, cy - thick / 2, fraction * bar.w, thick, thick / 2, C.ink);
-        ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(bar.x + fraction * bar.w, cy, 17, 0, Math.PI * 2); ctx.fill();
-        text(formatClock(target), L.time.left.x, cy, 28, C.ink, 'left', L.time.left.w);
-        text(formatClock(s.duration), L.time.right.x + L.time.right.w, cy, 28, C.ink2, 'right', L.time.right.w);
+        ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(bar.x + fraction * bar.w, cy, 10, 0, Math.PI * 2); ctx.fill();
+        text(formatClock(target), L.time.left.x, cy, 24, C.ink, 'left', L.time.left.w);
+        text(formatClock(s.duration), L.time.right.x + L.time.right.w, cy, 24, C.ink2, 'right', L.time.right.w);
         if (s.scrub && Number.isFinite(s.duration) && s.duration > 0) {
             const x = bar.x + clamp(s.scrub.from / s.duration, 0, 1) * bar.w;
-            rect(x - 5, cy - 18, 10, 36, 5, C.ink);
-            rect(x - 2, cy - 15, 4, 30, 2, C.bubble);
+            rect(x - 3, cy - 10, 6, 20, 3, C.ink);
+            rect(x - 1, cy - 8, 2, 17, 1, C.bubble);
         }
         if (L.mark) {
             const ringX = L.markRing.x + L.markRing.w / 2;
             const textX = L.mark.x + L.mark.w / 2;
             ctx.fillStyle = C.bubble; ctx.strokeStyle = s.hover === 'mark' || s.pressed === 'mark' ? '#fff' : C.ink;
-            ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(ringX, cy, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-            text(t('showcase.vr_player.mark'), textX, cy + 35, 20,
-                s.hover === 'mark' || s.pressed === 'mark' ? C.ink : C.ink2, 'center', 140);
+            ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(ringX, cy, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            text(t('showcase.vr_player.mark'), textX, cy + 20, 18,
+                s.hover === 'mark' || s.pressed === 'mark' ? C.ink : C.ink2, 'center', 79);
         }
         if (s.scrub || (s.hover === 'bar' && s.hoverFrac != null)) {
             const f = clamp(s.scrub ? s.scrub.frac : s.hoverFrac, 0, 1);
             const value = f * (Number.isFinite(s.duration) && s.duration > 0 ? s.duration : 0);
             const label = s.scrub ? `${formatClock(value)}　${formatSigned(value - s.scrub.from)}` : formatClock(value);
-            const w = Math.min(bar.w, measure(label, 26) + 28);
+            const w = Math.min(bar.w, measure(label, 22) + 16);
             const x = clamp(bar.x + f * bar.w - w / 2, 0, L.size.w - w);
-            rect(x, 15, w, 30, 9, C.bubble); text(label, x + w / 2, 30, 24, C.ink, 'center', w - 12);
+            // 氣泡高約 30 包住 22 字級；頂 ≥4、底 < 軌道把手／scrub 標記上緣（cy−10）
+            rect(x, 4, w, 30, 9, C.bubble); text(label, x + w / 2, 19, 22, C.ink, 'center', w - 8);
         }
         for (const b of L.buttons) {
-            const on = (b.id === 'swap' && s.swap) || (b.id === 'proj180' && s.vr) || b.id === `part:${s.partIndex}`;
+            const on = (b.id === 'swap' && s.swap) || (b.id === 'proj180' && s.vr)
+                || b.id === `part:${s.partIndex}` || (s.wallOpen != null && b.id === s.wallOpen);
             const bg = s.pressed === b.id ? C.press : s.hover === b.id ? C.hover : on ? C.on : null;
-            if (bg) rect(b.x, b.y, b.w, b.h, 22, bg);
-            if (on) rect(b.x + b.w * 0.32, b.y + b.h - 8, b.w * 0.36, 5, 2, C.ink);
+            if (bg) rect(b.x, b.y, b.w, b.h, 12, bg);
+            if (on) rect(b.x + b.w * 0.32, b.y + b.h - 5, b.w * 0.36, 3, 1, C.ink);
             const color = on || s.hover === b.id || s.pressed === b.id || b.id === 'play' ? C.ink : C.ink2;
-            if (b.label) text(b.label, b.x + b.w / 2, b.y + b.h / 2, 40, color, 'center', b.w - 16);
+            if (b.label) text(b.label, b.x + b.w / 2, b.y + b.h / 2, 32, color, 'center', b.w - 16);
             else {
                 const icon = b.id === 'play' ? (s.paused || s.ended ? 'play' : 'pause') : b.id === 'curve' ? ['flat', 'mild', 'curve'][s.curve] : b.icon;
-                const size = b.id === 'play' ? 72 : b.id === 'back10' || b.id === 'fwd10' ? 64 : 54;
-                drawIcon(iconCtx, Path2D, icon, { x: b.x + (b.w - size) / 2, y: b.y + (b.cap ? 25 : (b.h - size) / 2), size, color });
-                if (b.cap) text(b.cap, b.x + b.w / 2, b.y + 112, b.capFontPx, color, 'center', b.w - 16);
+                const size = b.id === 'play' ? 41 : b.id === 'back10' || b.id === 'fwd10' ? 36 : 31;
+                drawIcon(iconCtx, Path2D, icon, { x: b.x + (b.w - size) / 2, y: b.y + (b.cap ? 14 : (b.h - size) / 2), size, color });
+                if (b.cap) text(b.cap, b.x + b.w / 2, b.y + 63, b.capFontPx, color, 'center', b.w - 16);
             }
         }
         ctx.strokeStyle = C.hairline; ctx.lineWidth = 2;
-        for (const d of L.dividers) { ctx.beginPath(); ctx.moveTo(d.x, d.y + 45); ctx.lineTo(d.x, d.y + d.h - 45); ctx.stroke(); }
+        for (const d of L.dividers) { ctx.beginPath(); ctx.moveTo(d.x, d.y + 25); ctx.lineTo(d.x, d.y + d.h - 25); ctx.stroke(); }
         ctx.beginPath(); ctx.moveTo(L.rule.x, L.rule.y); ctx.lineTo(L.rule.x + L.rule.w, L.rule.y); ctx.stroke();
         drawHelp(groups);
         if (L.number.text) text(L.number.text, L.number.x + L.number.w, L.number.y + L.number.h / 2, L.number.fontPx, C.ink2, 'right', L.number.w);
@@ -146,6 +169,8 @@ export function createTray({ ctx, Path2D, t, measureText }) {
         L = layoutTray({ vr: s.vr, partCount: s.partCount, markFrac: duration && s.mark != null ? s.mark / duration : null,
             labels: { center: t('showcase.vr_player.recenter'), swap: t('showcase.vr_player.swap'), curve,
                 proj180: t('showcase.vr_player.proj_180'), exit: t('showcase.vr_player.leave'),
+                star: t('showcase.vr_player.star'), stills: t('showcase.vr_player.stills'),
+                similar: t('showcase.vr_player.similar'),
                 help: groups.map((g) => g.join(' ')).join(' '), number: s.title }, measureText: measure });
         paint(s, groups, target, fraction); lastTime = now; signature = sig; return true;
     }

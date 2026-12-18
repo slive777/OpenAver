@@ -1,6 +1,7 @@
 // TASK-224a-T8a：指標線／游標點／hover（three 由參數注入）。
 import { createActivity } from './vr-activity.js';
 import { STICK_STEP, STICK_VERT } from './vr-stick.js';
+import { TRAY_CANVAS, TRAY_WIDTH_M } from './vr-tray-layout.js';
 
 export const LINE_RENDER_ORDER = 11;
 export const DOT_RENDER_ORDER = 12;
@@ -146,8 +147,8 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         const size = L.size;
         const u = cx / size.w;
         const v = 1 - cy / size.h;
-        const w = mesh.geometry.parameters?.width ?? 1.3;
-        const h = mesh.geometry.parameters?.height ?? 0.3516;
+        const w = mesh.geometry.parameters?.width ?? TRAY_WIDTH_M;
+        const h = mesh.geometry.parameters?.height ?? TRAY_WIDTH_M * TRAY_CANVAS.h / TRAY_CANVAS.w;
         local.set((u - 0.5) * w, (v - 0.5) * h, 0);
         mesh.updateWorldMatrix(true, false);
         mesh.localToWorld(world.copy(local));

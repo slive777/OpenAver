@@ -4,11 +4,38 @@ import assert from 'node:assert/strict';
 import { createTray } from '../vr/vr-tray.js';
 
 const measureText = (text, px) => text.length * px * 0.6;
+const T_SHORT = {
+    'showcase.vr_player.help_key_seek': '◀▶',
+    'showcase.vr_player.help_seek': '快轉',
+    'showcase.vr_player.help_key_zoom': '▲▼',
+    'showcase.vr_player.help_zoom': '放大縮小',
+    'showcase.vr_player.help_zoom_vr': '拉近推遠',
+    'showcase.vr_player.help_key_trigger': '扳機',
+    'showcase.vr_player.help_pause': '暫停',
+    'showcase.vr_player.help_key_drag': '按住拖',
+    'showcase.vr_player.help_drag_vr': '轉視角',
+    'showcase.vr_player.help_drag_flat': '移動螢幕',
+    'showcase.vr_player.help_key_tray': 'A／X',
+    'showcase.vr_player.help_tray': '收起',
+    'showcase.vr_player.help_key_exit': '按住 B／Y',
+    'showcase.vr_player.help_exit': '退出播放',
+    'showcase.vr_player.mark': 'showcase.vr_player.mark',
+    'showcase.vr_player.recenter': '置中',
+    'showcase.vr_player.swap': '對調',
+    'showcase.vr_player.curve_flat': '平面',
+    'showcase.vr_player.curve_mild': '微彎',
+    'showcase.vr_player.curve_curve': '曲面',
+    'showcase.vr_player.proj_180': '180°',
+    'showcase.vr_player.leave': '退出',
+    'showcase.vr_player.star': '精選',
+    'showcase.vr_player.stills': '劇照',
+    'showcase.vr_player.similar': '相似片',
+};
 const state = (extra = {}) => ({ vr: true, partCount: 3, partIndex: 1, paused: false,
     ended: false, current: 20, duration: 100, curve: 0, swap: false, hover: null,
     hoverFrac: null, pressed: null, mark: null, scrub: null, seekTarget: null,
     title: 'ABC-001', ...extra });
-function setup(t = (k) => k) {
+function setup(t = (k) => T_SHORT[k] || k) {
     const calls = [];
     const ctx = new Proxy({ globalAlpha: 1, measureText: (s) => ({ width: measureText(s, 30) }) }, {
         get(target, key) {
@@ -46,22 +73,21 @@ test('T5-draw buttons, help, scrub and mark', async () => {
     assert.ok(calls.some((c) => c.name === 'arc'));
     assert.ok(calls.filter((c) => c.name === 'stroke').length >= 5);
     const helpBoxes = calls.filter((c, i) => c.name === 'roundRect' && calls[i + 1]?.name === 'stroke' && c.args[1] >= L.help.y);
-    assert.equal(helpBoxes.length, 5);
+    assert.equal(helpBoxes.length, 6);
     for (const c of helpBoxes) assert.ok(c.args[0] + c.args[2] <= L.help.x + L.help.w);
-    const underlines = calls.filter((c, i) => c.name === 'roundRect' && c.args[3] === 5 && calls[i + 1]?.color === colors.ink);
+    const underlines = calls.filter((c, i) => c.name === 'roundRect' && c.args[3] === 3 && calls[i + 1]?.color === colors.ink);
     assert.equal(underlines.length, 2);
     for (const [vr, swap, count] of [[true, true, 3], [true, false, 2], [false, false, 1]]) {
         calls.length = 0;
         tray.draw(state({ vr, swap }), 1050);
-        assert.equal(calls.filter((c, i) => c.name === 'roundRect' && c.args[3] <= 8 && calls[i + 1]?.name === 'fill' && calls[i + 1]?.color === colors.ink && c.args[1] >= 200).length, count);
+        assert.equal(calls.filter((c, i) => c.name === 'roundRect' && c.args[3] <= 8 && calls[i + 1]?.name === 'fill' && calls[i + 1]?.color === colors.ink && c.args[1] >= 112).length, count);
     }
+    // 病理長字串：字級不降到 18 以下、丟按鍵框；不默默截尾（可溢出 help 寬）
     const long = setup(() => '很長的中文與English說明文字'.repeat(4));
     long.tray.show(0); long.tray.draw(state(), 0);
-    const help = long.tray.layout().help, number = long.tray.layout().number;
-    for (const c of long.calls.filter((x) => x.name === 'fillText' && x.args[2] === help.y + help.h / 2 && x.args[1] < number.x)) {
-        const right = c.args[1] + c.args[3] * (c.align === 'center' ? 0.5 : c.align === 'right' ? 0 : 1);
-        assert.ok(right <= help.x + help.w && right <= number.x);
-    }
+    assert.equal(long.tray.layout().help.fontPx, 18);
+    const longHelpBoxes = long.calls.filter((c, i) => c.name === 'roundRect' && long.calls[i + 1]?.name === 'stroke' && c.args[1] >= long.tray.layout().help.y);
+    assert.equal(longHelpBoxes.length, 0);
     for (const c of calls.filter((x) => x.name === 'roundRect')) {
         const [x, y, w, h] = c.args;
         assert.ok(x >= 0 && y >= 0 && x + w <= L.size.w && y + h <= L.size.h);
@@ -122,7 +148,7 @@ test('T5-ray continues beyond edges and hits buttons', () => {
     tray.draw(state(), 0);
     const L = tray.layout();
     const pose = { center: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 } };
-    const ray = (u, v) => ({ origin: { x: (u - 0.5) * 1.3, y: (v - 0.5) * 1.3 * 528 / 1920, z: 0 }, dir: { x: 0, y: 0, z: -1 } });
+    const ray = (u, v) => ({ origin: { x: (u - 0.5) * 1.0, y: (v - 0.5) * 1.0 * 320 / 1088, z: 0 }, dir: { x: 0, y: 0, z: -1 } });
     const center = uv(L.bar, L);
     assert.ok(Math.abs(tray.rayToTray(ray(center.x, center.y), pose).frac - 0.5) < 1e-9);
     assert.equal(tray.rayToTray(ray(-2, center.y), pose).frac, 0);

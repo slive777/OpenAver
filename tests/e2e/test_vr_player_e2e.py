@@ -333,9 +333,9 @@ def test_vr_pointer_active_only(page, long_video):
     assert pointers and len(pointers) == 2
     assert all(not p['drawLine'] for p in pointers)
     right = _right_controller_index(page)
-    play = page.evaluate("() => handle.probe.trayPoint('play')")
-    assert play is not None
-    _aim_right_at(page, right, play)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    assert center is not None
+    _aim_right_at(page, right, center)
     page.wait_for_function(
         """(right) => {
           const ps = handle.state().pointers;
@@ -357,8 +357,8 @@ def test_vr_pointer_active_only(page, long_video):
 
 
 @pytest.mark.parametrize('mode,ids', [
-    ('vr3', ['back10', 'play', 'fwd10', 'part:0', 'part:1', 'part:2', 'center', 'swap', 'proj180', 'exit', 'bar']),
-    ('flat', ['back10', 'play', 'fwd10', 'center', 'curve', 'proj180', 'exit', 'bar']),
+    ('vr3', ['part:0', 'part:1', 'part:2', 'center', 'swap', 'proj180', 'exit', 'bar']),
+    ('flat', ['center', 'curve', 'proj180', 'exit', 'bar']),
 ])
 def test_vr_tray_hover_all_buttons(page, long_video, mode, ids):
     if mode == 'vr3':
@@ -396,15 +396,14 @@ def test_vr_tray_hover_all_buttons(page, long_video, mode, ids):
         )
         seen.append(page.evaluate('() => handle.state().tray.hover'))
     print(f'hover_ids_{mode}=' + ' '.join(seen))
-    play = page.evaluate("() => handle.probe.trayPoint('play')")
-    _aim_right_at(page, right, play)
-    page.wait_for_function("() => handle.state().tray.hover === 'play'", timeout=5000)
+    for absent in ('back10', 'play', 'fwd10', 'star', 'stills', 'similar'):
+        assert page.evaluate('(id) => handle.probe.trayPoint(id)', absent) is None, absent
+    # 對畫面（不是托盤）扣扳機：先確認暫停→再扣一次播放
+    import math
+    _aim_right_dir(page, 0.0, math.sin(math.radians(20)), -math.cos(math.radians(20)))
+    _wait_frames(page, 3)
     assert page.evaluate('() => handle.state().time.paused') is True
-    page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 1)")
-    page.evaluate("""async () => {
-      for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
-    }""")
-    page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 0)")
+    _trigger(page, 1); _trigger(page, 0)
     page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
     page.evaluate('handle.exit()')
 
@@ -543,7 +542,7 @@ def test_vr_scrub_and_mark(page, long_video):
     # 軌道上離記號中心 +35 px 應命中 bar（記號可按範圍縮小後）
     mark_frac = 40 / 120
     bar_near_mark = page.evaluate(
-        f"() => handle.probe.trayPoint('bar', {mark_frac} + 35/1392)"
+        f"() => handle.probe.trayPoint('bar', {mark_frac} + 35/784)"
     )
     assert bar_near_mark is not None
     _aim_right_at(page, right, bar_near_mark)
@@ -963,7 +962,7 @@ def _install_tray_canvas_hook(page):
         const el = orig(tag, ...rest);
         if (String(tag).toLowerCase() === 'canvas') {
           queueMicrotask(() => {
-            if (!window.__trayCanvas && el.width === 1920 && el.height === 528) {
+            if (!window.__trayCanvas && el.width === 1088 && el.height === 320) {
               window.__trayCanvas = el;
             }
           });
