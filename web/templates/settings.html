@@ -153,23 +153,6 @@
                     <i class="bi bi-exclamation-triangle-fill"></i>
                     <span>{{ t('settings.server_info.public_exposure') }}</span>
                 </div>
-                <div class="settings-vr" x-data="settingsVrMode" @settings:server-mode-changed.window="vrRefresh()" x-show="vrView.visible" x-cloak data-vr-block>
-                    <label class="settings-vr-toggle">
-                        <input type="checkbox" class="toggle toggle-sm toggle-primary" :checked="vrView.checked" :disabled="vrView.disabled" @change="vrChange($event)" data-vr-toggle>
-                        <span>{{ t('settings.vr_mode.label') }}</span>
-                    </label>
-                    <div class="settings-vr-address" x-show="vrView.url">
-                        <span class="settings-server-url" x-text="vrView.url" data-vr-url></span>
-                        <button type="button" class="settings-server-copy-btn" @click="vrCopy()" :title="window.t(vrCopied ? 'settings.vr_mode.copied' : 'settings.vr_mode.copy')" :aria-label="window.t(vrCopied ? 'settings.vr_mode.copied' : 'settings.vr_mode.copy')" data-vr-copy><i :class="vrCopied ? 'bi bi-check' : 'bi bi-clipboard'"></i></button>
-                    </div>
-                    <div class="settings-hint" x-show="vrView.url" data-vr-hint>{{ t('settings.vr_mode.hint') }}</div>
-                    <div class="settings-hint" x-show="vrView.noIpPort" x-text="window.t('settings.vr_mode.no_ip', { port: vrStatus?.port })"></div>
-                    <div class="settings-hint" x-show="vrStatus && !vrStatus.can_edit">{{ t('settings.vr_mode.no_permission') }}</div>
-                    <div class="settings-server-public-warn" x-show="vrView.errorKey || vrError" role="status" data-vr-error>
-                        <span x-text="window.t(vrError || vrView.errorKey)"></span>
-                        <button type="button" class="btn btn-sm btn-outline" x-show="vrView.canSwap" :disabled="vrBusy" @click="vrSwap()" data-vr-swap>{{ t('settings.vr_mode.swap') }}</button>
-                    </div>
-                </div>
             </div>
         </div>
         <div class="settings-header-actions">
@@ -1953,6 +1936,23 @@
                         </div>
                     </div>
                     {% if shell_mode == 'client' %}</div>{% endif %}
+                <div class="settings-vr" x-data="settingsVrMode" @settings:server-mode-changed.window="vrRefresh()" x-show="vrView.visible" x-cloak data-vr-block>
+                    <label class="settings-vr-toggle">
+                        <input type="checkbox" class="toggle toggle-sm toggle-primary" :checked="vrView.checked" :disabled="vrView.disabled" @change="vrChange($event)" data-vr-toggle>
+                        <span>{{ t('settings.vr_mode.label') }}</span>
+                    </label>
+                    <div class="settings-vr-address" x-show="vrView.url">
+                        <span class="settings-server-url" x-text="vrView.url" data-vr-url></span>
+                        <button type="button" class="settings-server-copy-btn" @click="vrCopy()" :title="window.t(vrCopied ? 'settings.vr_mode.copied' : 'settings.vr_mode.copy')" :aria-label="window.t(vrCopied ? 'settings.vr_mode.copied' : 'settings.vr_mode.copy')" data-vr-copy><i :class="vrCopied ? 'bi bi-check' : 'bi bi-clipboard'"></i></button>
+                    </div>
+                    <div class="settings-hint" x-show="vrView.url" data-vr-hint>{{ t('settings.vr_mode.hint') }}</div>
+                    <div class="settings-hint" x-show="vrView.noIpPort" x-text="window.t('settings.vr_mode.no_ip', { port: vrStatus?.port })"></div>
+                    <div class="settings-hint" x-show="vrStatus && !vrStatus.can_edit">{{ t('settings.vr_mode.no_permission') }}</div>
+                    <div class="settings-server-public-warn" x-show="vrView.errorKey || vrError" role="status" data-vr-error>
+                        <span x-text="window.t(vrError || vrView.errorKey)"></span>
+                        <button type="button" class="btn btn-sm btn-outline" x-show="vrView.canSwap" :disabled="vrBusy" @click="vrSwap()" data-vr-swap>{{ t('settings.vr_mode.swap') }}</button>
+                    </div>
+                </div>
             </div>
           </div>
         </section><!-- /sec-system -->

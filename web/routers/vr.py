@@ -4,7 +4,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
 from core.config import load_config, mutate_config
-from core.loopback import is_loopback_host
 from core.platform_info import is_headless_server
 from web.lan_listener import get_lan_ip
 from web.routers.access import can_edit_access
@@ -19,9 +18,7 @@ class ModeRequest(BaseModel):
 
 
 def can_edit_vr(request: Request) -> bool:
-    if is_headless_server():
-        return can_edit_access(request)
-    return is_loopback_host(request.client.host if request.client else None)
+    return can_edit_access(request)
 
 
 def _status(request):

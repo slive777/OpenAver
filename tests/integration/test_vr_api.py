@@ -41,9 +41,9 @@ def test_vr_permissions(setup_vr, monkeypatch):
     monkeypatch.setattr('core.platform_info.is_headless_server', lambda: False)
     local = TestClient(app, client=('127.0.0.1', 1234))
     remote = TestClient(app, client=('192.168.1.50', 1234))
-    assert remote.put('/api/vr/mode', json={'enabled': False}).status_code == 403
-    assert config.load_config()['general']['vr_mode'] is True
-    assert local.put('/api/vr/mode', json={'enabled': False}).status_code == 200
+    # 新規則：未設密碼時遠端也可改（比照 can_edit_access）
+    assert remote.put('/api/vr/mode', json={'enabled': False}).status_code == 200
+    assert config.load_config()['general']['vr_mode'] is False
     assert local.put('/api/vr/mode', json={'enabled': 'true'}).status_code == 422
     assert local.post('/api/vr/port').json()['reason'] == 'not_enabled'
     assert local.put('/api/vr/mode', json={'enabled': True}).json()['success']
@@ -60,10 +60,11 @@ def test_vr_permissions(setup_vr, monkeypatch):
     assert local.put('/api/vr/mode', json={'enabled': True}).status_code == 409
     from starlette.requests import Request
     from web.routers.vr import can_edit_vr
-    monkeypatch.setattr('web.routers.vr.is_headless_server', lambda: True)
+    # 所有形態比照 can_edit_access：設密碼未登入 → 否；登入後 → 是；關掉密碼 → 是
     auth.set_auth(True, '1234')
     scope = {'type': 'http', 'headers': [], 'client': ('192.168.1.50', 1234)}
     assert not can_edit_vr(Request(scope))
+    assert remote.put('/api/vr/mode', json={'enabled': False}).status_code == 403
     token = auth.attempt_pin('1234')
     scope['headers'] = [(b'cookie', f'sid={token}'.encode())]
     assert can_edit_vr(Request(scope))

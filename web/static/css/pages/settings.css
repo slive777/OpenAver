@@ -2094,8 +2094,9 @@ html.theme-transition-active::view-transition-new(root) {
     color: var(--text-secondary);
 }
 
+/* 系統設定分頁：與 settings-form-row 同列距（theme.css margin-bottom: 12px） */
 #settings-components .settings-vr {
-    flex-basis: 100%;
+    margin-top: 12px;
     min-width: 0;
 }
 
