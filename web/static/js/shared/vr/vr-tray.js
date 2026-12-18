@@ -98,10 +98,11 @@ export function createTray({ ctx, Path2D, t, measureText }) {
             rect(x - 2, cy - 15, 4, 30, 2, C.bubble);
         }
         if (L.mark) {
-            const x = clamp(L.mark.x + L.mark.w / 2, bar.x + 12, bar.x + bar.w - 12);
+            const ringX = L.markRing.x + L.markRing.w / 2;
+            const textX = L.mark.x + L.mark.w / 2;
             ctx.fillStyle = C.bubble; ctx.strokeStyle = s.hover === 'mark' || s.pressed === 'mark' ? '#fff' : C.ink;
-            ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, cy, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-            text(t('showcase.vr_player.mark'), clamp(x, bar.x + 70, bar.x + bar.w - 70), cy + 35, 20,
+            ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(ringX, cy, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            text(t('showcase.vr_player.mark'), textX, cy + 35, 20,
                 s.hover === 'mark' || s.pressed === 'mark' ? C.ink : C.ink2, 'center', 140);
         }
         if (s.scrub || (s.hover === 'bar' && s.hoverFrac != null)) {

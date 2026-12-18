@@ -110,6 +110,24 @@ test('T4-hit：中心命中、縫／角 null、長標籤不溢', () => {
     const mpx = uvToPx(L, { x: mcx / L.size.w, y: 1 - mcy / L.size.h });
     assert.equal(hitTray(L, mpx.x, mpx.y), 'mark');
 
+    for (const frac of [0, 1]) {
+        const edge = layout({ vr: true, partCount: 1, markFrac: frac });
+        assert.ok(edge.mark && edge.markRing);
+        const ringCx = edge.markRing.x + edge.markRing.w / 2;
+        const textCx = edge.mark.x + edge.mark.w / 2;
+        const barCy = edge.bar.y + edge.bar.h / 2;
+        const textCy = edge.mark.y + edge.mark.h / 2;
+        if (frac === 0) {
+            assert.equal(ringCx, edge.bar.x + 12);
+            assert.equal(textCx, edge.bar.x + 70);
+        } else {
+            assert.equal(ringCx, edge.bar.x + edge.bar.w - 12);
+            assert.equal(textCx, edge.bar.x + edge.bar.w - 70);
+        }
+        assert.equal(hitTray(edge, ringCx, barCy), 'mark');
+        assert.equal(hitTray(edge, textCx, textCy), 'mark');
+    }
+
     // 2 小時片：記號在 10 分；軌道高度上 ±24px 內才算 mark，文字區 ±56px
     const longMark = layout({ vr: true, partCount: 1, markFrac: 10 / 120 });
     assert.ok(longMark.mark && longMark.markRing);

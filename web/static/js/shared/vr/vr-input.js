@@ -1,6 +1,6 @@
 import { createSeeker, createStickRepeater } from './vr-seek.js';
 import { createHold } from './vr-hold.js';
-import { createStickLock, STICK_CENTER } from './vr-stick.js';
+import { createStickLock, STICK_STEP, STICK_VERT } from './vr-stick.js';
 
 export function createInput(deps) {
     const seeker = createSeeker();
@@ -33,7 +33,7 @@ export function createInput(deps) {
             const ax = p?.pad.axes?.[2] ?? 0;
             const ay = p?.pad.axes?.[3] ?? 0;
             if (disarmed[i]) {
-                if (Math.abs(ax) < STICK_CENTER && Math.abs(ay) < STICK_CENTER) {
+                if (Math.abs(ax) < STICK_STEP && Math.abs(ay) < STICK_VERT) {
                     disarmed[i] = false;
                     locks[i].reset();
                 } else {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as three from '../../../vendor/three/three.module.js';
 import {
-    createPointers, LINE_RENDER_ORDER, DOT_RENDER_ORDER, MISS_LEN_M,
+    createPointers, padActive, LINE_RENDER_ORDER, DOT_RENDER_ORDER, MISS_LEN_M,
 } from '../vr/vr-pointer.js';
 
 function yaw(c, deg) {
@@ -12,6 +12,9 @@ function yaw(c, deg) {
 }
 
 test('T8a-pointer-active-only', () => {
+    assert.equal(padActive({ axes: [0, 0, 0.35, 0], buttons: [] }), false);
+    assert.equal(padActive({ axes: [0, 0, 0.7, 0], buttons: [] }), true);
+    assert.equal(padActive({ axes: [0, 0, 0, 0.4], buttons: [] }), true);
     const scene = new three.Scene();
     const mesh = new three.Mesh(
         new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),

@@ -143,9 +143,11 @@ export function layoutTray({
     if (markFrac != null) {
         const frac = clamp(markFrac, 0, 1);
         const cx = bar.x + frac * bar.w;
+        const ringX = clamp(cx, bar.x + 12, bar.x + bar.w - 12);
+        const textX = clamp(cx, bar.x + 70, bar.x + bar.w - 70);
         const trackBottom = ROW1_Y + ROW1_H / 2 + 11;
-        mark = { id: 'mark', x: cx - MARK_TEXT_HALF, y: trackBottom, w: MARK_W, h: ROW2_Y - trackBottom };
-        markRing = { id: 'markRing', x: cx - MARK_RING_W / 2, y: bar.y, w: MARK_RING_W, h: bar.h };
+        mark = { id: 'mark', x: textX - MARK_TEXT_HALF, y: trackBottom, w: MARK_W, h: ROW2_Y - trackBottom };
+        markRing = { id: 'markRing', x: ringX - MARK_RING_W / 2, y: bar.y, w: MARK_RING_W, h: bar.h };
     }
 
     const helpMaxW = NUMBER_X - 24 - PAD;

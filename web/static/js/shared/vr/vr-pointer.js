@@ -1,6 +1,6 @@
 // TASK-224a-T8a：指標線／游標點／hover（three 由參數注入）。
 import { createActivity } from './vr-activity.js';
-import { STICK_CENTER } from './vr-stick.js';
+import { STICK_STEP, STICK_VERT } from './vr-stick.js';
 
 export const LINE_RENDER_ORDER = 11;
 export const DOT_RENDER_ORDER = 12;
@@ -12,7 +12,7 @@ export function padActive(pad) {
     if (pad.buttons?.some((b) => b?.pressed)) return true;
     const a2 = Math.abs(pad.axes?.[2] ?? 0);
     const a3 = Math.abs(pad.axes?.[3] ?? 0);
-    return a2 >= STICK_CENTER || a3 >= STICK_CENTER;
+    return a2 >= STICK_STEP || a3 >= STICK_VERT;
 }
 
 export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {

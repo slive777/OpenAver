@@ -2,16 +2,15 @@
 
 export const STICK_STEP = 0.7;
 export const STICK_VERT = 0.4;
-export const STICK_CENTER = 0.3;
 
-/** @param {{step?:number,vert?:number,center?:number}} [opts] */
-export function createStickLock({ step = STICK_STEP, vert = STICK_VERT, center = STICK_CENTER } = {}) {
+/** @param {{step?:number,vert?:number}} [opts] */
+export function createStickLock({ step = STICK_STEP, vert = STICK_VERT } = {}) {
     let lock = null;
 
     return {
         read(x, y) {
             if (lock !== null) {
-                if (Math.abs(x) < center && Math.abs(y) < center) lock = null;
+                if (Math.abs(x) < step && Math.abs(y) < vert) lock = null;
             }
 
             if (lock === null) {

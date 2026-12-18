@@ -89,7 +89,7 @@ test('T13fix-input-reset-on-part-change', () => {
     assert.equal(calls.seek.length, 0);
     assert.equal(input.hudState().seekTarget, null);
 
-    right.axes[2] = 0; right.axes[3] = 0;
+    right.axes[2] = 0.35; right.axes[3] = 0;
     input.tick({ pads, now: 1016 });
 
     right.axes[2] = 1; right.axes[3] = 0;
@@ -97,7 +97,7 @@ test('T13fix-input-reset-on-part-change', () => {
     assert.equal(input.hudState().seekTarget, 110);
     assert.equal(calls.seek.length, 0);
 
-    right.axes[2] = 0; right.axes[3] = 0;
+    right.axes[2] = 0.35; right.axes[3] = 0;
     input.tick({ pads, now: 1048 });
     input.tick({ pads, now: 1431 });
     assert.equal(calls.seek.length, 0);
