@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInput } from '../vr/vr-input.js';
 import {
-    commitTarget, TAP_SETTLE_MS, HELD_SETTLE_MS, HOLD_AS_PUSH_MS,
+    commitTarget, TAP_SETTLE_MS, HELD_SETTLE_MS,
 } from '../vr/vr-seek.js';
 
 function makePad(axes = [0, 0, 0, 0]) {
@@ -68,7 +68,52 @@ test('T9-input-map', () => {
     assert.deepEqual(c2.seek, [commitTarget({ from: 5, sum: 30, keys: [], duration: 200 })]);
     const hs = input.hudState();
     assert.ok('exit' in hs && 'seekDelta' in hs && 'seekTarget' in hs);
-    assert.ok(HOLD_AS_PUSH_MS > 0);
+});
+
+test('T6a-U3 block：搖桿不 seek／y=0；B 長按仍 exit、A 仍 toggleTray；解除後仍推不突然 seek', () => {
+    const { input, calls } = fixture();
+    const right = makePad(), left = makePad();
+    const pads = [{ pad: left, hand: 'left' }, { pad: right, hand: 'right' }];
+
+    // block 期間推右：不 seek、y=0
+    right.axes[2] = 1; right.axes[3] = 0;
+    const ys = [];
+    for (let now = 0; now <= 500; now += 16) {
+        ys.push(input.tick({ pads, now, block: true }).y);
+    }
+    assert.ok(ys.every((y) => y === 0), 'block 期間 y 恆 0');
+    assert.equal(calls.seek.length, 0, 'block 期間不 seek');
+    assert.equal(input.hudState().seekDelta, 0);
+
+    // block 期間 A 仍有效
+    right.axes[2] = 0;
+    right.buttons[4].pressed = true;
+    input.tick({ pads, now: 600, block: true });
+    assert.equal(calls.tray, 1, 'block 期間 A 仍 toggleTray');
+    right.buttons[4].pressed = false;
+    input.tick({ pads, now: 616, block: true });
+
+    // block 期間 B 長按仍 exit
+    right.buttons[5].pressed = true;
+    input.tick({ pads, now: 2000, block: true });
+    input.tick({ pads, now: 2999, block: true });
+    assert.equal(calls.exit, 0);
+    input.tick({ pads, now: 3000, block: true });
+    assert.equal(calls.exit, 1, 'block 期間 B 長按仍 exit');
+    right.buttons[5].pressed = false;
+    input.tick({ pads, now: 3016, block: true });
+
+    // block 期間一直推右，解除後 100ms 內 seek 0 次（disarmed）
+    right.axes[2] = 1; right.axes[3] = 0;
+    for (let now = 4000; now <= 4500; now += 16) {
+        input.tick({ pads, now, block: true });
+    }
+    const leaveAt = 4516;
+    input.tick({ pads, now: leaveAt, block: false });
+    for (let now = leaveAt + 16; now <= leaveAt + 100; now += 16) {
+        input.tick({ pads, now, block: false });
+    }
+    assert.equal(calls.seek.length, 0, 'block 結束後仍推著不突然 seek');
 });
 
 test('T13fix-input-reset-on-part-change', () => {

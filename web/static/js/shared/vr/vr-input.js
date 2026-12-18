@@ -10,6 +10,7 @@ export function createInput(deps) {
     const aHeld = [false, false];
     const disarmed = [false, false];
     const hands = [null, null];
+    let blocked = false;
     const lastHold = [
         { fired: false, progress: 0, hint: false },
         { fired: false, progress: 0, hint: false },
@@ -19,7 +20,21 @@ export function createInput(deps) {
         seeker.add(sec, now, { current: deps.getCurrent() });
     }
 
-    function tick({ pads, now }) {
+    function armDisarmed() {
+        disarmed[0] = true;
+        disarmed[1] = true;
+    }
+
+    function tick({ pads, now, block = false }) {
+        if (block !== blocked) {
+            blocked = block;
+            armDisarmed();
+            if (block) {
+                seeker.reset();
+                repeaters[0].reset();
+                repeaters[1].reset();
+            }
+        }
         let y = 0;
         let anyPushing = false;
         for (let i = 0; i < 2; i++) {
@@ -33,6 +48,11 @@ export function createInput(deps) {
             aHeld[i] = a;
             const ax = p?.pad.axes?.[2] ?? 0;
             const ay = p?.pad.axes?.[3] ?? 0;
+            if (block) {
+                locks[i].read(0, 0);
+                repeaters[i].step(0, 0, now);
+                continue;
+            }
             if (disarmed[i]) {
                 if (Math.abs(ax) < STICK_STEP && Math.abs(ay) < STICK_VERT) {
                     disarmed[i] = false;
@@ -57,7 +77,7 @@ export function createInput(deps) {
         }
         const stickHeld = repeaters[0].isHeld() || repeaters[1].isHeld();
         seeker.setPushing(anyPushing, stickHeld, now);
-        const result = seeker.poll(now, { keys: deps.getKeys(), duration: deps.getDuration() });
+        const result = block ? null : seeker.poll(now, { keys: deps.getKeys(), duration: deps.getDuration() });
         if (result) deps.seekTo(result.target);
         return { y };
     }

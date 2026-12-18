@@ -17,8 +17,17 @@ import {
     TRAY_TEX_SCALE, OLD_TRAY_TEX_SCALE,
 } from './vr-upload.js';
 import { createFeed } from './vr-feed.js';
+import { createSwitcher, createPreflight, SWITCH_TIMEOUT_MS } from './vr-switch.js';
+import { createWorkLoader } from './vr-work-load.js';
+import { normalizeParts } from './vr-work.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
+const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
+
+/** idle loadedmetadata：與上次 build 記下的 src 相同則跳過（換片 commit 後排隊的舊事件） */
+export function sameBuiltSrc(currentSrc, builtSrc) {
+    return Boolean(builtSrc) && (currentSrc || '') === builtSrc;
+}
 
 let active = null;
 const videoUrl = path => `/api/gallery/video?path=${encodeURIComponent(path)}`;
@@ -68,6 +77,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let session = null, renderer = null, texture = null, stage = null, scene = null, camera = null;
     let meshes = [], stopped = false, phase = 'entering', parts = [{ url: videoUrl(path) }],
         partIndex = 0, keys = [], swap = false, projection = null, three = null;
+    let curPath = path;
     let view = { ...DEFAULT_VIEW };
     let memoryKey = '', number = '', tray = null, input = null, trayMesh = null, trayTexture = null;
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
@@ -75,12 +85,24 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     let zoomed = false, lastNow = null, loopFrames = 0;
+    let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
+    let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
+    let builtSrc = '';
     const diag = parseDiag('', (() => { try { return storage.getItem('oa-vr-diag'); } catch { return null; } })());
     const badge = diagBadge(diag);
-    const trayTitle = () => titleOf({ path, number });
+    const trayTitle = () => titleOf({ path: curPath, number });
+    const switchIdle = () => !switcher || switcher.state().phase === 'idle';
+    const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
+    const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+    const isVr = () => {
+        const st = switcher?.state();
+        if (st?.from) return st.from.vr;
+        return liveVr();
+    };
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
+        path: curPath,
         panelVisible: tray?.visible() ?? false,
         hud: { mode: hudView.mode, text: hudView.text },
         tray: {
@@ -95,6 +117,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         diag: { ...diag },
         notice,
         feed: feed?.state() ?? null,
+        work,
+        builds,
+        switch: switcher?.state() ?? { phase: 'idle', seq: 0, touched: false, from: null, pauseIntent: false },
     });
     function remember() {
         if (!memoryKey) return;
@@ -114,10 +139,41 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (!stopped && partIndex === index && requestId === keyRequest) keys = Array.isArray(data.keys) ? data.keys : [];
     }
     function loadPartKeys() {
+        // 作廢進行中的 loadWork，避免舊片 keys 在接段後覆寫
+        workLoader?.bump();
         gestures?.reset();
         input?.reset();
-        const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? path;
+        const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? curPath;
         loadKeys(partPath);
+    }
+    function applyWorkPayload(payload) {
+        if (stopped) return;
+        if (payload.kind === 'keys' || (payload.keys && !payload.parts)) {
+            if (Array.isArray(payload.keys)) keys = payload.keys;
+            return;
+        }
+        const pd = payload.parts;
+        if (!pd) return;
+        const oldIndex = partIndex;
+        if (Array.isArray(pd.parts) && pd.parts.length) {
+            parts = pd.parts;
+            partIndex = pd.index ?? 0;
+        }
+        number = payload.number || (typeof pd.number === 'string' ? pd.number : '');
+        work = payload.work ?? EMPTY_WORK();
+        memoryKey = videoMemoryKey(curPath, parts);
+        const saved = readMemory(storage, memoryKey);
+        swap = Boolean(saved.swap);
+        projection = saved.projection ?? null;
+        if (partIndex !== oldIndex) loadKeys(curPath);
+        build();
+    }
+    function loadWork(requestPath) {
+        if (!workLoader) return;
+        const expectSeq = workLoader.bump();
+        keys = [];
+        work = EMPTY_WORK();
+        workLoader.load(requestPath, { seq: expectSeq });
     }
     function clearMeshes() {
         for (const mesh of meshes) { stage.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
@@ -155,11 +211,16 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         } else {
             add(flatGeometry(), 0);
         }
+        builds += 1;
+        if (video.videoWidth > 0) builtSrc = video.currentSrc || video.src || '';
         feed?.request();
     }
     function teardown(reason) {
         if (stopped) return;
         stopped = true; phase = 'stopped';
+        workLoader?.bump();
+        switcher?.dispose();
+        switcher = null;
         gestures?.reset();
         video.pause();
     video.removeAttribute('src');
@@ -193,16 +254,20 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (reason === 'error' || reason === 'enter-failed' || reason === 'load-failed') {
             const key = reason === 'error' ? 'fail_media' : reason === 'enter-failed' ? 'fail_enter' : 'fail_load';
             toast(t(`showcase.vr_player.${key}`), 'error', 8000, { label: t('showcase.vr.web_fallback'), onClick: () => {
-                if (deps.webPlay) deps.webPlay(path);
-                else import('../play-video.js').then(({ playVideo }) => playVideo.call({ showToast: toast }, path));
+                if (deps.webPlay) deps.webPlay(curPath);
+                else import('../play-video.js').then(({ playVideo }) => playVideo.call({ showToast: toast }, curPath));
             } });
         }
     }
     const handle = {
         exit: () => end('user'),
         state,
-        setSwap(value) { swap = Boolean(value); remember(); build(); },
-        setProjection(value) { projection = value; remember(); build(); },
+        switchTo(args) {
+            if (stopped || !switcher) return false;
+            return switcher.switchTo(args);
+        },
+        setSwap(value) { if (!switchIdle()) return; swap = Boolean(value); remember(); build(); },
+        setProjection(value) { if (!switchIdle()) return; projection = value; remember(); build(); },
         probe: {
             head() {
                 if (!three || !renderer || !camera) return null;
@@ -218,13 +283,13 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             },
             trayPoint(id, frac) { return pointers?.trayPoint(id, frac) ?? null; },
             controller(i) { return pointers?.pose(i) ?? null; },
+            meshIds() { return meshes.map((m) => m.uuid); },
             clearColor() {
                 if (!renderer || !three) return null;
                 return { hex: renderer.getClearColor(new three.Color()).getHex(), alpha: renderer.getClearAlpha() };
             },
         },
     };
-    const isVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
     function headPose() {
         const position = new three.Vector3(), quaternion = new three.Quaternion();
         (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
@@ -243,13 +308,24 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         trayMesh.visible = true;
     }
     active = handle;
-    video.addEventListener('error', () => end('error'));
+    video.addEventListener('error', () => {
+        if (!switchIdle()) { switcher.onError(); return; }
+        end('error');
+    });
     video.addEventListener('waiting', () => { waiting = true; });
     video.addEventListener('playing', () => { waiting = false; });
     video.addEventListener('seeked', () => { waiting = false; feed?.onSeeked(); });
     video.addEventListener('canplay', () => { waiting = false; });
-    video.addEventListener('loadedmetadata', () => { if (video.videoWidth === 0) end('error'); else build(); });
+    video.addEventListener('loadedmetadata', () => {
+        if (!switchIdle()) { switcher.onLoadedMetadata(); return; }
+        if (video.videoWidth === 0) end('error');
+        // 與上次 build 同一 src 的排隊 metadata（換片 commit 後）跳過，其餘照建
+        else if (sameBuiltSrc(video.currentSrc || video.src || '', builtSrc)) return;
+        else build();
+    });
+    video.addEventListener('loadeddata', () => { if (!switchIdle()) switcher.onLoadedData(); });
     video.addEventListener('ended', () => {
+        if (!switchIdle()) return;
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') {
             partIndex = next.index; loadPartKeys(); phase = 'loading';
@@ -271,7 +347,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         } catch { end('enter-failed'); return; }
         session.addEventListener('end', () => end('session-end'));
         session.addEventListener('visibilitychange', () => {
-            if (session.visibilityState !== 'visible') { video.pause(); gestures?.cancel(); }
+            if (session.visibilityState !== 'visible') {
+                switcher?.setPauseIntent(true);
+                video.pause();
+                gestures?.cancel();
+            }
         });
         try {
             phase = 'loading'; three = await loadThree();
@@ -284,6 +364,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             feed = createFeed({ three, video, diag });
             texture = feed.texture;
             texture.colorSpace = three.SRGBColorSpace;
+            workLoader = createWorkLoader({
+                getParts: async (p) => {
+                    const raw = await get('parts', p);
+                    return { ...normalizeParts(raw), number: typeof raw.number === 'string' ? raw.number : '' };
+                },
+                getKeys: async (p) => get('keyframes', p),
+                apply: applyWorkPayload,
+            });
             const canvas = doc.createElement('canvas');
             const context = canvas.getContext('2d');
             build();
@@ -312,16 +400,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 );
                 hudMesh.renderOrder = 9; hudMesh.visible = false; scene.add(hudMesh);
                 hud = createHud({ ctx: hudContext, t, scale: TRAY_TEX_SCALE });
-                const seek = target => { video.currentTime = target; feed?.freezeSeek(); };
-                const togglePlay = () => {
+                const seekRaw = target => { video.currentTime = target; feed?.freezeSeek(); };
+                const seek = idleOnly(seekRaw);
+                const togglePlay = idleOnly(() => {
                     if (video.paused) {
-                        if (video.ended) { input?.reset(); seek(0); }
+                        if (video.ended) { input?.reset(); seekRaw(0); }
                         video.play().catch(() => {});
                         return true;
                     }
                     video.pause();
                     return false;
-                };
+                });
                 const recenter = () => {
                     const { position, quaternion } = headPose();
                     const pose = recenterPose(position, quaternion);
@@ -331,18 +420,18 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 };
                 const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); } else openTray(now); };
                 actions = createActions({
-                    skip: (s, now) => input.skip(s, now),
+                    skip: idleOnly((s, now) => input.skip(s, now)),
                     togglePlay,
                     exit: () => handle.exit(),
                     recenter,
-                    toggleSwap: () => handle.setSwap(!swap),
-                    cycleCurve: () => { view.curve = nextCurve(view.curve); build(); saveView(); },
-                    toggleProjection: () => handle.setProjection(isVr() ? 'flat' : '180'),
-                    gotoPart: i => {
+                    toggleSwap: idleOnly(() => handle.setSwap(!swap)),
+                    cycleCurve: idleOnly(() => { view.curve = nextCurve(view.curve); build(); saveView(); }),
+                    toggleProjection: idleOnly(() => handle.setProjection(liveVr() ? 'flat' : '180')),
+                    gotoPart: idleOnly((i) => {
                         if (i === partIndex || i < 0 || i >= parts.length) return;
                         partIndex = i; loadPartKeys();
                         video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
-                    },
+                    }),
                 });
                 input = createInput({
                     getCurrent: () => video.currentTime,
@@ -370,7 +459,10 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     getView: () => ({ yaw: stage.rotation.y, tilt: stage.rotation.x }),
                     setView: v => { stage.rotation.y = v.yaw; stage.rotation.x = v.tilt; },
                     getCurrent: () => video.currentTime, getDuration: () => video.duration || 0,
-                    getKeys: () => keys, seekTo: t => { input?.reset(); seek(t); }, run: (id, now) => actions.run(id, now), togglePlay,
+                    getKeys: () => keys,
+                    seekTo: idleOnly((t) => { input?.reset(); seekRaw(t); }),
+                    run: (id, now) => actions.run(id, now),
+                    togglePlay,
                 });
                 for (let i = 0; i < 2; i++) {
                     const controller = renderer.xr.getController(i);
@@ -386,6 +478,67 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     scene.add(controller);
                     controllers.push({ controller, listeners, pad: () => source?.gamepad, hand: () => source?.handedness });
                 }
+                const preflight = createPreflight({ fetch: fetcher });
+                switcher = createSwitcher({
+                    video,
+                    videoUrl,
+                    timeoutMs: deps.switchTimeoutMs ?? SWITCH_TIMEOUT_MS,
+                    setTimer: (fn, ms) => setTimeout(fn, ms),
+                    clearTimer: (id) => clearTimeout(id),
+                    closeWalls: () => {},
+                    gesturesCancel: () => gestures?.cancel(),
+                    gesturesReset: () => gestures?.reset(),
+                    inputReset: () => input?.reset(),
+                    build,
+                    feedFreeze: () => feed.freeze(),
+                    feedUnfreeze: (g) => feed.unfreeze(g),
+                    feedReset: () => feed.reset(),
+                    onFail: () => {},
+                    snapshotFrom: () => ({
+                        url: parts[partIndex]?.url ?? videoUrl(curPath),
+                        time: video.currentTime,
+                        partIndex,
+                        duration: video.duration || 0,
+                        vr: liveVr(),
+                        muted: video.muted,
+                    }),
+                    applyCommit: (fields) => {
+                        workLoader?.bump();
+                        curPath = fields.curPath;
+                        parts = fields.parts;
+                        partIndex = fields.partIndex;
+                        keys = fields.keys;
+                        swap = fields.swap;
+                        projection = fields.projection;
+                        memoryKey = fields.memoryKey;
+                        waiting = fields.waiting;
+                        hudView = fields.hudView;
+                        number = fields.number;
+                        work = fields.work;
+                        zoomed = fields.zoomed;
+                        keyRequest += 1;
+                        recenterAt = loopFrames + (deps.recenterFrames ?? 10);
+                    },
+                    prefetchWork: (p, tag) => { workLoader?.prefetch(p, tag); },
+                    takePrefetch: (tag) => {
+                        const entry = workLoader?.take(tag);
+                        if (!entry) return null;
+                        const list = Array.isArray(entry.parts) ? entry.parts : [];
+                        const partsList = list.length ? list : [{ url: videoUrl(entry.path) }];
+                        const mk = videoMemoryKey(entry.path, partsList);
+                        return {
+                            ...entry,
+                            parts: partsList,
+                            saved: readMemory(storage, mk),
+                            memoryKey: mk,
+                        };
+                    },
+                    loadWork: (p) => loadWork(p),
+                    loadKeys: (p) => loadKeys(p),
+                    startPreflight: (url, s) => new Promise((resolve) => {
+                        preflight.start(url, { seq: s, onResult: (r) => resolve(r.ok) });
+                    }),
+                });
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
@@ -398,18 +551,21 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 }
                 if (input && tray) {
                     loopFrames += 1;
-                    if (loopFrames === (deps.recenterFrames ?? 10)) actions.run('center', now);
+                    if (loopFrames === recenterAt) actions.run('center', now);
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
                     gestures?.frame(now);
                     if (stopped) return;
                     hoverFrac = (hover === 'bar' && gestures?.scrub() == null) ? barFracOf?.(pointers.active()) : null;
+                    switcher?.tick();
+                    if (stopped) return;
                     const { y } = input.tick({
                         pads: controllers.map(c => { const pad = c.pad(); return pad ? { pad, hand: c.hand() } : null; }),
                         now,
+                        block: !switchIdle(),
                     });
                     const dtMs = lastNow == null ? 0 : now - lastNow; lastNow = now;
-                    if (!isVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
-                    else if (isVr() && y !== 0) {
+                    if (!liveVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    else if (liveVr() && y !== 0) {
                         view.Z = stepZoomVr(view.Z, y, dtMs); zoomed = true;
                         let rebuild = false;
                         for (let eye = 0; eye < meshes.length; eye++) {
@@ -433,9 +589,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0 });
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
+                        const swFrom = switcher?.state()?.from;
                         const s = {
                             vr: isVr(), partCount: parts.length, partIndex, paused: video.paused, ended: video.ended,
-                            current: video.currentTime, duration: video.duration, curve: view.curve, swap,
+                            current: swFrom ? swFrom.time : video.currentTime,
+                            duration: swFrom ? swFrom.duration : video.duration,
+                            curve: view.curve, swap,
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
                             notice, diagBadge: badge,
@@ -446,19 +605,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 feed.flush();
                 renderer.render(scene, camera);
             });
-            loadKeys(path);
-            get('parts', path).then(partData => {
-                if (stopped) return;
-                const oldIndex = partIndex;
-                if (Array.isArray(partData.parts) && partData.parts.length) { parts = partData.parts; partIndex = partData.index ?? 0; }
-                if (partIndex !== oldIndex) loadKeys(path);
-                number = typeof partData.number === 'string' ? partData.number : '';
-                memoryKey = videoMemoryKey(path, parts);
-                const saved = readMemory(storage, memoryKey);
-                swap = Boolean(saved.swap);
-                projection = saved.projection ?? null;
-                build();
-            });
+            loadWork(curPath);
         } catch { end('load-failed'); }
     }
     start();

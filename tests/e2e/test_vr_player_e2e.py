@@ -1812,3 +1812,357 @@ def test_vr_seek_commit_timing(page, long_video):
     page.wait_for_timeout(200)
     assert page.evaluate('() => handle.state().feed.gen') == gen0 + 1
     page.evaluate('handle.exit()')
+
+
+# --- TASK-224b-T6a：換片（預檢與 <video> 本體同 URL，只能用 Range 分流）---
+# 實測 Chromium：預檢 Range=='bytes=0-0'；<video> 本體 Range=='bytes=0-'（或其他非 0-0）。
+# 延遲＝把 route 存進清單、測試主動 route.continue_()；不可在 handler 裡 sleep。
+
+
+def _start_vr_switch(page, video_path, switch_timeout_ms=20000):
+    page.evaluate(
+        """([p, ms]) => {
+          window.exits = []; window.fallbacks = []; window.framenavs = 0;
+          window.handle = vrModule.playInVr({path: p, onExit: x => exits.push(x)}, {
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree,
+            switchTimeoutMs: ms,
+          });
+        }""",
+        [str(video_path), switch_timeout_ms],
+    )
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
+
+
+def _b_path_token(b_path):
+    return quote(str(b_path), safe='')
+
+
+def _install_switch_routes(page, b_path, *, delay_preflight=True, delay_body=True):
+    """單一 video handler 內以 Range=='bytes=0-0' 分流；parts 對 B 回 mock work。"""
+    token = _b_path_token(b_path)
+    ctl = {
+        'delay_preflight': delay_preflight,
+        'delay_body': delay_body,
+        'pending_preflight': [],
+        'pending_body': [],
+    }
+
+    def is_b_video(url):
+        return (
+            '/api/gallery/video?' in url
+            and '/parts' not in url
+            and '/keyframes' not in url
+            and token in url
+        )
+
+    def on_video(route):
+        url = route.request.url
+        if not is_b_video(url):
+            route.continue_()
+            return
+        rng = route.request.all_headers().get('range')
+        if rng == 'bytes=0-0':
+            if ctl['delay_preflight']:
+                ctl['pending_preflight'].append(route)
+            else:
+                route.continue_()
+            return
+        if ctl['delay_body']:
+            ctl['pending_body'].append(route)
+        else:
+            route.continue_()
+
+    def on_parts(route):
+        url = route.request.url
+        if token in url:
+            route.fulfill(json={
+                'success': True,
+                'parts': [{'url': f'/api/gallery/video?path={token}', 'token': ''}],
+                'index': 0,
+                'video_id': 4242,
+                'user_rating': 0,
+                'stills': ['/still-b.jpg'],
+                'number': 'B-001',
+            })
+        else:
+            route.continue_()
+
+    page.route(lambda url: is_b_video(url), on_video)
+    page.route(lambda url: '/api/gallery/video/parts' in url, on_parts)
+    return ctl
+
+
+def _release_all(routes):
+    for route in list(routes):
+        try:
+            route.continue_()
+        except Exception:
+            pass
+    routes.clear()
+
+
+def _release_gate(ctl, which):
+    """Stop delaying and flush held routes for preflight or body."""
+    key_delay = 'delay_preflight' if which == 'preflight' else 'delay_body'
+    key_pending = 'pending_preflight' if which == 'preflight' else 'pending_body'
+    ctl[key_delay] = False
+    _release_all(ctl[key_pending])
+
+
+def test_vr_switch_stages(page, long_video):
+    """①延遲預檢 checking ②放行預檢延遲本體 loading＋INV-W3a ③放行本體 commit＋INV-W4。"""
+    b = path('b.mp4')
+    ctl = _install_switch_routes(page, b)
+    try:
+        _start_vr_switch(page, long_video)
+        before = page.evaluate("""() => {
+          const s = handle.state();
+          return {
+            path: s.path, partCount: s.partCount, partIndex: s.partIndex, keys: s.keys,
+            swap: s.swap, projection: s.projection, mark: s.tray && s.tray.mark,
+            workId: s.work && s.work.video_id, title: s.tray && s.tray.title, vr: s.vr,
+            builds: s.builds, meshIds: handle.probe.meshIds(),
+            time: s.time.current, view: s.view,
+          };
+        }""")
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function('() => handle.state().switch.phase === "checking"', timeout=5000)
+        t0 = page.evaluate('() => handle.state().time.current')
+        _wait_frames(page, 30)
+        checking = page.evaluate("""() => {
+          const s = handle.state();
+          return {
+            phase: s.switch.phase, title: s.tray && s.tray.title,
+            workId: s.work && s.work.video_id, time: s.time.current,
+            builds: s.builds, meshIds: handle.probe.meshIds(), path: s.path,
+          };
+        }""")
+        assert checking['phase'] == 'checking', checking
+        assert checking['title'] == before['title']
+        assert checking['workId'] == before['workId']
+        assert checking['path'] == before['path']
+        assert checking['time'] > t0, (t0, checking['time'])
+        assert checking['builds'] == before['builds']
+        assert checking['meshIds'] == before['meshIds']
+
+        assert ctl['pending_preflight'], 'preflight route should be held'
+        _release_gate(ctl, 'preflight')
+        page.wait_for_function("() => handle.state().switch.phase === 'loading'", timeout=10000)
+        _wait_frames(page, 30)
+        loading = page.evaluate("""() => {
+          const s = handle.state();
+          return {
+            phase: s.switch.phase, path: s.path, partCount: s.partCount, partIndex: s.partIndex,
+            keys: s.keys, swap: s.swap, projection: s.projection,
+            mark: s.tray && s.tray.mark, workId: s.work && s.work.video_id,
+            title: s.tray && s.tray.title, vr: s.vr, frozen: s.feed && s.feed.frozen,
+            builds: s.builds, meshIds: handle.probe.meshIds(),
+          };
+        }""")
+        assert loading['phase'] == 'loading', loading
+        assert loading['path'] == before['path']
+        assert loading['partCount'] == before['partCount']
+        assert loading['partIndex'] == before['partIndex']
+        assert loading['keys'] == before['keys']
+        assert loading['swap'] == before['swap']
+        assert loading['projection'] == before['projection']
+        assert loading['mark'] == before['mark']
+        assert loading['workId'] == before['workId']
+        assert loading['title'] == before['title']
+        assert loading['vr'] == before['vr']
+        assert loading['frozen'] is True
+        assert loading['builds'] == before['builds']
+        assert loading['meshIds'] == before['meshIds']
+
+        assert ctl['pending_body'], 'body route should be held'
+        _release_gate(ctl, 'body')
+        page.wait_for_function(
+            "() => handle.state().switch.phase === 'idle' && String(handle.state().path).endsWith('b.mp4')",
+            timeout=20000,
+        )
+        after = page.evaluate("""() => {
+          const s = handle.state();
+          return {
+            phase: s.switch.phase, path: s.path, title: s.tray && s.tray.title,
+            mark: s.tray && s.tray.mark, workId: s.work && s.work.video_id,
+            partIndex: s.partIndex, from: s.switch.from, frozen: s.feed && s.feed.frozen,
+            muted: document.querySelector('[data-vr-player]').muted,
+            builds: s.builds, meshIds: handle.probe.meshIds(), view: s.view,
+          };
+        }""")
+        assert after['phase'] == 'idle', after
+        assert str(after['path']).endswith('b.mp4'), after['path']
+        assert after['title'] == 'B-001', after['title']
+        assert after['mark'] is None
+        assert after['workId'] == 4242
+        assert after['partIndex'] == 0
+        assert after['from'] is None
+        assert after['frozen'] is False
+        assert after['muted'] is False
+        assert after['builds'] == before['builds'] + 1, (before['builds'], after['builds'])
+        assert after['meshIds'] != before['meshIds']
+        assert after['view']['curve'] == before['view']['curve']
+        assert after['view']['W'] == before['view']['W']
+        assert after['view']['Z'] == before['view']['Z']
+    finally:
+        _release_gate(ctl, 'preflight')
+        _release_gate(ctl, 'body')
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_switch_pending_ops(page, long_video):
+    """loading 期間搖桿／扳機操作擋門；置中／拖視角／A 放行；之後仍可 commit。"""
+    import math
+    b = path('b.mp4')
+    ctl = _install_switch_routes(page, b, delay_preflight=False, delay_body=True)
+    try:
+        _start_vr_switch(page, long_video)
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function("() => handle.state().switch.phase === 'loading'", timeout=10000)
+        snap = page.evaluate("""() => {
+          const s = handle.state();
+          return {
+            time: s.time.current, W: s.view.W, Z: s.view.Z, yaw: s.view.yaw, tilt: s.view.tilt,
+            projection: s.projection, swap: s.swap, paused: s.time.paused, tray: s.tray.visible,
+          };
+        }""")
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+        _wait_frames(page, 20)
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 1)")
+        _wait_frames(page, 20)
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+        mid = page.evaluate("""() => {
+          const s = handle.state();
+          return { time: s.time.current, W: s.view.W, Z: s.view.Z };
+        }""")
+        assert abs(mid['time'] - snap['time']) < 2.5, (snap['time'], mid['time'])
+        assert mid['W'] == snap['W']
+        assert mid['Z'] == snap['Z']
+
+        _aim_right_dir(page, 0.0, math.sin(math.radians(20)), -math.cos(math.radians(20)))
+        page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 1)")
+        _wait_frames(page, 3)
+        page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 0)")
+        _wait_frames(page, 5)
+        page.evaluate("() => handle.setProjection(handle.state().vr ? 'flat' : '180')")
+        page.evaluate("() => handle.setSwap(!handle.state().swap)")
+        blocked = page.evaluate("""() => {
+          const s = handle.state();
+          return { projection: s.projection, swap: s.swap, paused: s.time.paused };
+        }""")
+        assert blocked['projection'] == snap['projection']
+        assert blocked['swap'] == snap['swap']
+        assert blocked['paused'] == snap['paused']
+
+        center_pt = page.evaluate("() => handle.probe.trayPoint('center')")
+        assert center_pt is not None, 'loading 期間 tray center 必須可取'
+        right_index = _right_controller_index(page)
+        _aim_right_at(page, right_index, center_pt)
+        page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 1)")
+        _wait_frames(page, 3)
+        page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 0)")
+        _wait_frames(page, 5)
+        after_center = page.evaluate("""() => {
+          const s = handle.state();
+          return { projection: s.projection, swap: s.swap, paused: s.time.paused, tray: s.tray.visible };
+        }""")
+        assert after_center['projection'] == snap['projection']
+        assert after_center['swap'] == snap['swap']
+        assert after_center['paused'] == snap['paused']
+        assert after_center['tray'] == snap['tray']
+
+        # 拖視角放行
+        yaw0 = page.evaluate('() => handle.state().view.yaw')
+        _aim_right_dir(page, 0.0, math.sin(math.radians(25)), -math.cos(math.radians(25)))
+        page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 1)")
+        _wait_frames(page, 2)
+        _aim_right_dir(page, 0.5, math.sin(math.radians(25)), -math.cos(math.radians(25)))
+        _wait_frames(page, 12)
+        page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 0)")
+        yaw1 = page.evaluate('() => handle.state().view.yaw')
+        assert yaw1 != yaw0, (yaw0, yaw1)
+
+        _press_button(page, 'right', 'a-button', 1)
+        _press_button(page, 'right', 'a-button', 0)
+        page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+
+        _release_gate(ctl, 'body')
+        page.wait_for_function(
+            "() => handle.state().switch.phase === 'idle' && String(handle.state().path).endsWith('b.mp4')",
+            timeout=20000,
+        )
+        assert page.evaluate("() => handle.state().switch.phase") == 'idle'
+    finally:
+        _release_gate(ctl, 'preflight')
+        _release_gate(ctl, 'body')
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_switch_exit_after_commit(page, long_video):
+    """INV-R1：commit 後按住 B 退出；loading 中按住 B 也能退出。"""
+    b = path('b.mp4')
+    ctl = _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+    try:
+        _start_vr_switch(page, long_video)
+        page.evaluate('() => { window.exits = []; window.fallbacks = []; window.framenavs = 0; }')
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function(
+            "() => handle.state().switch.phase === 'idle' && String(handle.state().path).endsWith('b.mp4')",
+            timeout=20000,
+        )
+        page.on('framenavigated', lambda _f: page.evaluate('() => { window.framenavs = (window.framenavs||0)+1; }'))
+        _press_button(page, 'right', 'b-button', 1)
+        page.wait_for_function('() => exits.length >= 1', timeout=10000)
+        _press_button(page, 'right', 'b-button', 0)
+        assert page.evaluate('() => exits') == [{'reason': 'user'}]
+        assert page.locator('[data-vr-player]').count() == 0
+        assert page.evaluate('() => fallbacks') == []
+        assert page.evaluate('() => window.framenavs || 0') == 0
+    finally:
+        _release_gate(ctl, 'preflight')
+        _release_gate(ctl, 'body')
+
+    ctl2 = _install_switch_routes(page, b, delay_preflight=False, delay_body=True)
+    try:
+        _start_vr_switch(page, long_video)
+        page.evaluate('() => { window.exits = []; }')
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function("() => handle.state().switch.phase === 'loading'", timeout=10000)
+        _press_button(page, 'right', 'b-button', 1)
+        page.wait_for_function('() => exits.length >= 1', timeout=10000)
+        _press_button(page, 'right', 'b-button', 0)
+        assert page.evaluate('() => exits.at(-1).reason') == 'user'
+        assert page.locator('[data-vr-player]').count() == 0
+    finally:
+        _release_gate(ctl2, 'preflight')
+        _release_gate(ctl2, 'body')
+
+
+def test_vr_switch_failure_safe(page, long_video):
+    """不存在路徑預檢 404 → idle；原片暫停、靜音還原、解凍、path 不變、不退出。"""
+    _start_vr_switch(page, long_video)
+    before = page.evaluate("""() => ({
+      path: handle.state().path, time: handle.state().time.current, exits: exits.length,
+    })""")
+    page.evaluate('() => handle.switchTo({path: "/no/such/video.mp4"})')
+    page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
+    after = page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      const s = handle.state();
+      return {
+        phase: s.switch.phase, path: s.path, time: s.time.current, paused: s.time.paused,
+        muted: v && v.muted, frozen: s.feed && s.feed.frozen, exits: exits.length,
+      };
+    }""")
+    assert after['phase'] == 'idle'
+    assert after['path'] == before['path']
+    assert after['paused'] is True
+    assert abs(after['time'] - before['time']) <= 2.0, (before['time'], after['time'])
+    assert after['muted'] is False
+    assert after['frozen'] is False
+    assert after['exits'] == 0
+    page.evaluate('handle.exit()')
