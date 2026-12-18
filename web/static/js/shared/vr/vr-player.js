@@ -5,7 +5,8 @@ import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
 import { createActions } from './vr-actions.js';
 import { videoMemoryKey, readMemory, writeMemory } from './vr-memory.js';
-import { nextCurve, stepZoom, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
+import { nextCurve, stepZoom, stepZoomVr, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
+import { createEyeGeometry, applyZoom } from './vr-sphere.js';
 import { titleOf } from './vr-format.js';
 import { createPointers, padActive } from './vr-pointer.js';
 import { createGestures } from './vr-gesture.js';
@@ -87,7 +88,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null, scrub: gestures?.scrub() ?? null,
             seekTarget: input?.hudState()?.seekTarget ?? null, title: trayTitle(),
         },
-        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve },
+        vr: isVr(),
+        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve, Z: view.Z },
         pointers: pointers?.state() ?? [],
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
         diag: { ...diag },
@@ -148,11 +150,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         };
         if ((projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180') {
             for (const eye of [0, 1]) {
-                const geometry = new three.SphereGeometry(50, 64, 48, Math.PI, Math.PI);
-                geometry.scale(-1, 1, 1);
-                const uv = geometry.attributes.uv, offset = (eye === 1) !== swap ? 0.5 : 0;
-                for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + offset);
-                add(geometry, eye + 1);
+                add(createEyeGeometry(three, { eye, swap, Z: view.Z }), eye + 1);
             }
         } else {
             add(flatGeometry(), 0);
@@ -411,6 +409,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     });
                     const dtMs = lastNow == null ? 0 : now - lastNow; lastNow = now;
                     if (!isVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    else if (isVr() && y !== 0) {
+                        view.Z = stepZoomVr(view.Z, y, dtMs); zoomed = true;
+                        let rebuild = false;
+                        for (let eye = 0; eye < meshes.length; eye++) {
+                            if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
+                        }
+                        if (rebuild) build();
+                    }
                     else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();

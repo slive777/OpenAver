@@ -901,6 +901,101 @@ def test_vr_flat_diagonal_no_zoom(page, long_video):
     page.evaluate('handle.exit()')
 
 
+def _enter_vr_projection(page, long_video):
+    """進場後鎖住 180°（parts fetch 可能覆寫 projection，沿用 vertical_noop 的 hold）。"""
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function("""() => {
+      if (handle.state().projection !== '180') {
+        handle.setProjection('180');
+        window.__projHold = null;
+        return false;
+      }
+      if (window.__projHold == null) window.__projHold = performance.now();
+      return performance.now() - window.__projHold > 1500;
+    }""", timeout=20000)
+    assert page.evaluate('() => handle.state().vr') is True
+
+
+def test_vr_zoom_vr_memory(page, long_video):
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    _enter_vr_projection(page, long_video)
+    before = page.evaluate('() => ({ Z: handle.state().view.Z, W: handle.state().view.W, tilt: handle.state().view.tilt })')
+    print(f'vr_zoom_before={before}')
+    assert before['Z'] == pytest.approx(1)
+    assert before['W'] == pytest.approx(10 / 3)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -1)")
+    page.wait_for_function('() => handle.state().view.Z > 1', timeout=10000)
+    z_up = page.evaluate('() => handle.state().view.Z')
+    print(f'vr_zoom_up_Z={z_up}')
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    released = page.evaluate('() => handle.state().view.Z')
+    stored = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'vr_zoom_released={released} stored={stored}')
+    assert stored is not None
+    assert json.loads(stored)['Z'] == pytest.approx(released)
+    # 每幀重設軸值（IWER 搖桿會回彈）直到夾到頂／底
+    page.wait_for_function("""() => {
+      xrDevice.controllers.left.updateAxes('thumbstick', 0, -1);
+      return handle.state().view.Z >= 1.5;
+    }""", polling=16, timeout=30000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    assert page.evaluate('() => handle.state().view.Z') == pytest.approx(1.5)
+    page.wait_for_function("""() => {
+      xrDevice.controllers.left.updateAxes('thumbstick', 0, 1);
+      return handle.state().view.Z <= 0.7;
+    }""", polling=16, timeout=30000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    after_clamp = page.evaluate('() => ({ Z: handle.state().view.Z, W: handle.state().view.W, tilt: handle.state().view.tilt })')
+    print(f'vr_zoom_clamp={after_clamp}')
+    assert after_clamp['Z'] == pytest.approx(0.7)
+    assert after_clamp['W'] == pytest.approx(before['W'])
+    assert after_clamp['tilt'] == pytest.approx(before['tilt'])
+    page.evaluate('() => handle.setSwap(true)')
+    _wait_frames(page, 5)
+    assert page.evaluate('() => handle.state().swap') is True
+    assert page.evaluate('() => handle.state().view.Z') == pytest.approx(0.7)
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+    _enter_vr_projection(page, long_video)
+    again = page.evaluate('() => ({ Z: handle.state().view.Z, W: handle.state().view.W, vr: handle.state().vr })')
+    print(f'vr_zoom_reenter={again}')
+    assert again['vr'] is True
+    assert again['Z'] == pytest.approx(0.7)
+    assert again['W'] == pytest.approx(before['W'])
+    assert errors == [], errors
+    page.evaluate('handle.exit()')
+
+
+def test_vr_zoom_vr_diagonal_no_zoom(page, long_video):
+    _enter_vr_projection(page, long_video)
+    before = page.evaluate('() => ({ Z: handle.state().view.Z, W: handle.state().view.W })')
+    storage0 = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'vr_diag_before={before} storage0={storage0}')
+    assert before['Z'] == pytest.approx(1)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, -0.5)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -0.2)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    after = page.evaluate('() => ({ Z: handle.state().view.Z, W: handle.state().view.W })')
+    storage1 = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'vr_diag_after={after} storage1={storage1}')
+    assert after['Z'] == pytest.approx(before['Z'])
+    assert after['W'] == pytest.approx(before['W'])
+    if storage1 and storage1 != storage0:
+        parsed = json.loads(storage1)
+        assert parsed.get('Z', 1) == pytest.approx(before['Z'])
+    page.evaluate('handle.exit()')
+
+
 def test_vr_auto_recenter(page, long_video):
     page.evaluate("""p => {
       window.exits = []; window.fallbacks = [];
