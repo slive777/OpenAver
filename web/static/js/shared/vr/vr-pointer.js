@@ -89,31 +89,29 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
             controller.updateMatrixWorld(true);
             readRay(controller);
             activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]));
-            let hitInfo = null;
-            if (open) {
-                raycaster.ray.origin.copy(origin);
-                raycaster.ray.direction.copy(dir);
-                hitInfo = raycaster.intersectObject(mesh)[0] ?? null;
-                if (hitInfo) pointed = true;
-            }
-            entry._hit = hitInfo;
+            entry._hit = null;
             line.visible = false;
             dot.visible = false;
         }
         const active = activity.current();
-        if (open && active != null) {
-            const entry = entries[active];
-            if (entry) {
-                entry.line.visible = true;
-                const hitInfo = entry._hit;
-                if (hitInfo) {
-                    entry.line.scale.z = hitInfo.distance;
-                    entry.dot.visible = true;
-                    entry.dot.position.copy(hitInfo.point);
-                    hover = hitId(hitInfo.uv) ?? null;
-                } else {
-                    entry.line.scale.z = MISS_LEN_M;
-                }
+        for (const entry of entries) {
+            if (entry.id !== active) continue;
+            if (!open) break;
+            entry.controller.updateMatrixWorld(true);
+            readRay(entry.controller);
+            raycaster.ray.origin.copy(origin);
+            raycaster.ray.direction.copy(dir);
+            const hitInfo = raycaster.intersectObject(mesh)[0] ?? null;
+            entry._hit = hitInfo;
+            if (hitInfo) pointed = true;
+            entry.line.visible = true;
+            if (hitInfo) {
+                entry.line.scale.z = hitInfo.distance;
+                entry.dot.visible = true;
+                entry.dot.position.copy(hitInfo.point);
+                hover = hitId(hitInfo.uv) ?? null;
+            } else {
+                entry.line.scale.z = MISS_LEN_M;
             }
         }
         return open ? hover : null;

@@ -44,7 +44,8 @@ test('T8a-pointer-active-only', () => {
     assert.equal(dot.material.depthTest, false);
     yaw(c0, 90);
     assert.equal(ptr.frame([false, false]), null);
-    assert.equal(ptr.pointing(), true);
+    // BR1：正在用的 c0 已指開 → pointing false（另一支未用即使指著托盤也不算）
+    assert.equal(ptr.pointing(), false);
     st = ptr.state();
     assert.equal(st[0].drawLine, true); assert.equal(st[0].drawDot, false);
     assert.equal(line0.scale.z, MISS_LEN_M);
@@ -54,4 +55,38 @@ test('T8a-pointer-active-only', () => {
     open = false;
     ptr.frame([false, false]);
     assert.deepEqual(ptr.state().map((p) => p.drawLine || p.drawDot), [false, false]);
+});
+
+test('BR1-pointing-active-only', () => {
+    const scene = new three.Scene();
+    const mesh = new three.Mesh(
+        new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),
+    );
+    mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
+    let open = true;
+    const ptr = createPointers({
+        three, scene, mesh, isOpen: () => open, hitId: () => 'play', layout: () => null,
+    });
+    const c0 = new three.Group(), c1 = new three.Group();
+    scene.add(c0); scene.add(c1); ptr.add(c0); ptr.add(c1);
+    c0.updateMatrixWorld(true); c1.updateMatrixWorld(true);
+
+    // 從沒動過：即使姿態對準托盤也不算指著
+    assert.equal(ptr.frame([false, false]), null);
+    assert.equal(ptr.pointing(), false);
+
+    // 用過的那支指著 → true
+    yaw(c0, 2);
+    assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.pointing(), true);
+
+    // 正在用的指開；另一支（未成為 current）仍對準托盤 → false
+    yaw(c0, 90);
+    assert.equal(ptr.frame([false, false]), null);
+    assert.equal(ptr.pointing(), false);
+
+    // 換成另一支成為正在用且指著 → true
+    yaw(c1, 2);
+    assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.pointing(), true);
 });

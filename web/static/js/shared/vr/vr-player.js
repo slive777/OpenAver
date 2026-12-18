@@ -241,7 +241,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     video.addEventListener('ended', () => {
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') { partIndex = next.index; loadPartKeys(); phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
-        else { gestures?.cancel(); video.pause(); openTray(frameNow); onSummon(); }
+        else { gestures?.cancel(); input?.reset(); video.pause(); openTray(frameNow); onSummon(); }
     });
     Promise.resolve(playPromise).catch(() => {});
     async function start() {
@@ -294,7 +294,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 const seek = target => { video.currentTime = target; };
                 const togglePlay = () => {
                     if (video.paused) {
-                        if (video.ended) video.currentTime = 0;
+                        if (video.ended) { input?.reset(); video.currentTime = 0; }
                         video.play().catch(() => {});
                         return true;
                     }
@@ -348,7 +348,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     getView: () => ({ yaw: stage.rotation.y, tilt: stage.rotation.x }),
                     setView: v => { stage.rotation.y = v.yaw; stage.rotation.x = v.tilt; },
                     getCurrent: () => video.currentTime, getDuration: () => video.duration || 0,
-                    getKeys: () => keys, seekTo: seek, run: (id, now) => actions.run(id, now), togglePlay,
+                    getKeys: () => keys, seekTo: t => { input?.reset(); seek(t); }, run: (id, now) => actions.run(id, now), togglePlay,
                 });
                 for (let i = 0; i < 2; i++) {
                     const controller = renderer.xr.getController(i);

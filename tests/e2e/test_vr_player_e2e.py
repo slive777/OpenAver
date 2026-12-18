@@ -537,6 +537,33 @@ def test_vr_scrub_and_mark(page, long_video):
       return Math.abs(t.time.current - {x_cur}) < 2 && Math.abs(t.tray.mark - 40) < 2;
     }}""", timeout=5000)
     print(f'after_mark2_current={page.evaluate("() => handle.state().time.current")} mark={page.evaluate("() => handle.state().tray.mark")}')
+    # BR1：推搖桿放開後 400ms 內點進度條提交 → 等 1 秒 → 不被舊累加拉回
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 50;
+    }""")
+    page.wait_for_function(
+        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 50) < 1',
+        timeout=5000,
+    )
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    _wait_frames(page, 3)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    bar70 = page.evaluate("() => handle.probe.trayPoint('bar', 70/120)")
+    assert bar70 is not None
+    _aim_right_at(page, right, bar70)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=2000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=2000)
+    _trigger(page, 0)
+    page.wait_for_function(
+        '() => handle.state().tray.scrub === null && Math.abs(handle.state().time.current - 70) < 2.5',
+        timeout=5000,
+    )
+    page.wait_for_timeout(1000)
+    after_race = page.evaluate('() => handle.state().time.current')
+    print(f'br1_stick_scrub_race_current={after_race}')
+    assert abs(after_race - 70) < 2.5, f'stick accumulate pulled back: current={after_race}'
     page.evaluate('handle.exit()')
 
 
