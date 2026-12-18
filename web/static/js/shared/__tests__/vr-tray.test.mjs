@@ -104,6 +104,14 @@ test('T5-lifecycle auto hide, entry and redraw throttle', () => {
     assert.equal(tray.draw(s, 27000), true);
     assert.equal(tray.draw({ ...s, scrub: { ...s.scrub, frac: 0.6 } }, 27010), false);
     assert.equal(tray.draw({ ...s, scrub: { ...s.scrub, frac: 0.6 } }, 27033), true);
+    const hoverBar = state({ hover: 'bar', hoverFrac: 0.3 });
+    assert.equal(tray.draw(hoverBar, 27100), true);
+    assert.equal(tray.draw({ ...hoverBar, hoverFrac: 0.4 }, 27110), false);
+    assert.equal(tray.draw({ ...hoverBar, hoverFrac: 0.5 }, 27133), true);
+    assert.equal(tray.draw(state({ hover: 'play' }), 27140), true);
+    assert.equal(tray.draw(state({ hover: 'bar', hoverFrac: 0.7 }), 27200), true);
+    assert.equal(tray.draw(state({ hover: 'bar', hoverFrac: 0.8 }), 27210), false);
+    assert.equal(tray.draw(state({ hover: 'bar', hoverFrac: 0.8 }), 27243), true);
     tray.toggle(28000);
     assert.equal(tray.visible(), false);
 });

@@ -134,7 +134,7 @@ export function createTray({ ctx, Path2D, t, measureText }) {
     function draw(s, now) {
         if (!shown) return false;
         const sig = JSON.stringify({ ...s, current: Math.floor(s.current) });
-        if (s.scrub && now - lastTime < DRAG_REDRAW_MS) return false;
+        if ((s.scrub || (s.hover === 'bar' && s.hoverFrac != null)) && now - lastTime < DRAG_REDRAW_MS) return false;
         if (sig === signature && now - lastTime < IDLE_REDRAW_MS) return false;
         const groups = helpGroups(s.vr);
         const duration = Number.isFinite(s.duration) && s.duration > 0 ? s.duration : 0;

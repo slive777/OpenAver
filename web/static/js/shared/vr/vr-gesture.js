@@ -13,6 +13,7 @@ export function createGestures(deps) {
             if (!dir) return;
             const result = dragMove(x.grab, dirOf(dir));
             x.moved ||= result.moved;
+            if (!x.moved) return;
             deps.setView({ yaw: result.yaw, tilt: result.tilt });
         }
     }

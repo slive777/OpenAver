@@ -24,4 +24,9 @@ test('T8b-gesture-classify', () => {
     hit = 'bar'; g.press(0, 11); g.cancel(0); g.release(0, 12);
     assert.equal(seeks, 1); assert.equal(g.scrub(), null); assert.equal(g.pressed(), null);
     assert.equal(g.dragging(), false);
+    hit = null; view = { yaw: 0, tilt: 0 };
+    for (let n = 0; n < 10; n++) {
+        angle = 0; g.press(0, 100 + n * 3); angle = 0.04; g.frame(101 + n * 3); g.release(0, 102 + n * 3);
+    }
+    assert.equal(view.yaw, 0); assert.equal(view.tilt, 0);
 });

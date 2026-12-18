@@ -257,7 +257,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         } catch { end('enter-failed'); return; }
         session.addEventListener('end', () => end('session-end'));
         session.addEventListener('visibilitychange', () => {
-      if (session.visibilityState !== 'visible') video.pause();
+            if (session.visibilityState !== 'visible') { video.pause(); gestures?.cancel(); }
         });
         try {
             phase = 'loading'; three = await loadThree();
@@ -276,6 +276,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             if (context.clearRect && renderer.xr.getController) {
                 const trayCanvas = doc.createElement('canvas'); trayCanvas.width = TRAY_CANVAS.w; trayCanvas.height = TRAY_CANVAS.h;
                 const trayContext = trayCanvas.getContext('2d'); trayTexture = new three.CanvasTexture(trayCanvas);
+                trayTexture.colorSpace = three.SRGBColorSpace;
                 const trayH = TRAY_WIDTH_M * TRAY_CANVAS.h / TRAY_CANVAS.w;
                 trayMesh = new three.Mesh(
                     new three.PlaneGeometry(TRAY_WIDTH_M, trayH),
@@ -285,6 +286,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t });
                 const hudCanvas = doc.createElement('canvas'); hudCanvas.width = HUD_CANVAS.w; hudCanvas.height = HUD_CANVAS.h;
                 const hudContext = hudCanvas.getContext('2d'); hudTexture = new three.CanvasTexture(hudCanvas);
+                hudTexture.colorSpace = three.SRGBColorSpace;
                 hudMesh = new three.Mesh(
                     new three.PlaneGeometry(0.64, 0.128),
                     new three.MeshBasicMaterial({ map: hudTexture, transparent: true, depthTest: false }),

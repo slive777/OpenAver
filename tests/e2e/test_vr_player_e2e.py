@@ -119,7 +119,8 @@ def page():
           window.vrModule = await import('/static/js/shared/vr/vr-player.js');
           window.exits = []; window.toasts = []; window.fallbacks = [];
           window.startVr = path => { window.handle = vrModule.playInVr({path, onExit: x => exits.push(x)}, {
-            webPlay: path => fallbacks.push(path)
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree
           }); };
         }""")
         yield page
@@ -218,12 +219,22 @@ def long_video(isolated_server):
 
 def test_vr_tray_entry_pose(page, long_video):
     import math
+    page.evaluate("""async () => {
+      window.__loadThree = async () => {
+        const T = await import('/static/vendor/three/three.module.js');
+        window.__canvasTextures = [];
+        return {...T, CanvasTexture: class extends T.CanvasTexture {
+          constructor(c) { super(c); window.__canvasTextures.push(this); }
+        }};
+      };
+    }""")
     page.evaluate('p => startVr(p)', str(long_video))
     page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
     data = page.evaluate("""() => ({
       head: handle.probe.head(),
       tray: handle.probe.trayPose(),
       duration: handle.state().time.duration,
+      canvasTextures: (window.__canvasTextures || []).map(t => t.colorSpace),
     })""")
     head, tray = data['head'], data['tray']
     assert head and tray
@@ -247,6 +258,8 @@ def test_vr_tray_entry_pose(page, long_video):
     nd = (nd[0] / nlen, nd[1] / nlen, nd[2] / nlen)
     assert nd[0] * to_head[0] + nd[1] * to_head[1] + nd[2] * to_head[2] > 0.99
     assert abs(data['duration'] - 120) <= 1.5
+    assert len(data['canvasTextures']) == 2, data['canvasTextures']
+    assert data['canvasTextures'] == ['srgb', 'srgb'], data['canvasTextures']
     print(f'tray_dist_m={dist:.4f} tray_angle_deg={angle_deg:.4f}')
     page.evaluate('handle.exit()')
 
@@ -474,6 +487,13 @@ def test_vr_drag_view_direction(page, long_video, proj):
 
 
 def test_vr_scrub_and_mark(page, long_video):
+    page.evaluate("""() => {
+      const original = navigator.xr.requestSession.bind(navigator.xr);
+      navigator.xr.requestSession = (...args) => original(...args).then(session => {
+        window.__vrSession = session;
+        return session;
+      });
+    }""")
     page.evaluate('p => startVr(p)', str(long_video))
     page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
     page.evaluate("""() => {
@@ -572,6 +592,39 @@ def test_vr_scrub_and_mark(page, long_video):
     after_race = page.evaluate('() => handle.state().time.current')
     print(f'br1_stick_scrub_race_current={after_race}')
     assert abs(after_race - 70) < 2.5, f'stick accumulate pulled back: current={after_race}'
+    # visibility hidden cancels in-progress scrub without committing (stub session
+    # visibilityState so IWER does not remove input sources / fire disconnected)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 55;
+    }""")
+    page.wait_for_function(
+        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 55) < 1',
+        timeout=5000,
+    )
+    before_vis = page.evaluate('() => ({ current: handle.state().time.current, mark: handle.state().tray.mark })')
+    bar_vis = page.evaluate("() => handle.probe.trayPoint('bar', 0.6)")
+    assert bar_vis is not None
+    _aim_right_at(page, right, bar_vis)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    page.evaluate("""() => {
+      const s = window.__vrSession;
+      Object.defineProperty(s, 'visibilityState', { get: () => 'hidden', configurable: true });
+      s.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    page.wait_for_function('() => handle.state().tray.scrub === null', timeout=5000)
+    page.evaluate("""() => {
+      const s = window.__vrSession;
+      Object.defineProperty(s, 'visibilityState', { get: () => 'visible', configurable: true });
+      s.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    _trigger(page, 0)
+    after_vis = page.evaluate('() => ({ current: handle.state().time.current, mark: handle.state().tray.mark })')
+    assert abs(after_vis['current'] - before_vis['current']) < 1.5, after_vis
+    assert after_vis['mark'] == before_vis['mark'], after_vis
+    print(f'visibility_cancel_scrub before={before_vis} after={after_vis}')
     page.evaluate('handle.exit()')
 
 

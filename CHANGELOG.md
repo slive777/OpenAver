@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 瀏覽器不支援的影片格式（例如部分 mkv、wmv）在頭盔裡也播不了。
 - NAS 和 Linux 版如果有開防火牆，要自己放行 VR 網址的 port，頭盔才連得上。
 - VR 模式自動啟動失敗時不會跳通知，要打開設定頁才看得到原因。
-- 網路卡頓時播放器會一直停在「載入中…」，按「離開」即可。
+- 網路卡頓時播放器會一直停在「載入中…」，按住 B／Y 退出即可。
 
 ## [0.20.5] - 2026-12-17
 
