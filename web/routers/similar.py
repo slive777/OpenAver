@@ -11,6 +11,8 @@ API response shape 完全不變（CD-57b-5）。
 """
 from __future__ import annotations
 
+import os
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
@@ -18,12 +20,14 @@ from fastapi import APIRouter, HTTPException, Query
 from core.ai_services.embedding_cache import EmbeddingMatrixCache
 from core.ai_services.similar_state import format_similar_model_id, fusion_vectors
 from core.config import load_config
+from core.cover_attributes import is_vr_row
 from core.cover_signature import cover_version_suffix
 from core.database import VideoRepository
 from core.logger import get_logger
 from core.path_utils import uri_to_local_fs_path
+from core.pick_tier import best
 from core.similar.ranker_cache import SimilarRankerCache
-from core.version_group import work_key_of_row
+from core.version_group import resolve_works_bulk, work_key_of_row
 
 logger = get_logger(__name__)
 
@@ -72,12 +76,42 @@ def _build_cover_full_url(video, path_mappings: dict = None, cover_sig=None) -> 
     return f"/api/gallery/image?path={quote(local_path, safe='')}" + cover_version_suffix(cover_sig)
 
 
-def _compute_similar_covers(video_id: int, limit: int) -> dict:
+def _filename_of(video, path_mappings: dict) -> str:
+    return os.path.basename(uri_to_local_fs_path(video.path, path_mappings))
+
+
+def _kind_accept(kind: str | None, path_mappings: dict):
+    """帶 kind 時回傳 accept；缺省 None＝今天行為一字不變。"""
+    if kind is None:
+        return None
+
+    def accept(v) -> bool:
+        is_vr = is_vr_row(v, _filename_of(v, path_mappings))
+        return is_vr if kind == "vr" else (not is_vr)
+
+    return accept
+
+
+def _work_path_and_rating(work, fallback_video) -> tuple[str, int]:
+    """代表路徑＋作品層 best 評分；resolve 不到則退列值。"""
+    if work is None:
+        return fallback_video.path, fallback_video.user_rating or 0
+    path = work.versions[0].members[0].path
+    work_rating = best(m.user_rating or 0 for m in (g.members[0] for g in work.versions))
+    return path, work_rating
+
+
+def _compute_similar_covers(
+    video_id: int,
+    limit: int,
+    kind: Literal["vr", "flat"] | None = None,
+) -> dict:
     """核心業務邏輯：根據 video_id 取 target，呼叫 ranker 取得相似影片，組裝 response。
 
     Args:
         video_id: 目標影片 id
         limit: 回傳結果數量上限
+        kind: 片種限縮；缺省＝今天行為（fetch_k=min(limit*3,150)、無 accept）
 
     Returns:
         符合 v0.8.6 response shape 的 dict
@@ -95,13 +129,16 @@ def _compute_similar_covers(video_id: int, limit: int) -> dict:
     vectors = fusion_vectors(config)
     fused = vectors is not None and target.id in vectors
 
-    ranker = SimilarRankerCache.get()
-    fetch_k = min(limit * 3, 150)
-    results_videos = ranker.rank(target, top_k=fetch_k, vectors=vectors)
-
-    # feature/71 T4：讀一次 thumbnail_cache flag，套用於 query_video + 每個 result
     gallery_config = config.get('gallery', {})
     path_mappings = gallery_config.get('path_mappings', {})
+
+    ranker = SimilarRankerCache.get()
+    # 帶 kind：VR 多段片需更大候選池才能補滿 12 部作品
+    fetch_k = 150 if kind is not None else min(limit * 3, 150)
+    accept = _kind_accept(kind, path_mappings)
+    results_videos = ranker.rank(target, top_k=fetch_k, vectors=vectors, accept=accept)
+
+    # feature/71 T4：讀一次 thumbnail_cache flag，套用於 query_video + 每個 result
     enabled = config.get('thumbnail_cache_enabled', False)
 
     results_videos = _dedupe_by_work(results_videos, target, path_mappings, limit)
@@ -114,6 +151,9 @@ def _compute_similar_covers(video_id: int, limit: int) -> dict:
     # 不對稱），改為此處批次 fresh 覆蓋，避免卡片顯示 stale 焦點/裁切模式。
     focal_crop_map = repo.get_focal_crop_map([v.path for v in results_videos])
 
+    # 作品層代表路徑／評分：只對最後留下的 limit 筆 resolve（覆寫快取列上的舊評分）
+    works = resolve_works_bulk(repo, [v.path for v in results_videos], path_mappings)
+
     index_model = None
     if fused:
         from core.database import EmbeddingRepository
@@ -122,6 +162,7 @@ def _compute_similar_covers(video_id: int, limit: int) -> dict:
     results = []
     for v in results_videos:
         fresh_auto_focal, fresh_crop_mode = focal_crop_map.get(v.path, (v.auto_focal, v.crop_mode))
+        work_path, work_rating = _work_path_and_rating(works.get(v.path), v)
         results.append({
             "video_id": v.id,
             "number": v.number,
@@ -134,6 +175,9 @@ def _compute_similar_covers(video_id: int, limit: int) -> dict:
             "actresses": v.actresses if isinstance(v.actresses, list) else [],
             "auto_focal": fresh_auto_focal,  # 98b：canonical "x,y" 4dp 或 ''（query_video 卡刻意不加）；P2 修復：fresh 覆蓋
             "crop_mode": fresh_crop_mode,    # 98b：'auto' | 'default'；P2 修復：fresh 覆蓋
+            "path": work_path,
+            "user_rating": work_rating,
+            "is_vr": is_vr_row(v, _filename_of(v, path_mappings)),
         })
 
     return {
@@ -154,6 +198,7 @@ def _compute_similar_covers(video_id: int, limit: int) -> dict:
 def get_similar_covers_by_number(
     number: str,
     limit: int = Query(default=12, ge=1, le=50),
+    kind: Literal["vr", "flat"] | None = Query(default=None),
 ) -> dict:
     """GET /api/similar-covers/by-number/{number}
 
@@ -167,13 +212,14 @@ def get_similar_covers_by_number(
     video = repo.get_by_number(number)
     if video is None:
         raise HTTPException(status_code=404, detail="找不到影片")
-    return _compute_similar_covers(video.id, limit)
+    return _compute_similar_covers(video.id, limit, kind=kind)
 
 
 @router.get("/similar-covers/{video_id}")
 def get_similar_covers_by_id(
     video_id: int,
     limit: int = Query(default=12, ge=1, le=50),
+    kind: Literal["vr", "flat"] | None = Query(default=None),
 ) -> dict:
     """GET /api/similar-covers/{video_id}
 
@@ -183,7 +229,7 @@ def get_similar_covers_by_id(
         200: v0.8.6 response shape
         404: 查無 video_id
     """
-    return _compute_similar_covers(video_id, limit)
+    return _compute_similar_covers(video_id, limit, kind=kind)
 
 
 @router.get("/similar/warmup")

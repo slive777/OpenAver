@@ -4,6 +4,7 @@ import math
 import random
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from core.similar.canonicalize import canonical_video_tags
@@ -88,6 +89,7 @@ class SimilarRanker:
         target_tags: list[str],
         exclude: Video | None = None,
         top_n: int = 100,
+        accept: Callable[[Video], bool] | None = None,
     ) -> list[Video]:
         useful = [t for t in target_tags if self._idf_table.get(t, 0.0) > 0]
         if not useful:
@@ -98,10 +100,18 @@ class SimilarRanker:
             for i in self._inverted_index.get(t, []):
                 scores[i] += idf
         # 用 object identity 排除 target 自身（id=None / number 重複場景皆穩）
+        # accept 在 [:top_n] 之前過濾，避免濾後不足
         if exclude is not None:
-            filtered = [(i, s) for i, s in scores.items() if self._corpus[i] is not exclude]
+            filtered = [
+                (i, s) for i, s in scores.items()
+                if self._corpus[i] is not exclude
+                and (accept is None or accept(self._corpus[i]))
+            ]
         else:
-            filtered = list(scores.items())
+            filtered = [
+                (i, s) for i, s in scores.items()
+                if (accept is None or accept(self._corpus[i]))
+            ]
         filtered.sort(key=lambda kv: kv[1], reverse=True)
         return [self._corpus[i] for i, _ in filtered[:top_n]]
 
@@ -189,12 +199,17 @@ class SimilarRanker:
         target_useful: set[str],
         exclude_keys: set[tuple],
         fill_n: int,
+        accept: Callable[[Video], bool] | None = None,
     ) -> list[Video]:
         if fill_n <= 0:
             return []
         scored: list[tuple[Video, float]] = []
         for c in self._corpus:
-            if c is target or self._stable_key(c) in exclude_keys:
+            if not (
+                c is not target
+                and self._stable_key(c) not in exclude_keys
+                and (accept is None or accept(c))
+            ):
                 continue
             cand_useful = self._useful_set(c)
             shared = len(target_useful & cand_useful)
@@ -215,7 +230,13 @@ class SimilarRanker:
         return [c for c, _ in scored[:fill_n]]
 
     # CD-57a-5 + CD-57a-7 + CD-57a-11：同 prefix random，不 seed；prefix=None 直接回 []
-    def _fallback_tier3(self, target: Video, exclude_keys: set[tuple], fill_n: int) -> list[Video]:
+    def _fallback_tier3(
+        self,
+        target: Video,
+        exclude_keys: set[tuple],
+        fill_n: int,
+        accept: Callable[[Video], bool] | None = None,
+    ) -> list[Video]:
         if fill_n <= 0:
             return []
         target_prefix = extract_prefix(getattr(target, 'number', None))
@@ -226,26 +247,40 @@ class SimilarRanker:
             if c is not target
             and self._stable_key(c) not in exclude_keys
             and extract_prefix(getattr(c, 'number', None)) == target_prefix
+            and (accept is None or accept(c))
         ]
         if not pool:
             return []
         return random.sample(pool, min(fill_n, len(pool)))
 
     # CD-57a-11：全庫 random 兜底，不 seed
-    def _fallback_tier4(self, target: Video, exclude_keys: set[tuple], fill_n: int) -> list[Video]:
+    def _fallback_tier4(
+        self,
+        target: Video,
+        exclude_keys: set[tuple],
+        fill_n: int,
+        accept: Callable[[Video], bool] | None = None,
+    ) -> list[Video]:
         if fill_n <= 0:
             return []
         pool = [
             c for c in self._corpus
             if c is not target and self._stable_key(c) not in exclude_keys
+            and (accept is None or accept(c))
         ]
         if not pool:
             return []
         return random.sample(pool, min(fill_n, len(pool)))
 
-    def _rule_path_for_fusion(self, target: Video) -> list[Video]:
+    def _rule_path_for_fusion(
+        self,
+        target: Video,
+        accept: Callable[[Video], bool] | None = None,
+    ) -> list[Video]:
         """融合規則路：_retrieve 前 100，剔 target，依 _score 降冪；不套 Tier1 ≥2 門檻。"""
-        retrieved = self._retrieve(canonical_video_tags(target), exclude=target, top_n=100)
+        retrieved = self._retrieve(
+            canonical_video_tags(target), exclude=target, top_n=100, accept=accept,
+        )
         target_key = self._stable_key(target)
         rule = [c for c in retrieved if self._stable_key(c) != target_key]
         rule.sort(key=lambda c: self._score(target, c), reverse=True)
@@ -255,12 +290,18 @@ class SimilarRanker:
         self,
         target: Video,
         vectors: dict[int, ArrayType],
+        accept: Callable[[Video], bool] | None = None,
     ) -> list[Video]:
         """融合向量路：全量點積降冪後剔同女優非同系列，取前 30。"""
         q = vectors[target.id]
         scored: list[tuple[Video, float]] = []
         for c in self._corpus:
-            if c.id is None or c.id == target.id or c.id not in vectors:
+            if not (
+                c.id is not None
+                and c.id != target.id
+                and c.id in vectors
+                and (accept is None or accept(c))
+            ):
                 continue
             scored.append((c, math.sumprod(q, vectors[c.id])))
         scored.sort(key=lambda kv: kv[1], reverse=True)
@@ -310,6 +351,7 @@ class SimilarRanker:
         top_k: int,
         result: list[Video],
         selected_keys: set[tuple],
+        accept: Callable[[Video], bool] | None = None,
     ) -> list[Video]:
         """Tier2／3／4 補位（融合與今天路徑共用）。"""
         if len(result) >= top_k:
@@ -318,7 +360,9 @@ class SimilarRanker:
         target_useful = {t for t in target_canon if self._idf_table.get(t, 0.0) > 0}
 
         if len(result) < top_k:
-            for c in self._fallback_tier2(target, target_canon, target_useful, selected_keys, top_k - len(result)):
+            for c in self._fallback_tier2(
+                target, target_canon, target_useful, selected_keys, top_k - len(result), accept=accept,
+            ):
                 k = self._stable_key(c)
                 if k in selected_keys:
                     continue
@@ -328,7 +372,9 @@ class SimilarRanker:
                     return result
 
         if len(result) < top_k:
-            for c in self._fallback_tier3(target, selected_keys, top_k - len(result)):
+            for c in self._fallback_tier3(
+                target, selected_keys, top_k - len(result), accept=accept,
+            ):
                 k = self._stable_key(c)
                 if k in selected_keys:
                     continue
@@ -338,7 +384,9 @@ class SimilarRanker:
                     return result
 
         if len(result) < top_k:
-            for c in self._fallback_tier4(target, selected_keys, top_k - len(result)):
+            for c in self._fallback_tier4(
+                target, selected_keys, top_k - len(result), accept=accept,
+            ):
                 k = self._stable_key(c)
                 if k in selected_keys:
                     continue
@@ -354,10 +402,11 @@ class SimilarRanker:
         target: Video,
         top_k: int,
         vectors: dict[int, ArrayType],
+        accept: Callable[[Video], bool] | None = None,
     ) -> list[Video]:
         """CD-186-14：規則路 ∪ 向量路 → RRF → MMR(rel) → Tier2／3／4。"""
-        rule = self._rule_path_for_fusion(target)
-        vec = self._vector_path_for_fusion(target, vectors)
+        rule = self._rule_path_for_fusion(target, accept=accept)
+        vec = self._vector_path_for_fusion(target, vectors, accept=accept)
         ordered, rel = self._rrf_rel(rule, vec)
         selected_keys: set[tuple] = {self._stable_key(target)}
         result: list[Video] = []
@@ -369,7 +418,7 @@ class SimilarRanker:
             result.append(c)
             if len(result) >= top_k:
                 return result
-        return self._fill_fallbacks(target, top_k, result, selected_keys)
+        return self._fill_fallbacks(target, top_k, result, selected_keys, accept=accept)
 
     # spec-57 §2.4：Stage 1 retrieve → Stage 2 score → Stage 3 MMR → Tier 2/3/4 fallback
     # CD-186-14：vectors 閘——None 或不含 target.id → 今天路徑一行不變
@@ -378,6 +427,7 @@ class SimilarRanker:
         target: Video,
         top_k: int = 12,
         vectors: dict[int, ArrayType] | None = None,
+        accept: Callable[[Video], bool] | None = None,
     ) -> list[Video]:
         if not self._corpus or top_k <= 0:
             return []
@@ -389,7 +439,7 @@ class SimilarRanker:
             selected_keys: set[tuple] = {self._stable_key(target)}
             result: list[Video] = []
 
-            retrieved = self._retrieve(target_canon, exclude=target, top_n=100)
+            retrieved = self._retrieve(target_canon, exclude=target, top_n=100, accept=accept)
             # Codex P1 fix：DB 場景 target 可能是 corpus 內 row 的另一個 Python object
             # （`_retrieve` 的 `is` 排不掉），用 stable_key 兜底防 Tier 1 slot 被 target 副本占用
             target_key = self._stable_key(target)
@@ -407,6 +457,6 @@ class SimilarRanker:
                 if len(result) >= top_k:
                     return result
 
-            return self._fill_fallbacks(target, top_k, result, selected_keys)
+            return self._fill_fallbacks(target, top_k, result, selected_keys, accept=accept)
 
-        return self._rank_fused(target, top_k, vectors)
+        return self._rank_fused(target, top_k, vectors, accept=accept)

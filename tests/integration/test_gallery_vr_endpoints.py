@@ -125,3 +125,126 @@ def test_keyframes_bad_file_empty_and_fixture_ok(client, tmp_path, monkeypatch):
     assert good_resp.status_code == 200
     body = good_resp.json()
     assert body["success"] is True and body["keys"] == expected
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["no_db_row", "single", "multipart_stills_on_cd1", "multiversion_best", "extras_raises"],
+)
+def test_parts_extra_fields(client, tmp_path, monkeypatch, scenario):
+    """parts 三欄：video_id／user_rating／stills；既有鍵不變。"""
+    from core.database import Video, VideoRepository, init_db
+
+    video_dir = tmp_path / f"parts_extra_{scenario}"
+    video_dir.mkdir()
+
+    def _file(name: str) -> Path:
+        p = video_dir / name
+        p.write_bytes(b"\x00vid\x00")
+        return p
+
+    if scenario == "no_db_row":
+        target = _file("orphan.mp4")
+        _cfg(monkeypatch, [video_dir], db_path=tmp_path / "empty_missing.db")
+        # DB 檔不存在 → 查詢失敗退預設
+        data = client.get(f"/api/gallery/video/parts?path={quote(to_file_uri(str(target)))}").json()
+        assert data["success"] is True and "parts" in data and "index" in data and "number" in data
+        assert data["video_id"] is None
+        assert data["user_rating"] == 0
+        assert data["stills"] == []
+        return
+
+    db_path = tmp_path / f"parts_extra_{scenario}.db"
+    init_db(db_path)
+    repo = VideoRepository(db_path)
+
+    if scenario == "single":
+        target = _file("SINGLE-1.mp4")
+        uri = to_file_uri(str(target))
+        still_uris = [to_file_uri(str(video_dir / f"fanart{n}.jpg")) for n in (1, 10, 2)]
+        for n in (1, 10, 2):
+            (video_dir / f"fanart{n}.jpg").write_bytes(b"img")
+        vid = repo.upsert(Video(
+            path=uri, number="SINGLE-1", title="s", mtime=1.0, nfo_mtime=1.0,
+            sample_images=still_uris,
+        ))
+        assert repo.set_user_rating(uri, 2) is True
+        _cfg(monkeypatch, [video_dir], db_path=db_path)
+        data = client.get(f"/api/gallery/video/parts?path={quote(uri)}").json()
+        assert data["success"] is True and data["number"] == "SINGLE-1"
+        assert data["video_id"] == vid
+        assert data["user_rating"] == 2
+        assert len(data["stills"]) == 3
+        # 自然排序：1, 2, 10
+        assert "fanart1.jpg" in unquote(data["stills"][0])
+        assert "fanart2.jpg" in unquote(data["stills"][1])
+        assert "fanart10.jpg" in unquote(data["stills"][2])
+        return
+
+    if scenario == "multipart_stills_on_cd1":
+        cd1 = _file("ABC-9-cd1.mp4")
+        cd2 = _file("ABC-9-cd2.mp4")
+        cd1_uri, cd2_uri = to_file_uri(str(cd1)), to_file_uri(str(cd2))
+        stills = []
+        for n in range(1, 25):
+            p = video_dir / f"shot{n}.jpg"
+            p.write_bytes(b"img")
+            stills.append(to_file_uri(str(p)))
+        repo.upsert(Video(
+            path=cd1_uri, number="ABC-9", title="cd1", mtime=1.0, nfo_mtime=1.0,
+            sample_images=stills,
+        ))
+        repo.upsert(Video(
+            path=cd2_uri, number="ABC-9", title="cd2", mtime=2.0, nfo_mtime=0.0,
+            sample_images=[],
+        ))
+        assert repo.set_user_rating(cd1_uri, 3) is True
+        _cfg(monkeypatch, [video_dir], db_path=db_path)
+        data = client.get(f"/api/gallery/video/parts?path={quote(cd2_uri)}").json()
+        assert data["success"] is True and data["index"] == 1 and len(data["parts"]) == 2
+        assert data["video_id"] == repo.get_by_path(cd2_uri).id
+        assert data["user_rating"] == 3
+        assert len(data["stills"]) == 18
+        assert "shot1.jpg" in unquote(data["stills"][0])
+        assert "shot2.jpg" in unquote(data["stills"][1])
+        assert "shot10.jpg" in unquote(data["stills"][9])
+        return
+
+    if scenario == "extras_raises":
+        # extras 查詢拋例外時，分段清單／index／number 仍完整；三新欄退預設
+        cd1 = _file("EX-1-cd1.mp4")
+        cd2 = _file("EX-1-cd2.mp4")
+        cd1_uri, cd2_uri = to_file_uri(str(cd1)), to_file_uri(str(cd2))
+        repo.upsert(Video(path=cd1_uri, number="EX-1", title="cd1", mtime=1.0, nfo_mtime=1.0))
+        repo.upsert(Video(path=cd2_uri, number="EX-1", title="cd2", mtime=2.0, nfo_mtime=0.0))
+        _cfg(monkeypatch, [video_dir], db_path=db_path)
+
+        def _boom(*_a, **_k):
+            raise RuntimeError("extras boom")
+
+        monkeypatch.setattr("web.routers.gallery_media._parts_extra_fields", _boom)
+        data = client.get(f"/api/gallery/video/parts?path={quote(cd2_uri)}").json()
+        assert data["success"] is True
+        assert data["number"] == "EX-1"
+        assert data["index"] == 1
+        assert len(data["parts"]) == 2
+        assert data["parts"][0]["token"] == "cd1" and data["parts"][1]["token"] == "cd2"
+        assert data["video_id"] is None
+        assert data["user_rating"] == 0
+        assert data["stills"] == []
+        return
+
+    # multiversion_best：同資料夾兩版本，評分各在不同版本代表段 → best
+    v1 = _file("MV-1.mp4")
+    v2 = _file("MV-1-C.mp4")
+    v1_uri, v2_uri = to_file_uri(str(v1)), to_file_uri(str(v2))
+    repo.upsert(Video(path=v1_uri, number="MV-1", title="orig", mtime=1.0, nfo_mtime=1.0))
+    repo.upsert(Video(path=v2_uri, number="MV-1", title="sub", mtime=2.0, nfo_mtime=1.0))
+    assert repo.set_user_rating(v1_uri, 1) is True
+    assert repo.set_user_rating(v2_uri, 3) is True
+    _cfg(monkeypatch, [video_dir], db_path=db_path)
+    data = client.get(f"/api/gallery/video/parts?path={quote(v1_uri)}").json()
+    assert data["success"] is True
+    assert data["video_id"] == repo.get_by_path(v1_uri).id
+    assert data["user_rating"] == 3
+    assert data["stills"] == []

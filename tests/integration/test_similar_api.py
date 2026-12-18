@@ -626,3 +626,186 @@ class TestSimilarCoverSignature:
         assert results[signed.id]["cover_full_url"].endswith(suffix)
         assert "/api/gallery/thumb?" in results[signed.id]["cover_url"]
         assert "&v=" not in results[signed.id]["cover_url"]
+
+
+# ---------------------------------------------------------------------------
+# TASK-224b-T1：kind=vr 多段補滿＋作品層 user_rating
+# ---------------------------------------------------------------------------
+
+_VR_SHARED = ["vrrarealpha", "vrrarebeta", "vrraregamma"]
+
+
+def _vr_part(folder: str, number: str, part: int, tags: list[str], *, vr: bool = True) -> Video:
+    stem = f"{number}-cd{part}"
+    name = f"{stem}-VR.mp4" if vr else f"{stem}.mp4"
+    row_tags = list(tags) + (["VR"] if vr else [])
+    return Video(
+        path=to_file_uri(f"{folder}/{name}"),
+        number=number,
+        title=name,
+        maker="VrMaker",
+        series=None,
+        actresses=[],
+        tags=row_tags,
+        release_date="2023-01-01",
+        duration=90,
+        cover_path="",
+        mtime=float(part),
+    )
+
+
+class TestSimilarKindVrAndWorkRating:
+    def test_kind_vr_multipart_fills_twelve(self, tmp_path, monkeypatch):
+        """每部 4 段、≥13 部 VR 作品；kind=vr 應補滿 12 且全是 VR（列數>36）。"""
+        db_path = tmp_path / "kind_vr.db"
+        init_db(db_path)
+        repo = VideoRepository(db_path)
+
+        rows: list[Video] = []
+        # target：VR-000 四段
+        for p in range(1, 5):
+            rows.append(_vr_part("/fake/vrwall", "VRWALL-000", p, list(_VR_SHARED), vr=True))
+        # 13 部其他 VR，各 4 段 → 52 列；總 VR 列 56 > 36
+        for i in range(1, 14):
+            for p in range(1, 5):
+                rows.append(
+                    _vr_part("/fake/vrwall", f"VRWALL-{i:03d}", p, list(_VR_SHARED), vr=True)
+                )
+        # 高相關一般片（同標籤）——未濾會混入
+        for i in range(1, 6):
+            rows.append(
+                _vr_part("/fake/vrwall", f"FLAT-{i:03d}", 1, list(_VR_SHARED), vr=False)
+            )
+        repo.upsert_batch(rows)
+
+        class _PatchedRepo(VideoRepository):
+            def __init__(self, _=None):
+                super().__init__(db_path)
+
+        monkeypatch.setattr("web.routers.similar.VideoRepository", _PatchedRepo)
+        monkeypatch.setattr(
+            "web.routers.similar.load_config",
+            lambda: {"gallery": {"path_mappings": {}}},
+        )
+
+        corpus = VideoRepository(db_path).get_all()
+        ranker = SimilarRanker(corpus)
+        monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
+
+        target = repo.get_by_path(to_file_uri("/fake/vrwall/VRWALL-000-cd1-VR.mp4"))
+        assert target is not None
+        client = TestClient(_make_test_app())
+        try:
+            resp = client.get(f"/api/similar-covers/{target.id}?kind=vr&limit=12")
+            assert resp.status_code == 200
+            data = resp.json()
+            results = data["results"]
+            assert len(results) == 12
+            for r in results:
+                assert r["is_vr"] is True
+                assert "FLAT-" not in (r["number"] or "")
+                assert "path" in r and r["path"]
+                assert "user_rating" in r
+            # 非法 kind → 422
+            bad = client.get(f"/api/similar-covers/{target.id}?kind=nope")
+            assert bad.status_code == 422
+        finally:
+            SimilarRankerCache._instance = None
+
+    def test_result_user_rating_is_work_level(self, tmp_path, monkeypatch):
+        """命中列＝cd2、評分在 cd1；ranker 建好後才寫評分 → 回應仍是作品層。"""
+        db_path = tmp_path / "work_rating.db"
+        init_db(db_path)
+        repo = VideoRepository(db_path)
+
+        shared = ["workratealpha", "workratebeta", "workrategamma"]
+        target = Video(
+            path=to_file_uri("/fake/wrate/TARGET-001.mp4"),
+            number="TARGET-001",
+            title="target",
+            maker="WR",
+            tags=list(shared),
+            release_date="2023-01-01",
+            duration=90,
+            mtime=1.0,
+        )
+        cd1 = Video(
+            path=to_file_uri("/fake/wrate/HIT-001-cd1.mp4"),
+            number="HIT-001",
+            title="hit-cd1",
+            maker="WR",
+            tags=list(shared) + ["hitextra"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=1.0,
+        )
+        cd2 = Video(
+            path=to_file_uri("/fake/wrate/HIT-001-cd2.mp4"),
+            number="HIT-001",
+            title="hit-cd2",
+            maker="WR",
+            tags=list(shared) + ["hitextra"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=2.0,
+        )
+        pads = [
+            Video(
+                path=to_file_uri(f"/fake/wrate/pad_{i:03d}.mp4"),
+                number=f"WRPAD-{i:03d}",
+                title=f"pad{i}",
+                maker=f"P{i}",
+                tags=[f"wrpad{i}"],
+                release_date="2023-01-01",
+                duration=90,
+                mtime=float(i),
+            )
+            for i in range(40)
+        ]
+        repo.upsert_batch([target, cd1, cd2] + pads)
+
+        class _PatchedRepo(VideoRepository):
+            def __init__(self, _=None):
+                super().__init__(db_path)
+
+        monkeypatch.setattr("web.routers.similar.VideoRepository", _PatchedRepo)
+        monkeypatch.setattr(
+            "web.routers.similar.load_config",
+            lambda: {"gallery": {"path_mappings": {}}},
+        )
+
+        # 先建 ranker（corpus 當下 cd1/cd2 皆未精選）
+        corpus = VideoRepository(db_path).get_all()
+        ranker = SimilarRanker(corpus)
+        monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
+
+        # ranker 建好之後才把評分寫在 cd1（代表段）
+        assert repo.set_user_rating(cd1.path, 3) is True
+        assert repo.get_by_path(cd2.path).user_rating == 0
+
+        target_row = repo.get_by_path(target.path)
+        client = TestClient(_make_test_app())
+        try:
+            # 先打一次確認 HIT 會出現；若命中的是 cd1 則改用只讓 cd2 進 corpus 的手法
+            # 實務上 dedupe 會留第一個看到的段——為強制命中 cd2，把 cd2 排在 corpus 較前
+            # 並從 ranker corpus 拿掉 cd1 物件後重建不可行（已建）。改：直接檢查回應裡
+            # HIT-001 的 user_rating，無論命中哪一段都應是作品層 3。
+            # 假綠陷阱：若命中 cd1 看不出覆寫——因此斷言命中列 path 必須是 cd2。
+            # 做法：重建 ranker，corpus 順序讓 cd2 先於 cd1（同 work 時 dedupe 留先到者）。
+            SimilarRankerCache._instance = None
+            ordered = [v for v in VideoRepository(db_path).get_all() if v.path != cd1.path]
+            # cd1 仍在 DB（作品層 resolve 需要），但不進 ranker corpus → 命中必為 cd2
+            ranker2 = SimilarRanker(ordered)
+            monkeypatch.setattr(SimilarRankerCache, "_instance", ranker2)
+
+            resp = client.get(f"/api/similar-covers/{target_row.id}?limit=12")
+            assert resp.status_code == 200
+            hit = next(r for r in resp.json()["results"] if r["number"] == "HIT-001")
+            assert hit["path"] == cd1.path or hit["path"] == cd2.path
+            # 代表路徑應是 versions[0].members[0]＝cd1；評分必為作品層 3
+            assert hit["user_rating"] == 3
+            assert hit["path"] == cd1.path
+            # 命中列本身是 cd2（ranker 沒有 cd1）
+            assert hit["video_id"] == repo.get_by_path(cd2.path).id
+        finally:
+            SimilarRankerCache._instance = None

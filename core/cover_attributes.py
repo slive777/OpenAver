@@ -183,6 +183,16 @@ def effective_tags(filename: str, existing_tags: Iterable[str] | None) -> list[s
     return _dedup_keep_first(base + candidates)
 
 
+def is_vr_row(row, filename: str) -> bool:
+    """CD-224b-7：effective_tags 任一標籤大寫形態含子字串 VR（只看標籤＋檔名 token）。"""
+    raw = getattr(row, "tags", None)
+    safe_tags = [t for t in (raw or []) if isinstance(t, str) and t]
+    for tag in effective_tags(filename or "", safe_tags):
+        if isinstance(tag, str) and "VR" in tag.upper():
+            return True
+    return False
+
+
 def _json_value(value):
     """序列型欄位（本表用 tuple 存）統一轉 list——JSON / pydantic 只會吐 array，
     端點回應與 manifest_payload() 才比得起來（test_response_equals_manifest_payload）。
