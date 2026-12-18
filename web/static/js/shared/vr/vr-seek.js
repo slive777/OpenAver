@@ -1,5 +1,12 @@
-// TASK-223-T5b：跳轉累加／關鍵影格吸附／搖桿重複觸發（純邏輯，時鐘參數注入）。
-// INV-J1：推住期間只累加；唯一提交點是 poll()，且須最後輸入／touch 起滿 settleMs。
+// TASK-224b-T2：推住旗標＋兩段合併窗＋repeater STICK_REARM（純邏輯，時鐘參數注入）。
+// INV-J1／F1：pushing 期間 poll 恆 null；放開後去抖與提交共用同一段 settle。
+
+import { STICK_STEP } from './vr-stick.js';
+
+export const TAP_SETTLE_MS = 250;
+export const HELD_SETTLE_MS = 80;
+export const HOLD_AS_PUSH_MS = 300;
+export const STICK_REARM = 0.5;
 
 function clamp(n, lo, hi) {
     return Math.min(hi, Math.max(lo, n));
@@ -35,12 +42,24 @@ export function commitTarget({ from, sum, keys, duration }) {
     return t;
 }
 
-/** @param {{settleMs?:number}} [opts] */
-export function createSeeker({ settleMs = 400 } = {}) {
+export function createSeeker() {
     let from;
     let sum = 0;
     let lastAt = 0;
     let want = 0;
+    let pushing = false;
+    let pushStart = null;
+    let heldMs = 0;
+    let releaseAt = null;
+
+    function clearCommit() {
+        from = undefined;
+        sum = 0;
+        want = 0;
+        heldMs = 0;
+        releaseAt = null;
+        pushStart = null;
+    }
 
     return {
         add(sec, now, { current } = {}) {
@@ -49,32 +68,51 @@ export function createSeeker({ settleMs = 400 } = {}) {
             lastAt = now;
             want = from + sum;
         },
-        touch(now) {
-            lastAt = now;
+        /**
+         * @param {boolean} isPushing 任一手有效水平輸入中（擋提交）
+         * @param {boolean} stickHeld 任一手 repeater 仍 held（同一個 held 區間）
+         * @param {number} now
+         */
+        setPushing(isPushing, stickHeld, now) {
+            // 推住長度只跟 repeater held 區間：中斷後才重開 pushStart
+            if (stickHeld) {
+                if (pushStart == null) pushStart = now;
+            } else if (pushStart != null) {
+                heldMs = now - pushStart;
+                pushStart = null;
+            }
+
+            if (isPushing) {
+                if (!pushing) releaseAt = null;
+                pushing = true;
+                return;
+            }
+            if (pushing) releaseAt = now;
+            pushing = false;
         },
         poll(now, { keys = [], duration } = {}) {
             if (from === undefined) return null;
-            if (now - lastAt < settleMs) return null;
-            // sum===0：仍重置狀態（下一輪 add 才會吃新 current），不回 target
+            if (pushing) return null;
+            // 進行中的 held 區間也算進「推住多久」（例如仍在 0.5–0.7 抖）
+            const boutMs = pushStart != null ? now - pushStart : heldMs;
+            const anchor = releaseAt == null ? lastAt : Math.max(releaseAt, lastAt);
+            const long = releaseAt != null && releaseAt >= lastAt && boutMs >= HOLD_AS_PUSH_MS;
+            const settle = long ? HELD_SETTLE_MS : TAP_SETTLE_MS;
+            if (now - anchor < settle) return null;
             if (sum === 0) {
-                from = undefined;
-                sum = 0;
-                want = 0;
+                clearCommit();
                 return null;
             }
             const target = commitTarget({ from, sum, keys, duration });
-            from = undefined;
-            sum = 0;
-            want = 0;
+            clearCommit();
             return target == null ? null : { target };
         },
         preview() {
             return { sum, want };
         },
         reset() {
-            from = undefined;
-            sum = 0;
-            want = 0;
+            clearCommit();
+            pushing = false;
             lastAt = 0;
         },
     };
@@ -84,23 +122,63 @@ export function createSeeker({ settleMs = 400 } = {}) {
 export function createStickRepeater({ firstMs = 600, repeatMs = 250 } = {}) {
     let held = false;
     let due = 0;
+    let lastDir = 0;
+    let belowSince = null;
+
     return {
-        step(dir, now) {
-            if (!dir) {
+        /**
+         * @param {number} raw Math.abs(原始水平量)
+         * @param {number} dir 有效水平輸入（經方向鎖，-1／0／1）
+         * @param {number} now
+         */
+        step(raw, dir, now) {
+            if (held && dir !== 0 && lastDir !== 0 && dir !== lastDir) {
                 held = false;
+                belowSince = null;
+                lastDir = 0;
+            }
+
+            if (held) {
+                if (raw < STICK_REARM) held = false;
+                if (!held) {
+                    belowSince = null;
+                    lastDir = 0;
+                    return 0;
+                }
+                if (raw < STICK_STEP) {
+                    if (belowSince == null) belowSince = now;
+                    if (now - belowSince >= HELD_SETTLE_MS) {
+                        held = false;
+                        belowSince = null;
+                        lastDir = 0;
+                    }
+                    // 等待解除期間 retained held，但不產生 repeat
+                    return 0;
+                }
+                belowSince = null;
+                if (dir !== 0) lastDir = dir;
+                if (now >= due) {
+                    due = now + repeatMs;
+                    return dir;
+                }
                 return 0;
             }
-            if (!held) {
-                held = true;
-                due = now + firstMs;
-                return dir;
-            }
-            if (now >= due) {
-                due = now + repeatMs;
-                return dir;
-            }
-            return 0;
+
+            if (!dir) return 0;
+            held = true;
+            lastDir = dir;
+            belowSince = null;
+            due = now + firstMs;
+            return dir;
+        },
+        isHeld() {
+            return held;
+        },
+        reset() {
+            held = false;
+            due = 0;
+            lastDir = 0;
+            belowSince = null;
         },
     };
 }
-
