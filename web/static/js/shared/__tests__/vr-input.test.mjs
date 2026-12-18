@@ -29,12 +29,10 @@ test('T7b-input-map-and-hold', () => {
 });
 
 test('T7b-skip-no-summon', () => {
-    const { input, calls, pad, deps } = fixture();
-    deps.hitPanel = point => point.x > 0 ? 'seek_p10' : 'seek_m10';
-    deps.activate = (id, now) => input.skip(id === 'seek_p10' ? 10 : -10, now);
-    for (const now of [0, 100, 200]) { input.selectStart({ x: 1, y: 0 }); input.selectEnd({ x: 1, y: 0 }, now); }
+    const { input, calls, pad } = fixture();
+    for (const now of [0, 100, 200]) input.skip(10, now);
     input.tick({ pads: [pad], now: 600, dt: 16 }); assert.deepEqual(calls.seek, [commitTarget({ from: 5, sum: 30, keys: [], duration: 200 })]);
-    input.selectStart({ x: -1, y: 0 }); input.selectEnd({ x: -1, y: 0 }, 650);
+    input.skip(-10, 650);
     pad.axes[2] = 1; input.tick({ pads: [pad], now: 700, dt: 16 }); pad.axes[2] = 0;
     pad.buttons[4].pressed = true; pad.buttons[5].pressed = true; input.tick({ pads: [pad], now: 716, dt: 16 }); input.tick({ pads: [pad], now: 1216, dt: 16 });
     assert.equal(calls.show, 0); assert.equal(calls.summon, 0); assert.ok(calls.flash.length >= 7); assert.equal(calls.play, 1); assert.equal(calls.center, 1);

@@ -24,6 +24,7 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
     const dir = new three.Vector3();
     const local = new three.Vector3();
     const world = new three.Vector3();
+    let pointed = false;
 
     function makeLine() {
         const geometry = new three.BufferGeometry().setFromPoints([
@@ -79,45 +80,43 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         return raycaster.intersectObject(mesh)[0]?.uv ?? null;
     }
 
-    function aim(controller) {
-        controller.updateMatrixWorld(true);
-        matrix.identity().extractRotation(controller.matrixWorld);
-        const direction = new three.Vector3(0, 0, -1).applyMatrix4(matrix);
-        return { x: direction.x, y: direction.y };
-    }
-
     function frame(inputs) {
-        for (const entry of entries) {
-            entry.controller.updateMatrixWorld(true);
-            readRay(entry.controller);
-            activity.update(entry.id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[entry.id]));
-        }
-        const active = activity.current();
+        const open = isOpen();
         let hover = null;
+        pointed = false;
         for (const entry of entries) {
             const { id, line, dot, controller } = entry;
-            const shown = isOpen() && id === active;
-            if (!shown) {
-                line.visible = false;
-                dot.visible = false;
-                continue;
-            }
+            controller.updateMatrixWorld(true);
             readRay(controller);
-            raycaster.ray.origin.copy(origin);
-            raycaster.ray.direction.copy(dir);
-            const hitInfo = raycaster.intersectObject(mesh)[0];
-            line.visible = true;
-            if (hitInfo) {
-                line.scale.z = hitInfo.distance;
-                dot.visible = true;
-                dot.position.copy(hitInfo.point);
-                hover = hitId(hitInfo.uv) ?? null;
-            } else {
-                line.scale.z = MISS_LEN_M;
-                dot.visible = false;
+            activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]));
+            let hitInfo = null;
+            if (open) {
+                raycaster.ray.origin.copy(origin);
+                raycaster.ray.direction.copy(dir);
+                hitInfo = raycaster.intersectObject(mesh)[0] ?? null;
+                if (hitInfo) pointed = true;
+            }
+            entry._hit = hitInfo;
+            line.visible = false;
+            dot.visible = false;
+        }
+        const active = activity.current();
+        if (open && active != null) {
+            const entry = entries[active];
+            if (entry) {
+                entry.line.visible = true;
+                const hitInfo = entry._hit;
+                if (hitInfo) {
+                    entry.line.scale.z = hitInfo.distance;
+                    entry.dot.visible = true;
+                    entry.dot.position.copy(hitInfo.point);
+                    hover = hitId(hitInfo.uv) ?? null;
+                } else {
+                    entry.line.scale.z = MISS_LEN_M;
+                }
             }
         }
-        return isOpen() ? hover : null;
+        return open ? hover : null;
     }
 
     function state() {
@@ -126,12 +125,13 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         }));
     }
 
-    function trayPoint(id) {
+    function trayPoint(id, frac) {
         const L = layout?.();
         if (!L || !mesh) return null;
         let cx; let cy;
         if (id === 'bar' && L.bar) {
-            cx = L.bar.x + L.bar.w / 2; cy = L.bar.y + L.bar.h / 2;
+            const f = frac == null ? 0.5 : frac;
+            cx = L.bar.x + L.bar.w * f; cy = L.bar.y + L.bar.h / 2;
         } else if (id === 'mark' && L.mark) {
             cx = L.mark.x + L.mark.w / 2; cy = L.mark.y + L.mark.h / 2;
         } else {
@@ -173,5 +173,9 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         entries.length = 0;
     }
 
-    return { add, forget, hit, aim, frame, state, trayPoint, pose, dispose };
+    return {
+        add, forget, hit, frame, state, trayPoint, pose, dispose,
+        pointing: () => pointed,
+        active: () => activity.current(),
+    };
 }

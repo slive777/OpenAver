@@ -31,6 +31,7 @@ test('T8a-pointer-active-only', () => {
     assert.deepEqual(ptr.state().map((p) => [p.drawLine, p.drawDot]), [[false, false], [false, false]]);
     yaw(c0, 2);
     assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.pointing(), true);
     let st = ptr.state();
     assert.equal(st[0].drawLine, true); assert.equal(st[1].drawLine, false);
     const line0 = c0.children[0];
@@ -43,6 +44,7 @@ test('T8a-pointer-active-only', () => {
     assert.equal(dot.material.depthTest, false);
     yaw(c0, 90);
     assert.equal(ptr.frame([false, false]), null);
+    assert.equal(ptr.pointing(), true);
     st = ptr.state();
     assert.equal(st[0].drawLine, true); assert.equal(st[0].drawDot, false);
     assert.equal(line0.scale.z, MISS_LEN_M);

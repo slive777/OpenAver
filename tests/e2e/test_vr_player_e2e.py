@@ -394,3 +394,210 @@ def test_vr_tray_hover_all_buttons(page, long_video, mode, ids):
     page.evaluate("() => xrDevice.controllers.right.updateButtonValue('trigger', 0)")
     page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
     page.evaluate('handle.exit()')
+
+def _aim_right_dir(page, dx, dy, dz):
+    import math
+    n = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+    qx, qy, qz, qw = _quat_from_to(0.0, 0.0, -1.0, dx / n, dy / n, dz / n)
+    page.evaluate(
+        """([x, y, z, w]) => { xrDevice.controllers.right.quaternion.set(x, y, z, w); }""",
+        [qx, qy, qz, qw],
+    )
+
+
+def _trigger(page, value):
+    page.evaluate(
+        "(v) => xrDevice.controllers.right.updateButtonValue('trigger', v)", value,
+    )
+    page.evaluate("""async () => {
+      for (let i = 0; i < 3; i++) await new Promise(r => requestAnimationFrame(r));
+    }""")
+
+
+def _wait_frames(page, n=3):
+    page.evaluate(f"""async () => {{
+      for (let i = 0; i < {n}; i++) await new Promise(r => requestAnimationFrame(r));
+    }}""")
+
+
+def _dir_yaw_pitch(yaw, pitch):
+    import math
+    return (-math.sin(yaw) * math.cos(pitch), math.sin(pitch), -math.cos(yaw) * math.cos(pitch))
+
+
+@pytest.mark.parametrize('proj', ['180', 'flat'])
+def test_vr_drag_view_direction(page, long_video, proj):
+    import math
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function("""(proj) => {
+      if (handle.state().projection === proj) return true;
+      handle.setProjection(proj);
+      return handle.state().projection === proj;
+    }""", arg=proj, timeout=15000)
+    page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+    page.wait_for_function('handle.state().time.paused === true', timeout=5000)
+    right = _right_controller_index(page)
+    assert right in (0, 1)
+    pitch0 = math.radians(20)
+    _aim_right_dir(page, *_dir_yaw_pitch(0.0, pitch0))
+    _wait_frames(page, 3)
+    before = page.evaluate('() => ({ view: handle.state().view, paused: handle.state().time.paused })')
+    assert before.get('view') is not None, f'missing view: {before}'
+    yaw0, tilt0 = before['view']['yaw'], before['view']['tilt']
+    paused0 = before['paused']
+    _trigger(page, 1)
+    hand_yaw = -0.2
+    _aim_right_dir(page, *_dir_yaw_pitch(hand_yaw, pitch0))
+    page.wait_for_function("""(y0) => {
+      const v = handle.state().view; if (!v) return false;
+      return Math.abs((v.yaw - y0) - (-0.2)) < 0.03;
+    }""", arg=yaw0, timeout=5000)
+    mid = page.evaluate('() => handle.state().view')
+    dyaw = mid['yaw'] - yaw0
+    print(f'drag_yaw_{proj}_before={yaw0} after={mid["yaw"]} dyaw={dyaw}')
+    assert abs(dyaw - (-0.2)) <= 0.03, f'dyaw={dyaw}'
+    assert -math.sin(dyaw) > 0, f'content should go right, dyaw={dyaw}'
+    _aim_right_dir(page, *_dir_yaw_pitch(hand_yaw, pitch0 + 0.2))
+    page.wait_for_function("""(t0) => {
+      const v = handle.state().view; if (!v) return false;
+      return Math.abs((v.tilt - t0) - 0.2) < 0.03;
+    }""", arg=tilt0, timeout=5000)
+    after = page.evaluate('() => handle.state().view')
+    dtilt = after['tilt'] - tilt0
+    print(f'drag_tilt_{proj}_before={tilt0} after={after["tilt"]} dtilt={dtilt}')
+    assert abs(dtilt - 0.2) <= 0.03, f'dtilt={dtilt}'
+    _trigger(page, 0)
+    page.wait_for_function('(p) => handle.state().time.paused === p', arg=paused0, timeout=5000)
+    assert page.evaluate('() => handle.state().time.paused') is paused0
+    page.evaluate('handle.exit()')
+
+
+def test_vr_scrub_and_mark(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 40;
+    }""")
+    page.wait_for_function('handle.state().time.paused === true && Math.abs(handle.state().time.current - 40) < 1', timeout=5000)
+    right = _right_controller_index(page)
+    bar05 = page.evaluate("() => handle.probe.trayPoint('bar', 0.5)")
+    assert bar05 is not None
+    _aim_right_at(page, right, bar05)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    page.wait_for_function('() => { const f = handle.state().tray.hoverFrac; return f != null && Math.abs(f - 0.5) < 0.02; }', timeout=5000)
+    # aim away → hoverFrac null
+    _aim_right_dir(page, 0.0, 1.0, 0.0)
+    page.wait_for_function('() => handle.state().tray.hoverFrac === null', timeout=5000)
+    bar40 = page.evaluate("() => handle.probe.trayPoint('bar', 40/120)")
+    _aim_right_at(page, right, bar40)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    assert bar100 is not None
+    away = {'x': bar100['x'], 'y': bar100['y'] + 0.3, 'z': bar100['z']}
+    _aim_right_at(page, right, away)
+    page.wait_for_function("""() => {
+      const s = handle.state().tray.scrub; const h = handle.state().tray.hover;
+      return h === null && s && Math.abs(s.frac - 100/120) < 0.04;
+    }""", timeout=5000)
+    print('scrub_frac=' + page.evaluate('() => JSON.stringify(handle.state().tray.scrub)'))
+    _trigger(page, 0)
+    page.wait_for_function("""() => {
+      const t = handle.state();
+      return t.tray.scrub === null && Math.abs(t.time.current - 100) < 2.5 && t.tray.mark != null && Math.abs(t.tray.mark - 40) < 2;
+    }""", timeout=5000)
+    mark_after_scrub = page.evaluate('() => ({ mark: handle.state().tray.mark, current: handle.state().time.current })')
+    print(f'after_scrub={mark_after_scrub}')
+    # stick seek should not clear mark
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    _wait_frames(page, 20)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    page.wait_for_function('() => Math.abs(handle.state().time.current - 100) > 8', timeout=10000)
+    assert abs(page.evaluate('() => handle.state().tray.mark') - 40) < 2
+    x_cur = page.evaluate('() => handle.state().time.current')
+    print(f'after_stick_current={x_cur} mark={page.evaluate("() => handle.state().tray.mark")}')
+    page.wait_for_function("() => handle.probe.trayPoint('mark') != null", timeout=5000)
+    mark_pt = page.evaluate("() => handle.probe.trayPoint('mark')")
+    _aim_right_at(page, right, mark_pt)
+    page.wait_for_function("() => handle.state().tray.hover === 'mark'", timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function(f"""() => {{
+      const t = handle.state();
+      return Math.abs(t.time.current - 40) < 2 && Math.abs(t.tray.mark - {x_cur}) < 2;
+    }}""", timeout=5000)
+    print(f'after_mark1_current={page.evaluate("() => handle.state().time.current")} mark={page.evaluate("() => handle.state().tray.mark")}')
+    _aim_right_at(page, right, page.evaluate("() => handle.probe.trayPoint('mark')"))
+    page.wait_for_function("() => handle.state().tray.hover === 'mark'", timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function(f"""() => {{
+      const t = handle.state();
+      return Math.abs(t.time.current - {x_cur}) < 2 && Math.abs(t.tray.mark - 40) < 2;
+    }}""", timeout=5000)
+    print(f'after_mark2_current={page.evaluate("() => handle.state().time.current")} mark={page.evaluate("() => handle.state().tray.mark")}')
+    page.evaluate('handle.exit()')
+
+
+def test_vr_tap_pauses_without_tray(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    import math
+    _right_controller_index(page)
+    _aim_right_dir(page, 0.0, math.sin(math.radians(20)), -math.cos(math.radians(20)))
+    _wait_frames(page, 3)
+    view0 = page.evaluate('() => handle.state().view')
+    assert view0 is not None, f'missing view: {view0}'
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    s1 = page.evaluate('() => ({ paused: handle.state().time.paused, tray: handle.state().tray.visible, view: handle.state().view })')
+    print(f'tap1={s1}')
+    assert s1['paused'] is True and s1['tray'] is True
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+    s2 = page.evaluate('() => ({ paused: handle.state().time.paused, tray: handle.state().tray.visible, view: handle.state().view })')
+    print(f'tap2={s2}')
+    assert s2['paused'] is False and s2['tray'] is True
+    assert abs(s2['view']['yaw'] - view0['yaw']) < 0.02 and abs(s2['view']['tilt'] - view0['tilt']) < 0.02
+    page.evaluate('handle.exit()')
+
+
+def test_vr_part_button_clears_mark(page, long_video):
+    urls = [f'/api/gallery/video?path={quote(str(long_video), safe="")}',
+            f'/api/gallery/video?path={quote(path("a.mp4"), safe="")}']
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True, 'parts': [{'url': url, 'token': ''} for url in urls], 'index': 0,
+    }))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function("handle.state().phase === 'playing' && handle.state().partCount === 2", timeout=20000)
+    page.wait_for_function('handle.state().tray.visible === true', timeout=10000)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 0;
+    }""")
+    page.wait_for_function('handle.state().time.paused === true', timeout=5000)
+    page.wait_for_function("() => handle.probe.trayPoint('part:1') != null", timeout=5000)
+    right = _right_controller_index(page)
+    bar0 = page.evaluate("() => handle.probe.trayPoint('bar', 0.02)")
+    assert bar0 is not None
+    _aim_right_at(page, right, bar0)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    _aim_right_at(page, right, bar100)
+    page.wait_for_function('() => handle.state().tray.scrub && Math.abs(handle.state().tray.scrub.frac - 100/120) < 0.04', timeout=5000)
+    _trigger(page, 0)
+    page.wait_for_function('() => handle.state().tray.mark !== null', timeout=5000)
+    part1 = page.evaluate("() => handle.probe.trayPoint('part:1')")
+    assert part1 is not None
+    _aim_right_at(page, right, part1)
+    page.wait_for_function("() => handle.state().tray.hover === 'part:1'", timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function("""() => {
+      const t = handle.state();
+      return t.partIndex === 1 && t.tray.mark === null && t.time.paused === false && t.time.current < 3;
+    }""", timeout=15000)
+    print('part_clear=' + page.evaluate('() => JSON.stringify({partIndex:handle.state().partIndex,mark:handle.state().tray.mark,paused:handle.state().time.paused,current:handle.state().time.current})'))
+    page.evaluate('handle.exit()')

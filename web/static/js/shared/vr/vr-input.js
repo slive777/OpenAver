@@ -1,9 +1,9 @@
-import { classifyStick, createSeeker, createStickRepeater, snapToKey } from './vr-seek.js';
+import { classifyStick, createSeeker, createStickRepeater } from './vr-seek.js';
 
 export function createInput(deps) {
     const seeker = createSeeker();
     const repeater = createStickRepeater();
-    let playHeld = false, centerAt = null, centered = false, adjusting = false, gesture = null;
+    let playHeld = false, centerAt = null, centered = false, adjusting = false;
     function notice(text) {
         if (deps.isPanelVisible()) { deps.touchPanel(); return; }
         deps.flash(text);
@@ -40,25 +40,5 @@ export function createInput(deps) {
         const result = seeker.poll(now, { keys: deps.getKeys(), duration: deps.getDuration() });
         if (result) deps.seekTo(result.target);
     }
-    function selectStart(point, aim = point) { gesture = { start: aim, last: aim, moved: false, progress: point ? deps.progress?.(point) ?? null : null }; }
-    function selectMove(point, aim = point) {
-        if (!gesture || !aim || !gesture.start) return;
-        if (Math.hypot(aim.x - gesture.start.x, aim.y - gesture.start.y) > 0.025) gesture.moved = true;
-        if (gesture.progress !== null && point) gesture.progress = deps.progress?.(point) ?? gesture.progress;
-        else if (gesture.progress === null && gesture.moved) deps.drag?.(aim.x - gesture.last.x, aim.y - gesture.last.y);
-        gesture.last = aim;
-    }
-    function selectEnd(point, now) {
-        if (!gesture) return;
-        if (gesture.progress !== null) {
-            const target = snapToKey(deps.getKeys(), gesture.progress * deps.getDuration(), 0, deps.getDuration());
-            deps.seekTo(target);
-        } else if (!gesture.moved) {
-            const id = point && deps.hitPanel?.(point);
-            if (id) deps.activate?.(id, now);
-            else deps.togglePanel?.(now);
-        }
-        gesture = null;
-    }
-    return { tick, skip, selectStart, selectMove, selectEnd, isDraggingProgress: () => gesture?.progress != null };
+    return { tick, skip };
 }

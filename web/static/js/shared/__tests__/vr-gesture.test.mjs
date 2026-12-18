@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGestures } from '../vr/vr-gesture.js';
+
+test('T8b-gesture-classify', () => {
+    let hit = null, angle = 0, frac = 0.2, current = 40, view = { yaw: 0, tilt: 0 };
+    let plays = 0, runs = 0, seeks = 0;
+    const g = createGestures({ hitId: () => hit, dir: () => ({ x: -Math.sin(angle), y: 0, z: -Math.cos(angle) }),
+        frac: () => frac, getView: () => view, setView: v => { view = v; }, getCurrent: () => current,
+        getDuration: () => 120, getKeys: () => [], seekTo: t => { current = t; seeks++; },
+        run: () => { runs++; return true; }, togglePlay: () => { plays++; } });
+    g.press(0, 0); g.release(0, 1); assert.equal(plays, 1);
+    g.press(0, 2); angle = 0.2; g.frame(3); assert.ok(Math.abs(view.yaw - 0.2) < 0.001);
+    angle = 0; g.frame(4); g.release(0, 5); assert.equal(plays, 1);
+    hit = 'play'; g.press(0, 6); assert.equal(runs, 1); g.release(0, 7);
+    hit = 'bar'; g.press(0, 8); frac = 0.8; hit = null; g.frame(9); g.release(0, 10);
+    assert.equal(seeks, 1); assert.equal(g.mark(), 40);
+    hit = 'bar'; g.press(0, 11); g.cancel(0); g.release(0, 12);
+    assert.equal(seeks, 1); assert.equal(g.scrub(), null); assert.equal(g.pressed(), null);
+});
