@@ -972,12 +972,12 @@ def _install_gl_recorder(page):
           if (typeof orig !== 'function') continue;
           proto[name] = function(...args) {
             if (window.__gl.frame > 0) {
-              window.__gl.events.push({
-                seq: ++window.__gl.n,
-                frame: window.__gl.frame,
-                kind,
-                src: kind === 'upload' ? classify(args) : 'other',
-              });
+              const src = kind === 'upload' ? classify(args) : 'other';
+              const ev = { seq: ++window.__gl.n, frame: window.__gl.frame, kind, src };
+              if (kind === 'upload' && src === 'video') {
+                ev.would = window.handle?.state?.().feed?.would ?? null;
+              }
+              window.__gl.events.push(ev);
             }
             return orig.apply(this, args);
           };
@@ -1493,3 +1493,227 @@ def test_vr_diag_url_capture(page, long_video):
     page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
     assert page.evaluate('() => handle.state().diag.preUpload') is False
     page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")
+
+
+def _video_upload_stats(page):
+    return page.evaluate("""() => {
+      const events = window.__gl.events.filter(e => e.kind === 'upload' && e.src === 'video');
+      const byFrame = new Map();
+      for (const e of events) {
+        byFrame.set(e.frame, (byFrame.get(e.frame) || 0) + 1);
+      }
+      let maxPerFrame = 0;
+      for (const n of byFrame.values()) maxPerFrame = Math.max(maxPerFrame, n);
+      return {
+        total: events.length,
+        maxPerFrame,
+        wouldTrue: events.filter(e => e.would === true).length,
+        wouldFalse: events.filter(e => e.would === false).length,
+      };
+    }""")
+
+
+def _stick_seek_burst(page, right, count, hold_ms=120):
+    """Push thumbstick ~120ms after armed, release; wait feed.gen each time."""
+    last_target = None
+    for i in range(count):
+        center = page.evaluate("() => handle.probe.trayPoint('center')")
+        if center is not None:
+            _aim_right_at(page, right, center)
+        # 留足快轉空間（接近片尾時 +10 會夾在 duration 上）
+        cur = page.evaluate('() => handle.state().time.current')
+        dur = page.evaluate('() => handle.state().time.duration') or 120
+        if cur > dur - 40:
+            page.evaluate(
+                f'() => {{ const v = document.querySelector("video[data-vr-player]");'
+                f' v.currentTime = 5; }}'
+            )
+            page.wait_for_function(
+                '() => handle.state().time.current < 10',
+                timeout=5000,
+            )
+            page.wait_for_timeout(300)
+        gen0 = page.evaluate('() => handle.state().feed.gen')
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+        page.wait_for_function(
+            '() => {'
+            '  const t = handle.state().tray;'
+            '  const h = handle.state().hud;'
+            '  return (t && t.seekTarget != null) || (h && h.mode === "seek");'
+            '}',
+            timeout=8000,
+        )
+        page.wait_for_timeout(hold_ms)
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+        page.wait_for_function(
+            f'() => handle.state().feed && handle.state().feed.gen > {gen0}',
+            timeout=10000,
+        )
+        last_target = page.evaluate(
+            "() => document.querySelector('video[data-vr-player]').currentTime"
+        )
+        page.wait_for_function(
+            '() => { const f = handle.state().feed; return f && f.would === false; }',
+            timeout=10000,
+        )
+    return last_target
+
+
+def test_vr_feed_seek_gate(page, long_video):
+    """INV-U2 e2e: stick seeks freeze video uploads; no-freeze falsify sees would=true uploads."""
+    _install_gl_recorder(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => handle.state().feed != null', timeout=5000)
+    # 從片頭附近開始，避免連推把 currentTime 推到片尾
+    page.evaluate("""() => {
+      const v = document.querySelector('video[data-vr-player]');
+      v.pause();
+      v.currentTime = 5;
+    }""")
+    page.wait_for_function(
+        'handle.state().time.paused === true && handle.state().time.current < 10',
+        timeout=5000,
+    )
+    page.evaluate("() => document.querySelector('video[data-vr-player]').play()")
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+    right = _right_controller_index(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    assert center is not None
+    _aim_right_at(page, right, center)
+    page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+    gen0 = page.evaluate('() => handle.state().feed.gen')
+    print('seek_gate_start=' + json.dumps({
+        'gen0': gen0,
+        'time': page.evaluate('() => handle.state().time'),
+    }))
+
+    last_target = _stick_seek_burst(page, right, 20, hold_ms=120)
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    if center is not None:
+        _aim_right_at(page, right, center)
+    last_target = _stick_seek_burst(page, right, 10, hold_ms=120) or last_target
+
+    stats = _video_upload_stats(page)
+    gen1 = page.evaluate('() => handle.state().feed.gen')
+    final = page.evaluate("""() => ({
+      current: handle.state().time.current,
+      feed: handle.state().feed,
+    })""")
+    print('feed_seek_gate=' + json.dumps({
+        'stats': stats, 'gen0': gen0, 'gen1': gen1, 'final': final, 'last_target': last_target,
+    }))
+    assert stats['wouldTrue'] == 0, stats
+    assert stats['maxPerFrame'] <= 1, stats
+    assert stats['total'] >= 10, stats
+    assert gen1 - gen0 >= 20, (gen0, gen1)
+    assert last_target is not None
+    assert abs(final['current'] - last_target) < 2.5, final
+    assert final['feed']['would'] is False
+    assert final['feed']['pending'] is False
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+    # no-freeze falsify: uploads during would===true must be >0
+    page.evaluate("() => localStorage.setItem('oa-vr-diag', 'no-freeze')")
+    _install_gl_recorder(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    assert page.evaluate('() => handle.state().diag.freeze') is False
+    right = _right_controller_index(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    assert center is not None
+    _aim_right_at(page, right, center)
+    page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+    _stick_seek_burst(page, right, 12, hold_ms=120)
+    bad = _video_upload_stats(page)
+    print('feed_seek_gate_no_freeze=' + json.dumps(bad))
+    assert bad['wouldTrue'] > 0, bad
+    page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")
+
+
+def test_vr_feed_auto_next_gate(page, long_video):
+    """Source freeze on auto-next: no would=true video uploads; new part uploads; settles."""
+    _install_gl_recorder(page)
+    # 與 GL 記錄器搭配用 _start_gl_session(vr3)；_start_vr3 還等 __trayCanvas
+    _start_gl_session(page, long_video, 'vr3')
+    page.wait_for_function('() => handle.state().feed != null', timeout=5000)
+    right = _right_controller_index(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    if center is not None:
+        _aim_right_at(page, right, center)
+    page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+    page.evaluate("""() => {
+      const v = document.querySelector('video[data-vr-player]');
+      v.currentTime = Math.max(0, (v.duration || 120) - 0.3);
+    }""")
+    page.wait_for_function('() => handle.state().partIndex === 1', timeout=20000)
+    uploads_at_switch = page.evaluate('() => handle.state().feed.uploads')
+    page.wait_for_function('() => handle.state().phase === "playing"', timeout=15000)
+    page.wait_for_function(
+        f'() => handle.state().feed && handle.state().feed.uploads >= {uploads_at_switch + 1}',
+        timeout=15000,
+    )
+    if center is not None:
+        center = page.evaluate("() => handle.probe.trayPoint('center')")
+        if center is not None:
+            _aim_right_at(page, right, center)
+    stats = _video_upload_stats(page)
+    final = page.evaluate('() => handle.state().feed')
+    print('feed_auto_next=' + json.dumps({
+        'stats': stats, 'feed': final, 'uploads_at_switch': uploads_at_switch,
+        'partIndex': page.evaluate('() => handle.state().partIndex'),
+    }))
+    assert page.evaluate('() => handle.state().partIndex') == 1
+    assert stats['wouldTrue'] == 0, stats
+    assert final['uploads'] - uploads_at_switch >= 1, (uploads_at_switch, final)
+    assert final['would'] is False
+    assert final['pending'] is False
+    page.evaluate('handle.exit()')
+
+
+def test_vr_seek_commit_timing(page, long_video):
+    """INV-F2 wiring: push holds gen; release commits once within HELD_SETTLE+150ms."""
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => handle.state().feed != null', timeout=5000)
+    right = _right_controller_index(page)
+    center = page.evaluate("() => handle.probe.trayPoint('center')")
+    assert center is not None
+    _aim_right_at(page, right, center)
+    gen0 = page.evaluate('() => handle.state().feed.gen')
+    page.evaluate(f'() => {{ window.__seekTiming = {{ gen0: {gen0}, releaseAt: null, genAt: null, gen1: null }}; }}')
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    page.wait_for_function(
+        '() => {'
+        '  const t = handle.state().tray;'
+        '  const h = handle.state().hud;'
+        '  return (t && t.seekTarget != null) || (h && h.mode === "seek");'
+        '}',
+        timeout=8000,
+    )
+    page.wait_for_timeout(400)
+    mid_gen = page.evaluate('() => handle.state().feed.gen')
+    assert mid_gen == gen0, f'gen moved while pushing: {mid_gen} vs {gen0}'
+    page.evaluate("""() => {
+      window.__seekTiming.releaseAt = performance.now();
+      xrDevice.controllers.left.updateAxes('thumbstick', 0, 0);
+    }""")
+    page.wait_for_function(
+        f'() => handle.state().feed && handle.state().feed.gen > {gen0}',
+        timeout=5000,
+    )
+    timing = page.evaluate("""() => {
+      window.__seekTiming.genAt = performance.now();
+      window.__seekTiming.gen1 = handle.state().feed.gen;
+      return window.__seekTiming;
+    }""")
+    delay = timing['genAt'] - timing['releaseAt']
+    print('seek_commit_timing=' + json.dumps({'timing': timing, 'delay': delay}))
+    assert timing['gen1'] == gen0 + 1, timing
+    assert delay <= 80 + 150, delay
+    page.wait_for_timeout(200)
+    assert page.evaluate('() => handle.state().feed.gen') == gen0 + 1
+    page.evaluate('handle.exit()')

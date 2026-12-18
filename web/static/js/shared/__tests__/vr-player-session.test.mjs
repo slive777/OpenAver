@@ -80,6 +80,8 @@ test('PM1-frame-ticks-do-not-reupload-video', async () => {
     try {
         await settle();
         f.videos[0].paused = true;
+        // build() 的 request 改在第一個 tick 的 flush 才放行
+        f.tick(0);
         const before = f.getTexture().updates;
         f.tick(0); f.tick(16); f.tick(32);
         assert.equal(f.getTexture().updates, before);
@@ -88,6 +90,7 @@ test('PM1-frame-ticks-do-not-reupload-video', async () => {
         f.tick(48); f.tick(64);
         assert.equal(f.getTexture().updates, before + 1);
         handle.setSwap(true);
+        f.tick(80);
         assert.equal(f.getTexture().updates, before + 2);
     } finally { handle.exit(); }
 });

@@ -15,6 +15,7 @@ import {
     createUploader, configureUiTexture, uiTexturePx,
     TRAY_TEX_SCALE, OLD_TRAY_TEX_SCALE,
 } from './vr-upload.js';
+import { createFeed } from './vr-feed.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 
@@ -73,7 +74,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     let zoomed = false, lastNow = null, loopFrames = 0;
-    let uploader = null, notice = null;
+    let uploader = null, notice = null, feed = null;
     const diag = parseDiag('', (() => { try { return storage.getItem('oa-vr-diag'); } catch { return null; } })());
     const badge = diagBadge(diag);
     const trayTitle = () => titleOf({ path, number });
@@ -91,6 +92,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
         diag: { ...diag },
         notice,
+        feed: feed?.state() ?? null,
     });
     function remember() {
         if (!memoryKey) return;
@@ -155,7 +157,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         } else {
             add(flatGeometry(), 0);
         }
-        texture.needsUpdate = true;
+        feed?.request();
     }
     function teardown(reason) {
         if (stopped) return;
@@ -175,6 +177,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (hudMesh) { scene.remove(hudMesh); hudMesh.geometry.dispose(); hudMesh.material.dispose(); }
         trayTexture?.dispose(); hudTexture?.dispose();
         if (stage) clearMeshes();
+        feed?.dispose();
         texture?.dispose();
         const oldSession = session; session = null;
         const oldRenderer = renderer;
@@ -245,12 +248,15 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     video.addEventListener('error', () => end('error'));
     video.addEventListener('waiting', () => { waiting = true; });
     video.addEventListener('playing', () => { waiting = false; });
-    video.addEventListener('seeked', () => { waiting = false; });
+    video.addEventListener('seeked', () => { waiting = false; feed?.onSeeked(); });
     video.addEventListener('canplay', () => { waiting = false; });
     video.addEventListener('loadedmetadata', () => { if (video.videoWidth === 0) end('error'); else build(); });
     video.addEventListener('ended', () => {
         const next = onEnded({ index: partIndex, count: parts.length });
-        if (next.action === 'next') { partIndex = next.index; loadPartKeys(); phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
+        if (next.action === 'next') {
+            partIndex = next.index; loadPartKeys(); phase = 'loading';
+            video.src = parts[partIndex].url; feed?.freezeSource(); video.play().catch(() => {});
+        }
         else { gestures?.cancel(); input?.reset(); video.pause(); openTray(frameNow); onSummon(); }
     });
     Promise.resolve(playPromise).catch(() => {});
@@ -277,7 +283,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
-            texture = new three.VideoTexture(video);
+            feed = createFeed({ three, video, diag });
+            texture = feed.texture;
             texture.colorSpace = three.SRGBColorSpace;
             const canvas = doc.createElement('canvas');
             const context = canvas.getContext('2d');
@@ -307,10 +314,10 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 );
                 hudMesh.renderOrder = 9; hudMesh.visible = false; scene.add(hudMesh);
                 hud = createHud({ ctx: hudContext, t, scale: TRAY_TEX_SCALE });
-                const seek = target => { video.currentTime = target; };
+                const seek = target => { video.currentTime = target; feed?.freezeSeek(); };
                 const togglePlay = () => {
                     if (video.paused) {
-                        if (video.ended) { input?.reset(); video.currentTime = 0; }
+                        if (video.ended) { input?.reset(); seek(0); }
                         video.play().catch(() => {});
                         return true;
                     }
@@ -335,7 +342,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     toggleProjection: () => handle.setProjection(isVr() ? 'flat' : '180'),
                     gotoPart: i => {
                         if (i === partIndex || i < 0 || i >= parts.length) return;
-                        partIndex = i; loadPartKeys(); video.src = parts[i].url; video.play().catch(() => {});
+                        partIndex = i; loadPartKeys();
+                        video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
                     },
                 });
                 input = createInput({
@@ -383,13 +391,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
-            let lastVideoTime = video.currentTime;
             renderer.setAnimationLoop(now => {
                 frameNow = now;
-                if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-                    lastVideoTime = video.currentTime;
-                    texture.needsUpdate = true;
-                }
+                feed.poll();
                 if (video.readyState >= 2 && phase !== 'playing') {
                     phase = 'playing';
                     if (firstPlay) { firstPlay = false; openTray(now, true); }
@@ -433,6 +437,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }
                 }
+                feed.flush();
                 renderer.render(scene, camera);
             });
             loadKeys(path);
