@@ -1,44 +1,59 @@
-import { classifyStick, createSeeker, createStickRepeater } from './vr-seek.js';
+import { createSeeker, createStickRepeater } from './vr-seek.js';
+import { createHold } from './vr-hold.js';
+import { createStickLock } from './vr-stick.js';
 
 export function createInput(deps) {
     const seeker = createSeeker();
-    const repeater = createStickRepeater();
-    let playHeld = false, centerAt = null, centered = false, adjusting = false;
-    function notice(text) {
-        if (deps.isPanelVisible()) { deps.touchPanel(); return; }
-        deps.flash(text);
-    }
+    const locks = [createStickLock(), createStickLock()];
+    const repeaters = [createStickRepeater(), createStickRepeater()];
+    const holds = [createHold(), createHold()];
+    const aHeld = [false, false];
+    const hands = [null, null];
+    const lastHold = [
+        { fired: false, progress: 0, hint: false },
+        { fired: false, progress: 0, hint: false },
+    ];
+
     function skip(sec, now) {
         seeker.add(sec, now, { current: deps.getCurrent() });
-        const sum = seeker.preview().sum;
-        notice(deps.t('showcase.vr_player.flash_seek').replace('{delta}', `${sum > 0 ? '+' : ''}${sum}`));
     }
-    function tick({ pads, now, dt }) {
-        const available = pads.filter(p => p?.axes && p?.buttons);
-        const pad = available.find(p => classifyStick(p.axes[2] ?? 0, p.axes[3] ?? 0).x || classifyStick(p.axes[2] ?? 0, p.axes[3] ?? 0).y || p.buttons[4]?.pressed || p.buttons[5]?.pressed) ?? available[0];
-        if (pad) {
-        const stick = classifyStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
-            const dir = repeater.step(stick.x, now);
+
+    function tick({ pads, now }) {
+        let y = 0;
+        for (let i = 0; i < 2; i++) {
+            const p = pads[i] ?? null;
+            if (p) hands[i] = p.hand;
+            const h = holds[i].step(Boolean(p?.pad.buttons[5]?.pressed), now);
+            lastHold[i] = h;
+            if (h.fired) deps.exit();
+            const a = Boolean(p?.pad.buttons[4]?.pressed);
+            if (a && !aHeld[i]) deps.toggleTray(now);
+            aHeld[i] = a;
+            const locked = locks[i].read(p?.pad.axes?.[2] ?? 0, p?.pad.axes?.[3] ?? 0);
+            if (locked.y !== 0 && (y === 0 || Math.abs(locked.y) > Math.abs(y))) y = locked.y;
+            const dir = repeaters[i].step(locked.x, now);
             if (dir) seeker.add(dir * 10, now, { current: deps.getCurrent() });
-            if (stick.x) {
-                seeker.touch(now);
-                if (dir) {
-                    const sum = seeker.preview().sum;
-                    notice(deps.t('showcase.vr_player.flash_seek').replace('{delta}', `${sum > 0 ? '+' : ''}${sum}`));
-                }
-            }
-            if (stick.y) { deps.adjust(stick.y, dt); adjusting = true; }
-            else if (adjusting) { deps.finishAdjust?.(); adjusting = false; }
-            const play = Boolean(pad.buttons[4]?.pressed);
-            if (play && !playHeld) { const playing = deps.togglePlay(); notice(deps.t(playing === false ? 'showcase.vr_player.flash_pause' : 'showcase.vr_player.flash_play')); }
-            playHeld = play;
-            if (pad.buttons[5]?.pressed) {
-                if (centerAt === null) centerAt = now;
-                if (!centered && now - centerAt >= 500) { deps.recenter(); notice(deps.t('showcase.vr_player.flash_recentered')); centered = true; }
-            } else { centerAt = null; centered = false; }
-        } else { repeater.step(0, now); playHeld = false; centerAt = null; centered = false; }
+            if (locked.x) seeker.touch(now);
+        }
         const result = seeker.poll(now, { keys: deps.getKeys(), duration: deps.getDuration() });
         if (result) deps.seekTo(result.target);
+        return { y };
     }
-    return { tick, skip };
+
+    function hudState() {
+        let exit = null;
+        for (let i = 0; i < 2; i++) {
+            const h = lastHold[i];
+            if (!h.hint) continue;
+            if (!exit || h.progress > exit.progress) {
+                exit = { key: hands[i] === 'left' ? 'Y' : 'B', progress: h.progress };
+            }
+        }
+        const { sum, want } = seeker.preview();
+        const duration = deps.getDuration();
+        const seekTarget = sum === 0 ? null : Math.min(duration, Math.max(0, want));
+        return { exit, seekDelta: sum, seekTarget };
+    }
+
+    return { tick, skip, hudState };
 }

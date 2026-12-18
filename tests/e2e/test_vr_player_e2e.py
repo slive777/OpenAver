@@ -601,3 +601,91 @@ def test_vr_part_button_clears_mark(page, long_video):
     }""", timeout=15000)
     print('part_clear=' + page.evaluate('() => JSON.stringify({partIndex:handle.state().partIndex,mark:handle.state().tray.mark,paused:handle.state().time.paused,current:handle.state().time.current})'))
     page.evaluate('handle.exit()')
+
+
+def _press_button(page, hand, name, value):
+    page.evaluate(
+        "([hand, name, value]) => xrDevice.controllers[hand].updateButtonValue(name, value)",
+        [hand, name, value],
+    )
+    _wait_frames(page, 3)
+
+
+def test_vr_a_toggles_tray(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('handle.state().time.paused === false', timeout=5000)
+    before = page.evaluate('() => ({ tray: handle.state().tray.visible, paused: handle.state().time.paused })')
+    assert before['tray'] is True and before['paused'] is False
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    mid = page.evaluate('() => ({ tray: handle.state().tray.visible, paused: handle.state().time.paused })')
+    print(f'a_toggle_hide={mid}')
+    assert mid['tray'] is False and mid['paused'] is False
+    _press_button(page, 'left', 'x-button', 1)
+    _press_button(page, 'left', 'x-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+    after = page.evaluate('() => ({ tray: handle.state().tray.visible, paused: handle.state().time.paused })')
+    print(f'a_toggle_show={after}')
+    assert after['tray'] is True and after['paused'] is False
+    page.evaluate('handle.exit()')
+
+
+@pytest.mark.parametrize('hand,btn,key', [
+    ('right', 'b-button', 'B'),
+    ('left', 'y-button', 'Y'),
+], ids=['right', 'left'])
+def test_vr_b_tap_hold_exit(page, long_video, hand, btn, key):
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().phase === "playing"', timeout=20000)
+    page.evaluate('() => { window.exits = []; }')
+    _press_button(page, hand, btn, 1)
+    _press_button(page, hand, btn, 0)
+    page.wait_for_function('() => handle.state().hud && handle.state().hud.mode === "exit"', timeout=5000)
+    text = page.evaluate('() => handle.state().hud.text')
+    print(f'b_tap_{hand}_text={text}')
+    assert key in text
+    assert '退出播放' in text
+    assert page.evaluate('() => exits.length') == 0
+    page.wait_for_function('() => handle.state().hud.mode === null', timeout=5000)
+    _press_button(page, hand, btn, 1)
+    page.wait_for_function('() => exits.length === 1', timeout=3000)
+    exits = page.evaluate('() => exits')
+    print(f'b_hold_{hand}_exits={exits}')
+    assert exits == [{'reason': 'user'}]
+    assert page.locator('[data-vr-player]').count() == 0
+    assert errors == [], errors
+
+
+def test_vr_stick_hud_and_bar(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('handle.state().time.paused === false', timeout=5000)
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    page.wait_for_function('() => { const h = handle.state().hud; return h && h.text && h.text.includes("+10 秒 →"); }', timeout=5000)
+    hud1 = page.evaluate('() => handle.state().hud')
+    print(f'stick_hud_closed={hud1}')
+    cur = page.evaluate('() => handle.state().time.current')
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+    page.wait_for_function(
+        f'() => {{ const t = handle.state().tray.seekTarget; return t != null && Math.abs(t - ({cur} + 10)) < 2; }}',
+        timeout=5000,
+    )
+    st = page.evaluate('() => ({ seekTarget: handle.state().tray.seekTarget, current: handle.state().time.current })')
+    print(f'stick_bar_open={st}')
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    page.wait_for_function('() => handle.state().tray.seekTarget === null', timeout=5000)
+    page.wait_for_function(f'() => Math.abs(handle.state().time.current - ({cur} + 10)) < 3 || handle.state().time.current > {cur} + 5', timeout=10000)
+    after = page.evaluate('() => ({ seekTarget: handle.state().tray.seekTarget, current: handle.state().time.current, hud: handle.state().hud })')
+    print(f'stick_after_release={after}')
+    assert after['seekTarget'] is None
+    assert after['current'] > cur + 5
+    page.evaluate('handle.exit()')

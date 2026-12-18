@@ -1527,10 +1527,6 @@
       "help_tray": "收起",
       "help_key_exit": "按住 B／Y",
       "help_exit": "退出播放",
-      "flash_play": "播放",
-      "flash_pause": "暫停",
-      "flash_recentered": "已置中",
-      "flash_seek": "{delta} 秒",
       "hud_seek_sec": "{delta} 秒 → {time}",
       "hud_seek_clock": "{delta} → {time}",
       "hud_exit": "按住 {key} 退出播放"
