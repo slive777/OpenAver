@@ -156,15 +156,34 @@ export function createSwitcher(env) {
         if (phase === 'loading') tryCommit();
         else if (phase === 'restoring') tickRestoring();
     }
+    // idle 且換過片：只暫停＋提示，不踢出（seq===0 放行給 player end）
+    function idlePostSwitchFail() {
+        if (seq > 0) {
+            video.pause();
+            env.onFail?.('error');
+            return true;
+        }
+        return false;
+    }
     function onLoadedMetadata() {
-        if (disposed) return;
-        if (phase === 'loading' && video.videoWidth === 0) beginRestoring('error');
-        else if (phase === 'restoring') tickRestoring();
+        if (disposed) return false;
+        if (phase !== 'idle') {
+            if (phase === 'loading' && video.videoWidth === 0) beginRestoring('error');
+            else if (phase === 'restoring') tickRestoring();
+            return true;
+        }
+        if (video.videoWidth === 0) return idlePostSwitchFail();
+        return false;
     }
     function onError() {
-        if (disposed || phase === 'checking') return;
-        if (phase === 'loading') beginRestoring('error');
-        else if (phase === 'restoring') enterIdleAfterFail('error');
+        if (disposed) return false;
+        if (phase === 'checking') return true;
+        if (phase !== 'idle') {
+            if (phase === 'loading') beginRestoring('error');
+            else if (phase === 'restoring') enterIdleAfterFail('error');
+            return true;
+        }
+        return idlePostSwitchFail();
     }
     function onPreflightResult(ok, resultSeq) {
         if (disposed || resultSeq !== seq || phase !== 'checking') return;

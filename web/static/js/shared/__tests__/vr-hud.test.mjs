@@ -10,6 +10,7 @@ const STRINGS = {
     'showcase.vr_player.hud_seek_clock': '{delta} → {time}',
     'showcase.vr_player.hud_exit': '按住 {key} 退出播放',
     'showcase.vr_player.loading': '載入中…',
+    'showcase.vr_player.unplayable': '這部播不了',
 };
 const t = (key) => STRINGS[key] ?? key;
 const measureText = (text, px) => text.length * px * 0.6;
@@ -134,6 +135,50 @@ test('T6-text-ring', () => {
     const none = hud.draw(base(), 40);
     assert.deepEqual(none, { mode: null, text: '', redrawn: false, loading: false });
     assert.equal(calls.length, 0);
+});
+
+test('T6b-U1 notice priority and tray gating', () => {
+    const { hud } = setup();
+
+    // exit > notice > seek > loading
+    assert.equal(hud.model(base({
+        notice: 'unplayable', seekDelta: 30, seekTarget: 100,
+        exit: { key: 'B', progress: 0.5 }, seeking: true,
+    }), 0).mode, 'exit');
+
+    assert.equal(hud.model(base({
+        notice: 'unplayable', seekDelta: 30, seekTarget: 100, seeking: true,
+    }), 0).mode, 'notice');
+    assert.equal(hud.model(base({
+        notice: 'unplayable', seekDelta: 30, seekTarget: 100, seeking: true,
+    }), 0).text, '這部播不了');
+
+    const { hud: hSeek } = setup();
+    hSeek.model(base({ seeking: true, notice: null }), 0);
+    assert.equal(hSeek.model(base({
+        seeking: true, seekDelta: 30, seekTarget: 100, notice: null,
+    }), LOADING_HUD_DELAY_MS).mode, 'seek');
+
+    const { hud: hLoad } = setup();
+    hLoad.model(base({ seeking: true, notice: 'loading' }), 0);
+    assert.equal(hLoad.model(base({ seeking: true, notice: 'loading' }), 0).mode, 'loading');
+    assert.equal(hLoad.model(base({ seeking: true, notice: 'loading' }), 0).text, '載入中…');
+
+    // 托盤開著：notice／pending-loading 不出 HUD
+    assert.equal(hud.model(base({
+        trayVisible: true, notice: 'unplayable',
+    }), 0).mode, null);
+    assert.equal(hud.model(base({
+        trayVisible: true, notice: 'loading',
+    }), 0).mode, null);
+
+    // hudOverTray 例外
+    assert.equal(hud.model(base({
+        trayVisible: true, notice: 'unplayable', hudOverTray: true,
+    }), 0).mode, 'notice');
+    assert.equal(hud.model(base({
+        trayVisible: true, notice: 'loading', hudOverTray: true,
+    }), 0).mode, 'loading');
 });
 
 test('T4a-H1', () => {

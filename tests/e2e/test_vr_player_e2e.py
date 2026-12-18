@@ -1819,17 +1819,18 @@ def test_vr_seek_commit_timing(page, long_video):
 # 延遲＝把 route 存進清單、測試主動 route.continue_()；不可在 handler 裡 sleep。
 
 
-def _start_vr_switch(page, video_path, switch_timeout_ms=20000):
+def _start_vr_switch(page, video_path, switch_timeout_ms=20000, notice_ms=4000):
     page.evaluate(
-        """([p, ms]) => {
+        """([p, ms, nms]) => {
           window.exits = []; window.fallbacks = []; window.framenavs = 0;
           window.handle = vrModule.playInVr({path: p, onExit: x => exits.push(x)}, {
             webPlay: path => fallbacks.push(path),
             loadThree: window.__loadThree,
             switchTimeoutMs: ms,
+            noticeMs: nms,
           });
         }""",
-        [str(video_path), switch_timeout_ms],
+        [str(video_path), switch_timeout_ms, notice_ms],
     )
     page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
     page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
@@ -2166,3 +2167,328 @@ def test_vr_switch_failure_safe(page, long_video):
     assert after['frozen'] is False
     assert after['exits'] == 0
     page.evaluate('handle.exit()')
+
+
+def _set_mark_beyond_five(page):
+    """造『剛才位置』記號，並讓 time.current > 5（W3b 起點）。"""
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 10;
+    }""")
+    page.wait_for_function(
+        '() => handle.state().time.paused === true && Math.abs(handle.state().time.current - 10) < 1',
+        timeout=5000,
+    )
+    right = _right_controller_index(page)
+    bar10 = page.evaluate("() => handle.probe.trayPoint('bar', 10/120)")
+    assert bar10 is not None
+    _aim_right_at(page, right, bar10)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar50 = page.evaluate("() => handle.probe.trayPoint('bar', 50/120)")
+    _aim_right_at(page, right, bar50)
+    page.wait_for_function(
+        '() => handle.state().tray.scrub && Math.abs(handle.state().tray.scrub.frac - 50/120) < 0.04',
+        timeout=5000,
+    )
+    _trigger(page, 0)
+    page.wait_for_function(
+        '() => handle.state().tray.mark !== null && handle.state().time.current > 5',
+        timeout=5000,
+    )
+    return page.evaluate("""() => ({
+      mark: handle.state().tray.mark, time: handle.state().time.current, path: handle.state().path,
+    })""")
+
+
+def _assert_w3b_restored(page, before, notice_ms=1500):
+    after = page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      const s = handle.state();
+      return {
+        phase: s.switch.phase, path: s.path, time: s.time.current, paused: s.time.paused,
+        muted: v && v.muted, frozen: s.feed && s.feed.frozen, exits: exits.length,
+        mark: s.tray && s.tray.mark, notice: s.notice,
+      };
+    }""")
+    assert after['phase'] == 'idle', after
+    assert after['path'] == before['path'], after
+    assert abs(after['time'] - before['time']) <= 2.0, (before['time'], after['time'])
+    assert after['muted'] is False, after
+    assert after['frozen'] is False, after
+    assert after['mark'] == before['mark'], (before['mark'], after['mark'])
+    assert after['paused'] is True, after
+    assert after['exits'] == 0, after
+    assert after['notice'] == '這部播不了', after
+    page.wait_for_function('() => handle.state().notice === null', timeout=max(6000, notice_ms + 3000))
+
+
+@pytest.mark.parametrize('kind', ['missing', 'bad', 'body_timeout', 'preflight_timeout'])
+def test_vr_switch_w3b(page, long_video, kind):
+    """INV-W3b：四種換片失敗皆回 A、暫停、notice、不踢出。"""
+    notice_ms = 1500
+    ctl = None
+    try:
+        timeout_ms = 1500 if kind in ('body_timeout', 'preflight_timeout') else 20000
+        _start_vr_switch(page, long_video, switch_timeout_ms=timeout_ms, notice_ms=notice_ms)
+        before = _set_mark_beyond_five(page)
+        assert before['mark'] is not None
+        assert before['time'] > 5
+
+        if kind == 'missing':
+            _press_button(page, 'right', 'a-button', 1)
+            _press_button(page, 'right', 'a-button', 0)
+            page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+            page.evaluate('() => handle.switchTo({path: "/no/such/video.mp4"})')
+            page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
+            page.wait_for_function("() => handle.state().hud.mode === 'notice'", timeout=5000)
+            hud = page.evaluate('() => ({ mode: handle.state().hud.mode, text: handle.state().hud.text })')
+            assert hud['mode'] == 'notice'
+            assert hud['text'] == '這部播不了'
+            # 到期前開托盤，驗 state().notice；再等到期
+            _press_button(page, 'right', 'a-button', 1)
+            _press_button(page, 'right', 'a-button', 0)
+            page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+            page.wait_for_function("() => handle.state().notice === '這部播不了'", timeout=3000)
+            _assert_w3b_restored(page, before, notice_ms=notice_ms)
+            return
+
+        if kind == 'bad':
+            target = path('bad.mp4')
+            page.evaluate('p => handle.switchTo({path: p})', target)
+            page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=15000)
+            mid = page.evaluate('() => handle.state().notice')
+            assert mid == '這部播不了', mid
+            page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+            _assert_w3b_restored(page, before, notice_ms=notice_ms)
+            return
+
+        b = path('b.mp4')
+        if kind == 'body_timeout':
+            ctl = _install_switch_routes(page, b, delay_preflight=False, delay_body=True)
+            page.evaluate('p => handle.switchTo({path: p})', str(b))
+            page.wait_for_function("() => handle.state().switch.phase === 'loading'", timeout=10000)
+            page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=10000)
+            mid = page.evaluate('() => handle.state().notice')
+            assert mid == '這部播不了', mid
+            page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+            _assert_w3b_restored(page, before, notice_ms=notice_ms)
+            return
+
+        # preflight_timeout：checking 期間原片仍播（設記號後先恢復播放）
+        ctl = _install_switch_routes(page, b, delay_preflight=True, delay_body=True)
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          v.play().catch(() => {});
+        }""")
+        page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+        before = page.evaluate("""() => ({
+          mark: handle.state().tray.mark, time: handle.state().time.current, path: handle.state().path,
+        })""")
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function("() => handle.state().switch.phase === 'checking'", timeout=5000)
+        page.wait_for_function("() => handle.state().notice === '載入中…'", timeout=5000)
+        t0 = page.evaluate('() => handle.state().time.current')
+        _wait_frames(page, 30)
+        t1 = page.evaluate('() => handle.state().time.current')
+        assert t1 > t0, (t0, t1)
+        page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
+        # 點擊前時間以 switch 當下為準（播放中會前進）
+        _assert_w3b_restored(page, before, notice_ms=notice_ms)
+    finally:
+        if ctl is not None:
+            _release_gate(ctl, 'preflight')
+            _release_gate(ctl, 'body')
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_switch_chain_fail(page, long_video):
+    """loading 中改點失敗路徑；restoring 途中再點仍回 A，且舊失敗字先變載入中。"""
+    notice_ms = 1500
+    b = path('b.mp4')
+    ctl = _install_switch_routes(page, b, delay_preflight=False, delay_body=True)
+    try:
+        _start_vr_switch(page, long_video, switch_timeout_ms=20000, notice_ms=notice_ms)
+        before = _set_mark_beyond_five(page)
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function("() => handle.state().switch.phase === 'loading'", timeout=10000)
+        page.evaluate('() => handle.switchTo({path: "/no/such/video.mp4"})')
+        page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=15000)
+        page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+        _assert_w3b_restored(page, before, notice_ms=notice_ms)
+    finally:
+        _release_gate(ctl, 'preflight')
+        _release_gate(ctl, 'body')
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+    # 第二段：bad 回退途中點 C → 舊失敗字先變載入中（預檢暫扣 ≥300ms）→ 再 restoring → 回 A
+    held_c = []
+    try:
+        _start_vr_switch(page, long_video, switch_timeout_ms=20000, notice_ms=notice_ms)
+        before2 = _set_mark_beyond_five(page)
+        page.evaluate('p => handle.switchTo({path: p})', path('bad.mp4'))
+        page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=15000)
+
+        def is_c_video(url):
+            return (
+                '/api/gallery/video?' in url
+                and '/parts' not in url
+                and ('no/such/chain' in url or 'no%2Fsuch%2Fchain' in url)
+            )
+
+        def on_c_hold(route):
+            if route.request.headers.get('range') == 'bytes=0-0':
+                held_c.append(route)
+                return
+            route.abort()
+
+        page.route(is_c_video, on_c_hold)
+        page.evaluate('() => handle.switchTo({path: "/no/such/chain.mp4"})')
+        page.wait_for_function(
+            "() => handle.state().switch.phase !== 'idle' && handle.state().notice === '載入中…'",
+            timeout=5000,
+        )
+        for route in list(held_c):
+            try:
+                route.fulfill(status=404, body='missing')
+            except Exception:
+                pass
+        held_c.clear()
+        page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=10000)
+        page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+        _assert_w3b_restored(page, before2, notice_ms=notice_ms)
+    finally:
+        for route in list(held_c):
+            try:
+                route.abort()
+            except Exception:
+                pass
+        held_c.clear()
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_switch_restore_fails(page, long_video):
+    """restoring 期間 A 的請求被 abort：仍回 idle、不踢出、可再 switchTo。"""
+    notice_ms = 1500
+    a_token = quote(str(long_video), safe='')
+    seen = []
+
+    def on_a_restore(route):
+        req = route.request
+        seen.append({
+            'method': req.method,
+            'range': req.headers.get('range'),
+            'url_has_path': a_token in req.url,
+            'resource': req.resource_type,
+        })
+        route.abort()
+
+    _start_vr_switch(page, long_video, notice_ms=notice_ms)
+    before = _set_mark_beyond_five(page)
+    page.evaluate('p => handle.switchTo({path: p})', path('bad.mp4'))
+    page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=15000)
+    page.route(
+        lambda url: (
+            '/api/gallery/video?' in url
+            and '/parts' not in url
+            and '/keyframes' not in url
+            and a_token in url
+        ),
+        on_a_restore,
+    )
+    page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+    print('restore_a_reqs=' + json.dumps(seen[:5]))
+    after = page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      const s = handle.state();
+      return {
+        phase: s.switch.phase, exits: exits.length,
+        muted: v && v.muted, frozen: s.feed && s.feed.frozen,
+      };
+    }""")
+    assert after['phase'] == 'idle', after
+    assert after['exits'] == 0, after
+    assert after['muted'] is False, after
+    assert after['frozen'] is False, after
+    # 仍可 switchTo 別張（離開 idle）
+    page.evaluate('() => handle.switchTo({path: "/no/such/after-restore.mp4"})')
+    page.wait_for_function("() => handle.state().switch.phase !== 'idle'", timeout=5000)
+    page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
+    assert before['path'] == page.evaluate('() => handle.state().path')
+    page.evaluate('handle.exit()')
+
+
+def _install_b_two_parts_bad_second(page, b_path, bad_path):
+    """B 的 parts mock 兩段，第二段指向 bad.mp4（W3c）；不改既有 _install_switch_routes。"""
+    b_token = _b_path_token(b_path)
+    bad_token = quote(str(bad_path), safe='')
+
+    def on_parts(route):
+        if b_token in route.request.url:
+            route.fulfill(json={
+                'success': True,
+                'parts': [
+                    {'url': f'/api/gallery/video?path={b_token}', 'token': ''},
+                    {'url': f'/api/gallery/video?path={bad_token}', 'token': ''},
+                ],
+                'index': 0,
+                'video_id': 4242,
+                'user_rating': 0,
+                'stills': ['/still-b.jpg'],
+                'number': 'B-001',
+            })
+        else:
+            route.continue_()
+
+    page.route(lambda url: '/api/gallery/video/parts' in url, on_parts)
+    return b_token
+
+
+def test_vr_switch_w3c(page, long_video):
+    """commit B 後換段觸發元素 error：暫停＋notice、不踢出。"""
+    notice_ms = 1500
+    b = path('b.mp4')
+    bad = path('bad.mp4')
+    ctl = _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+    _install_b_two_parts_bad_second(page, b, bad)
+    try:
+        _start_vr_switch(page, long_video, notice_ms=notice_ms)
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function(
+            "() => handle.state().switch.phase === 'idle' && String(handle.state().path).endsWith('b.mp4')",
+            timeout=20000,
+        )
+        page.wait_for_function('() => handle.state().partCount === 2', timeout=10000)
+        page.wait_for_function("() => handle.probe.trayPoint('part:1') != null", timeout=5000)
+        right = _right_controller_index(page)
+        part1 = page.evaluate("() => handle.probe.trayPoint('part:1')")
+        _aim_right_at(page, right, part1)
+        page.wait_for_function("() => handle.state().tray.hover === 'part:1'", timeout=5000)
+        _trigger(page, 1)
+        _trigger(page, 0)
+        page.wait_for_function(
+            "() => handle.state().partIndex === 1 && handle.state().time.paused === true"
+            " && handle.state().notice === '這部播不了'",
+            timeout=15000,
+        )
+        snap = page.evaluate("""() => ({
+          path: handle.state().path, paused: handle.state().time.paused,
+          notice: handle.state().notice, exits: exits.length, fallbacks: fallbacks.length,
+          el: !!document.querySelector('[data-vr-player]'),
+        })""")
+        assert str(snap['path']).endswith('b.mp4'), snap
+        assert snap['paused'] is True
+        assert snap['notice'] == '這部播不了'
+        assert snap['exits'] == 0
+        assert snap['fallbacks'] == 0
+        assert snap['el'] is True
+        page.wait_for_function('() => handle.state().notice === null', timeout=6000)
+    finally:
+        _release_gate(ctl, 'preflight')
+        _release_gate(ctl, 'body')
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')

@@ -741,3 +741,82 @@ test('T6a-F7 prefetch／load 吞錯；parts 失敗不寫 pref；bump 清 pref', 
     // createWorkLoader 無 invalidate
     assert.equal('invalidate' in loader, false);
 });
+
+test('T6b-U2 idle onError／onLoadedMetadata：seq>0 暫停＋onFail；seq===0 放行', async () => {
+    // seq===0 idle：回 false、不 onFail、不 pause
+    {
+        const h = harness({ timeoutMs: 5000 });
+        const pause0 = h.video.pauseCalls;
+        const fails0 = h.log.filter((x) => x.startsWith('fail:')).length;
+        assert.equal(h.sw.onError(), false);
+        assert.equal(h.sw.state().phase, 'idle');
+        assert.equal(h.sw.state().seq, 0);
+        assert.equal(h.video.pauseCalls, pause0);
+        assert.equal(h.log.filter((x) => x.startsWith('fail:')).length, fails0);
+
+        h.video.videoWidth = 0;
+        assert.equal(h.sw.onLoadedMetadata(), false);
+        assert.equal(h.video.pauseCalls, pause0);
+        assert.equal(h.log.filter((x) => x.startsWith('fail:')).length, fails0);
+    }
+
+    // seq>0 idle：回 true、pause 一次、onFail('error') 一次、不動 phase／from
+    {
+        const h = harness({ timeoutMs: 5000 });
+        h.sw.switchTo({ path: 'B' });
+        h.resolvePreflight(1, false);
+        await h.flushMicro();
+        assert.equal(h.sw.state().phase, 'idle');
+        assert.ok(h.sw.state().seq > 0);
+        const phase = h.sw.state().phase;
+        const from = h.sw.state().from;
+        const seq = h.sw.state().seq;
+        h.log.length = 0;
+        h.video.pauseCalls = 0;
+        assert.equal(h.sw.onError(), true);
+        assert.equal(h.video.pauseCalls, 1);
+        assert.deepEqual(h.log.filter((x) => x.startsWith('fail:')), ['fail:error']);
+        assert.equal(h.sw.state().phase, phase);
+        assert.equal(h.sw.state().from, from);
+        assert.equal(h.sw.state().seq, seq);
+
+        h.log.length = 0;
+        h.video.pauseCalls = 0;
+        h.video.videoWidth = 0;
+        assert.equal(h.sw.onLoadedMetadata(), true);
+        assert.equal(h.video.pauseCalls, 1);
+        assert.deepEqual(h.log.filter((x) => x.startsWith('fail:')), ['fail:error']);
+        assert.equal(h.sw.state().phase, 'idle');
+    }
+
+    // idle 寬非 0：回 false（讓換段 build 繼續）
+    {
+        const h = harness({ timeoutMs: 5000 });
+        h.sw.switchTo({ path: 'B' });
+        h.resolvePreflight(1, false);
+        await h.flushMicro();
+        h.video.videoWidth = 1920;
+        h.log.length = 0;
+        h.video.pauseCalls = 0;
+        assert.equal(h.sw.onLoadedMetadata(), false);
+        assert.equal(h.video.pauseCalls, 0);
+        assert.equal(h.log.filter((x) => x.startsWith('fail:')).length, 0);
+    }
+
+    // 非 idle → 回 true
+    {
+        const h = harness({ timeoutMs: 5000 });
+        h.sw.switchTo({ path: 'B' });
+        assert.equal(h.sw.state().phase, 'checking');
+        assert.equal(h.sw.onError(), true);
+        assert.equal(h.sw.state().phase, 'checking');
+
+        h.resolvePreflight(1, true);
+        await h.flushMicro();
+        assert.equal(h.sw.state().phase, 'loading');
+        h.video.readyState = 1;
+        h.video.videoWidth = 0;
+        assert.equal(h.sw.onLoadedMetadata(), true);
+        assert.equal(h.sw.state().phase, 'restoring');
+    }
+});

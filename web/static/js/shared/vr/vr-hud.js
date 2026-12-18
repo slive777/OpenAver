@@ -43,14 +43,19 @@ export function createHud({ ctx, t, measureText, scale = 1 }) {
         const exitOn = s.exit != null;
         const seekOn = !s.trayVisible && Number.isFinite(s.seekDelta) && s.seekDelta !== 0;
         const loadingElapsed = seekingSince != null && (now - seekingSince) >= LOADING_HUD_DELAY_MS;
-        const loadingOn = loadingElapsed && (!s.trayVisible || s.hudOverTray === true);
+        const noticeOn = s.notice === 'unplayable' && (!s.trayVisible || s.hudOverTray === true);
+        const loadingOn = (loadingElapsed || s.notice === 'loading')
+            && (!s.trayVisible || s.hudOverTray === true);
         let mode = null;
         if (exitOn) mode = 'exit';
+        else if (noticeOn) mode = 'notice';
         else if (seekOn) mode = 'seek';
         else if (loadingOn) mode = 'loading';
         let text = '';
         if (mode === 'exit') {
             text = t('showcase.vr_player.hud_exit').replace('{key}', s.exit.key);
+        } else if (mode === 'notice') {
+            text = t('showcase.vr_player.unplayable');
         } else if (mode === 'seek') {
             text = formatHudSeek(s.seekDelta, s.seekTarget, t);
         } else if (mode === 'loading') {

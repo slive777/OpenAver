@@ -10,7 +10,7 @@ import { createEyeGeometry, applyZoom } from './vr-sphere.js';
 import { titleOf } from './vr-format.js';
 import { createPointers, padActive } from './vr-pointer.js';
 import { createGestures } from './vr-gesture.js';
-import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M } from './vr-hud.js';
+import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M, LOADING_HUD_DELAY_MS } from './vr-hud.js';
 import { parseDiag, diagBadge } from './vr-diag.js';
 import {
     createUploader, configureUiTexture, uiTexturePx,
@@ -20,6 +20,7 @@ import { createFeed } from './vr-feed.js';
 import { createSwitcher, createPreflight, SWITCH_TIMEOUT_MS } from './vr-switch.js';
 import { createWorkLoader } from './vr-work-load.js';
 import { normalizeParts } from './vr-work.js';
+import { createNotice, NOTICE_MS } from './vr-notice.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -89,6 +90,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let uploader = null, notice = null, feed = null;
     let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
     let builtSrc = '';
+    const noticeState = createNotice({ noticeMs: deps.noticeMs ?? NOTICE_MS, loadingDelayMs: LOADING_HUD_DELAY_MS });
     const diag = parseDiag('', (() => { try { return storage.getItem('oa-vr-diag'); } catch { return null; } })());
     const badge = diagBadge(diag);
     const trayTitle = () => titleOf({ path: curPath, number });
@@ -264,7 +266,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         state,
         switchTo(args) {
             if (stopped || !switcher) return false;
-            return switcher.switchTo(args);
+            const ok = switcher.switchTo(args);
+            if (ok) noticeState.clear(frameNow);
+            return ok;
         },
         setSwap(value) { if (!switchIdle()) return; swap = Boolean(value); remember(); build(); },
         setProjection(value) { if (!switchIdle()) return; projection = value; remember(); build(); },
@@ -308,8 +312,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         trayMesh.visible = true;
     }
     active = handle;
+    // switcher 接手後清掉換段 loading，避免 h.loading 蓋住到期 notice
+    const afterHandled = () => { waiting = false; if (phase === 'loading') phase = 'playing'; };
     video.addEventListener('error', () => {
-        if (!switchIdle()) { switcher.onError(); return; }
+        if (stopped) return;
+        if (switcher?.onError()) { afterHandled(); return; }
         end('error');
     });
     video.addEventListener('waiting', () => { waiting = true; });
@@ -317,7 +324,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     video.addEventListener('seeked', () => { waiting = false; feed?.onSeeked(); });
     video.addEventListener('canplay', () => { waiting = false; });
     video.addEventListener('loadedmetadata', () => {
-        if (!switchIdle()) { switcher.onLoadedMetadata(); return; }
+        if (stopped) return;
+        if (switcher?.onLoadedMetadata()) { afterHandled(); return; }
         if (video.videoWidth === 0) end('error');
         // 與上次 build 同一 src 的排隊 metadata（換片 commit 後）跳過，其餘照建
         else if (sameBuiltSrc(video.currentSrc || video.src || '', builtSrc)) return;
@@ -493,7 +501,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     feedFreeze: () => feed.freeze(),
                     feedUnfreeze: (g) => feed.unfreeze(g),
                     feedReset: () => feed.reset(),
-                    onFail: () => {},
+                    onFail: () => { noticeState.fail(); },
                     snapshotFrom: () => ({
                         url: parts[partIndex]?.url ?? videoUrl(curPath),
                         time: video.currentTime,
@@ -576,13 +584,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();
+                    if (hs.seekDelta) noticeState.yieldSeek();
+                    const kind = noticeState.resolve({ now, pending: !switchIdle() });
                     const h = hud.draw({
                         seeking: video.seeking || phase !== 'playing' || waiting,
                         trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget,
-                        exit: hs.exit, hudOverTray: diag.hudOverTray,
+                        exit: hs.exit, hudOverTray: diag.hudOverTray, notice: kind,
                     }, now);
                     hudView = { mode: h.mode, text: h.text };
-                    notice = (h.loading && tray.visible()) ? t('showcase.vr_player.loading') : null;
+                    notice = !tray.visible() ? null
+                        : kind === 'unplayable' ? t('showcase.vr_player.unplayable')
+                        : (kind === 'loading' || h.loading) ? t('showcase.vr_player.loading') : null;
                     if (h.mode != null) placeMesh(hudMesh, HUD_DROP_RAD, HUD_DIST_M);
                     hudMesh.visible = h.mode != null;
                     if (h.redrawn) uploader.upload(hudTexture);
