@@ -83,18 +83,11 @@ test('BR1-pointing-active-only', () => {
     assert.equal(ptr.frame([false, false]), 'play');
     assert.equal(ptr.pointing(), true);
 
-    // (a) c0 正指著托盤時，c1 只晃動 5° 不能搶；帶 input 才能搶
+    // (a) c0 指著托盤時 c1 轉動超過 1.5°（如 5°）→ active 換成 c1（不需 input）；按鍵也能把 current 換回 c0
     yaw(c1, 5);
     assert.equal(ptr.frame([false, false]), 'play');
-    assert.equal(ptr.active(), 0);
-    assert.equal(ptr.frame([false, true]), 'play');
     assert.equal(ptr.active(), 1);
-
-    // 回到 c0 指著：先讓 c1 姿態安定，再用 input 把 current 還給 c0
-    yaw(c1, 0);
-    ptr.frame([false, false]);
-    assert.equal(ptr.active(), 1);
-    ptr.frame([true, false]);
+    assert.equal(ptr.frame([true, false]), 'play');
     assert.equal(ptr.active(), 0);
     assert.equal(ptr.pointing(), true);
 
@@ -138,7 +131,7 @@ test('BR1-pointing-active-only', () => {
     assert.equal(ptr.active(), 0);
     assert.equal(ptr.pointing(), true);
 
-    // (d) 閒置 c1 失去追蹤；c0 先轉開使 hold=false；c1 換姿再回來（靜止）→ 不成為 active
+    // (d) 閒置 c1 失去追蹤、換姿、再回來靜止 → 不成為 active（清錨點）
     c1.visible = false;
     ptr.frame([false, false]);
     yaw(c0, 90);

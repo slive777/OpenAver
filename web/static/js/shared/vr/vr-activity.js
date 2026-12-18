@@ -6,7 +6,7 @@ export function createActivity({ rotDeg = ACTIVE_ROT_DEG } = {}) {
     const anchors = new Map();
     let last = null;
     return {
-        update(id, dir, input = false, hold = false) {
+        update(id, dir, input = false) {
             let moved = false;
             if (dir != null) {
                 const anchor = anchors.get(id);
@@ -24,7 +24,7 @@ export function createActivity({ rotDeg = ACTIVE_ROT_DEG } = {}) {
             } else {
                 anchors.delete(id);
             }
-            if ((moved && !hold) || input) last = id;
+            if (moved || input) last = id;
         },
         current() {
             return last;
