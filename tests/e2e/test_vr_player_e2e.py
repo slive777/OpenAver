@@ -202,3 +202,50 @@ def test_vr_parts_advance(page):
     page.wait_for_function("document.querySelector('[data-vr-player]').currentTime > 0.2 && !document.querySelector('[data-vr-player]').paused", timeout=10000)
     assert page.evaluate('handle.state().swap') is True
     page.evaluate('handle.exit()')
+
+
+@pytest.fixture(scope='module')
+def long_video(isolated_server):
+    target = ROOT / 'library' / 'long.mp4'
+    subprocess.run([
+        'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi',
+        '-i', 'testsrc=size=160x90:rate=15', '-t', '120', '-c:v', 'libvpx-vp9',
+        '-pix_fmt', 'yuv420p', '-threads', '1', '-r', '15', '-g', '30', '-keyint_min', '30',
+        str(target),
+    ], check=True)
+    return target
+
+
+def test_vr_tray_entry_pose(page, long_video):
+    import math
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    data = page.evaluate("""() => ({
+      head: handle.probe.head(),
+      tray: handle.probe.trayPose(),
+      duration: handle.state().time.duration,
+    })""")
+    head, tray = data['head'], data['tray']
+    assert head and tray
+    dx = tray['center']['x'] - head['position']['x']
+    dy = tray['center']['y'] - head['position']['y']
+    dz = tray['center']['z'] - head['position']['z']
+    dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+    assert abs(dist - 1.0) <= 0.05, f'dist={dist}'
+    inv = 1.0 / dist
+    to_tray = (dx * inv, dy * inv, dz * inv)
+    hd = (head['dir']['x'], head['dir']['y'], head['dir']['z'])
+    dot = hd[0] * to_tray[0] + hd[1] * to_tray[1] + hd[2] * to_tray[2]
+    angle_deg = math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+    assert abs(angle_deg - 25.0) <= 3.0, f'angle={angle_deg}'
+    head_pitch = math.degrees(math.asin(max(-1.0, min(1.0, hd[1]))))
+    tray_pitch = math.degrees(math.asin(max(-1.0, min(1.0, to_tray[1]))))
+    assert abs((head_pitch - tray_pitch) - 25.0) <= 3.0, f'pitch_delta={head_pitch - tray_pitch}'
+    to_head = (-to_tray[0], -to_tray[1], -to_tray[2])
+    nd = (tray['normalDir']['x'], tray['normalDir']['y'], tray['normalDir']['z'])
+    nlen = math.sqrt(nd[0] ** 2 + nd[1] ** 2 + nd[2] ** 2) or 1.0
+    nd = (nd[0] / nlen, nd[1] / nlen, nd[2] / nlen)
+    assert nd[0] * to_head[0] + nd[1] * to_head[1] + nd[2] * to_head[2] > 0.99
+    assert abs(data['duration'] - 120) <= 1.5
+    print(f'tray_dist_m={dist:.4f} tray_angle_deg={angle_deg:.4f}')
+    page.evaluate('handle.exit()')

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInput } from '../vr/vr-input.js';
-import { createPanel, videoMemoryKey, readMemory, writeMemory } from '../vr/vr-panel.js';
 import { commitTarget } from '../vr/vr-seek.js';
 
 function fixture() {
@@ -39,21 +38,4 @@ test('T7b-skip-no-summon', () => {
     pad.axes[2] = 1; input.tick({ pads: [pad], now: 700, dt: 16 }); pad.axes[2] = 0;
     pad.buttons[4].pressed = true; pad.buttons[5].pressed = true; input.tick({ pads: [pad], now: 716, dt: 16 }); input.tick({ pads: [pad], now: 1216, dt: 16 });
     assert.equal(calls.show, 0); assert.equal(calls.summon, 0); assert.ok(calls.flash.length >= 7); assert.equal(calls.play, 1); assert.equal(calls.center, 1);
-});
-
-test('T7b-panel-hit-matches-draw', () => {
-    const ctx = { font: '', measureText(text) { return { width: text.length * parseInt(this.font, 10) * 0.45 }; }, fillRect() {}, clearRect() {}, fillText() {} };
-    const panel = createPanel({ ctx, width: 1200, height: 500, t: key => key.includes('swap') ? '左右の目を入れ替え' : key.includes('ab_cancel') ? 'Cancel A-B' : 'Swap eyes' });
-    panel.draw({ more: true, vr: true, abState: 'ab' });
-    const rects = panel.rects(); assert.ok(rects.length > 8); assert.ok(rects.some(r => r.fontPx < 30));
-    for (const r of rects) { assert.equal(r.overflow, false); assert.equal(panel.hit({ x: (r.x + r.w / 2) / 1200, y: 1 - (r.y + r.h / 2) / 500 }), r.id); }
-    assert.equal(panel.hit({ x: 0, y: 0 }), null);
-    assert.equal(videoMemoryKey('/a'), videoMemoryKey('/a')); assert.notEqual(videoMemoryKey('/a'), videoMemoryKey('/b'));
-    const data = new Map(), storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
-    const parts = [{ url: '/api/gallery/video?path=%2Fa' }, { url: '/api/gallery/video?path=%2Fb' }];
-    writeMemory(storage, videoMemoryKey('/a', parts), { swap: true });
-    assert.equal(readMemory(storage, videoMemoryKey('/b', parts)).swap, true);
-    const broken = { getItem() { throw Error('unavailable'); }, setItem() { throw Error('unavailable'); } };
-    assert.deepEqual(readMemory(broken, 'key'), {}); assert.doesNotThrow(() => writeMemory(broken, 'key', {}));
-    assert.deepEqual(readMemory(null, 'key'), {}); assert.doesNotThrow(() => writeMemory(null, 'key', {}));
 });

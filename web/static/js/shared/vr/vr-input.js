@@ -52,7 +52,7 @@ export function createInput(deps) {
         if (!gesture) return;
         if (gesture.progress !== null) {
             const target = snapToKey(deps.getKeys(), gesture.progress * deps.getDuration(), 0, deps.getDuration());
-            deps.seekTo(target); deps.onManualSeek?.(target);
+            deps.seekTo(target);
         } else if (!gesture.moved) {
             const id = point && deps.hitPanel?.(point);
             if (id) deps.activate?.(id, now);
