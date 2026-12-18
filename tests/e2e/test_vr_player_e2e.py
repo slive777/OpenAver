@@ -855,3 +855,225 @@ def test_vr_tray_title_number(page):
     assert before == 'ABC-123' and after == 'ABC-123'
     assert errors == []
     page.evaluate('handle.exit()')
+
+
+def _install_tray_canvas_hook(page):
+    page.evaluate("""() => {
+      window.__trayCanvas = null;
+      if (window.__trayCreateWrapped) return;
+      window.__trayCreateWrapped = true;
+      const orig = document.createElement.bind(document);
+      document.createElement = function(tag, ...rest) {
+        const el = orig(tag, ...rest);
+        if (String(tag).toLowerCase() === 'canvas') {
+          queueMicrotask(() => {
+            if (!window.__trayCanvas && el.width === 1920 && el.height === 528) {
+              window.__trayCanvas = el;
+            }
+          });
+        }
+        return el;
+      };
+    }""")
+
+
+def _reset_tray_canvas_hook(page):
+    page.evaluate('() => { window.__trayCanvas = null; }')
+
+
+def _set_projection(page, proj):
+    page.wait_for_function("""(proj) => {
+      if (handle.state().projection === proj) return true;
+      handle.setProjection(proj);
+      return handle.state().projection === proj;
+    }""", arg=proj, timeout=15000)
+
+
+def _set_paused(page, paused):
+    if paused:
+        page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+        page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    else:
+        page.evaluate("() => document.querySelector('[data-vr-player]').play()")
+        page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+
+
+def _ensure_tray_visible(page):
+    if page.evaluate('() => handle.state().tray && handle.state().tray.visible') is True:
+        return
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+
+
+def _refresh_tray_for_playing_capture(page):
+    """Reset autohide deadline so a playing capture stays visible long enough."""
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    if page.evaluate('() => handle.state().tray.visible') is True:
+        _press_button(page, 'right', 'a-button', 1)
+        _press_button(page, 'right', 'a-button', 0)
+        page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+    _set_paused(page, False)
+    page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
+
+
+def _capture_tray_png(page, out_path):
+    import base64
+    _aim_right_dir(page, 0.0, 1.0, 0.0)
+    page.wait_for_function("""() => {
+      const t = handle.state().tray;
+      return t && t.visible === true && t.hover == null;
+    }""", timeout=5000)
+    _wait_frames(page, 5)
+    data_url = page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      if (!c) return null;
+      return c.toDataURL('image/png');
+    }""")
+    assert data_url and data_url.startswith('data:image/png;base64,'), (
+        f'tray canvas missing or not png: {data_url!r}'
+    )
+    raw = base64.b64decode(data_url.split(',', 1)[1])
+    assert raw[:4] == b'\x89PNG'
+    path = Path(out_path)
+    path.write_bytes(raw)
+    assert path.stat().st_size > 0
+    return path
+
+
+def _start_vr3(page, long_video):
+    url = f'/api/gallery/video?path={quote(str(long_video), safe="")}'
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True,
+        'parts': [{'url': url, 'token': ''} for _ in range(3)],
+        'index': 0,
+    }))
+    _reset_tray_canvas_hook(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('handle.state().partCount === 3', timeout=10000)
+    _set_projection(page, '180')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+
+
+def _start_flat(page, long_video):
+    _reset_tray_canvas_hook(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    _set_projection(page, 'flat')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+
+
+def test_vr_tray_png_export(page, long_video):
+    out_dir = os.environ.get('OPENAVER_TRAY_PNG_DIR')
+    if not out_dir:
+        pytest.skip('OPENAVER_TRAY_PNG_DIR not set')
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    _install_tray_canvas_hook(page)
+
+    # --- VR 三分段：playing / paused ---
+    _start_vr3(page, long_video)
+    _refresh_tray_for_playing_capture(page)
+    assert page.evaluate('() => handle.state().time.paused') is False
+    _capture_tray_png(page, out / 'tray-vr3-playing.png')
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    assert page.evaluate('() => handle.state().time.paused') is True
+    _capture_tray_png(page, out / 'tray-vr3-paused.png')
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+    # --- 一般片 flat：playing / paused ---
+    _start_flat(page, long_video)
+    _refresh_tray_for_playing_capture(page)
+    assert page.evaluate('() => handle.state().time.paused') is False
+    _capture_tray_png(page, out / 'tray-flat-playing.png')
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    assert page.evaluate('() => handle.state().time.paused') is True
+    _capture_tray_png(page, out / 'tray-flat-paused.png')
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+    # --- 記號 + 拖曳中 scrub ---
+    _start_flat(page, long_video)
+    page.evaluate("""() => {
+      const v = document.querySelector('[data-vr-player]');
+      v.pause(); v.currentTime = 40;
+    }""")
+    page.wait_for_function(
+        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 40) < 1',
+        timeout=5000,
+    )
+    right = _right_controller_index(page)
+    bar40 = page.evaluate("() => handle.probe.trayPoint('bar', 40/120)")
+    assert bar40 is not None
+    _aim_right_at(page, right, bar40)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    assert bar100 is not None
+    away = {'x': bar100['x'], 'y': bar100['y'] + 0.3, 'z': bar100['z']}
+    _aim_right_at(page, right, away)
+    page.wait_for_function("""() => {
+      const s = handle.state().tray.scrub; const h = handle.state().tray.hover;
+      return h === null && s && Math.abs(s.frac - 100/120) < 0.04;
+    }""", timeout=5000)
+    _trigger(page, 0)
+    page.wait_for_function("""() => {
+      const t = handle.state();
+      return t.tray.scrub === null && Math.abs(t.time.current - 100) < 2.5
+        && t.tray.mark != null && Math.abs(t.tray.mark - 40) < 2;
+    }""", timeout=5000)
+
+    # 再瞄進度條按下扳機，拖曳中且無 hover 時擷圖
+    bar_mid = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
+    _aim_right_at(page, right, bar_mid)
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    away2 = {'x': bar_mid['x'], 'y': bar_mid['y'] + 0.3, 'z': bar_mid['z']}
+    _aim_right_at(page, right, away2)
+    page.wait_for_function("""() => {
+      const t = handle.state().tray;
+      return t.visible === true && t.hover == null && t.scrub !== null && t.mark != null;
+    }""", timeout=5000)
+    mark_scrub = page.evaluate('() => ({ mark: handle.state().tray.mark, scrub: handle.state().tray.scrub })')
+    (out / 'tray-scrub-mark-state.json').write_text(json.dumps(mark_scrub), encoding='utf-8')
+    assert mark_scrub['mark'] is not None
+    assert mark_scrub['scrub'] is not None
+    _wait_frames(page, 5)
+    data_url = page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      if (!c) return null;
+      return c.toDataURL('image/png');
+    }""")
+    assert data_url and data_url.startswith('data:image/png;base64,'), (
+        f'tray canvas missing or not png: {data_url!r}'
+    )
+    import base64
+    raw = base64.b64decode(data_url.split(',', 1)[1])
+    assert raw[:4] == b'\x89PNG'
+    mark_path = out / 'tray-scrub-mark.png'
+    mark_path.write_bytes(raw)
+    assert mark_path.stat().st_size > 0
+    _trigger(page, 0)
+    page.evaluate('handle.exit()')
+
+    for name in (
+        'tray-vr3-playing.png',
+        'tray-vr3-paused.png',
+        'tray-flat-playing.png',
+        'tray-flat-paused.png',
+        'tray-scrub-mark.png',
+    ):
+        p = out / name
+        assert p.is_file() and p.stat().st_size > 0
+        assert p.read_bytes()[:4] == b'\x89PNG'
