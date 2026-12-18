@@ -6,6 +6,14 @@ import { createPanel, videoMemoryKey, readMemory, writeMemory } from './vr-panel
 let active = null;
 const videoUrl = path => `/api/gallery/video?path=${encodeURIComponent(path)}`;
 
+export function placeInFront(position, quaternion, { drop, dist }) {
+    const yaw = recenterPose(position, quaternion).yaw;
+    const { x, y, z, w } = quaternion;
+    const pitch = Math.asin(Math.max(-1, Math.min(1, 2 * (x * w - y * z))));
+    const angle = pitch - drop, horizontal = Math.cos(angle) * dist;
+    return { position: { x: position.x - Math.sin(yaw) * horizontal, y: position.y + Math.sin(angle) * dist, z: position.z - Math.cos(yaw) * horizontal }, yaw, pitch };
+}
+
 export function recenterPose(position, quaternion) {
     const { x, y, z, w } = quaternion;
     const m23 = 2 * (y * z - x * w);
@@ -146,13 +154,26 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         setSwap(value) { swap = Boolean(value); remember(); build(); },
         setProjection(value) { projection = value; remember(); build(); },
     };
+    const isVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+    function placeMesh(mesh, drop) {
+        const position = new three.Vector3(), quaternion = new three.Quaternion();
+        (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
+        const placed = placeInFront(position, quaternion, { drop, dist: 1.4 });
+        mesh.position.set(placed.position.x, placed.position.y, placed.position.z);
+        mesh.lookAt(position);
+    }
+    function showPanel(now) {
+        if (!panel) return;
+        placeMesh(panelMesh, isVr() ? 0.62 : 0.5);
+        panel.show(now);
+    }
     active = handle;
     video.addEventListener('error', () => end('error'));
     video.addEventListener('loadedmetadata', () => { if (video.videoWidth === 0) end('error'); else build(); });
     video.addEventListener('ended', () => {
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') { partIndex = next.index; loadPartKeys(); phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
-        else { video.pause(); panel?.show(frameNow); onSummon(); }
+        else { video.pause(); showPanel(frameNow); onSummon(); }
     });
     Promise.resolve(playPromise).catch(() => {});
     async function start() {
@@ -208,7 +229,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     new three.MeshBasicMaterial({ map: flashTexture, transparent: true, depthTest: false }),
                 );
                 flashMesh.position.z = -1.5; flashMesh.position.y = -0.35; flashMesh.visible = false; scene.add(flashMesh);
-                const isVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
                 const seek = target => {
                     video.currentTime = target;
                     ab.onManualSeek(target);
@@ -228,6 +248,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     const pose = recenterPose(position, quaternion);
                     stage.position.copy(pose.position);
                     stage.rotation.set(pose.tilt, pose.yaw, 0);
+                    if (panel.visible()) showPanel(frameNow);
                 };
                 const saveView = () => writeMemory(storage, 'oa-vr-view', view);
                 const activate = (id, now) => {
@@ -278,7 +299,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     seekTo: seek,
                     isPanelVisible: () => panel.visible(),
                     touchPanel: () => panel.touch(frameNow),
-                    summon: () => panel.show(frameNow),
+                    summon: () => showPanel(frameNow),
                     flash: text => {
                         flashContext.clearRect(0, 0, 600, 80);
                         flashContext.fillStyle = 'white';
@@ -298,7 +319,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         }
                     },
                     finishAdjust: saveView,
-                    togglePanel: now => panel.visible() ? panel.hide() : panel.show(now),
+                    togglePanel: now => panel.visible() ? panel.hide() : showPanel(now),
                     hitPanel: uv => panel.visible() ? panel.hit(uv) : null,
                     progress: uv => panel.visible() ? panel.progress(uv) : null,
                     activate,
@@ -374,7 +395,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     panel.tick(now, !video.paused);
                     const vr = (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
                     panelMesh.scale.setScalar(vr ? 0.75 : 1);
-                    panelMesh.position.y = vr ? -0.8 : -0.65;
                     if (panel.visible()) {
                         const dragging = input.isDraggingProgress(), abState = ab.state();
                         const panelState = JSON.stringify([targets, dragging, vr, video.paused, video.ended, abState, more, partIndex, parts.length, swap, video.duration]);
@@ -388,7 +408,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                             lastPanelDraw = now;
                         }
                     } else lastPanelState = null;
-                    flashMesh.visible = Boolean(panel.flashText()) && !panel.visible();
+                    const showFlash = Boolean(panel.flashText()) && !panel.visible();
+                    if (showFlash && !flashMesh.visible) placeMesh(flashMesh, vr ? 0.4 : 0.34);
+                    flashMesh.visible = showFlash;
                     const loop = ab.onTime(video.currentTime);
                     if (loop) video.currentTime = loop.seekTo;
                 }
