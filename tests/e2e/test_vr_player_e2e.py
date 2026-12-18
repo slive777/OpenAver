@@ -537,22 +537,30 @@ def test_vr_scrub_and_mark(page, long_video):
       return Math.abs(t.time.current - {x_cur}) < 2 && Math.abs(t.tray.mark - 40) < 2;
     }}""", timeout=5000)
     print(f'after_mark2_current={page.evaluate("() => handle.state().time.current")} mark={page.evaluate("() => handle.state().tray.mark")}')
-    # BR1：推搖桿放開後 400ms 內點進度條提交 → 等 1 秒 → 不被舊累加拉回
-    page.evaluate("""() => {
-      const v = document.querySelector('[data-vr-player]');
-      v.pause(); v.currentTime = 50;
-    }""")
-    page.wait_for_function(
-        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 50) < 1',
-        timeout=5000,
-    )
-    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
-    _wait_frames(page, 3)
-    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
-    bar70 = page.evaluate("() => handle.probe.trayPoint('bar', 70/120)")
-    assert bar70 is not None
-    _aim_right_at(page, right, bar70)
-    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=2000)
+    # BR1/BR2：推搖桿放開後 400ms 內點進度條；按下前 seekTarget 須仍在（最多重做 3 次）
+    race_ready = False
+    for attempt in range(3):
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          v.pause(); v.currentTime = 50;
+        }""")
+        page.wait_for_function(
+            'handle.state().time.paused === true && Math.abs(handle.state().time.current - 50) < 1',
+            timeout=5000,
+        )
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+        _wait_frames(page, 3)
+        page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+        bar70 = page.evaluate("() => handle.probe.trayPoint('bar', 70/120)")
+        assert bar70 is not None
+        _aim_right_at(page, right, bar70)
+        page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=2000)
+        seek_target = page.evaluate('() => handle.state().tray.seekTarget')
+        print(f'br2_race_attempt={attempt} seekTarget={seek_target}')
+        if seek_target is not None:
+            race_ready = True
+            break
+    assert race_ready, 'seekTarget already committed before scrub after 3 attempts'
     _trigger(page, 1)
     page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=2000)
     _trigger(page, 0)

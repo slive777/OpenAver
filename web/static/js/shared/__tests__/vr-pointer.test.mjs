@@ -89,4 +89,13 @@ test('BR1-pointing-active-only', () => {
     yaw(c1, 2);
     assert.equal(ptr.frame([false, false]), 'play');
     assert.equal(ptr.pointing(), true);
+
+    // BR2：用過的手把指著 → 失去追蹤 → 不算 pointed、無 hover、無線無點；恢復後回來
+    c1.visible = false;
+    assert.equal(ptr.frame([false, false]), null);
+    assert.equal(ptr.pointing(), false);
+    assert.deepEqual(ptr.state().map((p) => p.drawLine || p.drawDot), [false, false]);
+    c1.visible = true;
+    assert.equal(ptr.frame([false, false]), 'play');
+    assert.equal(ptr.pointing(), true);
 });

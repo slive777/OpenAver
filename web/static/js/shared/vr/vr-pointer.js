@@ -86,9 +86,14 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         pointed = false;
         for (const entry of entries) {
             const { id, line, dot, controller } = entry;
-            controller.updateMatrixWorld(true);
-            readRay(controller);
-            activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]));
+            const lost = controller.visible === false;
+            if (lost) {
+                activity.update(id, null, Boolean(inputs?.[id]));
+            } else {
+                controller.updateMatrixWorld(true);
+                readRay(controller);
+                activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]));
+            }
             entry._hit = null;
             line.visible = false;
             dot.visible = false;
@@ -96,6 +101,7 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         const active = activity.current();
         for (const entry of entries) {
             if (entry.id !== active) continue;
+            if (entry.controller.visible === false) continue;
             if (!open) break;
             entry.controller.updateMatrixWorld(true);
             readRay(entry.controller);
