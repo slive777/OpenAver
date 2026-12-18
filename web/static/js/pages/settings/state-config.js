@@ -494,6 +494,7 @@ export function stateConfig() {
                 if (result.success) {
                     this._serverModeRevision += 1;
                     this.serverMode = !!val;
+                    this.$dispatch('settings:server-mode-changed');
                     this.lanPort = result.lan_port ?? null;
                     this.lanIp = result.lan_ip ?? null;
                     this.publicExposure = result.public_exposure ?? false;
@@ -899,6 +900,7 @@ export function stateConfig() {
                         if (j) this.lanIp = j.lan_ip ?? null;
                         this.publicExposure = j?.public_exposure ?? false;
                         this.serverMode = loadedServerMode;
+                        this.$dispatch('settings:server-mode-changed');
                     }
                     revealAfterHeader();
 

@@ -32,3 +32,6 @@ web/static/vendor/fonts/*.txt -text
 # 爬蟲 HTML 測試 fixture → 原始站方回應，免 whitespace 檢查（保留 byte-faithful）
 # eol=lf 仍由上方 *.html 規則套用；-whitespace 只關掉 git diff --check 的尾空白告警
 tests/fixtures/**/*.html -whitespace
+
+# 第三方 three.js 原檔（官方套件沒有壓縮版）→ GitHub PR／diff 摺起來
+web/static/vendor/three/*.js linguist-generated=true

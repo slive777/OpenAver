@@ -721,3 +721,9 @@ body.similar-mobile-active [data-picker-ghost] {
     }
 }
 
+
+@media (min-width: 481px) and (max-width: 1023.98px) {
+    body.vr-page .top-navbar { display: none; }
+    body.vr-page .main-content { padding-top: 0; }
+    body.vr-page .showcase-toolbar { top: 0; }
+}

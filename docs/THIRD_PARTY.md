@@ -11,7 +11,7 @@
 **重新取得任何一個檔案**——每個檔案的上游 URL 都在 manifest 裡，所以不必逐檔抄指令：
 
 ```bash
-# 重新下載全部 26 個第三方檔案（含 core/focal/facefinder）到原位
+# 重新下載全部 28 個第三方檔案（含 core/focal/facefinder）到原位
 python3 -c "
 import json, urllib.request
 m = json.load(open('web/static/vendor/manifest.json'))
@@ -27,16 +27,16 @@ for e in m['vendor'] + [m['facefinder']]:
 
 三個區塊：
 
-1. [前端 vendor（25 檔）](#1-前端-vendor25-檔)
+1. [前端 vendor（27 檔）](#1-前端-vendor27-檔)
 2. [`core/focal/` 的第三方物件（4 個）](#2-corefocal-的第三方物件4-個)
 3. [生成物：`tailwind.css`](#3-生成物tailwindcss)
 
 ---
 
-## 1. 前端 vendor（25 檔）
+## 1. 前端 vendor（27 檔）
 
 全部位於 `web/static/vendor/`：前端程式庫以 `<script>` / `<link>` 直接載入（無打包步驟），ECharts 只由 `web/templates/insights.html` 載入；字型由 `fonts.css` 載入，授權文字隨程式散布。
-25 檔**全部與上游逐位元組相同**，唯一的例外是我們替 Alpine 六檔加的一行檔頭註解（見下方說明）。
+27 檔**全部與上游逐位元組相同**，唯一的例外是我們替 Alpine 六檔加的一行檔頭註解（見下方說明）。
 
 ### Plus Jakarta Sans 與 Space Grotesk — OFL 1.1
 
@@ -107,6 +107,20 @@ curl -sSL -o web/static/vendor/bootstrap-icons/fonts/bootstrap-icons.woff2 \
 ```bash
 curl -sSL -o web/static/vendor/echarts/echarts.min.js \
   https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js
+```
+
+### three.js 0.187.0 — MIT
+
+`three/` 底下 2 檔：`three.module.js`、`three.core.js`
+
+- 上游：<https://threejs.org>　·　授權：MIT — <https://github.com/mrdoob/three.js/blob/master/LICENSE>
+- Vendored：2026-12-18　·　未改動、只由 VR 播放器動態載入、不進 `base.html`
+
+```bash
+curl -sSL -o web/static/vendor/three/three.module.js \
+  https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js
+curl -sSL -o web/static/vendor/three/three.core.js \
+  https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js
 ```
 
 ---

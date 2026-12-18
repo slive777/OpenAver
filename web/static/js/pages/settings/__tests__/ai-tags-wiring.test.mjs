@@ -88,6 +88,7 @@ const FORMAT_VARS = [
 function makeFakeThis() {
   const toasts = [];
   const fake = mergeState(stateConfig(), stateProviders(), stateSecrets(), stateOpenaiGroups());
+  fake.$dispatch = () => {};
   fake.formatVariables = FORMAT_VARS.map((v) => ({ ...v }));
   fake.showToast = (msg, type) => toasts.push({ msg, type });
   fake._toasts = toasts;

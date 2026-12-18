@@ -329,6 +329,11 @@
             }
         }
 
+        body.vr-page .main-content,
+        body.vr-page.sidebar-collapsed .main-content {
+            margin-left: 0;
+        }
+
         /* 頂部導航列 */
         .top-navbar {
             height: var(--mobile-topbar-height);
@@ -578,7 +583,7 @@
 }"
      x-init="$watch('sidebarCollapsed', configSync('sidebar_collapsed'))"
      :class="{ 'sidebar-collapsed': sidebarCollapsed }"
-     class="{% if page in ['design-system', 'showcase'] %}ds-page{% endif %} fluent-canvas page-{{ page }}">
+     class="{% if page in ['design-system', 'showcase'] %}ds-page{% endif %} fluent-canvas page-{{ page }}{% if vr_page %} vr-page{% endif %}">
     <!-- Sidebar: Jinja 直接渲染 class 防止閃爍（不依賴 localStorage） -->
     <script>
       if ({{ sidebar_collapsed|default(false)|tojson }}) {
@@ -587,6 +592,7 @@
     </script>
     <!-- 頂部導航列（僅小螢幕顯示）-->
     <nav class="navbar bg-base-200 lg:hidden fixed top-0 left-0 right-0 z-50 h-14 top-navbar fluent-acrylic border-b border-base-300" x-show="!mobileMenuOpen">
+        {% if not vr_page %}
         <div class="navbar-start">
             <button class="btn btn-ghost btn-square" type="button" @click="mobileMenuOpen = true">
                 <i class="bi bi-list text-2xl"></i>
@@ -597,6 +603,7 @@
                 <i class="bi bi-film"></i> OpenAver
             </span>
         </div>
+        {% endif %}
         <div class="navbar-end">
             {% if page == 'showcase' %}
             <!-- 81-T2: mobile 搜尋 icon（僅 showcase）→ toggle toolbar；search 頁 Spotlight 中央輸入維持原樣（owner 2026-06-22 拍板，spec §3.1 末句優先） -->
@@ -629,6 +636,7 @@
         </div>
     </nav>
 
+    {% if not vr_page %}
     <!-- Offcanvas Backdrop（小螢幕）-->
     <div x-show="mobileMenuOpen"
          x-cloak
@@ -827,6 +835,7 @@
         </ul>
     </nav>
 
+    {% endif %}
     <!-- 主內容區 -->
     <main id="main-content" class="main-content">
         {% block content %}{% endblock %}

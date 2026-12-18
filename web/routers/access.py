@@ -118,6 +118,15 @@ async def verify_pin(request: Request) -> Response:
     return response
 
 
+def can_edit_access(request: Request) -> bool:
+    from web.app import _bearer_token, _is_loopback_host  # noqa: PLC2701 — 共用 middleware 判斷
+    snap = snapshot() or load_snapshot()
+    host = request.client.host if request.client else None
+    return (not snap.enabled or _is_loopback_host(host)
+            or verify_ticket(request.cookies.get("sid"))
+            or verify_ticket(_bearer_token(request)))
+
+
 @router.get("/settings")
 def get_access_settings(raw_request: Request) -> dict:
     """R4 之外：GET 無 loopback 限制，任何能打到這支端點的呼叫者
@@ -130,10 +139,9 @@ def get_access_settings(raw_request: Request) -> dict:
 
     _client = raw_request.client
     _client_host = _client.host if _client else None
-    snap = snapshot() or load_snapshot()
     authed = verify_ticket(raw_request.cookies.get("sid")) or verify_ticket(_bearer_token(raw_request))
     reveal = _is_loopback_host(_client_host) or authed
-    can_edit = not snap.enabled or _is_loopback_host(_client_host) or authed
+    can_edit = can_edit_access(raw_request)
     result = get_auth_settings(reveal)
     return {
         "success": True,

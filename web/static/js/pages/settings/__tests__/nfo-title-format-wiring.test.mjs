@@ -92,6 +92,7 @@ function makeFakeThis() {
   const base = { ...stateConfig(), ...stateProviders(), ...stateSecrets(), ...stateOpenaiGroups() };
   return {
     ...base,
+    $dispatch() {},
     formatVariables: FORMAT_VARS.map((v) => ({ ...v })),
     showToast: (msg, type) => toasts.push({ msg, type }),
     _toasts: toasts,

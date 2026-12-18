@@ -35,6 +35,7 @@ function minimalConfig() {
 }
 function setup(config = minimalConfig(), success = true) {
     const state = mergeState(stateConfig(), stateProviders(), stateSecrets(), stateOpenaiGroups());
+    state.$dispatch = () => {};
     state._loadFormatVariables = async () => {};
     state._loadCoverBadgeRules = async () => {};
     state._loadVideoCount = () => {};

@@ -341,3 +341,14 @@
 .toggle-info-eye-icon.toggle-info-eye-icon-hidden {
     opacity: 0;
 }
+
+.btn-vr {
+    min-height: 44px;
+    background: var(--surface-2);
+    color: var(--text-primary);
+}
+
+.btn-vr.active {
+    background: var(--accent);
+    color: var(--surface-0);
+}

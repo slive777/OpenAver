@@ -259,7 +259,26 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("lifespan: source reachability startup probe failed unexpectedly", exc_info=True)
 
+    async def _vr_autostart():
+        try:
+            if desktop_kind() is not None:
+                return
+            await asyncio.sleep(1.0)
+            from web.vr_listener import vr_listener
+            await asyncio.to_thread(vr_listener.autostart)
+        except Exception:
+            logger.warning("lifespan: VR autostart failed", exc_info=True)
+
+    app.state.vr_autostart_task = asyncio.create_task(_vr_autostart())
     yield
+    try:
+        app.state.vr_autostart_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await app.state.vr_autostart_task
+        from web.vr_listener import vr_listener
+        await asyncio.to_thread(vr_listener.stop)
+    except Exception:
+        logger.warning("lifespan: VR shutdown failed", exc_info=True)
     # ── shutdown ──────────────────────────────────────────────
     # 每一步各自 try/except（同 startup 的既有精神）：通知 drain 失敗不可擋住
     # 排程 task 的 cancel，反之亦然。
@@ -384,6 +403,8 @@ from web.routers import media_probe as media_probe_router
 from web.routers.settings_metatube import startup_reconnect, _fire_probe  # noqa: E402, PLC2701 — 既有註解（TASK-63e-1）已明講：module-level import 是為了讓 patch("web.app._fire_probe") 打中呼叫端 binding，函式內 import 會讓 patch 失效；_fire_probe 是 metatube 重連探測的內部 primitive，尚未升格為公開 API
 app.include_router(search_router.router)
 app.include_router(config_router.router)
+from web.routers import vr as vr_router  # noqa: E402
+app.include_router(vr_router.router)
 app.include_router(scraper_router.router)
 app.include_router(translate_router.router)
 app.include_router(scanner_router.router)
@@ -776,6 +797,9 @@ def _is_mac_desktop() -> bool:
 
 def get_common_context(request: Request) -> dict:
     """取得共用的模板 Context (包含設定)"""
+    from web.vr_listener import is_vr_request
+    if is_vr_request(request) and request.url.path != "/showcase":
+        raise HTTPException(302, headers={"Location": "/showcase"})
     from core.config import load_config, mutate_config
     from core.i18n import t as _t, get_merged_translations, detect_locale_from_accept_language
     config = load_config()
@@ -849,6 +873,7 @@ def get_common_context(request: Request) -> dict:
 
     return {
         "request": request,
+        "vr_page": is_vr_request(request),
         "config": config,
         "cf_transport_available": _cf_avail["available"],
         "cf_sites": _cf_avail["sites"],

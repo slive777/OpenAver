@@ -275,6 +275,28 @@
       "license": "OFL-1.1",
       "vendored_date": "2026-12-09",
       "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/three/three.module.js",
+      "package": "three",
+      "version": "0.187.0",
+      "upstream_url": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "upstream_sha256": "104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341",
+      "local_sha256": "104f56145899722094556490d787aae0617cc2fc3382f31df02d724ea1aee341",
+      "license": "MIT",
+      "vendored_date": "2026-12-18",
+      "banner_added": false
+    },
+    {
+      "path": "web/static/vendor/three/three.core.js",
+      "package": "three",
+      "version": "0.187.0",
+      "upstream_url": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js",
+      "upstream_sha256": "613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578",
+      "local_sha256": "613e370f76638fdef83926642bf256dc9615684922de1ce1f63a8583e5d78578",
+      "license": "MIT",
+      "vendored_date": "2026-12-18",
+      "banner_added": false
     }
   ],
   "facefinder": {

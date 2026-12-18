@@ -21,6 +21,7 @@ from core.path_utils import to_file_uri, is_path_under_dir, uri_to_fs_path, uri_
 from core.config import load_config, iter_gallery_sources, get_gallery_source_paths
 from core.database import get_db_path, VideoRepository
 from core.multipart_group import resolve_group
+from core.mp4_keyframes import read_keyframes
 from core.video_extensions import get_proxy_extensions
 from core.readonly_paths import resolve_output_root
 from core import thumbnail_cache
@@ -192,9 +193,11 @@ def get_image(path: str = Query(..., description="圖片路徑")):
     )
 
 
-@router.get("/video")
-def get_video(request: Request, path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
-    """代理影片請求，解決瀏覽器無法開啟 file:/// URI 的問題"""
+def _resolve_served_video(path: str) -> tuple[str, str] | Response:
+    """影片白名單共用：步驟 1–5（unquote→FS→realpath→副檔名→目錄→存在）。
+
+    回 (local_path, ext) 或 403／403／404 Response；錯誤訊息與 get_video 原樣相同。
+    """
     # URL decode
     path = unquote(path)
 
@@ -234,6 +237,17 @@ def get_video(request: Request, path: str = Query(..., description="影片路徑
     # 5. 檔案存在性
     if not os.path.exists(local_path):
         return Response(status_code=404, content="檔案不存在")
+
+    return local_path, ext
+
+
+@router.get("/video")
+def get_video(request: Request, path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
+    """代理影片請求，解決瀏覽器無法開啟 file:/// URI 的問題"""
+    resolved = _resolve_served_video(path)
+    if isinstance(resolved, Response):
+        return resolved
+    local_path, ext = resolved
 
     # 6. MIME 類型映射
     video_mime = {
@@ -299,6 +313,67 @@ def get_video(request: Request, path: str = Query(..., description="影片路徑
             "Accept-Ranges": "bytes",
         },
     )
+
+
+@router.get("/video/keyframes")
+def video_keyframes(path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
+    """回傳影片關鍵影格秒數；壞檔／非 mp4 → 空陣列（不 5xx）。"""
+    resolved = _resolve_served_video(path)
+    if isinstance(resolved, Response):
+        return resolved
+    local_path, _ext = resolved
+    try:
+        keys = read_keyframes(local_path)
+    except Exception:
+        keys = None
+    if keys is None:
+        keys = []
+    return {"success": True, "keys": keys}
+
+
+@router.get("/video/parts")
+def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
+    """回傳分集片各段 /video 網址與 token；單檔／DB 不可用 → 單一元素 index 0。"""
+    resolved = _resolve_served_video(path)
+    if isinstance(resolved, Response):
+        return resolved
+
+    config = load_config()
+    gallery_config = config.get('gallery', {})
+    path_mappings = gallery_config.get('path_mappings', {})
+
+    single = {
+        "success": True,
+        "parts": [{"url": f"/api/gallery/video?path={quote(path, safe='')}", "token": ""}],
+        "index": 0,
+    }
+
+    group = None
+    try:
+        db_path = get_db_path()
+        if db_path.exists():
+            repo = VideoRepository(db_path)
+            v = repo.get_by_path(path)
+            if v is not None:
+                group = resolve_group(repo, path, path_mappings, folder_source_uri=v.path)
+    except Exception:
+        logger.warning("video_parts: 分組查詢失敗，退回單檔", exc_info=True)
+        group = None
+
+    if group is not None and len(group.members) > 1:
+        parts = []
+        index = 0
+        for i, m in enumerate(group.members):
+            token = group.part_tokens[i] if i < len(group.part_tokens) else ""
+            parts.append({
+                "url": f"/api/gallery/video?path={quote(m.path, safe='')}",
+                "token": token or "",
+            })
+            if m.path == path:
+                index = i
+        return {"success": True, "parts": parts, "index": index}
+
+    return single
 
 
 def _render_player_html(

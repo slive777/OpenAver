@@ -2093,3 +2093,22 @@ html.theme-transition-active::view-transition-new(root) {
 #settings-components .ai-backfill-pending {
     color: var(--text-secondary);
 }
+
+/* 系統設定分頁：與 settings-form-row 同列距（theme.css margin-bottom: 12px） */
+#settings-components .settings-vr {
+    margin-top: 12px;
+    min-width: 0;
+}
+
+#settings-components .settings-vr-toggle,
+#settings-components .settings-vr-address {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+#settings-components .settings-vr-address .settings-server-url {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}

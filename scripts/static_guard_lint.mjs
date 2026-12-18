@@ -93,6 +93,9 @@ const LIGHTBOX_SLICE_FILES = [
 // ---- RULES ----
 // note 一律標明來源 class（供 T6 對照表直接引用）。
 const RULES = [
+  // TASK-223-T8: PEM/key must not land under the publicly served static tree
+  // (URL-downloadable). pattern /^/ hits any content including empty files.
+  { file: { dir: 'web/static', ext: ['.pem', '.key'], recursive: true }, kind: 'forbidden-string', pattern: /^/, note: '[lint-guard:223-T8-no-key-in-static] 靜態目錄會被網址直接下載，禁止放置 .pem／.key' },
   { file: 'web/templates/search.html', kind: 'tag-scan', mode: 'class-tag', tagName: 'div', className: 'showcase-lightbox', multi: true, expectedCount: 2, required: ["'lbx-stills-on'"], note: '[222-T4-roots] stills class' },
   { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ nav() }}', count: 2, note: '[222-T4-nav] stills navigation' },
   { file: 'web/templates/search.html', kind: 'structure-count', pattern: '{{ stage() }}', count: 2, note: '[222-T4-stage] stills stage' },
@@ -3397,7 +3400,7 @@ const RULES = [
 
   // ---- [168b-T5] client 模式（_run_client_mode）內不得碰本機伺服器／區網監聽／驗證視窗／資料庫 ----
   // forbidden-string 不剝 Python 註解／docstring：_run_client_mode 的註解也不得寫出這六個字面。
-  ...['run_server', 'find_free_port', 'lan_listener', 'web.app', 'core.database'].map((word) => ({
+  ...['run_server', 'find_free_port', 'lan_listener', 'vr_listener', 'web.app', 'core.database'].map((word) => ({
     file: 'windows/standalone.py', kind: 'forbidden-string', pattern: word,
     scope: /def _run_client_mode\([^\n]*\n((?:[ \t]+[^\n]*\n|[ \t]*\n)+)/,
     note: '[168b-T5-client-mode-no-local-server] 設成連 NAS 的使用者開殼 → 殼仍在本機起伺服器、開區網監聽、建 JavLibrary／FC2 驗證視窗或開本機資料庫，等於沒切到連線模式，還多一個隱藏視窗行程與重複打外站的 IP（CF 視窗改由 cf_windows.build_cf_windows 建，對 offline 不建窗的守衛在 pytest）',
@@ -4849,6 +4852,10 @@ const RULES = [
     scope: { anchor: /playVideo\s*\(\s*path\s*\)\s*\{/, braceBalanced: true },
     note: '[CD-120a-11] playVideo 內 window.open 前若插入 await，手機／區網按播放會被瀏覽器當廣告彈窗擋掉、什麼都不會發生',
   },
+
+  { file: 'web/static/js/shared/state-vr-entry.js', kind: 'forbidden-string', pattern: 'await',
+    scope: { anchor: /vrPlay\s*\(\s*path\s*\)\s*\{/, braceBalanced: true },
+    note: '[CD-223-8] vrPlay 必須在手勢內啟動播放器' },
 
   // 195-T6（plan CD-195-11／13）：搜尋頁兩顆播放鈕改走共用 playVideo（桌面殼交 open_file）。
   // 薄守衛只擋「回退成直接 window.open 播放網址」；required 兩條各錨到自己那顆鈕的開標籤
@@ -11242,6 +11249,10 @@ const RULES = [
     file: `web/static/js/pages/search/state/${name}.js`, kind: 'forbidden-string',
     pattern: /toThumbUrl|wallRawUrl|wallCoverSrc|stagingCoverSrc|lbBaseSrc/,
     stripLineComments: true, note: '[lint-guard:217-T5-thumb-never-saved] 縮圖不可寫入資料。' })),
+  ...[/"vr_mode"\s*:\s*\{/, /^  "help"\s*:\s*\{/m].map(anchor => ({ file: 'locales/zh_TW.json', kind: 'forbidden-string', scope: { anchor, braceBalanced: true }, pattern: /更安全|加密保護|信任憑證/, note: '[lint-guard:223-T4-words] VR 文案不得誤導。' })),
+  { file: 'web/templates/settings.html', kind: 'required-string', pattern: [/(?<![\w:-])x-data="settingsVrMode"/, '@settings:server-mode-changed.window'], note: '[lint-guard:223-T4-template] VR 元件與更新事件須接線。' },
+  { file: 'web/static/js/pages/settings/state-config.js', kind: 'structure-count', pattern: /this\.\$dispatch\('settings:server-mode-changed'\)/g, count: 2, note: '[lint-guard:223-T4-dispatch] 兩種模式更新須通知 VR 元件。' },
+  { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('settingsVrMode'", note: '[lint-guard:223-T4-register] 註冊 VR 元件。' },
 ];
 
 // ---- helpers ----

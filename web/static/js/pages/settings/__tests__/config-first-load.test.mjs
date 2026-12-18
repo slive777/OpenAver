@@ -44,6 +44,7 @@ const { stateProviders } = await import('../state-providers.js');
 function makeFakeThis() {
     return {
         ...stateConfig(),
+        $dispatch() {},
         ...stateProviders(),
         ...stateSecrets(),
         ...stateOpenaiGroups(),
