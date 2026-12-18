@@ -62,12 +62,13 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let meshes = [], stopped = false, phase = 'entering', parts = [{ url: videoUrl(path) }],
         partIndex = 0, keys = [], swap = false, projection = null, three = null;
     let view = { ...DEFAULT_VIEW };
-    let memoryKey = '', tray = null, input = null, trayMesh = null, trayTexture = null;
+    let memoryKey = '', number = '', tray = null, input = null, trayMesh = null, trayTexture = null;
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
     let controllers = [], frameNow = 0, keyRequest = 0;
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     let zoomed = false, lastNow = null, loopFrames = 0;
+    const trayTitle = () => titleOf({ path, number });
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
         panelVisible: tray?.visible() ?? false,
@@ -75,7 +76,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         tray: {
             visible: tray?.visible() ?? false, hover, hoverFrac,
             pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null, scrub: gestures?.scrub() ?? null,
-            seekTarget: input?.hudState()?.seekTarget ?? null,
+            seekTarget: input?.hudState()?.seekTarget ?? null, title: trayTitle(),
         },
         view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve },
         pointers: pointers?.state() ?? [],
@@ -404,7 +405,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                             vr: isVr(), partCount: parts.length, partIndex, paused: video.paused, ended: video.ended,
                             current: video.currentTime, duration: video.duration, curve: view.curve, swap,
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
-                            scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: titleOf({ path }),
+                            scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
                         };
                         if (tray.draw(s, now)) trayTexture.needsUpdate = true;
                     }
@@ -417,6 +418,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 const oldIndex = partIndex;
                 if (Array.isArray(partData.parts) && partData.parts.length) { parts = partData.parts; partIndex = partData.index ?? 0; }
                 if (partIndex !== oldIndex) loadKeys(path);
+                number = typeof partData.number === 'string' ? partData.number : '';
                 memoryKey = videoMemoryKey(path, parts);
                 const saved = readMemory(storage, memoryKey);
                 swap = Boolean(saved.swap);

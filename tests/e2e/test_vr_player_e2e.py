@@ -831,3 +831,27 @@ def test_vr_auto_recenter(page, long_video):
     print(f'auto_recenter_after={after}')
     assert abs(after['view']['yaw'] - after['head']['yaw']) < 0.05
     page.evaluate('handle.exit()')
+
+
+def test_vr_tray_title_number(page):
+    """parts 回 number 時托盤右側顯示番號，換段後仍不變。"""
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    urls = [f'/api/gallery/video?path={quote(path(name), safe="")}' for name in ('a.mp4', 'b.mp4')]
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True,
+        'parts': [{'url': url, 'token': ''} for url in urls],
+        'index': 0,
+        'number': 'ABC-123',
+    }))
+    page.evaluate('p => startVr(p)', path('a.mp4'))
+    page.wait_for_function("handle.state().phase === 'playing' && handle.state().partCount === 2", timeout=15000)
+    page.wait_for_function("() => handle.state().tray && handle.state().tray.title === 'ABC-123'", timeout=10000)
+    before = page.evaluate("() => handle.state().tray.title")
+    print(f'tray_title_before={before}')
+    page.wait_for_function('handle.state().partIndex === 1', timeout=15000)
+    after = page.evaluate("() => handle.state().tray.title")
+    print(f'tray_title_after={after}')
+    assert before == 'ABC-123' and after == 'ABC-123'
+    assert errors == []
+    page.evaluate('handle.exit()')
