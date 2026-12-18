@@ -10,6 +10,8 @@ test('T1-format：目標時間／跳轉量／標題字串正確', () => {
     assert.equal(formatSigned(1820), '+30:20');
     assert.equal(formatSigned(-65), '-1:05');
     assert.equal(formatSigned(3725), '+1:02:05');
+    assert.equal(formatSigned(-0.9), '+0:00');
+    assert.equal(formatSigned(0.4), '+0:00');
 
     assert.equal(titleOf({ number: 'SSIS-001', path: '/a/b.mp4' }), 'SSIS-001');
     assert.equal(titleOf({ number: ' ', path: '/a/b\\C-1.mp4' }), 'C-1');

@@ -55,5 +55,9 @@ export function createInput(deps) {
         return { exit, seekDelta: sum, seekTarget };
     }
 
-    return { tick, skip, hudState };
+    function reset() {
+        seeker.reset();
+    }
+
+    return { tick, skip, hudState, reset };
 }

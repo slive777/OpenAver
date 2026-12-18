@@ -14,8 +14,9 @@ export function formatClock(sec) {
 /** @param {number} sec */
 export function formatSigned(sec) {
     let t = Number.isFinite(sec) ? sec : 0;
-    const sign = t < 0 ? '-' : '+';
+    let sign = t < 0 ? '-' : '+';
     t = Math.floor(Math.abs(t));
+    if (t === 0) sign = '+';
     const h = Math.floor(t / 3600);
     const m = Math.floor((t % 3600) / 60);
     const s = t % 60;

@@ -63,3 +63,54 @@ test('T9-input-map', () => {
     const hs = input.hudState();
     assert.ok('exit' in hs && 'seekDelta' in hs && 'seekTarget' in hs);
 });
+
+test('T13fix-input-reset-on-part-change', () => {
+    let current = 5;
+    const calls = { seek: [] };
+    const deps = {
+        getCurrent: () => current, getDuration: () => 200, getKeys: () => [],
+        seekTo: t => calls.seek.push(t), toggleTray: () => {}, exit: () => {},
+    };
+    const input = createInput(deps);
+    const right = makePad(), left = makePad();
+    const pads = [{ pad: left, hand: 'left' }, { pad: right, hand: 'right' }];
+
+    right.axes[2] = 1; right.axes[3] = 0;
+    input.tick({ pads, now: 0 });
+    assert.equal(input.hudState().seekTarget, 15);
+    assert.equal(calls.seek.length, 0);
+
+    current = 100;
+    input.reset();
+    assert.equal(input.hudState().seekTarget, null);
+
+    for (let now = 16; now <= 500; now += 16) input.tick({ pads, now });
+    input.tick({ pads, now: 500 });
+    assert.equal(calls.seek.length, 0);
+    assert.equal(input.hudState().seekTarget, null);
+
+    input.tick({ pads, now: 600 });
+    assert.equal(input.hudState().seekTarget, 110);
+    assert.equal(calls.seek.length, 0);
+
+    right.axes[2] = 0; right.axes[3] = 0;
+    input.tick({ pads, now: 616 });
+    input.tick({ pads, now: 999 });
+    assert.equal(calls.seek.length, 0);
+    input.tick({ pads, now: 1000 });
+    assert.equal(calls.seek.length, 1);
+    assert.equal(calls.seek[0], commitTarget({ from: 100, sum: 10, keys: [], duration: 200 }));
+
+    const calls2 = { seek: [] };
+    const input2 = createInput({
+        getCurrent: () => 5, getDuration: () => 200, getKeys: () => [],
+        seekTo: t => calls2.seek.push(t), toggleTray: () => {}, exit: () => {},
+    });
+    input2.skip(10, 0);
+    assert.equal(input2.hudState().seekTarget, 15);
+    input2.reset();
+    assert.equal(input2.hudState().seekTarget, null);
+    input2.tick({ pads: [null, null], now: 400 });
+    input2.tick({ pads: [null, null], now: 1000 });
+    assert.equal(calls2.seek.length, 0);
+});

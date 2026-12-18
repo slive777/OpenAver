@@ -101,6 +101,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     }
     function loadPartKeys() {
         gestures?.reset();
+        input?.reset();
         const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? path;
         loadKeys(partPath);
     }
@@ -398,7 +399,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     if (h.mode != null) placeMesh(hudMesh, HUD_DROP_RAD, HUD_DIST_M);
                     hudMesh.visible = h.mode != null;
                     if (h.redrawn) hudTexture.needsUpdate = true;
-                    tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || hs.seekDelta !== 0 });
+                    tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0 });
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
                         const s = {

@@ -48,6 +48,7 @@ export function createGestures(deps) {
         reset() { cancel(); mark.clear(); },
         pressed: () => x && x.kind !== 'screen' ? x.kind : null,
         scrub: () => x?.kind === 'bar' ? { frac: x.frac, from: x.from } : null,
+        dragging: () => x?.kind === 'screen',
         mark: () => mark.get(),
     };
 }
