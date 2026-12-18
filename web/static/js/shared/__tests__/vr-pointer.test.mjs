@@ -1,0 +1,55 @@
+// TASK-224a-T8a：只畫正在用的那支；托盤關不畫；命中距離與 hover。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as three from '../../../vendor/three/three.module.js';
+import {
+    createPointers, LINE_RENDER_ORDER, DOT_RENDER_ORDER, MISS_LEN_M,
+} from '../vr/vr-pointer.js';
+
+function yaw(c, deg) {
+    c.quaternion.setFromAxisAngle(new three.Vector3(0, 1, 0), (deg * Math.PI) / 180);
+    c.updateMatrixWorld(true);
+}
+
+test('T8a-pointer-active-only', () => {
+    const scene = new three.Scene();
+    const mesh = new three.Mesh(
+        new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),
+    );
+    mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
+    let open = false;
+    const ptr = createPointers({
+        three, scene, mesh, isOpen: () => open, hitId: () => 'play', layout: () => null,
+    });
+    const c0 = new three.Group(), c1 = new three.Group();
+    scene.add(c0); scene.add(c1); ptr.add(c0); ptr.add(c1);
+    c0.updateMatrixWorld(true); c1.updateMatrixWorld(true);
+    assert.equal(ptr.frame([false, false]), null);
+    assert.deepEqual(ptr.state().map((p) => p.drawLine), [false, false]);
+    open = true;
+    assert.equal(ptr.frame([false, false]), null);
+    assert.deepEqual(ptr.state().map((p) => [p.drawLine, p.drawDot]), [[false, false], [false, false]]);
+    yaw(c0, 2);
+    assert.equal(ptr.frame([false, false]), 'play');
+    let st = ptr.state();
+    assert.equal(st[0].drawLine, true); assert.equal(st[1].drawLine, false);
+    const line0 = c0.children[0];
+    assert.ok(Math.abs(line0.scale.z - 1) < 0.05);
+    assert.equal(st[0].drawDot, true);
+    assert.equal(line0.renderOrder, LINE_RENDER_ORDER);
+    assert.equal(line0.material.depthTest, false);
+    const dot = scene.children.find((o) => o.geometry?.type === 'SphereGeometry');
+    assert.equal(dot.renderOrder, DOT_RENDER_ORDER);
+    assert.equal(dot.material.depthTest, false);
+    yaw(c0, 90);
+    assert.equal(ptr.frame([false, false]), null);
+    st = ptr.state();
+    assert.equal(st[0].drawLine, true); assert.equal(st[0].drawDot, false);
+    assert.equal(line0.scale.z, MISS_LEN_M);
+    yaw(c1, 2);
+    ptr.frame([false, false]);
+    assert.deepEqual(ptr.state().map((p) => p.drawLine), [false, true]);
+    open = false;
+    ptr.frame([false, false]);
+    assert.deepEqual(ptr.state().map((p) => p.drawLine || p.drawDot), [false, false]);
+});
