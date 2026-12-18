@@ -1553,7 +1553,10 @@
       "flash_play": "播放",
       "flash_pause": "暫停",
       "flash_recentered": "已置中",
-      "flash_seek": "{delta} 秒"
+      "flash_seek": "{delta} 秒",
+      "hud_seek_sec": "{delta} 秒 → {time}",
+      "hud_seek_clock": "{delta} → {time}",
+      "hud_exit": "按住 {key} 退出播放"
     },
     "frame_search": {
       "searching": "番號查不到，改用截圖找…",
