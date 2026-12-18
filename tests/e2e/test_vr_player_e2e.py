@@ -689,3 +689,145 @@ def test_vr_stick_hud_and_bar(page, long_video):
     assert after['seekTarget'] is None
     assert after['current'] > cur + 5
     page.evaluate('handle.exit()')
+
+
+def test_vr_flat_zoom_memory(page, long_video):
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    defaults = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    print(f'zoom_defaults={defaults}')
+    assert defaults['W'] == pytest.approx(10 / 3)
+    assert defaults['curve'] == 2
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -1)")
+    page.wait_for_function('() => handle.state().view.W > 4', timeout=10000)
+    w_up = page.evaluate('() => handle.state().view.W')
+    print(f'zoom_up_W={w_up}')
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 1)")
+    page.wait_for_function('(prev) => handle.state().view.W < prev - 0.3', arg=w_up, timeout=10000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    released = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    print(f'zoom_released={released}')
+    stored = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'zoom_stored={stored}')
+    assert stored is not None
+    assert json.loads(stored)['W'] == pytest.approx(released['W'])
+    right = _right_controller_index(page)
+    curves = []
+    for _ in range(3):
+        page.wait_for_function("() => handle.probe.trayPoint('curve') != null", timeout=5000)
+        pt = page.evaluate("() => handle.probe.trayPoint('curve')")
+        _aim_right_at(page, right, pt)
+        page.wait_for_function("() => handle.state().tray.hover === 'curve'", timeout=5000)
+        _trigger(page, 1)
+        _trigger(page, 0)
+        page.wait_for_function(
+            '(prev) => handle.state().view.curve !== prev',
+            arg=curves[-1] if curves else 2,
+            timeout=5000,
+        )
+        curves.append(page.evaluate('() => handle.state().view.curve'))
+    print(f'curve_seq={curves}')
+    assert curves == [0, 1, 2]
+    clear = page.evaluate('() => handle.probe.clearColor()')
+    print(f'clearColor={clear}')
+    assert clear == {'hex': 0, 'alpha': 1}
+    released = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    again = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    print(f'zoom_reenter={again}')
+    assert again['W'] == pytest.approx(released['W'])
+    assert again['curve'] == released['curve']
+    assert errors == [], errors
+    page.evaluate('handle.exit()')
+
+
+def test_vr_vr_stick_vertical_noop(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    # parts fetch can reset projection after setProjection; hold until it stays.
+    page.wait_for_function("""() => {
+      if (handle.state().projection !== '180') {
+        handle.setProjection('180');
+        window.__projHold = null;
+        return false;
+      }
+      if (window.__projHold == null) window.__projHold = performance.now();
+      return performance.now() - window.__projHold > 1500;
+    }""", timeout=20000)
+    assert page.evaluate("() => handle.state().projection") == '180'
+    before = page.evaluate('() => ({ W: handle.state().view.W, tilt: handle.state().view.tilt, projection: handle.state().projection })')
+    print(f'vr_vert_before={before}')
+    assert isinstance(before['W'], (int, float)) and before['W'] == pytest.approx(10 / 3)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -1)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 5)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 1)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 5)
+    after = page.evaluate('() => ({ W: handle.state().view.W, tilt: handle.state().view.tilt, projection: handle.state().projection })')
+    print(f'vr_vert_after={after}')
+    assert after['projection'] == '180'
+    assert after['W'] == pytest.approx(before['W'])
+    assert after['tilt'] == pytest.approx(before['tilt'])
+    page.evaluate('handle.exit()')
+
+def test_vr_flat_diagonal_no_zoom(page, long_video):
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    before = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    storage0 = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'diag_before={before} storage0={storage0}')
+    assert isinstance(before['W'], (int, float)) and before['W'] == pytest.approx(10 / 3)
+    assert before['curve'] == 2
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+    _wait_frames(page, 10)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0.6, -0.5)")
+    _wait_frames(page, 30)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    after = page.evaluate('() => ({ W: handle.state().view.W, curve: handle.state().view.curve })')
+    storage1 = page.evaluate("() => localStorage.getItem('oa-vr-view')")
+    print(f'diag_after={after} storage1={storage1}')
+    assert after['W'] == pytest.approx(before['W'])
+    assert after['curve'] == before['curve']
+    if storage1 and storage1 != storage0:
+        parsed = json.loads(storage1)
+        assert parsed.get('W') == pytest.approx(before['W'])
+    page.evaluate('handle.exit()')
+
+
+def test_vr_auto_recenter(page, long_video):
+    page.evaluate("""p => {
+      window.exits = []; window.fallbacks = [];
+      window.handle = vrModule.playInVr(
+        {path: p, onExit: x => exits.push(x)},
+        {webPlay: p => fallbacks.push(p), recenterFrames: 90}
+      );
+    }""", str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("""() => {
+      const half = Math.sin(0.4), c = Math.cos(0.4);
+      xrDevice.quaternion.set(0, half, 0, c);
+    }""")
+    _wait_frames(page, 5)
+    head = page.evaluate('() => handle.probe.head()')
+    print(f'auto_recenter_head={head}')
+    assert abs(head['yaw']) > 0.5, f'head yaw not rotated: {head}'
+    page.wait_for_function("""() => {
+      const v = handle.state().view, h = handle.probe.head();
+      return v && h && Math.abs(v.yaw - h.yaw) < 0.05;
+    }""", timeout=15000)
+    after = page.evaluate('() => ({ view: handle.state().view, head: handle.probe.head() })')
+    print(f'auto_recenter_after={after}')
+    assert abs(after['view']['yaw'] - after['head']['yaw']) < 0.05
+    page.evaluate('handle.exit()')

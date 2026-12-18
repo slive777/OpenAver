@@ -5,7 +5,7 @@ import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
 import { createActions } from './vr-actions.js';
 import { videoMemoryKey, readMemory, writeMemory } from './vr-memory.js';
-import { nextCurve } from './vr-view.js';
+import { nextCurve, stepZoom, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
 import { titleOf } from './vr-format.js';
 import { createPointers, padActive } from './vr-pointer.js';
 import { createGestures } from './vr-gesture.js';
@@ -61,12 +61,13 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let session = null, renderer = null, texture = null, stage = null, scene = null, camera = null;
     let meshes = [], stopped = false, phase = 'entering', parts = [{ url: videoUrl(path) }],
         partIndex = 0, keys = [], swap = false, projection = null, three = null;
-    let view = { curve: 2, W: 10 / 3, d: 3 };
+    let view = { ...DEFAULT_VIEW };
     let memoryKey = '', tray = null, input = null, trayMesh = null, trayTexture = null;
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
     let controllers = [], frameNow = 0, keyRequest = 0;
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
+    let zoomed = false, lastNow = null, loopFrames = 0;
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
         panelVisible: tray?.visible() ?? false,
@@ -76,7 +77,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null, scrub: gestures?.scrub() ?? null,
             seekTarget: input?.hudState()?.seekTarget ?? null,
         },
-        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0 },
+        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve },
         pointers: pointers?.state() ?? [],
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
     });
@@ -84,6 +85,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (!memoryKey) return;
         try { storage.setItem(memoryKey, JSON.stringify({ swap, projection })); } catch { /* storage unavailable */ }
     }
+    const saveView = () => writeMemory(storage, 'oa-vr-view', view);
     async function get(endpoint, requestPath) {
         try {
             const response = await fetcher(`/api/gallery/video/${endpoint}?path=${encodeURIComponent(requestPath)}`);
@@ -105,6 +107,24 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         for (const mesh of meshes) { stage.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
         meshes = [];
     }
+    function flatGeometry() {
+        const width = view.W, height = width * (video.videoHeight / video.videoWidth || 9 / 16);
+        const geometry = new three.PlaneGeometry(width, height, 64, 1), positions = geometry.attributes.position;
+        const radius = view.curve === 2 ? Math.max(D_FIXED, width / 2.6) : view.curve === 1 ? Math.max(D_FIXED * 2, width / 2.6) : 0;
+        if (radius) for (let i = 0; i < positions.count; i++) {
+            const angle = positions.getX(i) / radius;
+            positions.setX(i, radius * Math.sin(angle));
+            positions.setZ(i, radius - radius * Math.cos(angle));
+        }
+        geometry.translate(0, 0, -D_FIXED); geometry.computeBoundingSphere();
+        return geometry;
+    }
+    function resizeFlat() {
+        if (!meshes[0] || isVr()) return;
+        const old = meshes[0].geometry;
+        meshes[0].geometry = flatGeometry();
+        old.dispose();
+    }
     function build() {
         if (!stage || !texture) return;
         clearMeshes();
@@ -121,15 +141,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                 add(geometry, eye + 1);
             }
         } else {
-            const width = view.W, height = width * (video.videoHeight / video.videoWidth || 9 / 16);
-            const geometry = new three.PlaneGeometry(width, height, 64, 1), positions = geometry.attributes.position;
-            const radius = view.curve === 2 ? Math.max(view.d, width / 2.6) : view.curve === 1 ? Math.max(view.d * 2, width / 2.6) : 0;
-            if (radius) for (let i = 0; i < positions.count; i++) {
-                const angle = positions.getX(i) / radius;
-                positions.setX(i, radius * Math.sin(angle));
-                positions.setZ(i, radius - radius * Math.cos(angle));
-            }
-            geometry.translate(0, 0, -view.d); geometry.computeBoundingSphere(); add(geometry, 0);
+            add(flatGeometry(), 0);
         }
         texture.needsUpdate = true;
     }
@@ -193,6 +205,10 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             },
             trayPoint(id, frac) { return pointers?.trayPoint(id, frac) ?? null; },
             controller(i) { return pointers?.pose(i) ?? null; },
+            clearColor() {
+                if (!renderer || !three) return null;
+                return { hex: renderer.getClearColor(new three.Color()).getHex(), alpha: renderer.getClearAlpha() };
+            },
         },
     };
     const isVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
@@ -244,8 +260,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         try {
             phase = 'loading'; three = await loadThree();
             if (stopped) return;
-            view = { ...view, ...readMemory(storage, 'oa-vr-view') };
+            view = normalizeView(readMemory(storage, 'oa-vr-view'));
             renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+            renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
             texture = new three.VideoTexture(video);
@@ -289,7 +306,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     stage.rotation.set(pose.tilt, pose.yaw, 0);
                     if (tray.visible()) openTray(frameNow);
                 };
-                const saveView = () => writeMemory(storage, 'oa-vr-view', view);
                 const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); } else openTray(now); };
                 actions = createActions({
                     skip: (s, now) => input.skip(s, now),
@@ -361,14 +377,19 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     if (firstPlay) { firstPlay = false; openTray(now, true); }
                 }
                 if (input && tray) {
+                    loopFrames += 1;
+                    if (loopFrames === (deps.recenterFrames ?? 10)) actions.run('center', now);
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
                     gestures?.frame(now);
                     if (stopped) return;
                     hoverFrac = (hover === 'bar' && gestures?.scrub() == null) ? barFracOf?.(pointers.active()) : null;
-                    input.tick({
+                    const { y } = input.tick({
                         pads: controllers.map(c => { const pad = c.pad(); return pad ? { pad, hand: c.hand() } : null; }),
                         now,
                     });
+                    const dtMs = lastNow == null ? 0 : now - lastNow; lastNow = now;
+                    if (!isVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();
                     const h = hud.draw({ seeking: video.seeking || phase !== 'playing' || waiting, trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget, exit: hs.exit }, now);
