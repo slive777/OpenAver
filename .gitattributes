@@ -12,8 +12,6 @@ linux/openaver text eol=lf
 
 # 純文字設定 / 文檔
 *.txt text eol=lf
-# 第三方授權原文逐位元組保留（不做換行正規化）。
-web/static/vendor/fonts/*.txt -text
 *.md text eol=lf
 *.ini text eol=lf
 *.json text eol=lf
@@ -33,5 +31,5 @@ web/static/vendor/fonts/*.txt -text
 # eol=lf 仍由上方 *.html 規則套用；-whitespace 只關掉 git diff --check 的尾空白告警
 tests/fixtures/**/*.html -whitespace
 
-# 第三方 three.js 原檔（官方套件沒有壓縮版）→ GitHub PR／diff 摺起來
-web/static/vendor/three/*.js linguist-generated=true
+# 編譯產物（Tailwind 輸出）→ GitHub PR／diff 摺起來
+web/static/css/tailwind.css linguist-generated=true
