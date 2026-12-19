@@ -89,12 +89,17 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 # 3. 安裝依賴
 pip install -r requirements.txt
 
-# 4. 執行測試
+# 4. 下載第三方前端檔（只需一次）
+python scripts/fetch_vendor.py
+
+# 5. 執行測試
 pytest
 
-# 5. 啟動開發伺服器
+# 6. 啟動開發伺服器
 uvicorn web.app:app --reload --reload-include 'locales/*.json' --host 127.0.0.1 --port 8000
 ```
+
+**第三方前端檔不在 git 裡**（Alpine、GSAP、圖示字型、ECharts、three.js 等 27 個，只有清單 `web/static/vendor/manifest.json` 進版控）。新 clone 要跑一次上面第 4 步；之後切 branch、merge、pull 時如果跨過「第三方檔移出 git」那顆 commit，磁碟上的檔會消失、git 不會報錯，再跑一次同一指令即可。缺檔時 `./scripts/check.sh`、`./run.sh`、`npm run lint` 會先擋下並印出這行指令；直接打 `uvicorn …` 不會擋，頁面會載不到 JS／CSS／圖示。要升級某個第三方套件，照 [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md) 的「升級第三方前端檔」做。
 
 ---
 
