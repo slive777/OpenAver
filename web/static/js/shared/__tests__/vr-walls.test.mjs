@@ -284,6 +284,60 @@ test('T9b-W3 F9 cover contain keeps source aspect', async () => {
     walls.dispose();
 });
 
+test('T9b-W3 F10 vr cover shows whole image while flat crops', async () => {
+    const scene = new three.Scene();
+    const queue = createUploadQueue({ uploader: { upload() {} } });
+    const pending = new Map();
+    const loader = createWallLoader({
+        loadImage: (url) => {
+            const [w, h] = sizeForUrl(url);
+            const p = pendingImage(w, h);
+            pending.set(url, p);
+            return p.promise;
+        },
+        maxParallel: 20, setTimer: (fn) => ({ fn }),
+    });
+    const walls = createWalls({
+        three, scene, queue, loader, makeCanvas,
+        measureText: (s, px) => String(s).length * px * 0.6, t: (k) => k,
+    });
+    const items = similar(4);
+
+    async function settle() {
+        for (let i = 0; i < 8; i++) {
+            await tick();
+            for (const p of pending.values()) p.resolve();
+            await tick();
+            while (queue.size() > 0) queue.drain(0, false);
+            if (walls.state().cards.every((c) => c.status === 'ready')) break;
+        }
+    }
+
+    for (const kind of ['vr', 'flat']) {
+        pending.clear();
+        assert.equal(walls.open('similar', { items, anchor: ANCHOR, kind, starColors: STAR }), true);
+        await settle();
+        const maps = [];
+        wallRootOf(walls.targets()).traverse((o) => {
+            if (o.isMesh && o.renderOrder === 8.1) maps.push(o.material.map);
+        });
+        assert.equal(maps.length, items.length);
+        for (const map of maps) {
+            assert.ok(map, `${kind} cover loaded`);
+            if (kind === 'vr') {
+                assert.equal(map.repeat.x, 1);
+                assert.equal(map.repeat.y, 1);
+                assert.equal(map.offset.x, 0);
+                assert.equal(map.offset.y, 0);
+            } else {
+                assert.ok(map.repeat.x < 1, `flat repeat.x ${map.repeat.x}`);
+            }
+        }
+        walls.close();
+    }
+    walls.dispose();
+});
+
 test('cardInfo retains bitmap dimensions after upload closes it', async () => {
     let closed = 0;
     const bitmap = { width: 512, height: 320, close() { closed++; this.width = 0; this.height = 0; } };

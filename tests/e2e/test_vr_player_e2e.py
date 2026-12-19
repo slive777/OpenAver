@@ -748,6 +748,57 @@ def test_vr_zoom_vr_memory(page, long_video):
     page.evaluate('handle.exit()')
 
 
+def test_vr_auto_recenter(page, long_video):
+    page.evaluate("""p => {
+      window.exits = []; window.fallbacks = [];
+      window.handle = vrModule.playInVr(
+        {path: p, onExit: x => exits.push(x)},
+        {webPlay: p => fallbacks.push(p), recenterFrames: 90}
+      );
+    }""", str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.evaluate("""() => {
+      const half = Math.sin(0.4), c = Math.cos(0.4);
+      xrDevice.quaternion.set(0, half, 0, c);
+    }""")
+    _wait_frames(page, 5)
+    head = page.evaluate('() => handle.probe.head()')
+    print(f'auto_recenter_head={head}')
+    assert abs(head['yaw']) > 0.5, f'head yaw not rotated: {head}'
+    page.wait_for_function("""() => {
+      const v = handle.state().view, h = handle.probe.head();
+      return v && h && Math.abs(v.yaw - h.yaw) < 0.05;
+    }""", timeout=15000)
+    after = page.evaluate('() => ({ view: handle.state().view, head: handle.probe.head() })')
+    print(f'auto_recenter_after={after}')
+    assert abs(after['view']['yaw'] - after['head']['yaw']) < 0.05
+    page.evaluate('handle.exit()')
+
+
+def test_vr_tray_title_number(page):
+    """parts 回 number 時托盤右側顯示番號，換段後仍不變。"""
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    urls = [f'/api/gallery/video?path={quote(path(name), safe="")}' for name in ('a.mp4', 'b.mp4')]
+    page.route('**/api/gallery/video/parts?*', lambda route: route.fulfill(json={
+        'success': True,
+        'parts': [{'url': url, 'token': ''} for url in urls],
+        'index': 0,
+        'number': 'ABC-123',
+    }))
+    page.evaluate('p => startVr(p)', path('a.mp4'))
+    page.wait_for_function("handle.state().phase === 'playing' && handle.state().partCount === 2", timeout=15000)
+    page.wait_for_function("() => handle.state().tray && handle.state().tray.title === 'ABC-123'", timeout=10000)
+    before = page.evaluate("() => handle.state().tray.title")
+    print(f'tray_title_before={before}')
+    page.wait_for_function('handle.state().partIndex === 1', timeout=15000)
+    after = page.evaluate("() => handle.state().tray.title")
+    print(f'tray_title_after={after}')
+    assert before == 'ABC-123' and after == 'ABC-123'
+    assert errors == []
+    page.evaluate('handle.exit()')
+
+
 def _install_tray_canvas_hook(page):
     page.evaluate("""() => {
       window.__trayCanvas = null;
