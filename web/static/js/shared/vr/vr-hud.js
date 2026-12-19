@@ -42,6 +42,7 @@ export function createHud({ ctx, t, measureText, scale = 1 }) {
         }
         const exitOn = s.exit != null;
         const seekOn = !s.trayVisible && Number.isFinite(s.seekDelta) && s.seekDelta !== 0;
+        const zoomOn = !s.trayVisible && !!s.zoomHint;
         const loadingElapsed = seekingSince != null && (now - seekingSince) >= LOADING_HUD_DELAY_MS;
         const noticeOn = s.notice === 'unplayable' && !s.trayVisible;
         const loadingOn = (loadingElapsed || s.notice === 'loading')
@@ -50,6 +51,7 @@ export function createHud({ ctx, t, measureText, scale = 1 }) {
         if (exitOn) mode = 'exit';
         else if (noticeOn) mode = 'notice';
         else if (seekOn) mode = 'seek';
+        else if (zoomOn) mode = 'zoom';
         else if (loadingOn) mode = 'loading';
         let text = '';
         if (mode === 'exit') {
@@ -58,6 +60,8 @@ export function createHud({ ctx, t, measureText, scale = 1 }) {
             text = t('showcase.vr_player.unplayable');
         } else if (mode === 'seek') {
             text = formatHudSeek(s.seekDelta, s.seekTarget, t);
+        } else if (mode === 'zoom') {
+            text = s.zoomHint;
         } else if (mode === 'loading') {
             text = t('showcase.vr_player.loading');
         }

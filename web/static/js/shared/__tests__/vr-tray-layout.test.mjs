@@ -17,7 +17,7 @@ const LABELS = {
 
 function layout(opts = {}) {
     return layoutTray({
-        vr: true, partCount: 3, markFrac: null, input: 'pad', rightGroup: ['exit'],
+        vr: true, partCount: 3, markFrac: null, rightGroup: ['exit'],
         labels: LABELS, measureText, ...opts,
     });
 }
@@ -40,13 +40,13 @@ test('T4-buttons：VR 3 段／一般片單檔 id、mark、icon 鍵齊', () => {
     const vr3 = layout({ vr: true, partCount: 3, markFrac: null });
     assert.deepEqual(vr3.buttons.map((b) => b.id), [
         'part:0', 'part:1', 'part:2',
-        'center', 'swap', 'proj180', 'exit',
+        'center', 'swap', 'proj180', 'zoom', 'exit',
     ]);
     assert.equal(vr3.mark, null);
 
     const flat1 = layout({ vr: false, partCount: 1, markFrac: 0.5 });
     assert.deepEqual(flat1.buttons.map((b) => b.id), [
-        'center', 'curve', 'proj180', 'exit',
+        'center', 'curve', 'proj180', 'zoom', 'exit',
     ]);
     assert.ok(flat1.mark);
     assert.equal(flat1.mark.x + flat1.mark.w / 2, flat1.bar.x + 0.5 * flat1.bar.w);
@@ -54,9 +54,8 @@ test('T4-buttons：VR 3 段／一般片單檔 id、mark、icon 鍵齊', () => {
 
     for (const b of [...vr3.buttons, ...flat1.buttons]) {
         if (b.icon != null) assert.ok(b.icon in ICONS, `icon ${b.icon}`);
-        if (b.alt != null) assert.ok(b.alt in ICONS, `alt ${b.alt}`);
     }
-    assert.equal(Object.keys(ICONS).length, 15);
+    assert.equal(Object.keys(ICONS).length, 11);
 });
 
 test('T4-angle：六組矩形 ≥3.5°、在貼圖內、不重疊', () => {
@@ -163,10 +162,9 @@ test('T4-hit：中心命中、縫／角 null、長標籤字級下限', () => {
     }
 });
 
-test('T3-F2 input and feature buttons', () => {
+test('T3-F2 screen and feature buttons', () => {
     const ids = (opts) => layout(opts).buttons.map((b) => b.id);
-    assert.ok(!ids({}).includes('play'));
-    assert.ok(ids({ input: 'hand' }).includes('play'));
+    assert.ok(ids({}).includes('zoom'));
     assert.ok(!ids({}).includes('star'));
     const all = ids({ features: { star: true, stills: true, similar: true } });
     assert.deepEqual(all.slice(-4), ['star', 'stills', 'similar', 'exit']);
@@ -176,22 +174,22 @@ test('T3-F3 four parts and separators fit', () => {
     const L = layout({ partCount: 4, features: { star: true, stills: true, similar: true } });
     assert.ok(L.buttons.filter((b) => b.id.startsWith('part:')).every((b) => b.w === 80));
     assert.equal(L.dividers.length, 3);
-    assert.ok(L.buttons.at(-1).x + L.buttons.at(-1).w <= 1088 - 36);
+    assert.ok(L.buttons.at(-1).x + L.buttons.at(-1).w <= 1088 - 20);
     const byId = Object.fromEntries(L.buttons.map((b) => [b.id, b]));
     const gap = (a, b) => byId[b].x - (byId[a].x + byId[a].w);
-    // 獨立字面 24：SEP_W 被改大後若自動縮分隔，這三條會紅
-    assert.equal(gap('part:3', 'center'), 24);
-    assert.equal(gap('proj180', 'star'), 24);
-    // exit 右對齊，鈕距含剩餘 8px（940→972）；分隔本體仍是 exit 左側 sep（divider 置中）
-    assert.equal(2 * (byId.exit.x - L.dividers[2].x), 24);
+    // 獨立字面 8：SEP_W 被改大後若自動縮分隔，這三條會紅
+    assert.equal(gap('part:3', 'center'), 8);
+    assert.equal(gap('zoom', 'star'), 8);
+    // exit 右對齊；分隔本體在 exit 左側置中
+    assert.equal(2 * (byId.exit.x - L.dividers[2].x), 8);
 });
 
-// T3b：6～12 段數字鈕等寬縮窄，功能鈕／退出不重疊、不超出畫布
-test('T3b: 1-12 parts no overlap, edge<=1088; <=5 w===80; >=6 equal and <80', () => {
+// T3b：5～12 段數字鈕等寬縮窄，功能鈕／退出不重疊、不超出畫布
+test('T3b: 1-12 parts no overlap, edge<=1088; <=4 w===80; >=5 equal and <80', () => {
     for (const vr of [true, false]) {
         for (let partCount = 1; partCount <= 12; partCount++) {
             const L = layout({
-                vr, partCount, input: 'pad', rightGroup: ['exit'],
+                vr, partCount, rightGroup: ['exit'],
                 features: { star: true, stills: true, similar: true },
             });
             for (let i = 0; i < L.buttons.length; i++) {
@@ -211,20 +209,22 @@ test('T3b: 1-12 parts no overlap, edge<=1088; <=5 w===80; >=6 equal and <80', ()
             const parts = L.buttons.filter((b) => b.id.startsWith('part:'));
             if (partCount <= 1) {
                 assert.equal(parts.length, 0, `vr=${vr} n=${partCount}`);
-            } else if (partCount <= 5) {
+            } else if (partCount <= 4) {
                 assert.ok(parts.every((b) => b.w === 80), `vr=${vr} n=${partCount} w`);
             } else {
                 assert.equal(parts.length, partCount, `vr=${vr} n=${partCount}`);
                 const w0 = parts[0].w;
+                if (partCount === 5) assert.equal(w0, 67);
+                if (partCount === 6) { assert.equal(w0, 55); assert.ok(2 * Math.atan((w0 / 1088) / 2) * 180 / Math.PI < 3.5); }
                 assert.ok(w0 < 80, `vr=${vr} n=${partCount} w0=${w0}`);
                 assert.ok(parts.every((b) => b.w === w0), `vr=${vr} n=${partCount} equal`);
             }
         }
     }
-    // hand／功能全關也不炸、不重疊
+    // 不同功能組合也不重疊
     for (const opts of [
-        { input: 'hand', partCount: 8, features: { star: true, stills: true, similar: true } },
-        { input: 'pad', partCount: 12, features: { star: false, stills: false, similar: false } },
+        { partCount: 8, features: { star: true, stills: true, similar: true } },
+        { partCount: 12, features: { star: false, stills: false, similar: false } },
     ]) {
         const L = layout(opts);
         for (let i = 0; i < L.buttons.length; i++) {

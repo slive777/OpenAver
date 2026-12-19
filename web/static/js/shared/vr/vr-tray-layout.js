@@ -56,7 +56,6 @@ function placeGroup(buttons, ids, group, x, y, btnW, meta, gap = BTN_GAP) {
         const btn = {
             id, group, icon: m.icon ?? null, x: cx, y, w: btnW, h: BTN_H,
         };
-        if (m.alt != null) btn.alt = m.alt;
         if (m.label != null) {
             btn.label = m.label;
             // 鈕縮窄後數字字級跟著縮，下限 12（量「12」寬後定）
@@ -79,58 +78,56 @@ function placeGroup(buttons, ids, group, x, y, btnW, meta, gap = BTN_GAP) {
 }
 /**
  * @param {{
- *   vr:boolean, partCount:number, markFrac?:number|null, input?:string,
+ *   vr:boolean, partCount:number, markFrac?:number|null,
  *   rightGroup?:string[], labels:Record<string,string>,
  *   features?:{star?:boolean,stills?:boolean,similar?:boolean},
  *   measureText:(text:string,fontPx:number)=>number
  * }} opts
  */
 export function layoutTray({
-    vr, partCount, markFrac = null, input = 'pad', rightGroup = ['exit'],
+    vr, partCount, markFrac = null, rightGroup = ['exit'],
     labels, measureText, features = { star: false, stills: false, similar: false },
 }) {
     const buttons = [];
     const dividers = [];
 
-    const playIds = input === 'hand' ? ['back10', 'play', 'fwd10'] : [];
     const partIds = partCount > 1
         ? Array.from({ length: partCount }, (_, i) => `part:${i}`)
         : [];
-    const screenIds = vr ? ['center', 'swap', 'proj180'] : ['center', 'curve', 'proj180'];
+    const screenIds = vr ? ['center', 'swap', 'proj180', 'zoom'] : ['center', 'curve', 'proj180', 'zoom'];
     const featureIds = ['star', 'stills', 'similar'].filter((id) => features?.[id]);
     const rightIds = (rightGroup || []).filter((id) => id === 'exit');
 
-    // 先縮分隔／邊到下限；仍放不下再等寬縮數字鈕（≤5 段仍 80）。
+    // 先縮分隔／邊到下限；仍放不下再等寬縮數字鈕（≤4 段仍 80）。
     let sepW = SEP_W;
     let pad = PAD;
     let partBtnW = BTN_W;
     let partGap = BTN_GAP;
     let rightEdge = TRAY_CANVAS.w - pad;
     const widths = () => {
-        const playW = groupWidth(playIds.length, BTN_W);
         const screenW = groupWidth(screenIds.length, BTN_W);
         const featureW = groupWidth(featureIds.length, BTN_W);
         const rightW = groupWidth(rightIds.length, BTN_W);
         const partW = groupWidth(partIds.length, partBtnW, partGap);
-        const nSep = [playIds, partIds, screenIds, featureIds, rightIds]
+        const nSep = [partIds, screenIds, featureIds, rightIds]
             .filter((g) => g.length > 0).length - 1;
         return {
-            playW, screenW, featureW, rightW, partW,
+            screenW, featureW, rightW, partW,
             sepTotal: Math.max(0, nSep) * sepW,
             content: TRAY_CANVAS.w - pad * 2,
         };
     };
     let w = widths();
-    let used = w.playW + w.partW + w.screenW + w.featureW + w.rightW + w.sepTotal;
+    let used = w.partW + w.screenW + w.featureW + w.rightW + w.sepTotal;
     while (used > w.content && (sepW > 8 || pad > 16)) {
         if (sepW > 8) sepW -= 1;
         else pad -= 1;
         rightEdge = TRAY_CANVAS.w - pad;
         w = widths();
-        used = w.playW + w.partW + w.screenW + w.featureW + w.rightW + w.sepTotal;
+        used = w.partW + w.screenW + w.featureW + w.rightW + w.sepTotal;
     }
     if (partIds.length) {
-        const fixed = w.playW + w.screenW + w.featureW + w.rightW + w.sepTotal;
+        const fixed = w.screenW + w.featureW + w.rightW + w.sepTotal;
         const partAvail = w.content - fixed;
         // 224a：partBtnW = min(BTN_W, floor((avail − (n−1)×gap) / n))
         partBtnW = Math.min(
@@ -149,9 +146,6 @@ export function layoutTray({
     }
 
     const btnMeta = (id) => {
-        if (id === 'back10') return { icon: 'back10' };
-        if (id === 'play') return { icon: 'play', alt: 'pause' };
-        if (id === 'fwd10') return { icon: 'fwd10' };
         if (id.startsWith('part:')) {
             const n = Number(id.slice(5));
             return { icon: null, label: String(n + 1), measureText };
@@ -160,6 +154,7 @@ export function layoutTray({
         if (id === 'swap') return { icon: 'swap', cap: labels.swap, measureText };
         if (id === 'curve') return { icon: 'curve', cap: labels.curve, measureText };
         if (id === 'proj180') return { icon: 'dome', cap: labels.proj180, measureText };
+        if (id === 'zoom') return { label: labels.zoom || '100%', cap: labels.zoomCap, measureText };
         if (id === 'exit') return { icon: 'exit', cap: labels.exit, measureText };
         if (id === 'star') return { icon: 'star', cap: labels.star, measureText };
         if (id === 'stills') return { icon: 'stills', cap: labels.stills, measureText };
@@ -173,10 +168,6 @@ export function layoutTray({
         cx += sepW;
     };
 
-    if (playIds.length) {
-        placeGroup(buttons, playIds, 'play', cx, ROW2_Y, BTN_W, btnMeta);
-        cx += w.playW;
-    }
     if (partIds.length) {
         if (buttons.length) pushSep();
         placeGroup(buttons, partIds, 'part', cx, ROW2_Y, partBtnW, btnMeta, partGap);

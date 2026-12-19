@@ -2,6 +2,9 @@ import { createSeeker, createStickRepeater } from './vr-seek.js';
 import { createHold } from './vr-hold.js';
 import { createStickLock, STICK_STEP, STICK_VERT } from './vr-stick.js';
 
+export const PINCH_TAIL_MS = 150;
+const THUMB_FORWARD = 1;
+
 export function createInput(deps) {
     const seeker = createSeeker();
     const locks = [createStickLock(), createStickLock()];
@@ -9,6 +12,9 @@ export function createInput(deps) {
     const holds = [createHold(), createHold()];
     const aHeld = [false, false];
     const disarmed = [false, false];
+    const latch = [Array(5).fill(false), Array(5).fill(false)];
+    const pinched = [false, false], pinchEnd = [-Infinity, -Infinity];
+    const bGate = [false, false];
     const hands = [null, null];
     let blocked = false;
     const lastHold = [
@@ -40,12 +46,28 @@ export function createInput(deps) {
         for (let i = 0; i < 2; i++) {
             const p = pads[i] ?? null;
             if (p) hands[i] = p.hand;
-            const h = holds[i].step(Boolean(p?.pad.buttons[5]?.pressed), now);
+            const kind = p?.kind ?? 'pad';
+            const rawB = kind === 'pad' && Boolean(p?.pad.buttons[5]?.pressed);
+            if (!rawB) bGate[i] = false;
+            const h = holds[i].step(rawB && !bGate[i], now);
             lastHold[i] = h;
             if (h.fired) deps.exit();
-            const a = Boolean(p?.pad.buttons[4]?.pressed);
+            const a = kind === 'pad' && Boolean(p?.pad.buttons[4]?.pressed);
             if (a && !aHeld[i]) deps.toggleTray(now);
             aHeld[i] = a;
+            const pinching = kind === 'thumb' && Boolean(p?.pad.buttons[0]?.pressed);
+            if (pinched[i] && !pinching) pinchEnd[i] = now;
+            pinched[i] = pinching;
+            const thumbMuted = pinching || now - pinchEnd[i] < PINCH_TAIL_MS;
+            for (let k = 0; k < 5; k++) {
+                const pressed = kind === 'thumb' && Boolean(p?.pad.buttons[k + 5]?.pressed);
+                const rising = pressed && !latch[i][k];
+                latch[i][k] = pressed;
+                if (!rising || thumbMuted) continue;
+                if (k === 4) deps.toggleTray(now);
+                else if (!block && k < 2) skip(k === 0 ? -10 : 10, now);
+                else if (!block) deps.zoomStep(k === 2 ? THUMB_FORWARD : -THUMB_FORWARD);
+            }
             const ax = p?.pad.axes?.[2] ?? 0;
             const ay = p?.pad.axes?.[3] ?? 0;
             if (block) {
@@ -97,6 +119,17 @@ export function createInput(deps) {
         return { exit, seekDelta: sum, seekTarget };
     }
 
+    function rearm(i) {
+        disarmed[i] = true;
+        aHeld[i] = true;
+        latch[i].fill(true);
+        bGate[i] = true;
+        holds[i].reset();
+        lastHold[i] = { fired: false, progress: 0, hint: false };
+        pinched[i] = false;
+        pinchEnd[i] = -Infinity;
+    }
+
     function reset() {
         seeker.reset();
         repeaters[0].reset();
@@ -105,5 +138,5 @@ export function createInput(deps) {
         disarmed[1] = true;
     }
 
-    return { tick, skip, hudState, reset };
+    return { tick, skip, hudState, reset, rearm };
 }

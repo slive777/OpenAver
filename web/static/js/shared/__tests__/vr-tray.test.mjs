@@ -31,8 +31,7 @@ const T_SHORT = {
     'showcase.vr_player.stills': '劇照',
     'showcase.vr_player.similar': '相似片',
 };
-const state = (extra = {}) => ({ vr: true, partCount: 3, partIndex: 1, paused: false,
-    ended: false, current: 20, duration: 100, curve: 0, swap: false, hover: null,
+const state = (extra = {}) => ({ vr: true, partCount: 3, partIndex: 1, current: 20, duration: 100, curve: 0, swap: false, hover: null,
     hoverFrac: null, pressed: null, mark: null, scrub: null, seekTarget: null,
     title: 'ABC-001', ...extra });
 function setup(t = (k) => T_SHORT[k] || k, { scale } = {}) {
@@ -160,10 +159,14 @@ test('T5-ray continues beyond edges and hits buttons', () => {
 });
 
 test('T4a-R1', () => {
-    const { tray } = setup();
+    const { tray, calls } = setup();
     tray.show(0);
     assert.equal(tray.draw(state(), 0), true);
     assert.equal(tray.draw(state(), 10000), false);
+    calls.length = 0;
+    assert.equal(tray.draw(state({ zoom: { text: '101%', off: true } }), 10001), true);
+    assert.ok(calls.some(c => c.name === 'fillText' && c.args[0] === '101%'));
+    assert.equal(tray.draw(state({ zoom: { text: '101%', off: true } }), 10002), false);
 
     tray.hide();
     tray.show(20000);
@@ -195,4 +198,15 @@ test('T9b-W1 tray stays open with holdOpen while control hides', () => {
     assert.equal(tray.visible(), true);
     tray.tick(20000, { playing: true, pointed: false, dragging: false, holdOpen: true });
     assert.equal(tray.visible(), true, 'wall open keeps tray for 10s idle');
+});
+
+test('T2b-tray-switch', () => {
+    const { tray, calls } = setup(k => k);
+    const pad = { kind: 'pad', hand: false, thumb: false, stick: true, a: true, b: true, gamepad: true };
+    const hand = { kind: 'thumb', hand: true, thumb: true, stick: false, a: false, b: false, gamepad: true };
+    tray.show(0); tray.draw(state({ input: pad }), 0); calls.length = 0;
+    tray.draw(state({ input: hand }), 300);
+    const text = calls.filter(c => c.name === 'fillText').map(c => c.args[0]).join('');
+    assert.ok(text.includes('showcase.vr_player.help_key_thumb_lr'));
+    assert.ok(!text.includes('showcase.vr_player.help_key_exit'));
 });

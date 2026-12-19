@@ -1,8 +1,10 @@
 import { detectProjection } from './vr-projection.js';
 import { onEnded } from './vr-playlist.js';
 import { createInput } from './vr-input.js';
+import { classifySource, DEFAULT_SOURCE_INFO, createActiveSourcePicker, opensTrayOnPause } from './vr-source.js';
 import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
+import { createZoomFeedback, resetZoom, zoomStepView } from './vr-zoom.js';
 import { createActions } from './vr-actions.js';
 import { videoMemoryKey, readMemory, writeMemory } from './vr-memory.js';
 import { nextCurve, stepZoom, stepZoomVr, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
@@ -88,8 +90,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let memoryKey = '', number = '', tray = null, input = null, trayMesh = null, trayTexture = null;
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
     let controllers = [], frameNow = 0, keyRequest = 0;
+    const infos = [null, null];
+    const visInfos = [null, null], pickActiveSource = createActiveSourcePicker();
+    let activeInfo = DEFAULT_SOURCE_INFO;
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
+    const zoomFeedback = createZoomFeedback();
     let zoomed = false, lastNow = null, loopFrames = 0;
     let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
@@ -120,6 +126,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     };
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
+        input: { kind: activeInfo.kind },
         path: curPath,
         panelVisible: tray?.visible() ?? false,
         hud: { mode: hudView.mode, text: hudView.text },
@@ -216,6 +223,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         meshes[0].geometry = flatGeometry();
         old.dispose();
     }
+    function zoomApply(next) {
+        view = next;
+        if (!liveVr()) resizeFlat();
+        else {
+            let rebuild = false;
+            for (let eye = 0; eye < meshes.length; eye++) {
+                if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
+            }
+            if (rebuild) build();
+        }
+    }
     function build() {
         if (!stage || !texture) return;
         clearMeshes();
@@ -250,6 +268,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             scene?.remove(controller);
         }
         controllers = [];
+        infos[0] = infos[1] = null;
         pointers?.dispose(); pointers = null; hover = null;
         similar?.dispose(); similar = null;
         walls?.dispose(); walls = null; wallQueue = null;
@@ -502,8 +521,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 };
                 const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); } else openTray(now); };
                 actions = createActions({
-                    skip: idleOnly((s, now) => input.skip(s, now)),
-                    togglePlay,
+                    zoomReset: idleOnly(() => { zoomApply(resetZoom(view, liveVr())); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
                     recenter,
                     toggleSwap: idleOnly(() => handle.setSwap(!swap)),
@@ -525,6 +543,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     getKeys: () => keys,
                     seekTo: seek,
                     toggleTray,
+                    zoomStep: idleOnly((dir) => { zoomApply(zoomStepView(view, liveVr(), dir)); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
                 });
                 pointers = createPointers({ three, scene, mesh: trayMesh, isOpen: () => tray.visible(),
@@ -549,18 +568,19 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     getKeys: () => keys,
                     seekTo: idleOnly((t) => { input?.reset(); seekRaw(t); }),
                     run: (id, now) => actions.run(id, now),
-                    togglePlay,
+                    togglePlay: i => { if (opensTrayOnPause(togglePlay(), infos[i]) && !tray.visible()) openTray(frameNow); },
                     canSeek: switchIdle,
                 });
                 for (let i = 0; i < 2; i++) {
                     const controller = renderer.xr.getController(i);
-                    let source = null;
+                    let source = null, selected = false;
                     pointers.add(controller);
                     const listeners = {
-                        connected: event => { source = event.data; },
-                        disconnected: () => { source = null; pointers.forget(controller); gestures.cancel(i); },
-                        selectstart: () => { gestures.press(i, frameNow); },
-                        selectend: () => { gestures.release(i, frameNow); },
+                        connected: event => { source = event.data; infos[i] = classifySource(source); input.rearm(i); },
+                        disconnected: () => { source = null; infos[i] = null; pointers.forget(controller); gestures.cancel(i); },
+                        selectstart: () => { selected = false; gestures.press(i, frameNow); },
+                        select: () => { selected = true; },
+                        selectend: () => { const released = selected; selected = false; if (released) gestures.release(i, frameNow); else gestures.cancel(i); },
                     };
                     for (const [name, fn] of Object.entries(listeners)) controller.addEventListener(name, fn);
                     scene.add(controller);
@@ -649,29 +669,25 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     switcher?.tick();
                     if (stopped) return;
                     const { y } = input.tick({
-                        pads: controllers.map(c => { const pad = c.pad(); return pad ? { pad, hand: c.hand() } : null; }),
+                        pads: controllers.map((c, i) => { const pad = c.pad(); return pad ? { pad, hand: c.hand(), kind: infos[i]?.kind } : null; }),
                         now,
                         block: !switchIdle(),
                     });
                     const dtMs = lastNow == null ? 0 : now - lastNow; lastNow = now;
-                    if (!liveVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    if (!liveVr() && y !== 0) { zoomApply({ ...view, W: stepZoom(view.W, y, dtMs) }); zoomed = true; zoomFeedback.touch(now); }
                     else if (liveVr() && y !== 0) {
-                        view.Z = stepZoomVr(view.Z, y, dtMs); zoomed = true;
-                        let rebuild = false;
-                        for (let eye = 0; eye < meshes.length; eye++) {
-                            if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
-                        }
-                        if (rebuild) build();
+                        zoomApply({ ...view, Z: stepZoomVr(view.Z, y, dtMs) }); zoomed = true; zoomFeedback.touch(now);
                     }
                     else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();
                     if (hs.seekDelta) noticeState.yieldSeek();
                     const kind = noticeState.resolve({ now, pending: !switchIdle() || !!similar?.pending() });
+                    const zoom = zoomFeedback.read(view, isVr(), now);
                     const h = hud.draw({
                         seeking: video.seeking || phase !== 'playing' || waiting,
                         trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget,
-                        exit: hs.exit, notice: kind,
+                        exit: hs.exit, notice: kind, zoomHint: zoom.hint,
                     }, now);
                     hudView = { mode: h.mode, text: h.text };
                     notice = !tray.visible() ? null
@@ -684,12 +700,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     hudMesh.visible = h.mode != null;
                     if (h.redrawn) uploader.upload(hudTexture);
                     tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0, holdOpen: walls?.isOpen() || !!similar?.pending() });
+                    for (let i = 0; i < 2; i++) visInfos[i] = controllers[i]?.controller.visible === false ? null : infos[i];
+                    activeInfo = pickActiveSource(visInfos, pointers.active());
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
                         const swFrom = switcher?.state()?.from;
                         const star = pickButton(work);
                         const s = {
-                            vr: isVr(), partCount: parts.length, partIndex, paused: video.paused, ended: video.ended,
+                            input: activeInfo, vr: isVr(), partCount: parts.length, partIndex, zoom: { text: zoom.text, off: zoom.off },
                             current: swFrom ? swFrom.time : video.currentTime,
                             duration: swFrom ? swFrom.duration : video.duration,
                             curve: view.curve, swap,
