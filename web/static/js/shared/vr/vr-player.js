@@ -25,6 +25,7 @@ import { pickButton, createPicker } from './vr-pick.js';
 import { createWallLoader } from './vr-wall-load.js';
 import { createWalls } from './vr-walls.js';
 import { createSimilar } from './vr-similar.js';
+import { createStills } from './vr-stills.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -93,7 +94,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let zoomed = false, lastNow = null, loopFrames = 0;
     let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
-    let walls = null, wallQueue = null, similar = null;
+    let walls = null, wallQueue = null, similar = null, stills = null;
     const trayAnchor = { head: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
     let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
     let builtSrc = '';
@@ -332,8 +333,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 const L = tray?.layout?.(), b = L?.buttons?.find((x) => x.id === id);
                 return b && L ? { x: b.x, y: b.y, w: b.w, h: b.h, sw: L.size.w, sh: L.size.h } : null;
             },
-            wallCard(id) { return walls?.cardInfo?.(id) ?? null; },
-            wallCardPoint(id) { return walls?.cardInfo?.(id)?.center ?? null; },
+            wallCard(id, index) { return walls?.cardInfo?.(id, index) ?? null; },
+            wallCardPoint(id, index) { return walls?.cardInfo?.(id, index)?.center ?? null; },
         },
     };
     function headPose() {
@@ -458,6 +459,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     autoOk: () => video.ended && video.paused && switchIdle() && walls.openKind() !== 'stills',
                     more: (n) => t('showcase.vr_player.similar_more').replace('{n}', String(n)),
                 });
+                stills = createStills({
+                    getWork: () => work, getAnchor: () => trayAnchor,
+                    openWall: (n, o) => walls.open(n, o), closeWall: () => walls.close(),
+                    openKind: () => walls.openKind(), cancelSimilar: () => similar?.cancel(),
+                });
                 const trayScale = diag.oldTray ? OLD_TRAY_TEX_SCALE : TRAY_TEX_SCALE;
                 const trayPx = uiTexturePx(TRAY_CANVAS, trayScale);
                 const trayCanvas = doc.createElement('canvas'); trayCanvas.width = trayPx.w; trayCanvas.height = trayPx.h;
@@ -515,6 +521,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     pick: idleOnly(() => picker.click()),
                     similar: () => similar?.toggle(),
                     pickSimilar: (i) => similar?.pick(i),
+                    stills: () => stills?.toggle(),
                 });
                 input = createInput({
                     getCurrent: () => video.currentTime,
@@ -692,7 +699,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
                             notice, diagBadge: badge,
-                            features: { star: star.visible, similar: work.video_id != null }, pickFilled: star.filled,
+                            features: { star: star.visible, similar: work.video_id != null, stills: stills?.available() }, pickFilled: star.filled,
                             wallOpen: walls?.openKind() ?? null,
                         };
                         if (tray.draw(s, now)) uploader.upload(trayTexture);

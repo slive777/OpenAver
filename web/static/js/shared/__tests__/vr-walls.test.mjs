@@ -206,6 +206,7 @@ test('T9b-W3 open/close releases resources and drops stale loads', async () => {
     const childrenBefore = root2.children.length;
     w2.relayout({ ...ANCHOR, yaw: 1 });
     w2.setHover('still');
+    assert.equal(w2.state().hover, null, 'stills hover stays null');
     assert.equal(seen.length, seenBefore, 'relayout/setHover upload 0');
     assert.equal(w2.targets().length, targetsBefore);
     assert.equal(root2.children.length, childrenBefore);

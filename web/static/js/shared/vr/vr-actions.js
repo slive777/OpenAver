@@ -12,6 +12,7 @@ export function createActions(deps) {
         proj180: () => deps.toggleProjection(),
         star: () => deps.pick(),
         similar: () => deps.similar(),
+        stills: () => deps.stills(),
     };
     return { run(id, now) {
         if (Object.hasOwn(handlers, id)) { handlers[id](now); return true; }

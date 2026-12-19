@@ -3613,3 +3613,645 @@ def test_vr_similar_ended_and_notices(page, long_video):
         _assert_similar_accounted(ctl)
         if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
             page.evaluate('handle.exit()')
+
+# ── TASK-224b-T11：劇照牆 ─────────────────────────────────────────────
+# e2e 斷言多於產品碼：卡上允許；理由見 TASK-224b-T11。
+
+
+def _stills_urls(n=18, *, portrait_at=5):
+    """劇照 URL：多數 800×534，指定一張直式 562×800。"""
+    return [f'/t11-still/{i}.png' for i in range(n)], portrait_at
+
+
+def _install_stills_routes(page, video_path, *, stills=None, n_stills=18, similar_delay=False,
+                           similar_body=None, parts_extra=None, video_id=7,
+                           b_stills=None, parts_delay=False):
+    """parts／劇照 PNG／similar-covers 一律 fulfill；禁 continue_/fallback。"""
+    urls, portrait_at = _stills_urls(n_stills)
+    if stills is not None:
+        urls = list(stills)
+        portrait_at = 0
+    landscape = _png_bytes(800, 534)
+    portrait = _png_bytes(562, 800)
+    items = similar_body if similar_body is not None else _similar_fake_items(video_path)
+    token = quote(str(video_path), safe='')
+    b_token = quote(path('b.mp4'), safe='')
+    if b_stills is None:
+        b_stills = ['/t11-still/still-b.png']
+    ctl = {
+        'stills': urls, 'portrait_at': portrait_at,
+        'b_stills': list(b_stills), 'b_token': b_token,
+        'similar_received': [], 'similar_handled': 0,
+        'still_received': [], 'still_handled': 0,
+        'parts_received': [], 'parts_handled': 0,
+        'similar_delay': similar_delay, 'pending': [],
+        'parts_delay': parts_delay, 'parts_pending': [],
+        'items': items, 'parts_extra': parts_extra or {},
+        'video_id': video_id, 'token': token,
+    }
+
+    def _parts_payload(url):
+        payload = {
+            'success': True,
+            'parts': [{'url': f'/api/gallery/video?path={token}', 'token': ''}],
+            'index': 0,
+            'video_id': ctl['video_id'],
+            'user_rating': 0,
+            'stills': list(ctl['stills']),
+            'number': 'A-001',
+        }
+        if ctl['b_token'] in url:
+            payload.update({
+                'parts': [{'url': f"/api/gallery/video?path={ctl['b_token']}", 'token': ''}],
+                'video_id': 4242, 'number': 'B-001',
+                'stills': list(ctl['b_stills']),
+            })
+        for k, v in ctl['parts_extra'].items():
+            payload[k] = v
+        return payload
+
+    def on_similar(route):
+        ctl['similar_received'].append(route.request.url)
+        if ctl['similar_delay']:
+            ctl['pending'].append(route)
+            return
+        route.fulfill(json={'results': ctl['items']})
+        ctl['similar_handled'] += 1
+
+    def on_still(route):
+        ctl['still_received'].append(route.request.url)
+        url = route.request.url
+        idx = None
+        for i, u in enumerate(ctl['stills']):
+            if u in url:
+                idx = i
+                break
+        blob = portrait if idx == ctl['portrait_at'] else landscape
+        if 'still-b' in url:
+            blob = landscape
+        route.fulfill(status=200, content_type='image/png', body=blob)
+        ctl['still_handled'] += 1
+
+    def on_parts(route):
+        ctl['parts_received'].append(route.request.url)
+        url = route.request.url
+        if ctl['parts_delay'] and ctl['b_token'] in url:
+            ctl['parts_pending'].append(route)
+            return
+        route.fulfill(json=_parts_payload(url))
+        ctl['parts_handled'] += 1
+
+    page.route(lambda url: '/api/gallery/video/parts' in url, on_parts)
+    page.route(lambda url: '/t11-still/' in url or 'still-b' in url, on_still)
+    page.route(lambda url: 'similar-covers' in url, on_similar)
+
+    def rebind_parts():
+        """後註冊優先：蓋過 _install_switch_routes 的 parts continue_/fulfill。"""
+        page.route(lambda url: '/api/gallery/video/parts' in url, on_parts)
+
+    ctl['rebind_parts'] = rebind_parts
+    return ctl
+
+
+def _release_stills_similar_gate(ctl):
+    ctl['similar_delay'] = False
+    for route in list(ctl['pending']):
+        try:
+            route.fulfill(json={'results': ctl['items']})
+            ctl['similar_handled'] += 1
+        except Exception:
+            pass
+    ctl['pending'].clear()
+
+
+def _release_stills_parts_gate(ctl):
+    """放行延遲中的 B parts；請求數＝處理數由 _assert_stills_accounted 驗。"""
+    ctl['parts_delay'] = False
+    for route in list(ctl['parts_pending']):
+        try:
+            route.fulfill(json={
+                'success': True,
+                'parts': [{'url': f"/api/gallery/video?path={ctl['b_token']}", 'token': ''}],
+                'index': 0,
+                'video_id': 4242,
+                'user_rating': 0,
+                'stills': list(ctl['b_stills']),
+                'number': 'B-001',
+            })
+            ctl['parts_handled'] += 1
+        except Exception:
+            pass
+    ctl['parts_pending'].clear()
+
+
+def _assert_stills_accounted(ctl):
+    assert len(ctl['similar_received']) == ctl['similar_handled'], (
+        f"similar recv={len(ctl['similar_received'])} handled={ctl['similar_handled']}"
+    )
+    assert len(ctl['still_received']) == ctl['still_handled'], (
+        f"still recv={len(ctl['still_received'])} handled={ctl['still_handled']}"
+    )
+    assert len(ctl['parts_received']) == ctl['parts_handled'], (
+        f"parts recv={len(ctl['parts_received'])} handled={ctl['parts_handled']}"
+    )
+
+
+def _assert_playing_still_click(page, *, label):
+    """播放中點目標後：不暫停、牆仍 stills、時間前進。"""
+    assert page.evaluate('() => handle.state().time.paused') is False, label
+    assert page.evaluate('() => handle.state().wall.open') == 'stills', label
+    t0 = page.evaluate('() => handle.state().time.current')
+    _wait_frames(page, 20)
+    assert page.evaluate('() => handle.state().time.paused') is False, label
+    assert page.evaluate('() => handle.state().wall.open') == 'stills', label
+    assert page.evaluate('() => handle.state().switch.phase') == 'idle', label
+    t1 = page.evaluate('() => handle.state().time.current')
+    assert t1 > t0, (label, t0, t1)
+
+
+def _click_world_point(page, pt):
+    right = _right_controller_index(page)
+    assert pt is not None
+    _aim_right_at(page, right, pt)
+    _wait_frames(page, 3)
+    _aim_right_at(page, right, pt)
+    _trigger(page, 1)
+    _trigger(page, 0)
+
+
+def _tray_btn_box(page, button_id):
+    return page.evaluate('(id) => handle.probe.trayBtn(id)', button_id)
+
+
+def _assert_tray_btns_present_no_overlap(page, ids):
+    boxes = []
+    for i in ids:
+        b = _tray_btn_box(page, i)
+        assert b is not None, i
+        assert page.evaluate('(id) => handle.probe.trayPoint(id)', i) is not None, i
+        boxes.append((i, b))
+    for a, (ia, ba) in enumerate(boxes):
+        for ib, bb in boxes[a + 1:]:
+            ax0, ay0, ax1, ay1 = ba['x'], ba['y'], ba['x'] + ba['w'], ba['y'] + ba['h']
+            bx0, by0, bx1, by1 = bb['x'], bb['y'], bb['x'] + bb['w'], bb['y'] + bb['h']
+            overlap = ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1
+            assert not overlap, (ia, ib, ba, bb)
+
+
+def _start_vr_stills(page, video_path, *, notice_ms=4000, switch_timeout_ms=20000):
+    page.evaluate(
+        """([p, nms, sms]) => {
+          window.exits = []; window.fallbacks = []; window.picks = [];
+          window.handle = vrModule.playInVr({
+            path: p,
+            onExit: x => exits.push(x),
+            onPick: p => picks.push(p),
+          }, {
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree,
+            noticeMs: nms,
+            switchTimeoutMs: sms,
+          });
+        }""",
+        [str(video_path), notice_ms, switch_timeout_ms],
+    )
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
+    page.wait_for_function('() => handle.state().work && handle.state().work.video_id != null', timeout=10000)
+
+
+def _open_stills_wall(page):
+    _ensure_tray_visible(page)
+    assert page.evaluate("() => handle.probe.trayPoint('stills')") is not None, 'stills button missing'
+    _click_tray_id(page, 'stills')
+    try:
+        page.wait_for_function("() => handle.state().wall.open === 'stills'", timeout=15000)
+    except Exception:
+        snap = page.evaluate("""() => ({
+          wall: handle.state().wall, tray: handle.probe.trayPoint('stills'),
+          work: handle.state().work,
+        })""")
+        raise AssertionError(f'stills wall did not open: {snap}') from None
+
+
+def _wait_still_maps(page, n=18):
+    page.wait_for_function("""(n) => {
+      if (handle.state().wall.open !== 'stills') return false;
+      if ((handle.state().wall.cards || []).length !== n) return false;
+      for (let i = 0; i < n; i++) {
+        const c = handle.probe.wallCard('still', i);
+        if (!c || !c.map || !c.map.image || !(c.map.image.w > 0)) return false;
+      }
+      return true;
+    }""", arg=n, timeout=60000)
+
+
+def _click_still_card(page, index):
+    page.wait_for_function(
+        '([id, i]) => handle.probe.wallCardPoint(id, i) != null',
+        arg=['still', index], timeout=15000,
+    )
+    right = _right_controller_index(page)
+    pt = page.evaluate('([id, i]) => handle.probe.wallCardPoint(id, i)', ['still', index])
+    assert pt is not None, index
+    _aim_right_at(page, right, pt)
+    _wait_frames(page, 3)
+    pt = page.evaluate('([id, i]) => handle.probe.wallCardPoint(id, i)', ['still', index])
+    assert pt is not None, f'still[{index}] shifted'
+    _aim_right_at(page, right, pt)
+    _trigger(page, 1)
+    _trigger(page, 0)
+
+
+def _stills_underline_sample(page):
+    return page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      const b = handle.probe.trayBtn('stills');
+      if (!c || !b) return null;
+      const sx = c.width / b.sw, sy = c.height / b.sh;
+      const x0 = Math.floor(b.x * sx), y0 = Math.floor(b.y * sy);
+      const x1 = Math.ceil((b.x + b.w) * sx), y1 = Math.ceil((b.y + b.h) * sy);
+      const { data, width } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      let n = 0, sum = 0;
+      const yLo = Math.floor(y0 + (y1 - y0) * 0.65);
+      for (let y = yLo; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] > 180 && data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) {
+            n++; sum += x + y * 3;
+          }
+        }
+      }
+      return { n, sum };
+    }""")
+
+
+def _still_azimuth_report(page, i):
+    """繞 wallPose 的水平方位角（度）與卡寬角（度）。"""
+    return page.evaluate("""(i) => {
+      const pose = handle.probe.wallPose();
+      const card = handle.probe.wallCard('still', i);
+      if (!pose || !card) return null;
+      const ox = pose.position.x, oy = pose.position.y, oz = pose.position.z;
+      const p = card.center;
+      const dx = p.x - ox, dy = p.y - oy, dz = p.z - oz;
+      const horiz = Math.hypot(dx, dz);
+      const az = Math.atan2(-dx, -dz) * 180 / Math.PI;
+      const halfW = (card.size.w / 2);
+      const widthDeg = 2 * Math.atan(halfW / horiz) * 180 / Math.PI;
+      return { az, widthDeg, horiz, size: card.size, url: card.url };
+    }""", i)
+
+
+def test_vr_stills_open_span_and_close(page, long_video):
+    """e2e 1：入口／D8 跨度／25→18／4 張對稱／關牆／A 收；貼圖規格。"""
+    import math
+    _install_tray_canvas_hook(page)
+    ctl = _install_stills_routes(page, long_video, n_stills=25)
+    try:
+        _start_vr_stills(page, long_video)
+        _set_projection(page, '180')
+        page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+        before_u = _stills_underline_sample(page)
+        t0 = page.evaluate('() => handle.state().time.current')
+        _open_stills_wall(page)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        assert page.evaluate('() => handle.state().wall.cards.length') == 18
+        after_u = _stills_underline_sample(page)
+        assert after_u and before_u and (after_u['n'] != before_u['n'] or after_u['sum'] != before_u['sum']), (
+            before_u, after_u,
+        )
+        _wait_still_maps(page, 18)
+
+        # 順序＝回應前 18
+        for i in range(18):
+            info = page.evaluate('([id, i]) => handle.probe.wallCard(id, i)', ['still', i])
+            assert info and info['url'] == ctl['stills'][i], (i, info)
+
+        # D8：最下排 12／17
+        r12 = _still_azimuth_report(page, 12)
+        r17 = _still_azimuth_report(page, 17)
+        r0 = _still_azimuth_report(page, 0)
+        assert r12 and r17 and r0, (r12, r17, r0)
+        center_span = abs(r12['az'] - r17['az'])
+        # 兩端卡寬取平均（理論同排同寬）
+        width_deg = (r12['widthDeg'] + r17['widthDeg']) / 2
+        span = center_span + width_deg
+        print('T11-D8', {
+            'center_span': center_span, 'width_deg': width_deg, 'span': span,
+            'r12': r12, 'r17': r17, 'r0_size_w': r0['size']['w'], 'r12_size_w': r12['size']['w'],
+        })
+        assert abs(span - 160) <= 1.0, (span, center_span, width_deg)
+        assert abs(width_deg - 26) <= 1.0, width_deg
+        assert r0['size']['w'] < r12['size']['w'], (r0['size'], r12['size'])
+
+        # 同排相鄰不重疊（下排 12–13）
+        r13 = _still_azimuth_report(page, 13)
+        adj = abs(r12['az'] - r13['az'])
+        avg_w = (r12['widthDeg'] + r13['widthDeg']) / 2
+        assert adj > avg_w, (adj, avg_w)
+
+        # 貼圖規格＋記憶體
+        maps = []
+        mem = 0.0
+        for i in range(18):
+            info = page.evaluate('([id, i]) => handle.probe.wallCard(id, i)', ['still', i])
+            m = info['map']
+            assert 'srgb' in str(m['colorSpace']).lower(), m['colorSpace']
+            assert m['generateMipmaps'] is True, m
+            maps.append({
+                'i': i, 'w': m['image']['w'], 'h': m['image']['h'],
+                'colorSpace': m['colorSpace'], 'generateMipmaps': m['generateMipmaps'],
+                'minFilter': m['minFilter'],
+            })
+            mem += m['image']['w'] * m['image']['h'] * 4 * (4 / 3)
+        mem_mb = mem / (1024 * 1024)
+        print('T11-MAPS', maps)
+        print('T11-MEM_MB', mem_mb)
+
+        page.wait_for_timeout(10000)
+        assert page.evaluate('() => handle.state().tray.visible') is True
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        t1 = page.evaluate('() => handle.state().time.current')
+        assert t1 > t0, (t0, t1)
+
+        _click_tray_id(page, 'stills')
+        page.wait_for_function('() => handle.state().wall.open === null', timeout=5000)
+        assert page.evaluate('() => handle.state().time.paused') is False
+
+        _open_stills_wall(page)
+        _press_button(page, 'right', 'a-button', 1)
+        _press_button(page, 'right', 'a-button', 0)
+        page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+        assert page.evaluate('() => handle.state().wall.open') is None
+
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # 4 張：單排左右對稱
+        ctl4 = _install_stills_routes(page, long_video, n_stills=4)
+        try:
+            _start_vr_stills(page, long_video)
+            _set_projection(page, '180')
+            _open_stills_wall(page)
+            assert page.evaluate('() => handle.state().wall.cards.length') == 4
+            a0 = _still_azimuth_report(page, 0)
+            a3 = _still_azimuth_report(page, 3)
+            assert abs(a0['az'] + a3['az']) <= 1.0, (a0, a3)
+        finally:
+            _assert_stills_accounted(ctl4)
+            if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+                page.evaluate('handle.exit()')
+    finally:
+        _assert_stills_accounted(ctl)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_stills_mutex_ended_click_hover(page, long_video):
+    """e2e 2：互斥／在飛取消／ended／180°／點劇照吞掉／hover 無高亮。"""
+    ctl = _install_stills_routes(page, long_video, n_stills=18)
+    try:
+        _start_vr_stills(page, long_video)
+        _set_projection(page, '180')
+        _open_stills_wall(page)
+        _wait_still_maps(page, 18)
+
+        # 劇照 → 相似片 → 劇照
+        _click_tray_id(page, 'similar')
+        page.wait_for_function("() => handle.state().wall.open === 'similar'", timeout=15000)
+        _open_stills_wall(page)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+
+        # 在飛相似片延遲中按劇照 → 放行後仍 stills
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+    finally:
+        _assert_stills_accounted(ctl)
+
+    ctl_d = _install_stills_routes(page, long_video, n_stills=18, similar_delay=True)
+    try:
+        _start_vr_stills(page, long_video)
+        _set_projection(page, '180')
+        _ensure_tray_visible(page)
+        _click_tray_id(page, 'similar')
+        page.wait_for_function('() => window.handle && true', timeout=2000)
+        page.wait_for_timeout(300)
+        assert len(ctl_d['pending']) >= 1 or len(ctl_d['similar_received']) >= 1
+        _open_stills_wall(page)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        _release_stills_similar_gate(ctl_d)
+        _wait_frames(page, 30)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+
+        # A：播放中點劇照中心／相鄰縫；牆外才暫停（ended 前驗，paused=False 才有鑑別力）
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          if (v.currentTime > (v.duration || 1) - 2) v.currentTime = 1;
+          if (v.paused) v.play();
+        }""")
+        page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+
+        _click_still_card(page, 3)
+        _assert_playing_still_click(page, label='center-still')
+
+        # 同排相鄰中心中點（縫）：命中仍吞掉（still 或隱形 wall 底板）；state/probe 無命中 id 可讀
+        p12 = page.evaluate("([id, i]) => handle.probe.wallCardPoint(id, i)", ['still', 12])
+        p13 = page.evaluate("([id, i]) => handle.probe.wallCardPoint(id, i)", ['still', 13])
+        assert p12 and p13
+        mid = {
+            'x': (p12['x'] + p13['x']) / 2,
+            'y': (p12['y'] + p13['y']) / 2,
+            'z': (p12['z'] + p13['z']) / 2,
+        }
+        _click_world_point(page, mid)
+        _assert_playing_still_click(page, label='gap-mid')
+        print('T11-GAP', {'p12': p12, 'p13': p13, 'mid': mid,
+                          'note': 'no hit-id in state/probe; swallow proven by paused===false'})
+
+        # 牆外：大幅向下，點一下應走 screen tap → 暫停
+        _aim_right_dir(page, 0.0, -0.95, -0.05)
+        _wait_frames(page, 5)
+        miss_snap = page.evaluate("""() => ({
+          trayHover: handle.state().tray.hover,
+          wallHover: handle.state().wall.hover,
+          wallOpen: handle.state().wall.open,
+          paused: handle.state().time.paused,
+        })""")
+        assert miss_snap['paused'] is False
+        _trigger(page, 1)
+        _trigger(page, 0)
+        page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+        print('T11-MISS', miss_snap)
+        # 恢復播放，避免影響 ended
+        page.evaluate("() => document.querySelector('[data-vr-player]').play()")
+        page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+
+        # B：hover 前證明指到劇照——probe/state 無命中 id（pointers.state 只有 drawLine/Dot；
+        # tray.hover 只記托盤）。以上一段「播放中點它不暫停」為命中證據。
+        right = _right_controller_index(page)
+        pt = page.evaluate('([id, i]) => handle.probe.wallCardPoint(id, i)', ['still', 2])
+        _aim_right_at(page, right, pt)
+        _wait_frames(page, 5)
+        assert page.evaluate('() => handle.state().wall.hover') is None
+
+        # 切 180°（已是 180：切 flat 再切回）仍 stills
+        _set_projection(page, 'flat')
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        _set_projection(page, '180')
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+
+        # ended 最後段：仍 stills、托盤可見
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          v.currentTime = Math.max(0, (v.duration || 1) - 0.05);
+        }""")
+        page.wait_for_function('() => handle.state().time.paused === true', timeout=15000)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        assert page.evaluate('() => handle.state().tray.visible') is True
+    finally:
+        _release_stills_similar_gate(ctl_d)
+        _assert_stills_accounted(ctl_d)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_stills_button_switch_and_gl(page, long_video):
+    """e2e 3–4：鈕條件／checking 可用／commit 收牆；INV-U1／U3／U4；載入期每格上傳 ≤2。"""
+    # 空 stills → 無鈕
+    ctl_empty = _install_stills_routes(page, long_video, stills=[])
+    try:
+        _start_vr_stills(page, long_video)
+        _ensure_tray_visible(page)
+        page.wait_for_function('() => handle.state().work && Array.isArray(handle.state().work.stills)', timeout=10000)
+        assert page.evaluate('() => handle.state().work.stills') == []
+        assert page.evaluate("() => handle.probe.trayPoint('stills')") is None
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+    finally:
+        _assert_stills_accounted(ctl_empty)
+
+    ctl = _install_stills_routes(page, long_video, n_stills=18)
+    _install_gl_recorder(page)
+    try:
+        _start_vr_stills(page, long_video)
+        _set_projection(page, '180')
+        _ensure_tray_visible(page)
+        assert page.evaluate("() => handle.probe.trayPoint('stills')") is not None
+        assert len(page.evaluate('() => handle.state().work.stills')) > 0
+
+        # 載入 18 張期間影片播放不受影響（每格 image 上傳 ≤2＝UPLOAD_PER_FRAME_STILL）
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; window.__gl.frame = 0; }')
+        t_load0 = page.evaluate('() => handle.state().time.current')
+        _open_stills_wall(page)
+        _wait_still_maps(page, 18)
+        load_report = _gl_report(page)
+        by_frame_img = {}
+        by_frame_all = {}
+        for e in load_report['events']:
+            if e['kind'] != 'upload':
+                continue
+            by_frame_all.setdefault(e['frame'], 0)
+            by_frame_all[e['frame']] += 1
+            if e.get('src') == 'image':
+                by_frame_img.setdefault(e['frame'], 0)
+                by_frame_img[e['frame']] += 1
+        max_img = max(by_frame_img.values()) if by_frame_img else 0
+        max_all = max(by_frame_all.values()) if by_frame_all else 0
+        t_load1 = page.evaluate('() => handle.state().time.current')
+        print('T11-LOAD_UPLOADS', {'max_image': max_img, 'max_all': max_all, 'img_frames': len(by_frame_img), 't0': t_load0, 't1': t_load1})
+        assert t_load1 > t_load0, (t_load0, t_load1)
+        assert max_img <= 2, (max_img, by_frame_img)
+
+        # 有劇照時記 similar.x，供無劇照版面左移比較
+        similar_x_with = _tray_btn_box(page, 'similar')['x']
+        assert _tray_btn_box(page, 'proj180') is not None
+        _assert_tray_btns_present_no_overlap(page, ['proj180', 'similar', 'stills'])
+
+        # checking 期間仍可開關劇照
+        b = path('b.mp4')
+        sw = _install_switch_routes(page, b, delay_preflight=True, delay_body=True)
+        # 後註冊優先：蓋過 switch 的 parts，延遲 B，commit 當下仍無新片 stills
+        ctl['parts_delay'] = True
+        ctl['b_stills'] = []
+        ctl['rebind_parts']()
+        page.evaluate('(p) => handle.switchTo({ path: p })', b)
+        page.wait_for_function('() => handle.state().switch.phase === "checking"', timeout=10000)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        _click_tray_id(page, 'stills')  # close while checking
+        page.wait_for_function('() => handle.state().wall.open === null', timeout=5000)
+        _open_stills_wall(page)
+        assert page.evaluate('() => handle.state().wall.open') == 'stills'
+        assert page.evaluate('() => handle.state().switch.phase') == 'checking'
+
+        # 放行 video → commit；B parts 仍閘住 → 鈕不在
+        _release_gate(sw, 'preflight')
+        page.wait_for_function('() => handle.state().switch.phase === "loading"', timeout=10000)
+        _release_gate(sw, 'body')
+        page.wait_for_function('() => handle.state().switch.phase === "idle"', timeout=20000)
+        assert page.evaluate('() => handle.state().wall.open') is None
+        page.wait_for_timeout(200)
+        assert page.evaluate('() => handle.state().work.stills') == []
+        assert page.evaluate("() => handle.probe.trayPoint('stills')") is None, 'parts 未回前不應有劇照鈕'
+        assert len(ctl['parts_pending']) >= 1 or any(ctl['b_token'] in u for u in ctl['parts_received'])
+
+        # 放行 B parts（stills:[]）→ 仍無鈕；similar／proj180 在且不重疊；similar 左移補位
+        _release_stills_parts_gate(ctl)
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 4242', timeout=10000)
+        assert page.evaluate('() => handle.state().work.stills') == []
+        assert page.evaluate("() => handle.probe.trayPoint('stills')") is None
+        assert page.evaluate("() => handle.probe.trayPoint('similar')") is not None
+        assert page.evaluate("() => handle.probe.trayPoint('proj180')") is not None
+        _assert_tray_btns_present_no_overlap(page, ['proj180', 'similar'])
+        similar_x_without = _tray_btn_box(page, 'similar')['x']
+        assert similar_x_without < similar_x_with, (similar_x_without, similar_x_with)
+        print('T11-LAYOUT', {'similar_x_with': similar_x_with, 'similar_x_without': similar_x_without})
+
+        # 再開有劇照的片路徑：重啟並帶 B 有劇照，供 GL 段
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+    finally:
+        _release_stills_parts_gate(ctl)
+        _assert_stills_accounted(ctl)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+    ctl2 = _install_stills_routes(page, long_video, n_stills=18, b_stills=['/t11-still/still-b.png'])
+    _install_gl_recorder(page)
+    try:
+        _start_vr_stills(page, long_video)
+        _set_projection(page, '180')
+        _open_stills_wall(page)
+        _wait_still_maps(page, 18)
+
+        # INV-U1／U3／U4（牆開著）
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; window.__gl.frame = 0; }')
+        for _ in range(20):
+            page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+            _wait_frames(page, 2)
+            page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+            _wait_frames(page, 2)
+        report = _gl_report(page)
+        assert report['violations'] == 0, report
+
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; window.__gl.frame = 0; }')
+        page.wait_for_timeout(5000)
+        playing = _gl_report(page)
+        assert playing['canvas_uploads'] / 5.0 <= 1.2, playing['canvas_uploads']
+        page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+        page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+        page.wait_for_timeout(2000)
+        paused = _gl_report(page)
+        assert paused['canvas_uploads'] == 0, paused
+
+        # 實景截圖（工頭匯出用）
+        out = '/home/slive/.cache/openaver-run/224b-T11/stills-wall.png'
+        page.screenshot(path=out)
+        print('T11-SCREENSHOT', out)
+    finally:
+        _assert_stills_accounted(ctl2)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')

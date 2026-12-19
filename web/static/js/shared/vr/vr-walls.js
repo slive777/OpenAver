@@ -119,7 +119,12 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
             const item = items[i];
             const id = slot.id;
             const tier = name === 'stills' ? null : starTier(item?.userRating);
-            const card = { id, status: 'pending', cover: null,
+            const url = name === 'stills'
+                ? item
+                : (layoutKind === 'flat'
+                    ? (item.coverFullUrl || item.coverUrl)
+                    : (item.coverUrl || item.coverFullUrl));
+            const card = { id, status: 'pending', cover: null, url: typeof url === 'string' ? url : null,
                 labelLines: name === 'stills' ? [] : cardLabelLines(item, more), starTier: tier };
             const plane = cardPlane(slot, sizeD);
             const group = new three.Group();
@@ -156,11 +161,6 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
                 }
             }
 
-            const url = name === 'stills'
-                ? item
-                : (layoutKind === 'flat'
-                    ? (item.coverFullUrl || item.coverUrl)
-                    : (item.coverUrl || item.coverFullUrl));
             const uploadKind = name === 'stills' ? 'still' : 'wall';
             if (typeof url === 'string' && url) {
                 loader.load(url).then((result) => {
@@ -268,8 +268,9 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
         };
     }
 
-    function cardInfo(id) {
-        const card = openName && cards.find((c) => c.id === id);
+    function cardInfo(id, index = 0) {
+        const matches = openName ? cards.filter((c) => c.id === id) : [];
+        const card = matches[index ?? 0];
         const cover = card?.cover;
         if (!cover) return null;
         cover.updateWorldMatrix(true, false);
@@ -277,7 +278,8 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
         return {
             center: { x: c.x, y: c.y, z: c.z },
             size: { w: cover.geometry.parameters.width * Math.abs(cover.scale.x), h: cover.geometry.parameters.height * Math.abs(cover.scale.y) },
-            map: map ? { repeat: [map.repeat.x, map.repeat.y], offset: [map.offset.x, map.offset.y], image: { w: img?.naturalWidth || img?.width || 0, h: img?.naturalHeight || img?.height || 0 }, colorSpace: map.colorSpace } : null,
+            url: typeof card.url === 'string' ? card.url : null,
+            map: map ? { repeat: [map.repeat.x, map.repeat.y], offset: [map.offset.x, map.offset.y], image: { w: img?.naturalWidth || img?.width || 0, h: img?.naturalHeight || img?.height || 0 }, colorSpace: map.colorSpace, generateMipmaps: map.generateMipmaps, minFilter: map.minFilter } : null,
             labelLines: card.labelLines, starTier: card.starTier,
         };
     }
