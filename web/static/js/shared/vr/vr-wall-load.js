@@ -23,17 +23,29 @@ export function createWallLoader({
     maxParallel = WALL_FETCH_PARALLEL,
     timeoutMs = WALL_FETCH_TIMEOUT_MS,
     setTimer = (fn, ms) => setTimeout(fn, ms),
+    clearTimer = (timer) => clearTimeout(timer),
 } = {}) {
-    const loadSource = loadImage || (async (url, { maxW } = {}) => {
+    let bitmapTail = Promise.resolve();
+    const loadSource = loadImage || (async (url, { maxW } = {}, isCurrent) => {
         if (!makeBitmap) return defaultLoadImage(url);
         const response = await fetchImage(url);
         if (!response.ok) throw new Error("image fetch failed");
         const blob = await response.blob();
-        const options = { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" };
-        const original = await makeBitmap(blob, options);
-        if (!maxW || original.width <= maxW) return original;
-        original.close();
-        return makeBitmap(blob, { ...options, resizeWidth: maxW, resizeQuality: "high" });
+        let release;
+        const previous = bitmapTail;
+        bitmapTail = new Promise(resolve => { release = resolve; });
+        await previous;
+        try {
+            if (!isCurrent()) throw new Error('cancelled');
+            const options = { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" };
+            const original = await makeBitmap(blob, options);
+            if (!maxW || original.width <= maxW) return original;
+            original.close();
+            if (!isCurrent()) throw new Error('cancelled');
+            return await makeBitmap(blob, { ...options, resizeWidth: maxW, resizeQuality: "high" });
+        } finally {
+            release();
+        }
     });
     let gen = 0;
     let active = 0;
@@ -67,9 +79,9 @@ export function createWallLoader({
             };
             const timer = setTimer(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
             Promise.resolve()
-                .then(() => loadSource(job.url, job.options))
+                .then(() => loadSource(job.url, job.options, () => !done && job.g === gen))
                 .then((image) => {
-                    if (typeof timer === 'number') clearTimeout(timer);
+                    clearTimer(timer);
                     if (done || job.g !== gen) {
                         image?.close?.();
                         finish({ ok: false, reason: 'cancelled' });
@@ -77,7 +89,7 @@ export function createWallLoader({
                     }
                     finish({ ok: true, image });
                 }, () => {
-                    if (typeof timer === 'number') clearTimeout(timer);
+                    clearTimer(timer);
                     finish({ ok: false, reason: 'error' });
                 });
         }
