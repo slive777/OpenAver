@@ -756,3 +756,20 @@ test('〔引用〕無法辨識的寫法 fail-closed，排除測試與 dotfile', 
     }
   });
 });
+
+test('〔引用〕CSS 子資料夾相對 vendor 路徑', () => {
+  withScratch(({ root }) => {
+    const file = 'web/static/css/pages/ref.css';
+    writeAt(root, file, 'a{src:url(../../vendor/bootstrap-icons/fonts/icons.woff)}');
+    let result = runGuard(root);
+    assert.equal(result.status, 0, result.output);
+    writeAt(root, file, 'a{src:url(../../vendor/missing.woff)}');
+    result = runGuard(root);
+    assert.notEqual(result.status, 0, result.output);
+    assert.match(result.output, /web\/static\/css\/pages\/ref.css:1.*web\/static\/vendor\/missing.woff.*沒登記/);
+    writeAt(root, file, 'a{src:url(../../../vendor/missing.woff)}');
+    result = runGuard(root);
+    assert.notEqual(result.status, 0, result.output);
+    assert.match(result.output, /web\/static\/css\/pages\/ref.css:1.*(?:無法辨識|沒登記)/);
+  });
+});

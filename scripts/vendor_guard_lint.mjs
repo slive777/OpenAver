@@ -128,7 +128,7 @@ function sourceFiles() {
   if (existsSync(join(ROOT, '.git'))) {
     if (git.status !== 0) throw new Error('git ls-files failed');
     return git.stdout.split('\0').filter(Boolean).filter((file) =>
-      !file.split('/').includes('__tests__') && !file.split('/').at(-1).startsWith('.'));
+      !file.split('/').includes('__tests__') && !file.split('/').at(-1).startsWith('.') && existsSync(join(ROOT, file)));
   }
   const files = [];
   function walk(dir, rel) {
@@ -161,7 +161,7 @@ function checkReferences(registered) {
       const inImportMap = Boolean(opening && opening.index > text.lastIndexOf('</script>', index));
       let path;
       if (raw.startsWith('/static/vendor/')) path = `web${raw}`;
-      else if (file.startsWith('web/static/css/') && raw.startsWith('../vendor/')) {
+      else if (file.startsWith('web/static/css/') && /^(?:\.\.\/)+vendor\//.test(raw)) {
         path = posix.normalize(posix.join(posix.dirname(file), raw));
       }
       if (!path || concatenated || /\$\{|\{\{/.test(raw)) {
