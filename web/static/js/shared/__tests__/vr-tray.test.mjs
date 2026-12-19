@@ -182,3 +182,17 @@ test('T4a-R1', () => {
     assert.equal(La.size.w, Lb.size.w);
     assert.equal(La.size.h, Lb.size.h);
 });
+
+test('T9b-W1 tray stays open with holdOpen while control hides', () => {
+    const { tray } = setup();
+    tray.show(0);
+    tray.tick(4000, { playing: true, pointed: false, dragging: false, holdOpen: false });
+    assert.equal(tray.visible(), false, 'control: holdOpen false still autohides');
+
+    tray.show(10000);
+    assert.equal(tray.visible(), true);
+    tray.tick(14000, { playing: true, pointed: false, dragging: false, holdOpen: true });
+    assert.equal(tray.visible(), true);
+    tray.tick(20000, { playing: true, pointed: false, dragging: false, holdOpen: true });
+    assert.equal(tray.visible(), true, 'wall open keeps tray for 10s idle');
+});

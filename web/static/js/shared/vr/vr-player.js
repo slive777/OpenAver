@@ -13,7 +13,7 @@ import { createGestures } from './vr-gesture.js';
 import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M, LOADING_HUD_DELAY_MS } from './vr-hud.js';
 import { parseDiag, diagBadge } from './vr-diag.js';
 import {
-    createUploader, configureUiTexture, uiTexturePx,
+    createUploader, createUploadQueue, configureUiTexture, uiTexturePx,
     TRAY_TEX_SCALE, OLD_TRAY_TEX_SCALE,
 } from './vr-upload.js';
 import { createFeed } from './vr-feed.js';
@@ -22,6 +22,8 @@ import { createWorkLoader } from './vr-work-load.js';
 import { normalizeParts } from './vr-work.js';
 import { createNotice, NOTICE_MS } from './vr-notice.js';
 import { pickButton, createPicker } from './vr-pick.js';
+import { createWallLoader } from './vr-wall-load.js';
+import { createWalls } from './vr-walls.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -89,6 +91,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let zoomed = false, lastNow = null, loopFrames = 0;
     let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
+    let walls = null, wallQueue = null;
+    const trayAnchor = { head: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
     let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
     let builtSrc = '';
     const noticeState = createNotice({ noticeMs: deps.noticeMs ?? NOTICE_MS, loadingDelayMs: LOADING_HUD_DELAY_MS });
@@ -134,6 +138,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         work,
         builds,
         switch: switcher?.state() ?? { phase: 'idle', seq: 0, touched: false, from: null, pauseIntent: false },
+        wall: walls?.state() ?? { open: null, cards: [], queue: 0, hover: null },
     });
     function remember() {
         if (!memoryKey) return;
@@ -247,6 +252,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         }
         controllers = [];
         pointers?.dispose(); pointers = null; hover = null;
+        walls?.dispose(); walls = null; wallQueue = null;
         if (trayMesh) { scene.remove(trayMesh); trayMesh.geometry.dispose(); trayMesh.material.dispose(); }
         if (hudMesh) { scene.remove(hudMesh); hudMesh.geometry.dispose(); hudMesh.material.dispose(); }
         trayTexture?.dispose(); hudTexture?.dispose();
@@ -312,17 +318,22 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
         return { position, quaternion };
     }
-    function placeMesh(mesh, drop, dist) {
+    function placeMesh(mesh, drop, dist, out) {
         const { position, quaternion } = headPose();
         const placed = placeInFront(position, quaternion, { drop, dist });
         mesh.position.set(placed.position.x, placed.position.y, placed.position.z);
         mesh.lookAt(position);
+        if (out) {
+            out.head.x = position.x; out.head.y = position.y; out.head.z = position.z;
+            out.yaw = placed.yaw; out.pitch = placed.pitch;
+        }
     }
     function openTray(now, entry = false) {
         if (!tray) return;
-        placeMesh(trayMesh, TRAY_DROP_RAD, TRAY_DIST_M);
+        placeMesh(trayMesh, TRAY_DROP_RAD, TRAY_DIST_M, trayAnchor);
         entry ? tray.enter(now) : tray.show(now);
         trayMesh.visible = true;
+        walls?.relayout(trayAnchor);
     }
     active = handle;
     // switcher 接手後清掉換段 loading，避免 h.loading 蓋住到期 notice
@@ -399,6 +410,18 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             // The legacy session fixture supplies a minimal canvas and no XR controllers.
             if (context.clearRect && renderer.xr.getController) {
                 uploader = createUploader({ renderer, diag });
+                wallQueue = createUploadQueue({ uploader });
+                const wallMeasureCtx = doc.createElement('canvas').getContext('2d');
+                walls = createWalls({
+                    three, scene, queue: wallQueue,
+                    loader: createWallLoader({}),
+                    makeCanvas: () => doc.createElement('canvas'),
+                    measureText: (text, px) => {
+                        wallMeasureCtx.font = `${px}px sans-serif`;
+                        return wallMeasureCtx.measureText(text).width;
+                    },
+                    t,
+                });
                 const trayScale = diag.oldTray ? OLD_TRAY_TEX_SCALE : TRAY_TEX_SCALE;
                 const trayPx = uiTexturePx(TRAY_CANVAS, trayScale);
                 const trayCanvas = doc.createElement('canvas'); trayCanvas.width = trayPx.w; trayCanvas.height = trayPx.h;
@@ -439,7 +462,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     stage.rotation.set(pose.tilt, pose.yaw, 0);
                     if (tray.visible()) openTray(frameNow);
                 };
-                const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); } else openTray(now); };
+                const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); } else openTray(now); };
                 actions = createActions({
                     skip: idleOnly((s, now) => input.skip(s, now)),
                     togglePlay,
@@ -464,7 +487,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     exit: () => handle.exit(),
                 });
                 pointers = createPointers({ three, scene, mesh: trayMesh, isOpen: () => tray.visible(),
-                    hitId: uv => tray.hit(uv), layout: () => tray.layout() });
+                    hitId: uv => tray.hit(uv), layout: () => tray.layout(),
+                    targets: () => walls?.targets() ?? [] });
                 const trayAxes = () => {
                     const e = trayMesh.matrixWorld.elements;
                     return { center: { x: e[12], y: e[13], z: e[14] }, right: { x: e[0], y: e[1], z: e[2] }, up: { x: e[4], y: e[5], z: e[6] } };
@@ -507,7 +531,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     timeoutMs: deps.switchTimeoutMs ?? SWITCH_TIMEOUT_MS,
                     setTimer: (fn, ms) => setTimeout(fn, ms),
                     clearTimer: (id) => clearTimeout(id),
-                    closeWalls: () => {},
+                    closeWalls: () => walls?.close(),
                     gesturesCancel: () => gestures?.cancel(),
                     gesturesReset: () => gestures?.reset(),
                     inputReset: () => input?.reset(),
@@ -576,6 +600,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     loopFrames += 1;
                     if (loopFrames === recenterAt) actions.run('center', now);
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
+                    walls?.setHover(pointers.hovered());
                     gestures?.frame(now);
                     if (stopped) return;
                     hoverFrac = (hover === 'bar' && gestures?.scrub() == null) ? barFracOf?.(pointers.active()) : null;
@@ -614,7 +639,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     if (h.mode != null) placeMesh(hudMesh, HUD_DROP_RAD, HUD_DIST_M);
                     hudMesh.visible = h.mode != null;
                     if (h.redrawn) uploader.upload(hudTexture);
-                    tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0 });
+                    tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0, holdOpen: walls?.isOpen() });
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
                         const swFrom = switcher?.state()?.from;
@@ -628,9 +653,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
                             notice, diagBadge: badge,
                             features: { star: star.visible }, pickFilled: star.filled,
+                            wallOpen: walls?.openKind() ?? null,
                         };
                         if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }
+                    walls?.drain(now, feed.state().frozen || hs.seekDelta !== 0);
                 }
                 feed.flush();
                 renderer.render(scene, camera);

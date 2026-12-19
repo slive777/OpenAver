@@ -207,9 +207,9 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
     }
     function show(now) { shown = true; idleSince = now; deadline = now + TRAY_AUTOHIDE_MS; signature = null; }
     function hide() { shown = false; idleSince = null; }
-    function tick(now, { playing, pointed, dragging }) {
+    function tick(now, { playing, pointed, dragging, holdOpen = false }) {
         if (!shown) return;
-        const idle = playing && !pointed && !dragging;
+        const idle = playing && !pointed && !dragging && !holdOpen;
         if (!idle) { idleSince = null; return; }
         if (idleSince === null) idleSince = now;
         if (now >= deadline && now - idleSince >= TRAY_AUTOHIDE_MS) hide();
