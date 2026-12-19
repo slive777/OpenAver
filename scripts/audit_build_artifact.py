@@ -90,6 +90,10 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
+import json
+import stat
+import contextlib
 import re
 import struct
 import sys
@@ -110,7 +114,7 @@ _FACEFINDER_RE = re.compile(r"(^|/)app/core/focal/facefinder$")
 # Real cascade is 239,632 bytes; guard against an empty/truncated stand-in.
 _FACEFINDER_MIN_BYTES = 200_000
 
-# VR assets path anchor (TASK-223-T8). Single-line constant so mutation can
+# VR assets path anchor. Single-line constant so mutation can
 # blank it to prove the mislocated-same-name negative case depends on it.
 _VR_APP_ROOT = r"(^|/)app/"
 
@@ -294,7 +298,7 @@ def _facefinder_check(zf: zipfile.ZipFile) -> list[str]:
 
 def _vr_assets_check(entries) -> list[str]:
     """Return HARD-FAIL messages for missing/mislocated/undersized VR assets
-    (TASK-223-T8, feature/223).
+    for release artifacts.
 
     ``entries`` is an iterable of ``(name, size)`` pairs (zip/tar
     ``infolist()`` filename/file_size, or SPK ``members`` name/member.size).
@@ -323,6 +327,59 @@ def _vr_assets_check(entries) -> list[str]:
     return messages
 
 
+VENDOR_RE = re.compile(r"(^|/)app/(web/static/vendor/.+)$")
+VENDOR_MANIFEST = "web/static/vendor/manifest.json"
+DEFAULT_VENDOR_MANIFEST = Path(__file__).resolve().parents[1] / VENDOR_MANIFEST
+
+
+def vendor_hash(name, regular, stream, hashes):
+    match = VENDOR_RE.search(name)
+    if not match or name.endswith("/"):
+        return
+    rel = match.group(2)
+    hashes[rel] = None
+    if regular and stream is not None:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+        hashes[rel] = digest.hexdigest()
+
+
+def vendor_check(manifest_path, hashes):
+    try:
+        manifest = json.loads(Path(manifest_path).read_bytes())
+        entries = manifest["vendor"]
+        expected = {entry["path"]: entry["local_sha256"] for entry in entries}
+        facefinder = manifest["facefinder"]["path"]
+        if not isinstance(entries, list) or len(expected) != len(entries) or not isinstance(facefinder, str):
+            raise ValueError("invalid manifest")
+        if any(not isinstance(p, str) or not re.fullmatch(r"[0-9a-f]{64}", h) for p, h in expected.items()):
+            raise ValueError("invalid vendor entry")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        return [f"[FAIL] VENDOR: cannot read manifest {manifest_path} ({type(exc).__name__})"]
+    missing = [p for p in expected if p not in hashes]
+    bad = [p for p in expected if p in hashes and hashes[p] != expected[p]]
+    extra = sorted(set(hashes) - set(expected) - {VENDOR_MANIFEST, facefinder})
+    messages = [f"[FAIL] VENDOR: missing {p}" for p in missing]
+    messages += [f"[FAIL] VENDOR: sha256 mismatch {p}" for p in bad]
+    if VENDOR_MANIFEST not in hashes:
+        messages.append(f"[FAIL] VENDOR: missing {VENDOR_MANIFEST}")
+    messages += [f"[FAIL] VENDOR: unregistered {p}" for p in extra[:20]]
+    if len(extra) > 20:
+        messages.append(f"[FAIL] VENDOR: ... and {len(extra) - 20} more")
+    return messages or [f"[OK  ] VENDOR: {len(expected)}/{len(expected)} vendor files match manifest sha256"]
+
+
+def add_vendor_arguments(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--vendor-manifest", type=Path, default=None)
+    group.add_argument("--no-vendor-check", action="store_true")
+
+
+def vendor_manifest_argument(args):
+    return None if args.no_vendor_check else (args.vendor_manifest or DEFAULT_VENDOR_MANIFEST)
+
+
 @dataclass
 class _TarEntry:
     """ZipInfo-shaped record (filename/file_size) for one tar member."""
@@ -347,6 +404,7 @@ class _TarView:
         self._linknames: dict[str, str] = {}
         self.wheel_texts: dict[str, str] = {}
         self.py312_head: bytes | None = None
+        self.vendor_hashes = {}
 
     def infolist(self) -> list[_TarEntry]:
         return [_TarEntry(name, size) for name, size in self._sizes.items()]
@@ -364,7 +422,7 @@ class _TarView:
         return self._linknames.get(name, "")
 
 
-def _load_tar_view(path: str | Path) -> _TarView:
+def _load_tar_view(path: str | Path, vendor_enabled: bool = False) -> _TarView:
     """Read a .tar.gz asset into a _TarView in a single streaming pass."""
     view = _TarView()
     with tarfile.open(path, "r|gz") as tf:
@@ -374,6 +432,8 @@ def _load_tar_view(path: str | Path) -> _TarView:
                 name = name.rstrip("/")
             if not name or name == ".":
                 continue
+            if vendor_enabled and not member.isdir() and VENDOR_RE.search(name):
+                vendor_hash(name, member.isfile(), tf.extractfile(member) if member.isfile() else None, view.vendor_hashes)
             if member.issym():
                 view._kinds[name] = "symlink"
                 view._linknames[name] = member.linkname
@@ -522,6 +582,7 @@ def audit(
     platform: str,
     max_mb: float,
     strict: bool,
+    vendor_manifest: str | Path | None = None,
 ) -> tuple[int, list[str]]:
     """Audit a single ZIP file.
 
@@ -557,7 +618,7 @@ def audit(
 
     if platform == "linux":
         try:
-            view = _load_tar_view(zip_path)
+            view = _load_tar_view(zip_path, vendor_manifest is not None)
         except Exception as exc:
             messages.append(
                 f"[FAIL] TAR: cannot open {zip_path.name} as a gzip tar"
@@ -567,6 +628,7 @@ def audit(
                 f"[RESULT] FAILED — {zip_path.name} did not pass artifact audit."
             )
             return (1, messages)
+        hashes = view.vendor_hashes
         top_dirs = _site_packages_top_dirs(view)
         dist_info_msgs = _dist_info_check(view, top_dirs)
         facefinder_msgs = _facefinder_check(view)
@@ -575,12 +637,25 @@ def audit(
         )
     else:
         with zipfile.ZipFile(zip_path) as zf:
+            hashes = {}
+            if vendor_manifest is not None:
+                for entry in zf.infolist():
+                    if VENDOR_RE.search(entry.filename) and not entry.is_dir():
+                        mode = entry.external_attr >> 16
+                        regular = not stat.S_IFMT(mode) or stat.S_ISREG(mode)
+                        with zf.open(entry) if regular else contextlib.nullcontext() as stream:
+                            vendor_hash(entry.filename, regular, stream, hashes)
             top_dirs = _site_packages_top_dirs(zf)
             dist_info_msgs = _dist_info_check(zf, top_dirs)
             facefinder_msgs = _facefinder_check(zf)
             vr_assets_msgs = _vr_assets_check(
                 (e.filename, e.file_size) for e in zf.infolist()
             )
+
+    if vendor_manifest is not None:
+        vendor_messages = vendor_check(vendor_manifest, hashes)
+        messages.extend(vendor_messages)
+        failed = failed or any(m.startswith("[FAIL]") for m in vendor_messages)
 
     messages.append(
         f"[INFO] Scanned {zip_path.name} — platform={platform},"
@@ -597,7 +672,7 @@ def audit(
         messages.extend(facefinder_msgs)
         failed = True
 
-    # ── VR assets existence (TASK-223-T8; both platforms) ──────────────────────
+    # VR assets must be present on both platforms.
     if vr_assets_msgs:
         messages.extend(vr_assets_msgs)
         failed = True
@@ -719,10 +794,11 @@ def main(argv: list[str] | None = None) -> int:
             "Enable this after T2 lands (uvloop removed from Windows build)."
         ),
     )
+    add_vendor_arguments(parser)
     args = parser.parse_args(argv)
 
     zip_path = _resolve_zip(args.zip_glob)
-    exit_code, messages = audit(zip_path, args.platform, args.max_mb, args.strict)
+    exit_code, messages = audit(zip_path, args.platform, args.max_mb, args.strict, vendor_manifest_argument(args))
     for msg in messages:
         print(msg)
     return exit_code

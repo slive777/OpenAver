@@ -50,3 +50,27 @@ def test_release_upload_is_tag_only():
         and step.get("if") == "startsWith(github.ref, 'refs/tags/')"
         for step in _synology_steps()
     )
+
+
+def test_release_builds_fetch_vendor_before_packaging():
+    def valid(steps, command):
+        builds = [i for i, s in enumerate(steps) if command in s.get('run', '')]
+        fetches = [i for i, s in enumerate(steps) if 'if' not in s and 'continue-on-error' not in s and any('scripts/fetch_vendor.py' in line and '--check' not in line and '||' not in line and not line.lstrip().startswith('#') for line in s.get('run', '').splitlines())]
+        return bool(builds and fetches and fetches[0] < builds[0])
+
+    fetch = {'run': 'python scripts/fetch_vendor.py'}
+    build = {'run': 'python build.py'}
+    assert not valid([build], 'python build.py')
+    assert not valid([build, fetch], 'python build.py')
+    assert not valid([{'run': 'python scripts/fetch_vendor.py --check'}, {'run': '# python scripts/fetch_vendor.py'}, {'run': 'python scripts/fetch_vendor.py', 'continue-on-error': True}, build], 'python build.py')
+    assert not valid([{'run': 'python scripts/fetch_vendor.py || true'}, {'run': 'python scripts/fetch_vendor.py', 'if': 'false'}, build], 'python build.py')
+    assert not valid([fetch], 'python build.py')
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))
+    for job, command in [('build-windows-x64', 'python build.py'), ('build-macos-arm64', 'python build_macos.py'), ('build-synology', 'synology/build_spk.sh')]:
+        assert valid(workflow['jobs'][job]['steps'], command)
+    for job in workflow['jobs'].values():
+        for step in job.get('steps', []):
+            run = step.get('run', '')
+            assert '--no-vendor-check' not in run
+            if str(step.get('uses', '')).startswith('softprops/action-gh-release@') or 'gh release' in run:
+                assert step.get('if') == "startsWith(github.ref, 'refs/tags/')"

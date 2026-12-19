@@ -41,6 +41,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Cache vendor files
+        uses: actions/cache@v5
+        with:
+          path: .vendor_cache
+          key: vendor-${{ hashFiles('web/static/vendor/manifest.json') }}
+          restore-keys: |
+            vendor-
+
+      - name: Fetch vendor files
+        run: python scripts/fetch_vendor.py
+
       - name: Build Windows package
         run: python build.py
 
@@ -132,6 +143,17 @@ jobs:
           key: build-cache-macos-${{ hashFiles('build_macos.py') }}
           restore-keys: |
             build-cache-macos-
+
+      - name: Cache vendor files
+        uses: actions/cache@v5
+        with:
+          path: .vendor_cache
+          key: vendor-${{ hashFiles('web/static/vendor/manifest.json') }}
+          restore-keys: |
+            vendor-
+
+      - name: Fetch vendor files
+        run: python scripts/fetch_vendor.py
 
       - name: Build macOS package
         run: python build_macos.py
@@ -244,6 +266,17 @@ jobs:
 
       - name: Install aarch64 strip tool
         run: sudo apt-get update -qq && sudo apt-get install -y -qq binutils-aarch64-linux-gnu
+
+      - name: Cache vendor files
+        uses: actions/cache@v5
+        with:
+          path: .vendor_cache
+          key: vendor-${{ hashFiles('web/static/vendor/manifest.json') }}
+          restore-keys: |
+            vendor-
+
+      - name: Fetch vendor files
+        run: python scripts/fetch_vendor.py
 
       - name: Build Synology package
         run: bash synology/build_spk.sh "${{ steps.ver.outputs.spk_version }}" "$GITHUB_SHA" "aarch64 x86_64"
