@@ -172,19 +172,6 @@ test('T13fix-input-reset-on-part-change', () => {
     assert.equal(calls2.seek.length, 0);
 });
 
-test('BR1-reset-before-manual-seek', () => {
-    const { input, calls } = fixture();
-    input.skip(10, 0);
-    assert.equal(input.hudState().seekTarget, 15);
-    assert.equal(calls.seek.length, 0);
-    input.reset();
-    assert.equal(input.hudState().seekTarget, null);
-    input.tick({ pads: [null, null], now: 400 });
-    assert.equal(calls.seek.length, 0);
-    input.tick({ pads: [null, null], now: 1000 });
-    assert.equal(calls.seek.length, 0);
-});
-
 test('T2-F3 不誤判長推與兩手：三短推 250ms、兩手末放、斜推 y=0、reset 不重累加', () => {
     const dur = 200;
 

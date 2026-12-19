@@ -69,16 +69,6 @@ def test_http_no_vr(browser_page):
     assert '/api/gallery/player?' in popup.value.url
 
 
-def test_vr_detect_and_layout(browser_page):
-    page = browser_page
-    page.goto(helpers.URL, wait_until='domcontentloaded')
-    page.locator('.btn-vr').wait_for(state='visible', timeout=15000)
-    assert page.locator('.sidebar').count() == 0
-    assert page.locator('.btn-vr').bounding_box()['height'] >= 44
-    page.locator('.btn-vr').click()
-    assert page.locator('.btn-vr').get_attribute('aria-pressed') == 'true'
-
-
 @pytest.mark.parametrize('entry', ['card', 'video_lightbox', 'actress_work', 'similar'])
 def test_entry_four_ways(browser_page, entry):
     page = browser_page

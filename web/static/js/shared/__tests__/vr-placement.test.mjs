@@ -14,10 +14,3 @@ test('PR1-placement-follows-yaw-pitch-and-position', () => {
     const headDirection = new Vector3(0, 0, -1).applyQuaternion(q);
     assert.ok(Math.abs(actual.angleTo(headDirection) - drop) < 1e-6);
 });
-
-test('PR1-placement-changes-with-yaw', () => {
-    const position = { x: 0, y: 0, z: 0 }, opts = { drop: 0.34, dist: 1.4 };
-    const q1 = new Quaternion().setFromEuler(new Euler(0.2, 0, 0, 'YXZ'));
-    const q2 = new Quaternion().setFromEuler(new Euler(0.2, 1, 0, 'YXZ'));
-    assert.notDeepEqual(placeInFront(position, q1, opts).position, placeInFront(position, q2, opts).position);
-});

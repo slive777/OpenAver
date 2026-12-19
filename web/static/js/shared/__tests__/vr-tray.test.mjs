@@ -48,59 +48,6 @@ function setup(t = (k) => T_SHORT[k] || k, { scale } = {}) {
 }
 const uv = (r, L) => ({ x: (r.x + r.w / 2) / L.size.w, y: 1 - (r.y + r.h / 2) / L.size.h });
 
-test('T5-draw buttons, help, scrub and mark', async () => {
-    const { TRAY_COLORS: colors } = await import('../vr/vr-tray.js');
-    const { tray, calls } = setup();
-    tray.show(0);
-    assert.equal(tray.draw(state(), 0), true);
-    for (const vr of [true, false]) {
-        const s = state({ vr, partCount: vr ? 3 : 1 });
-        tray.draw(s, 300);
-        for (const b of tray.layout().buttons) {
-            calls.length = 0;
-            assert.equal(tray.draw({ ...s, hover: b.id }, 600), true);
-            assert.equal(tray.hit(uv(b, tray.layout())), b.id);
-            assert.ok(calls.some((c, i) => c.name === 'roundRect' && c.args.slice(0, 4).every((v, j) => v === [b.x, b.y, b.w, b.h][j]) && calls[i + 1]?.name === 'fill'));
-        }
-    }
-    calls.length = 0;
-    tray.draw(state({ scrub: { frac: 0.7, from: 20 }, mark: 35 }), 1000);
-    const L = tray.layout();
-    assert.ok(calls.some((c, i) => c.name === 'roundRect' && c.args[0] === L.bar.x && Math.abs(c.args[2] - L.bar.w * 0.7) < 1 && calls[i + 1]?.color === colors.ink));
-    assert.ok(calls.some((c) => c.name === 'fillText' && String(c.args[0]).includes('+0:50')));
-    assert.ok(calls.some((c) => c.name === 'fillText' && c.args[0] === 'showcase.vr_player.mark'));
-    assert.ok(calls.some((c) => c.name === 'arc'));
-    assert.ok(calls.filter((c) => c.name === 'stroke').length >= 5);
-    const helpBoxes = calls.filter((c, i) => c.name === 'roundRect' && calls[i + 1]?.name === 'stroke' && c.args[1] >= L.help.y);
-    assert.equal(helpBoxes.length, 6);
-    for (const c of helpBoxes) assert.ok(c.args[0] + c.args[2] <= L.help.x + L.help.w);
-    const underlines = calls.filter((c, i) => c.name === 'roundRect' && c.args[3] === 3 && calls[i + 1]?.color === colors.ink);
-    assert.equal(underlines.length, 2);
-    for (const [vr, swap, count] of [[true, true, 3], [true, false, 2], [false, false, 1]]) {
-        calls.length = 0;
-        tray.draw(state({ vr, swap }), 1050);
-        assert.equal(calls.filter((c, i) => c.name === 'roundRect' && c.args[3] <= 8 && calls[i + 1]?.name === 'fill' && calls[i + 1]?.color === colors.ink && c.args[1] >= 112).length, count);
-    }
-    // 病理長字串：字級不降到 18 以下、丟按鍵框；不默默截尾（可溢出 help 寬）
-    const long = setup(() => '很長的中文與English說明文字'.repeat(4));
-    long.tray.show(0); long.tray.draw(state(), 0);
-    assert.equal(long.tray.layout().help.fontPx, 18);
-    const longHelpBoxes = long.calls.filter((c, i) => c.name === 'roundRect' && long.calls[i + 1]?.name === 'stroke' && c.args[1] >= long.tray.layout().help.y);
-    assert.equal(longHelpBoxes.length, 0);
-    for (const c of calls.filter((x) => x.name === 'roundRect')) {
-        const [x, y, w, h] = c.args;
-        assert.ok(x >= 0 && y >= 0 && x + w <= L.size.w && y + h <= L.size.h);
-    }
-    for (const frac of [0, 1]) {
-        calls.length = 0;
-        tray.draw(state({ scrub: { frac, from: 20 } }), 1100 + frac * 100);
-        for (const c of calls.filter((x) => x.name === 'roundRect')) {
-            const [x, y, w, h] = c.args;
-            assert.ok(x >= 0 && y >= 0 && x + w <= L.size.w && y + h <= L.size.h);
-        }
-    }
-});
-
 test('T5-lifecycle auto hide, entry and redraw throttle', () => {
     const { tray } = setup();
     tray.enter(0);

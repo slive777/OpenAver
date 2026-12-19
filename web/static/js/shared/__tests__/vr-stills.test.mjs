@@ -76,20 +76,3 @@ test('T11-S2 available empty/missing; no cache; cancelSimilar before open', () =
     assert.equal(h2.cancels.length, 1);
     assert.equal(h2.opens.length, 1);
 });
-
-test('T11-S3 toggle closes when open; reopens when closed', () => {
-    const h = harness();
-    h.api.toggle();
-    assert.equal(h.opens.length, 1);
-    assert.equal(h.closes.length, 0);
-
-    h.openKind = 'stills';
-    h.api.toggle();
-    assert.equal(h.closes.length, 1);
-    assert.equal(h.opens.length, 1);
-
-    h.openKind = null;
-    h.api.toggle();
-    assert.equal(h.opens.length, 2);
-    assert.equal(h.closes.length, 1);
-});

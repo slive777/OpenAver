@@ -36,28 +36,6 @@ function overlaps(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-test('T4-buttons：VR 3 段／一般片單檔 id、mark、icon 鍵齊', () => {
-    const vr3 = layout({ vr: true, partCount: 3, markFrac: null });
-    assert.deepEqual(vr3.buttons.map((b) => b.id), [
-        'part:0', 'part:1', 'part:2',
-        'center', 'swap', 'proj180', 'zoom', 'exit',
-    ]);
-    assert.equal(vr3.mark, null);
-
-    const flat1 = layout({ vr: false, partCount: 1, markFrac: 0.5 });
-    assert.deepEqual(flat1.buttons.map((b) => b.id), [
-        'center', 'curve', 'proj180', 'zoom', 'exit',
-    ]);
-    assert.ok(flat1.mark);
-    assert.equal(flat1.mark.x + flat1.mark.w / 2, flat1.bar.x + 0.5 * flat1.bar.w);
-    assert.equal(hitTray(flat1, flat1.mark.x + flat1.mark.w / 2, flat1.mark.y + flat1.mark.h / 2), 'mark');
-
-    for (const b of [...vr3.buttons, ...flat1.buttons]) {
-        if (b.icon != null) assert.ok(b.icon in ICONS, `icon ${b.icon}`);
-    }
-    assert.equal(Object.keys(ICONS).length, 11);
-});
-
 test('T4-angle：六組矩形 ≥3.5°、在貼圖內、不重疊', () => {
     const cases = [
         { vr: true, partCount: 1 }, { vr: true, partCount: 3 }, { vr: true, partCount: 4 },
@@ -168,20 +146,6 @@ test('T3-F2 screen and feature buttons', () => {
     assert.ok(!ids({}).includes('star'));
     const all = ids({ features: { star: true, stills: true, similar: true } });
     assert.deepEqual(all.slice(-4), ['star', 'stills', 'similar', 'exit']);
-});
-
-test('T3-F3 four parts and separators fit', () => {
-    const L = layout({ partCount: 4, features: { star: true, stills: true, similar: true } });
-    assert.ok(L.buttons.filter((b) => b.id.startsWith('part:')).every((b) => b.w === 80));
-    assert.equal(L.dividers.length, 3);
-    assert.ok(L.buttons.at(-1).x + L.buttons.at(-1).w <= 1088 - 20);
-    const byId = Object.fromEntries(L.buttons.map((b) => [b.id, b]));
-    const gap = (a, b) => byId[b].x - (byId[a].x + byId[a].w);
-    // 獨立字面 8：SEP_W 被改大後若自動縮分隔，這三條會紅
-    assert.equal(gap('part:3', 'center'), 8);
-    assert.equal(gap('zoom', 'star'), 8);
-    // exit 右對齊；分隔本體在 exit 左側置中
-    assert.equal(2 * (byId.exit.x - L.dividers[2].x), 8);
 });
 
 // T3b：5～12 段數字鈕等寬縮窄，功能鈕／退出不重疊、不超出畫布

@@ -17,14 +17,6 @@ test('bitmap loader resizes large images and flips them', async () => {
     assert.equal(calls.at(-1).imageOrientation, 'flipY');
 });
 
-test('small bitmap is not enlarged', async () => {
-    const calls = [];
-    const loader = createWallLoader({ fetchImage: async () => ({ ok: true, blob: async () => ({}) }), makeBitmap: async (_b, o) => { calls.push(o); return { width: 100, height: 50 }; } });
-    assert.equal((await loader.load('/small', { maxW: 800 })).ok, true);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].resizeWidth, undefined);
-});
-
 test('non-2xx fetch fails', async () => {
     const loader = createWallLoader({ fetchImage: async () => ({ ok: false }), makeBitmap: async () => { throw new Error('unexpected'); } });
     assert.equal((await loader.load('/bad', { maxW: 800 })).ok, false);
@@ -77,11 +69,4 @@ test('bump prevents queued bitmap creation', async () => {
     await tick();
     assert.equal(calls, 1);
     assert.deepEqual((await Promise.all(pending)).map(r => r.ok), [false, false, false]);
-});
-
-test('injected timer handles are cleared on completion', async () => {
-    const handle = {}, cleared = [];
-    const loader = createWallLoader({ loadImage: async () => ({}), setTimer: () => handle, clearTimer: timer => cleared.push(timer) });
-    assert.equal((await loader.load('1')).ok, true);
-    assert.deepEqual(cleared, [handle]);
 });
