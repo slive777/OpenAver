@@ -10,6 +10,7 @@ export function createActions(deps) {
         swap: () => deps.toggleSwap(),
         curve: () => deps.cycleCurve(),
         proj180: () => deps.toggleProjection(),
+        star: () => deps.pick(),
     };
     return { run(id, now) {
         if (Object.hasOwn(handlers, id)) { handlers[id](now); return true; }

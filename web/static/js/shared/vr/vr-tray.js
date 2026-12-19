@@ -19,6 +19,8 @@ export const TRAY_COLORS = {
     track: 'rgba(255, 255, 255, 0.16)', // --track
     bubble: 'rgba(5, 7, 13, 0.94)', // .peek
 };
+// 深色 --pick-gold-star oklch(0.88 0.14 78) → sRGB（L/C/H→OKLab→線性 RGB→gamma）
+export const PICK_GOLD_STAR = '#ffcb63';
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -141,10 +143,14 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
             const bg = s.pressed === b.id ? C.press : s.hover === b.id ? C.hover : on ? C.on : null;
             if (bg) rect(b.x, b.y, b.w, b.h, 12, bg);
             if (on) rect(b.x + b.w * 0.32, b.y + b.h - 5, b.w * 0.36, 3, 1, C.ink);
-            const color = on || s.hover === b.id || s.pressed === b.id || b.id === 'play' ? C.ink : C.ink2;
+            const starFilled = b.id === 'star' && s.pickFilled;
+            const color = starFilled ? PICK_GOLD_STAR
+                : on || s.hover === b.id || s.pressed === b.id || b.id === 'play' ? C.ink : C.ink2;
             if (b.label) text(b.label, b.x + b.w / 2, b.y + b.h / 2, 32, color, 'center', b.w - 16);
             else {
-                const icon = b.id === 'play' ? (s.paused || s.ended ? 'play' : 'pause') : b.id === 'curve' ? ['flat', 'mild', 'curve'][s.curve] : b.icon;
+                const icon = b.id === 'play' ? (s.paused || s.ended ? 'play' : 'pause')
+                    : starFilled ? 'star-fill'
+                    : b.id === 'curve' ? ['flat', 'mild', 'curve'][s.curve] : b.icon;
                 const size = b.id === 'play' ? 41 : b.id === 'back10' || b.id === 'fwd10' ? 36 : 31;
                 drawIcon(iconCtx, Path2D, icon, { x: b.x + (b.w - size) / 2, y: b.y + (b.cap ? 14 : (b.h - size) / 2), size, color });
                 if (b.cap) text(b.cap, b.x + b.w / 2, b.y + 63, b.capFontPx, color, 'center', b.w - 16);
@@ -174,6 +180,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
         const fraction = duration ? clamp(target / duration, 0, 1) : 0;
         const curve = [t('showcase.vr_player.curve_flat'), t('showcase.vr_player.curve_mild'), t('showcase.vr_player.curve_curve')][s.curve];
         L = layoutTray({ vr: s.vr, partCount: s.partCount, markFrac: duration && s.mark != null ? s.mark / duration : null,
+            features: s.features,
             labels: { center: t('showcase.vr_player.recenter'), swap: t('showcase.vr_player.swap'), curve,
                 proj180: t('showcase.vr_player.proj_180'), exit: t('showcase.vr_player.leave'),
                 star: t('showcase.vr_player.star'), stills: t('showcase.vr_player.stills'),

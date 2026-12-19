@@ -2492,3 +2492,406 @@ def test_vr_switch_w3c(page, long_video):
         _release_gate(ctl, 'body')
         if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
             page.evaluate('handle.exit()')
+
+
+# ── TASK-224b-T7：托盤星鈕精選 ──────────────────────────────────────────
+
+def _install_user_rating_route(page, *, delay=False, response=None, status=200):
+    """一律 fulfill，禁止 continue；記錄 method／body，結尾對帳 handled。"""
+    ctl = {
+        'received': [],
+        'handled': 0,
+        'delay': delay,
+        'pending': [],
+        'response': response if response is not None else {'success': True, 'results': [{'ok': True}]},
+        'status': status,
+    }
+
+    def on_rating(route):
+        req = route.request
+        body = {}
+        try:
+            body = json.loads(req.post_data or '{}')
+        except Exception:
+            body = {}
+        ctl['received'].append({'method': req.method, 'body': body, 'url': req.url})
+        if ctl['delay']:
+            ctl['pending'].append(route)
+            return
+        route.fulfill(status=ctl['status'], json=ctl['response'])
+        ctl['handled'] += 1
+
+    page.route('**/api/user-rating**', on_rating)
+    return ctl
+
+
+def _release_rating_gate(ctl):
+    ctl['delay'] = False
+    for route in list(ctl['pending']):
+        try:
+            route.fulfill(status=ctl['status'], json=ctl['response'])
+            ctl['handled'] += 1
+        except Exception:
+            pass
+    ctl['pending'].clear()
+
+
+def _assert_rating_accounted(ctl):
+    assert len(ctl['received']) == ctl['handled'], (
+        f"user-rating received={len(ctl['received'])} handled={ctl['handled']} bodies={[r['body'] for r in ctl['received']]}"
+    )
+
+
+def _install_pick_parts(page, video_path, *, video_id=7, user_rating=0, stills=None, number='A-001'):
+    token = quote(str(video_path), safe='')
+    payload = {
+        'success': True,
+        'parts': [{'url': f'/api/gallery/video?path={token}', 'token': ''}],
+        'index': 0,
+        'user_rating': user_rating,
+        'stills': [] if stills is None else stills,
+        'number': number,
+    }
+    if video_id is not None:
+        payload['video_id'] = video_id
+
+    def on_parts(route):
+        if token in route.request.url:
+            route.fulfill(json=payload)
+        else:
+            route.fallback()
+
+    page.route('**/api/gallery/video/parts?*', on_parts)
+
+
+def _count_gold_pixels(page):
+    """全畫布數金色像素（R 高、B 低）；托盤其餘無彩色。"""
+    return page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      if (!c) return -1;
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+        if (a > 180 && r > 200 && g > 140 && b < 130) n++;
+      }
+      return n;
+    }""")
+
+
+def _start_vr_pick(page, video_path, notice_ms=4000, parts=None):
+    parts = parts or {}
+    _install_pick_parts(page, video_path, **parts)
+    page.evaluate(
+        """([p, nms]) => {
+          window.exits = []; window.fallbacks = []; window.picks = [];
+          window.handle = vrModule.playInVr({
+            path: p,
+            onExit: x => exits.push(x),
+            onPick: p => picks.push(p),
+          }, {
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree,
+            noticeMs: nms,
+          });
+        }""",
+        [str(video_path), notice_ms],
+    )
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
+
+
+def _click_tray_star(page):
+    page.wait_for_function("() => handle.probe.trayPoint('star') != null", timeout=8000)
+    right = _right_controller_index(page)
+    pt = page.evaluate("() => handle.probe.trayPoint('star')")
+    assert pt is not None
+    _aim_right_at(page, right, pt)
+    _wait_frames(page, 3)
+    pt = page.evaluate("() => handle.probe.trayPoint('star')")
+    assert pt is not None, 'star layout shifted; re-aim required'
+    _aim_right_at(page, right, pt)
+    _trigger(page, 1)
+    _trigger(page, 0)
+
+
+def test_vr_pick_add_and_remove(page, long_video):
+    rating = _install_user_rating_route(page)
+    _install_tray_canvas_hook(page)
+    try:
+        _start_vr_pick(page, long_video, parts={'video_id': 7, 'user_rating': 0})
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        assert page.evaluate("() => handle.probe.trayPoint('star')") is not None
+        assert _count_gold_pixels(page) == 0
+        a = str(long_video)
+        _click_tray_star(page)
+        page.wait_for_function('() => window.picks.length === 1', timeout=5000)
+        assert len(rating['received']) == 1
+        assert rating['received'][0]['body'] == {'file_path': a, 'tier': 'gold'}
+        work = page.evaluate('() => handle.state().work')
+        assert work['user_rating'] == 3 and work['justGold'] is True
+        page.wait_for_function('() => handle.state().work.justGold === true', timeout=3000)
+        _wait_frames(page, 5)
+        assert _count_gold_pixels(page) > 0
+        assert page.evaluate('() => picks') == [{'path': a, 'value': 3}]
+
+        _click_tray_star(page)
+        page.wait_for_function('() => window.picks.length === 2', timeout=5000)
+        assert rating['received'][1]['body'] == {'file_path': a, 'tier': 'none'}
+        _wait_frames(page, 5)
+        assert _count_gold_pixels(page) == 0
+        assert page.evaluate('() => picks[1]') == {'path': a, 'value': 0}
+    finally:
+        _release_rating_gate(rating)
+        _assert_rating_accounted(rating)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_pick_hidden_when_picked(page, long_video):
+    rating = _install_user_rating_route(page)
+    try:
+        _start_vr_pick(page, long_video, parts={'video_id': 7, 'user_rating': 2})
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        assert page.evaluate("() => handle.probe.trayPoint('star')") is None
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        _start_vr_pick(page, long_video, parts={'video_id': None, 'user_rating': 0, 'number': 'NULL-ID'})
+        page.wait_for_function('() => handle.state().tray && handle.state().tray.title && handle.state().tray.title.includes("NULL-ID")', timeout=10000)
+        assert page.evaluate('() => handle.state().work.video_id') is None
+        assert page.evaluate("() => handle.probe.trayPoint('star')") is None
+    finally:
+        _release_rating_gate(rating)
+        _assert_rating_accounted(rating)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+@pytest.mark.parametrize('fail_kind', ['success_false', 'http_500'])
+def test_vr_pick_failure_rollback(page, long_video, fail_kind):
+    if fail_kind == 'success_false':
+        rating = _install_user_rating_route(page, response={'success': False, 'results': [{'ok': True}]})
+    else:
+        rating = _install_user_rating_route(page, status=500, response={'success': False})
+    _install_tray_canvas_hook(page)
+    try:
+        _start_vr_pick(page, long_video, notice_ms=1500, parts={'video_id': 7, 'user_rating': 0})
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        _ensure_tray_visible(page)
+        _click_tray_star(page)
+        page.wait_for_function("() => handle.state().notice === '加入精選失敗'", timeout=5000)
+        work = page.evaluate('() => handle.state().work')
+        assert work['user_rating'] == 0
+        assert work['justGold'] is False
+        assert page.evaluate('() => picks') == []
+        assert page.evaluate('() => exits') == []
+        assert _count_gold_pixels(page) == 0
+        page.wait_for_function('() => handle.state().notice === null', timeout=6000)
+    finally:
+        _release_rating_gate(rating)
+        _assert_rating_accounted(rating)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_pick_inflight_switch(page, long_video):
+    a = str(long_video)
+    b = path('b.mp4')
+    rating = _install_user_rating_route(page, delay=True)
+    rating2 = None
+    try:
+        _start_vr_pick(page, a, parts={'video_id': 7, 'user_rating': 0})
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        _click_tray_star(page)
+        page.wait_for_function('() => handle.state().work.justGold === true', timeout=3000)
+        assert len(rating['pending']) == 1
+
+        _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+        ok = page.evaluate('p => handle.switchTo({path: p})', b)
+        assert ok is True, page.evaluate('() => handle.state().switch')
+        page.wait_for_function('() => String(handle.state().path).endsWith("b.mp4")', timeout=20000)
+        page.wait_for_function('() => handle.state().switch.phase === "idle"', timeout=10000)
+        b_work_before = page.evaluate('() => JSON.parse(JSON.stringify(handle.state().work))')
+
+        rating['response'] = {'success': True, 'results': [{'ok': True}]}
+        _release_rating_gate(rating)
+        page.wait_for_function('() => window.picks.length === 1', timeout=5000)
+        assert page.evaluate('() => picks') == [{'path': a, 'value': 3}]
+        b_work_after = page.evaluate('() => JSON.parse(JSON.stringify(handle.state().work))')
+        assert b_work_after['justGold'] is False
+        assert b_work_after == b_work_before
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        rating2 = _install_user_rating_route(page, delay=True, response={'success': False})
+        _start_vr_pick(page, a, parts={'video_id': 7, 'user_rating': 0})
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        page.evaluate('() => { window.picks = []; }')
+        _click_tray_star(page)
+        page.wait_for_function('() => handle.state().work.justGold === true', timeout=3000)
+        _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+        ok2 = page.evaluate('p => handle.switchTo({path: p})', b)
+        assert ok2 is True, page.evaluate('() => handle.state().switch')
+        page.wait_for_function('() => String(handle.state().path).endsWith("b.mp4")', timeout=20000)
+        snap = page.evaluate('() => JSON.parse(JSON.stringify(handle.state().work))')
+        _release_rating_gate(rating2)
+        page.wait_for_timeout(300)
+        after = page.evaluate('() => JSON.parse(JSON.stringify(handle.state().work))')
+        assert after == snap
+        assert page.evaluate('() => picks') == []
+    finally:
+        _release_rating_gate(rating)
+        _assert_rating_accounted(rating)
+        if rating2 is not None:
+            _release_rating_gate(rating2)
+            _assert_rating_accounted(rating2)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_pick_inflight_exit(page, long_video):
+    a = str(long_video)
+    page_errors = []
+    console_errors = []
+
+    def on_pageerror(err):
+        page_errors.append(str(err))
+
+    def on_console(msg):
+        if msg.type == 'error':
+            console_errors.append(msg.text)
+
+    page.on('pageerror', on_pageerror)
+    page.on('console', on_console)
+    try:
+        rating = _install_user_rating_route(page, delay=True)
+        try:
+            _start_vr_pick(page, a, parts={'video_id': 7, 'user_rating': 0})
+            page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+            _click_tray_star(page)
+            page.wait_for_function('() => handle.state().work.justGold === true', timeout=3000)
+            assert len(rating['pending']) == 1
+            page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+            _release_rating_gate(rating)
+            page.wait_for_function('() => window.picks.length === 1', timeout=5000)
+            assert page.evaluate('() => picks') == [{'path': a, 'value': 3}]
+            assert page_errors == [], page_errors
+            assert console_errors == [], console_errors
+        finally:
+            _release_rating_gate(rating)
+            _assert_rating_accounted(rating)
+
+        page_errors.clear()
+        console_errors.clear()
+        rating_fail = _install_user_rating_route(page, delay=True, response={'success': False})
+        try:
+            page.evaluate('() => { window.picks = []; }')
+            _start_vr_pick(page, a, parts={'video_id': 7, 'user_rating': 0})
+            page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+            _click_tray_star(page)
+            page.wait_for_function('() => handle.state().work.justGold === true', timeout=3000)
+            page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+            _release_rating_gate(rating_fail)
+            page.wait_for_timeout(400)
+            assert page.evaluate('() => picks') == []
+            assert page_errors == [], page_errors
+            assert console_errors == [], console_errors
+        finally:
+            _release_rating_gate(rating_fail)
+            _assert_rating_accounted(rating_fail)
+            if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+                page.evaluate('handle.exit()')
+    finally:
+        page.remove_listener('pageerror', on_pageerror)
+        page.remove_listener('console', on_console)
+
+
+def test_vr_pick_gold_survives_switch_back(page, long_video):
+    """A 點金 → 換 B → 換回 A：justGold 仍 true，可再點取消。"""
+    a = str(long_video)
+    b = path('b.mp4')
+    rating = _install_user_rating_route(page)
+    _install_tray_canvas_hook(page)
+    a_token = quote(a, safe='')
+    a_parts = {
+        'success': True,
+        'parts': [{'url': f'/api/gallery/video?path={a_token}', 'token': ''}],
+        'index': 0,
+        'video_id': 7,
+        'user_rating': 0,
+        'stills': [],
+        'number': 'A-001',
+    }
+
+    def on_a_parts(route):
+        if a_token in route.request.url:
+            route.fulfill(json=a_parts)
+        else:
+            route.fallback()
+
+    page.route('**/api/gallery/video/parts?*', on_a_parts)
+    try:
+        page.evaluate(
+            """([p, nms]) => {
+              window.exits = []; window.fallbacks = []; window.picks = [];
+              window.handle = vrModule.playInVr({
+                path: p,
+                onExit: x => exits.push(x),
+                onPick: p => picks.push(p),
+              }, {
+                webPlay: path => fallbacks.push(path),
+                loadThree: window.__loadThree,
+                noticeMs: nms,
+              });
+            }""",
+            [a, 4000],
+        )
+        page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+        page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+
+        _click_tray_star(page)
+        page.wait_for_function('() => window.picks.length === 1', timeout=5000)
+        assert page.evaluate('() => picks[0]') == {'path': a, 'value': 3}
+        assert page.evaluate('() => handle.state().work.justGold') is True
+
+        _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+        # switch routes 的 parts 對非 B 走 continue_；重掛 A mock 讓 LIFO 優先（fallback→B）
+        page.route('**/api/gallery/video/parts?*', on_a_parts)
+        ok = page.evaluate('p => handle.switchTo({path: p})', b)
+        assert ok is True
+        page.wait_for_function('() => String(handle.state().path).endsWith("b.mp4")', timeout=20000)
+        page.wait_for_function('() => handle.state().switch.phase === "idle"', timeout=10000)
+        assert page.evaluate('() => handle.state().work.justGold') is False
+
+        # 模擬真後端：A 再載入時 parts 已是金
+        a_parts['user_rating'] = 3
+        ok2 = page.evaluate('p => handle.switchTo({path: p})', a)
+        assert ok2 is True
+        page.wait_for_function(
+            '(p) => String(handle.state().path).endsWith("long.mp4") || String(handle.state().path) === p',
+            arg=a,
+            timeout=20000,
+        )
+        page.wait_for_function('() => handle.state().switch.phase === "idle"', timeout=10000)
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        assert page.evaluate('() => handle.state().work.justGold') is True
+        assert page.evaluate("() => handle.probe.trayPoint('star')") is not None
+        _ensure_tray_visible(page)
+        _wait_frames(page, 5)
+        assert _count_gold_pixels(page) > 0
+
+        _click_tray_star(page)
+        page.wait_for_function('() => window.picks.length === 2', timeout=5000)
+        assert rating['received'][-1]['body'] == {'file_path': a, 'tier': 'none'}
+        assert page.evaluate('() => picks.at(-1)') == {'path': a, 'value': 0}
+        _wait_frames(page, 5)
+        assert _count_gold_pixels(page) == 0
+    finally:
+        _release_rating_gate(rating)
+        _assert_rating_accounted(rating)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')

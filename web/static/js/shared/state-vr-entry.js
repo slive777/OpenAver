@@ -36,7 +36,11 @@ export function vrEntryState(deps = {}) {
     vrPlay(path) {
       if (this._vrBusy || !player) return;
       this._vrBusy = true;
-      return player.playInVr({ path, onExit: () => { this._vrBusy = false; } }, { webPlay: p => playVideo.call(this, p) });
+      return player.playInVr({
+        path,
+        onExit: () => { this._vrBusy = false; },
+        onPick: (p) => this.applyVrPick?.(p),
+      }, { webPlay: p => playVideo.call(this, p) });
     },
   };
 }

@@ -68,3 +68,45 @@ test('T6b-U1 notice resolve table', () => {
 
     assert.equal(NOTICE_MS, 4000);
 });
+
+test('PICK-U4 pick_failed vs unplayable priority', () => {
+    const delay = LOADING_HUD_DELAY_MS;
+    const ms = 1500;
+
+    // unplayable 生效中 fail('pick_failed') 無效
+    {
+        const n = createNotice({ noticeMs: ms, loadingDelayMs: delay });
+        n.fail('unplayable');
+        assert.equal(n.resolve({ now: 100, pending: false }), 'unplayable');
+        n.fail('pick_failed');
+        assert.equal(n.resolve({ now: 200, pending: false }), 'unplayable');
+    }
+
+    // pick_failed 生效中 fail('unplayable') 覆蓋並重新計時
+    {
+        const n = createNotice({ noticeMs: ms, loadingDelayMs: delay });
+        n.fail('pick_failed');
+        assert.equal(n.resolve({ now: 1000, pending: false }), 'pick_failed');
+        n.fail('unplayable');
+        assert.equal(n.resolve({ now: 1000, pending: false }), 'unplayable');
+        assert.equal(n.resolve({ now: 1000 + ms - 1, pending: false }), 'unplayable');
+        assert.equal(n.resolve({ now: 1000 + ms, pending: false }), null);
+    }
+
+    // pick_failed 到期；clear／yieldSeek 清除
+    {
+        const n = createNotice({ noticeMs: ms, loadingDelayMs: delay });
+        n.fail('pick_failed');
+        assert.equal(n.resolve({ now: 500, pending: false }), 'pick_failed');
+        assert.equal(n.resolve({ now: 500 + ms, pending: false }), null);
+
+        n.fail('pick_failed');
+        assert.equal(n.resolve({ now: 2000, pending: false }), 'pick_failed');
+        n.clear(2100);
+        assert.equal(n.resolve({ now: 2100, pending: false }), null);
+
+        n.fail('pick_failed');
+        n.yieldSeek();
+        assert.equal(n.resolve({ now: 3000, pending: false }), null);
+    }
+});

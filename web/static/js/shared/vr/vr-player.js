@@ -21,6 +21,7 @@ import { createSwitcher, createPreflight, SWITCH_TIMEOUT_MS } from './vr-switch.
 import { createWorkLoader } from './vr-work-load.js';
 import { normalizeParts } from './vr-work.js';
 import { createNotice, NOTICE_MS } from './vr-notice.js';
+import { pickButton, createPicker } from './vr-pick.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -51,7 +52,7 @@ export function recenterPose(position, quaternion) {
     return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: Math.abs(pitch) > 0.35 ? pitch : 0 };
 }
 
-export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps = {}) {
+export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick = () => {} }, deps = {}) {
     if (active) return active;
     const doc = deps.document ?? globalThis.document;
     const nav = deps.navigator ?? globalThis.navigator;
@@ -91,6 +92,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
     let builtSrc = '';
     const noticeState = createNotice({ noticeMs: deps.noticeMs ?? NOTICE_MS, loadingDelayMs: LOADING_HUD_DELAY_MS });
+    const justGoldPaths = new Set();
+    const syncJustGold = () => { work = { ...work, justGold: justGoldPaths.has(curPath) }; };
+    const picker = createPicker({
+        fetch: fetcher,
+        getWork: () => work,
+        getPath: () => curPath,
+        patchWork: (f) => { work = { ...work, ...f }; },
+        onPick: (p) => { try { onPick(p); } catch { /* 頁面同步失敗不影響 VR */ } },
+        onFail: () => { if (!stopped && switchIdle()) noticeState.fail('pick_failed'); },
+        justGoldPaths,
+    });
     const diag = parseDiag('', (() => { try { return storage.getItem('oa-vr-diag'); } catch { return null; } })());
     const badge = diagBadge(diag);
     const trayTitle = () => titleOf({ path: curPath, number });
@@ -163,6 +175,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         }
         number = payload.number || (typeof pd.number === 'string' ? pd.number : '');
         work = payload.work ?? EMPTY_WORK();
+        syncJustGold();
         memoryKey = videoMemoryKey(curPath, parts);
         const saved = readMemory(storage, memoryKey);
         swap = Boolean(saved.swap);
@@ -440,6 +453,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         partIndex = i; loadPartKeys();
                         video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
                     }),
+                    pick: idleOnly(() => picker.click()),
                 });
                 input = createInput({
                     getCurrent: () => video.currentTime,
@@ -523,6 +537,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                         hudView = fields.hudView;
                         number = fields.number;
                         work = fields.work;
+                        syncJustGold();
                         zoomed = fields.zoomed;
                         keyRequest += 1;
                         recenterAt = loopFrames + (deps.recenterFrames ?? 10);
@@ -594,6 +609,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     hudView = { mode: h.mode, text: h.text };
                     notice = !tray.visible() ? null
                         : kind === 'unplayable' ? t('showcase.vr_player.unplayable')
+                        : kind === 'pick_failed' ? t('showcase.vr_player.pick_failed')
                         : (kind === 'loading' || h.loading) ? t('showcase.vr_player.loading') : null;
                     if (h.mode != null) placeMesh(hudMesh, HUD_DROP_RAD, HUD_DIST_M);
                     hudMesh.visible = h.mode != null;
@@ -602,6 +618,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
                         const swFrom = switcher?.state()?.from;
+                        const star = pickButton(work);
                         const s = {
                             vr: isVr(), partCount: parts.length, partIndex, paused: video.paused, ended: video.ended,
                             current: swFrom ? swFrom.time : video.currentTime,
@@ -610,6 +627,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
                             notice, diagBadge: badge,
+                            features: { star: star.visible }, pickFilled: star.filled,
                         };
                         if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }

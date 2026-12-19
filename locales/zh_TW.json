@@ -1504,6 +1504,7 @@
     "vr_player": {
       "loading": "載入中…",
       "unplayable": "這部播不了",
+      "pick_failed": "加入精選失敗",
       "fail_enter": "進不了 VR：請確認頭盔沒有被別的程式占用，再試一次",
       "fail_media": "這部片在 VR 裡播不了（格式不支援或檔案讀不到）",
       "fail_load": "VR 播放器載入失敗",
