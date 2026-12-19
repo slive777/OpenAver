@@ -10,7 +10,7 @@ import {
 
 const {
     WALL_DIST_M, STILLS_DIST_M, WALL_BOTTOM_DEG, POSTER_RATIO, STILLS_MAX,
-    layoutWall, cardPlane, containScale, wallPose, hitWall, posterUvWindow, boardGridGeometry,
+    layoutWall, cardPlane, wallPose, hitWall, posterUvWindow, boardGridGeometry,
 } = await import('../vr/vr-wall-layout.js');
 
 const BOARD_EXPAND_DEG = 0.8;
@@ -283,16 +283,4 @@ test('F8_cardPlane_uniform_k：等比、星位、上排 k 較小', () => {
     const nt = norm(pTop), nb = norm(pBot);
     assert.ok(Math.abs(nt.x - nb.x) < 1e-9 && Math.abs(nt.y - nb.y) < 1e-9,
         `star rel ${JSON.stringify(nt)} vs ${JSON.stringify(nb)}`);
-});
-
-/** F9：containScale 純函式。 */
-test('F9_containScale：等比縮進槽', () => {
-    const a = containScale(800 / 500, 4 / 3);
-    assert.ok(Math.abs(a.x - 1) < 1e-12 && Math.abs(a.y - (4 / 3) / 1.6) < 1e-12, JSON.stringify(a));
-    const b = containScale(562 / 800, 3 / 2);
-    assert.ok(Math.abs(b.x - (562 / 800) / 1.5) < 1e-12 && Math.abs(b.y - 1) < 1e-12, JSON.stringify(b));
-    const c = containScale(800 / 534, 3 / 2);
-    assert.ok(Math.abs(c.x - (800 / 534) / 1.5) < 1e-12 && Math.abs(c.y - 1) < 1e-12, JSON.stringify(c));
-    assert.deepEqual(containScale(0, 1.5), { x: 1, y: 1 });
-    assert.deepEqual(containScale(1.5, NaN), { x: 1, y: 1 });
 });

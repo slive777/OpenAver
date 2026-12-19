@@ -5,6 +5,7 @@ import * as three from '../../../vendor/three/three.module.js';
 import { createUploadQueue } from '../vr/vr-upload.js';
 import { createWallLoader } from '../vr/vr-wall-load.js';
 import { createWalls } from '../vr/vr-walls.js';
+import { containScale } from '../vr/vr-wall-layout.js';
 
 const makeCanvas = () => {
     const ctx = {
@@ -220,6 +221,14 @@ test('T9b-W3 open/close releases resources and drops stale loads', async () => {
 });
 
 test('T9b-W3 F9 cover contain keeps source aspect', async () => {
+    const a = containScale(800 / 500, 4 / 3);
+    assert.ok(Math.abs(a.x - 1) < 1e-12 && Math.abs(a.y - (4 / 3) / 1.6) < 1e-12, JSON.stringify(a));
+    const b = containScale(562 / 800, 3 / 2);
+    assert.ok(Math.abs(b.x - (562 / 800) / 1.5) < 1e-12 && Math.abs(b.y - 1) < 1e-12, JSON.stringify(b));
+    const c = containScale(800 / 534, 3 / 2);
+    assert.ok(Math.abs(c.x - (800 / 534) / 1.5) < 1e-12 && Math.abs(c.y - 1) < 1e-12, JSON.stringify(c));
+    assert.deepEqual(containScale(0, 1.5), { x: 1, y: 1 });
+    assert.deepEqual(containScale(1.5, NaN), { x: 1, y: 1 });
     const scene = new three.Scene();
     const queue = createUploadQueue({ uploader: { upload() {} } });
     const pending = new Map();
@@ -272,5 +281,22 @@ test('T9b-W3 F9 cover contain keeps source aspect', async () => {
         return w / h;
     }), 'stills');
 
+    walls.dispose();
+});
+
+test('cardInfo retains bitmap dimensions after upload closes it', async () => {
+    let closed = 0;
+    const bitmap = { width: 512, height: 320, close() { closed++; this.width = 0; this.height = 0; } };
+    const queue = createUploadQueue({ uploader: { upload(tex) { tex.onUpdate?.(); } } });
+    const loader = createWallLoader({ loadImage: async () => bitmap, setTimer: (fn) => ({ fn }) });
+    const walls = createWalls({ three, scene: new three.Scene(), queue, loader, makeCanvas,
+        measureText: (s, px) => String(s).length * px * 0.6, t: (k) => k });
+    walls.open('similar', { items: similar(1), anchor: ANCHOR, kind: 'vr' });
+    for (let i = 0; i < 8 && walls.state().cards[0].status !== 'ready'; i++) {
+        await tick();
+        while (queue.size()) queue.drain(0, false);
+    }
+    assert.equal(closed, 1);
+    assert.deepEqual(walls.cardInfo('sim:0').map.image, { w: 512, h: 320 });
     walls.dispose();
 });

@@ -387,7 +387,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             partIndex = next.index; loadPartKeys(); phase = 'loading';
             video.src = parts[partIndex].url; feed?.freezeSource(); video.play().catch(() => {});
         }
-        else { gestures?.cancel(); input?.reset(); video.pause(); openTray(frameNow); onSummon(); similar?.auto(); }
+        else { gestures?.cancel(); input?.reset(); video.pause(); if (!tray?.visible()) openTray(frameNow); onSummon(); similar?.auto(); }
     });
     Promise.resolve(playPromise).catch(() => {});
     async function start() {

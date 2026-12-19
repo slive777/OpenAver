@@ -17,11 +17,24 @@ async function defaultLoadImage(url) {
 }
 
 export function createWallLoader({
-    loadImage = defaultLoadImage,
+    loadImage,
+    fetchImage = globalThis.fetch,
+    makeBitmap = globalThis.createImageBitmap,
     maxParallel = WALL_FETCH_PARALLEL,
     timeoutMs = WALL_FETCH_TIMEOUT_MS,
     setTimer = (fn, ms) => setTimeout(fn, ms),
 } = {}) {
+    const loadSource = loadImage || (async (url, { maxW } = {}) => {
+        if (!makeBitmap) return defaultLoadImage(url);
+        const response = await fetchImage(url);
+        if (!response.ok) throw new Error("image fetch failed");
+        const blob = await response.blob();
+        const options = { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none" };
+        const original = await makeBitmap(blob, options);
+        if (!maxW || original.width <= maxW) return original;
+        original.close();
+        return makeBitmap(blob, { ...options, resizeWidth: maxW, resizeQuality: "high" });
+    });
     let gen = 0;
     let active = 0;
     let epoch = 0;
@@ -54,10 +67,10 @@ export function createWallLoader({
             };
             const timer = setTimer(() => finish({ ok: false, reason: 'timeout' }), timeoutMs);
             Promise.resolve()
-                .then(() => loadImage(job.url))
+                .then(() => loadSource(job.url, job.options))
                 .then((image) => {
                     if (typeof timer === 'number') clearTimeout(timer);
-                    if (job.g !== gen) {
+                    if (done || job.g !== gen) {
                         image?.close?.();
                         finish({ ok: false, reason: 'cancelled' });
                         return;
@@ -70,11 +83,12 @@ export function createWallLoader({
         }
     }
 
-    function load(url) {
+    function load(url, options) {
         const g = gen;
         return new Promise((resolve) => {
             wait.push({
                 url,
+                options,
                 g,
                 finish(result) {
                     if (g !== gen) {

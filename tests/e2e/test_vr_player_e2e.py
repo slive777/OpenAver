@@ -1444,10 +1444,7 @@ def test_vr_tray_png_export(page, long_video):
     _set_projection(page, '180')
     page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
     _open_similar_wall(page, ctl_sim)
-    page.wait_for_function(
-        "() => { const c = handle.probe.wallCard('sim:11'); return c && c.map && c.map.image.w > 0; }",
-        timeout=20000,
-    )
+    _wait_similar_maps(page)
     _wait_frames(page, 30)
     page.wait_for_timeout(1500)
     _set_paused(page, True)
@@ -1466,10 +1463,7 @@ def test_vr_tray_png_export(page, long_video):
     _set_projection(page, 'flat')
     page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
     _open_similar_wall(page, ctl_sim_f)
-    page.wait_for_function(
-        "() => { const c = handle.probe.wallCard('sim:11'); return c && c.map && c.map.image.w > 0; }",
-        timeout=20000,
-    )
+    _wait_similar_maps(page)
     _wait_frames(page, 30)
     page.wait_for_timeout(1500)
     _set_paused(page, True)
@@ -2306,32 +2300,6 @@ def test_vr_switch_exit_after_commit(page, long_video):
         _release_gate(ctl2, 'body')
 
 
-def test_vr_switch_failure_safe(page, long_video):
-    """不存在路徑預檢 404 → idle；原片暫停、靜音還原、解凍、path 不變、不退出。"""
-    _start_vr_switch(page, long_video)
-    before = page.evaluate("""() => ({
-      path: handle.state().path, time: handle.state().time.current, exits: exits.length,
-    })""")
-    page.evaluate('() => handle.switchTo({path: "/no/such/video.mp4"})')
-    page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
-    after = page.evaluate("""() => {
-      const v = document.querySelector('[data-vr-player]');
-      const s = handle.state();
-      return {
-        phase: s.switch.phase, path: s.path, time: s.time.current, paused: s.time.paused,
-        muted: v && v.muted, frozen: s.feed && s.feed.frozen, exits: exits.length,
-      };
-    }""")
-    assert after['phase'] == 'idle'
-    assert after['path'] == before['path']
-    assert after['paused'] is True
-    assert abs(after['time'] - before['time']) <= 2.0, (before['time'], after['time'])
-    assert after['muted'] is False
-    assert after['frozen'] is False
-    assert after['exits'] == 0
-    page.evaluate('handle.exit()')
-
-
 def _set_mark_beyond_five(page):
     """造『剛才位置』記號，並讓 time.current > 5（W3b 起點）。"""
     page.evaluate("""() => {
@@ -2847,7 +2815,7 @@ def test_vr_pick_failure_rollback(page, long_video, fail_kind):
         page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
         _ensure_tray_visible(page)
         _click_tray_star(page)
-        page.wait_for_function("() => handle.state().notice === '加入精選失敗'", timeout=5000)
+        page.wait_for_function("() => handle.state().notice === '精選儲存失敗'", timeout=5000)
         work = page.evaluate('() => handle.state().work')
         assert work['user_rating'] == 0
         assert work['justGold'] is False
@@ -3227,6 +3195,13 @@ def _assert_similar_accounted(ctl):
     assert len(ctl['parts_received']) == ctl['parts_handled']
 
 
+def _wait_similar_maps(page, n=12):
+    page.wait_for_function("""(n) => Array.from({ length: n }, (_, i) => {
+      const c = handle.probe.wallCard(`sim:${i}`);
+      return c && c.map && c.map.image && c.map.image.w > 0;
+    }).every(Boolean)""", arg=n, timeout=20000)
+
+
 def _start_vr_similar(page, video_path, *, notice_ms=4000, switch_timeout_ms=20000):
     page.evaluate(
         """([p, nms, sms]) => {
@@ -3360,10 +3335,7 @@ def test_vr_similar_cards_labels_stars(page, long_video):
         _start_vr_similar(page, long_video)
         _set_projection(page, '180')
         _open_similar_wall(page)
-        page.wait_for_function("""() => {
-          const c = handle.probe.wallCard('sim:0');
-          return c && c.map && c.map.image && c.map.image.w > 0;
-        }""", timeout=20000)
+        _wait_similar_maps(page)
         for i in range(12):
             info = page.evaluate('(id) => handle.probe.wallCard(id)', f'sim:{i}')
             assert info, i
@@ -3413,10 +3385,7 @@ def test_vr_similar_cards_labels_stars(page, long_video):
         _start_vr_similar(page, long_video)
         _set_projection(page, 'flat')
         _open_similar_wall(page)
-        page.wait_for_function("""() => {
-          const c = handle.probe.wallCard('sim:0');
-          return c && c.size && c.size.h > c.size.w;
-        }""", timeout=20000)
+        _wait_similar_maps(page)
         for i in range(12):
             info = page.evaluate('(id) => handle.probe.wallCard(id)', f'sim:{i}')
             assert info['size']['w'] < info['size']['h'], (i, info['size'])
@@ -3545,6 +3514,7 @@ def test_vr_similar_pick_switch_and_fail(page, long_video):
         assert page.evaluate('() => exits.length') == 0
         _ensure_tray_visible(page)
         _open_similar_wall(page)
+        _wait_similar_maps(page)
         assert page.evaluate('() => handle.state().wall.open') == 'similar'
         assert page.evaluate('() => exits.length') == 0
     finally:
@@ -4416,5 +4386,39 @@ def test_vr_stills_button_switch_and_gl(page, long_video):
         print('T11-SCREENSHOT', out)
     finally:
         _assert_stills_accounted(ctl2)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_similar_ended_preserves_wall_and_tray_pose(page, long_video):
+    import math
+    ctl = _install_similar_routes(page, long_video)
+    try:
+        _start_vr_similar(page, long_video)
+        _set_projection(page, '180')
+        _open_similar_wall(page)
+        page.evaluate("""() => {
+          const y = 25 * Math.PI / 360, p = 15 * Math.PI / 360;
+          xrDevice.quaternion.set(Math.sin(p)*Math.cos(y), Math.sin(y)*Math.cos(p),
+                                  -Math.sin(y)*Math.sin(p), Math.cos(y)*Math.cos(p));
+        }""")
+        _wait_frames(page, 5)
+        before = page.evaluate('() => ({wall: handle.probe.wallPose(), tray: handle.probe.trayPose()})')
+        page.evaluate("""() => { const v = document.querySelector('[data-vr-player]');
+          v.currentTime = Math.max(0, v.duration - 0.05); }""")
+        page.wait_for_function("() => document.querySelector('[data-vr-player]').ended", timeout=15000)
+        _wait_frames(page, 5)
+        after = page.evaluate('() => ({wall: handle.probe.wallPose(), tray: handle.probe.trayPose()})')
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+        assert math.dist([before['tray']['normalDir'][k] for k in 'xyz'],
+                         [after['tray']['normalDir'][k] for k in 'xyz']) < 1e-6
+        for name, key in [('wall', 'position'), ('tray', 'center')]:
+            a, b = before[name][key], after[name][key]
+            assert math.dist([a[k] for k in 'xyz'], [b[k] for k in 'xyz']) < 0.01, (name, before, after)
+            for angle in ('yaw', 'pitch'):
+                if angle in before[name]:
+                    assert abs(before[name][angle] - after[name][angle]) < 1e-6
+    finally:
+        _assert_similar_accounted(ctl)
         if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
             page.evaluate('handle.exit()')

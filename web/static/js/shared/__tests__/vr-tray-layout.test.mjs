@@ -86,6 +86,15 @@ test('T4-angle：六組矩形 ≥3.5°、在貼圖內、不重疊', () => {
             }
         }
     }
+    for (const vr of [true, false]) for (const partCount of [1, 3, 4]) {
+        const L = layout({ vr, partCount, features: { star: true, stills: true, similar: true } });
+        for (const b of L.buttons) {
+            // 獨立字面 1088／1.0，不拿被測常數當 oracle
+            assert.ok(2 * Math.atan((b.w / 1088 * 1.0) / 2) * 180 / Math.PI >= 3.5);
+            assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 1088 && b.y + b.h <= 320);
+            for (const other of L.buttons) if (other !== b) assert.equal(overlaps(b, other), false);
+        }
+    }
     assert.equal(TRAY_CANVAS.w, 1088);
     assert.equal(TRAY_CANVAS.h, 320);
 });
@@ -151,18 +160,6 @@ test('T4-hit：中心命中、縫／角 null、長標籤字級下限', () => {
         // 內寬 64、字 20：長標籤在下限溢出，字級不降到 20 以下
         assert.ok(b.capFontPx >= 20, `${b.id} font=${b.capFontPx}`);
         assert.equal(b.overflow, true, b.id);
-    }
-});
-
-test('T3-F1 buttons fit and subtend 3.5 degrees', () => {
-    for (const vr of [true, false]) for (const partCount of [1, 3, 4]) {
-        const L = layout({ vr, partCount, features: { star: true, stills: true, similar: true } });
-        for (const b of L.buttons) {
-            // 獨立字面 1088／1.0，不拿被測常數當 oracle
-            assert.ok(2 * Math.atan((b.w / 1088 * 1.0) / 2) * 180 / Math.PI >= 3.5);
-            assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= 1088 && b.y + b.h <= 320);
-            for (const other of L.buttons) if (other !== b) assert.equal(overlaps(b, other), false);
-        }
     }
 });
 

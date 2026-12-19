@@ -1650,7 +1650,7 @@ _TOOLS: list[dict] = [
         "output_schema": {
             "model_id": "string — rule-based:v1＝只用規則；rule-based:v1+rrf:<model>＝規則＋封面向量融合，<model> 是使用者自架端點回報的模型名",
             "query_video": "{video_id, number, title, cover_url}",
-            "results": "[{video_id, number, title, cover_url, cosine_score, penalty_applied, actresses}]",
+            "results": "[{video_id, number, title, cover_url, path, user_rating (作品層精選 0–3), is_vr (布林), cosine_score, penalty_applied, actresses}]",
         },
         "retry_safe": True,
         "_example_template": "curl '{base}/api/similar-covers/by-number/SONE-205'",
@@ -1672,7 +1672,7 @@ _TOOLS: list[dict] = [
         "output_schema": {
             "model_id": "string — rule-based:v1＝只用規則；rule-based:v1+rrf:<model>＝規則＋封面向量融合，<model> 是使用者自架端點回報的模型名",
             "query_video": "{video_id, number, title, cover_url}",
-            "results": "[{video_id, number, title, cover_url, cosine_score, penalty_applied, actresses}]",
+            "results": "[{video_id, number, title, cover_url, path, user_rating (作品層精選 0–3), is_vr (布林), cosine_score, penalty_applied, actresses}]",
         },
         "retry_safe": True,
         "_example_template": "curl '{base}/api/similar-covers/123'",

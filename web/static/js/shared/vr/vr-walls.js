@@ -7,6 +7,10 @@ import { configureUiTexture } from './vr-upload.js';
 import { TRAY_FILL_ALPHA } from './vr-tray.js';
 import { paintLabel, paintStar } from './vr-wall-load.js';
 
+const VR_COVER_MAX_W = 512;
+const FLAT_COVER_MAX_W = 800;
+const STILL_MAX_W = 800;
+
 const BOARD_COLOR = 0x0b1016;
 const CARD_BG = 0x151b24;
 
@@ -163,14 +167,16 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
 
             const uploadKind = name === 'stills' ? 'still' : 'wall';
             if (typeof url === 'string' && url) {
-                loader.load(url).then((result) => {
+                loader.load(url, { maxW: name === 'stills' ? STILL_MAX_W : (layoutKind === 'flat' ? FLAT_COVER_MAX_W : VR_COVER_MAX_W) }).then((result) => {
                     if (myGen !== gen) { result?.image?.close?.(); return; }
                     if (!result.ok) { card.status = 'failed'; return; }
                     const image = result.image;
+                    card.imageSize = { w: image.naturalWidth || image.width || 0, h: image.naturalHeight || image.height || 0 };
                     owned.images.add(image);
                     const tex = trackTex(new three.Texture(image));
                     configureUiTexture(tex, three, { mipmaps: name === 'stills' });
-                    const aspect = (image.naturalWidth || 1) / (image.naturalHeight || 1);
+                    tex.onUpdate = () => { image?.close?.(); owned.images.delete(image); tex.onUpdate = null; };
+                    const aspect = (image.naturalWidth || image.width || 1) / (image.naturalHeight || image.height || 1);
                     if (name !== 'stills' && layoutKind === 'flat') {
                         const uv = posterUvWindow('flat', aspect, item?.focal);
                         tex.repeat.set(uv.repeat.x, uv.repeat.y);
@@ -274,12 +280,12 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
         const cover = card?.cover;
         if (!cover) return null;
         cover.updateWorldMatrix(true, false);
-        const c = cover.getWorldPosition(new three.Vector3()), map = cover.material?.map, img = map?.image;
+        const c = cover.getWorldPosition(new three.Vector3()), map = cover.material?.map;
         return {
             center: { x: c.x, y: c.y, z: c.z },
             size: { w: cover.geometry.parameters.width * Math.abs(cover.scale.x), h: cover.geometry.parameters.height * Math.abs(cover.scale.y) },
             url: typeof card.url === 'string' ? card.url : null,
-            map: map ? { repeat: [map.repeat.x, map.repeat.y], offset: [map.offset.x, map.offset.y], image: { w: img?.naturalWidth || img?.width || 0, h: img?.naturalHeight || img?.height || 0 }, colorSpace: map.colorSpace, generateMipmaps: map.generateMipmaps, minFilter: map.minFilter } : null,
+            map: map ? { repeat: [map.repeat.x, map.repeat.y], offset: [map.offset.x, map.offset.y], image: card.imageSize, colorSpace: map.colorSpace, generateMipmaps: map.generateMipmaps, minFilter: map.minFilter } : null,
             labelLines: card.labelLines, starTier: card.starTier,
         };
     }
