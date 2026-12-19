@@ -1044,6 +1044,46 @@ def test_vr_switch_stages(page, long_video):
             page.evaluate('handle.exit()')
 
 
+def test_vr_switch_exit_after_commit(page, long_video):
+    """INV-R1：commit 後按住 B 退出；loading 中按住 B 也能退出。"""
+    b = path('b.mp4')
+    ctl = _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+    try:
+        _start_vr_switch(page, long_video)
+        page.evaluate('() => { window.exits = []; window.fallbacks = []; window.framenavs = 0; }')
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function(
+            "() => handle.state().switch.phase === 'idle' && String(handle.state().path).endsWith('b.mp4')",
+            timeout=20000,
+        )
+        page.on('framenavigated', lambda _f: page.evaluate('() => { window.framenavs = (window.framenavs||0)+1; }'))
+        _press_button(page, 'right', 'b-button', 1)
+        page.wait_for_function('() => exits.length >= 1', timeout=10000)
+        _press_button(page, 'right', 'b-button', 0)
+        assert page.evaluate('() => exits') == [{'reason': 'user'}]
+        assert page.locator('[data-vr-player]').count() == 0
+        assert page.evaluate('() => fallbacks') == []
+        assert page.evaluate('() => window.framenavs || 0') == 0
+    finally:
+        _release_gate(ctl, 'preflight')
+        _release_gate(ctl, 'body')
+
+    ctl2 = _install_switch_routes(page, b, delay_preflight=False, delay_body=True)
+    try:
+        _start_vr_switch(page, long_video)
+        page.evaluate('() => { window.exits = []; }')
+        page.evaluate('p => handle.switchTo({path: p})', str(b))
+        page.wait_for_function("() => handle.state().switch.phase === 'loading'", timeout=10000)
+        _press_button(page, 'right', 'b-button', 1)
+        page.wait_for_function('() => exits.length >= 1', timeout=10000)
+        _press_button(page, 'right', 'b-button', 0)
+        assert page.evaluate('() => exits.at(-1).reason') == 'user'
+        assert page.locator('[data-vr-player]').count() == 0
+    finally:
+        _release_gate(ctl2, 'preflight')
+        _release_gate(ctl2, 'body')
+
+
 def _install_b_two_parts_bad_second(page, b_path, bad_path):
     """B 的 parts mock 兩段，第二段指向 bad.mp4（W3c）；不改既有 _install_switch_routes。"""
     b_token = _b_path_token(b_path)
