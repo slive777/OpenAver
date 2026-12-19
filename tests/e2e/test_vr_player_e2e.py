@@ -106,6 +106,17 @@ uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[1]), log_level='warning')
             os.environ['TMPDIR'] = previous_tmpdir
 
 
+def _install_vr_hooks(page):
+    page.evaluate("""async () => {
+      window.vrModule = await import('/static/js/shared/vr/vr-player.js');
+      window.exits = []; window.toasts = []; window.fallbacks = [];
+      window.startVr = path => { window.handle = vrModule.playInVr({path, onExit: x => exits.push(x)}, {
+        webPlay: path => fallbacks.push(path),
+        loadThree: window.__loadThree
+      }); };
+    }""")
+
+
 @pytest.fixture
 def page():
     with sync_playwright() as playwright:
@@ -115,14 +126,7 @@ def page():
         page = context.new_page()
         page.route('**/*', lambda route: route.continue_() if urlsplit(route.request.url).hostname == '127.0.0.1' else route.abort())
         page.goto(URL, wait_until='domcontentloaded')
-        page.evaluate("""async () => {
-          window.vrModule = await import('/static/js/shared/vr/vr-player.js');
-          window.exits = []; window.toasts = []; window.fallbacks = [];
-          window.startVr = path => { window.handle = vrModule.playInVr({path, onExit: x => exits.push(x)}, {
-            webPlay: path => fallbacks.push(path),
-            loadThree: window.__loadThree
-          }); };
-        }""")
+        _install_vr_hooks(page)
         yield page
         context.close()
         browser.close()
@@ -4384,3 +4388,135 @@ def test_vr_similar_ended_preserves_wall_and_tray_pose(page, long_video):
         _assert_similar_accounted(ctl)
         if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
             page.evaluate('handle.exit()')
+
+
+TRIGGER_ONLY = """(() => {
+  const pad = { gamepad: { mapping: '', buttons: [{ id: 'trigger', type: 'analog', eventTrigger: 'select' }], axes: [] }, numHapticActuators: 0 };
+  const controllerConfig = { profileId: 'generic-trigger', fallbackProfileIds: [], layout: { left: pad, right: pad } };
+  window.xrDevice = new IWER.XRDevice({ ...IWER.metaQuest3, controllerConfig }); window.xrDevice.installRuntime({ forceInstall: true });
+})();"""
+
+
+def _js(page, expr):
+    return page.evaluate(f'() => {expr}')
+
+
+def _pulse(page, hand, gesture):
+    for value in (1, 0):
+        page.evaluate("([h, g, v]) => xrDevice.hands[h].updateGestureButton(g, v)", [hand, gesture, value])
+        _wait_frames(page, 3)
+
+
+def _use_hands(page, hands):
+    page.evaluate("m => { xrDevice.primaryInputMode = m; }", 'hand' if hands else 'controller')
+    page.wait_for_function("k => handle.state().input.kind === k", arg='thumb' if hands else 'pad', timeout=5000)
+    _wait_frames(page, 5)
+
+
+def _aim_screen(page):
+    _right_controller_index(page)
+    _aim_right_dir(page, 0.0, 0.342, -0.940)
+    _wait_frames(page, 3)
+
+
+def test_vr_hand_thumb_gestures(page, long_video):
+    _enter_vr_projection(page, long_video)
+    page.evaluate("() => { window.__hud = new Set(); const f = () => { __hud.add(handle.state().hud.mode); requestAnimationFrame(f); }; f(); }")
+    _use_hands(page, True)
+    _pulse(page, 'left', 'tap')
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    page.evaluate("() => xrDevice.hands.right.updatePinchValue(1)"); _wait_frames(page, 3)
+    page.evaluate("() => xrDevice.hands.right.updatePinchValue(0)"); _wait_frames(page, 3)
+    page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    assert _js(page, 'handle.state().tray.visible') is False
+    page.evaluate("() => { document.querySelector('[data-vr-player]').currentTime = 50; }")
+    page.wait_for_function('() => Math.abs(handle.state().time.current - 50) < 1', timeout=5000)
+    for _ in range(3):
+        _pulse(page, 'left', 'swipe-left')
+    page.wait_for_function('() => handle.state().time.current < 25', timeout=5000)
+    assert abs(_js(page, 'handle.state().time.current') - 20) < 3
+    _pulse(page, 'left', 'swipe-forward')
+    page.wait_for_function("() => handle.state().hud.mode === 'zoom' && handle.state().hud.text === '110%'", timeout=3000)
+    assert abs(_js(page, 'handle.state().view.Z') - 1.1) < 1e-6
+    _pulse(page, 'left', 'swipe-backward')
+    page.wait_for_function('() => handle.state().view.Z === 1', timeout=3000)
+    t0 = _js(page, 'handle.state().time.current')
+    page.evaluate("() => xrDevice.hands.left.updateGestureButton('swipe-left', 1)")
+    page.wait_for_timeout(2000)
+    page.evaluate("() => xrDevice.hands.left.updateGestureButton('swipe-left', 0)")
+    page.wait_for_timeout(800)
+    assert abs(_js(page, 'handle.state().time.current') - t0 + 10) < 3
+    assert 'exit' not in _js(page, '[...__hud]') and _js(page, 'exits.length') == 0
+    page.evaluate('handle.exit()')
+
+
+def test_vr_source_switch_and_controller_pause(page, long_video):
+    _enter_vr_projection(page, long_video)
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    right = _right_controller_index(page)
+    page.wait_for_function("() => handle.probe.trayPoint('bar', 0.8) != null", timeout=5000)
+    _aim_right_at(page, right, page.evaluate("() => handle.probe.trayPoint('bar', 0.8)"))
+    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
+    _trigger(page, 1)
+    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
+    snap = '[handle.state().time.current, handle.state().tray.mark, handle.state().time.paused, handle.state().tray.visible]'
+    before = _js(page, snap)
+    _use_hands(page, True)
+    page.wait_for_timeout(500)
+    assert _js(page, snap) == before
+    _use_hands(page, False)
+    _aim_screen(page)
+    _trigger(page, 0)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+    _press_button(page, 'right', 'a-button', 1); _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+    _wait_frames(page, 10)
+    assert _js(page, 'handle.state().tray.visible') is False
+    page.evaluate('handle.exit()')
+
+
+@pytest.mark.parametrize('proj,key,other', [('180', 'Z', 'W'), ('flat', 'W', 'Z')])
+def test_vr_zoom_button_reset(page, long_video, proj, key, other):
+    if proj == '180':
+        _enter_vr_projection(page, long_video)
+    else:
+        page.evaluate('p => startVr(p)', str(long_video))
+        page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    base = _js(page, f'handle.state().view.{key}')
+    _press_button(page, 'right', 'a-button', 1); _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, -1)")
+    page.wait_for_function("() => handle.state().hud.mode === 'zoom' && handle.state().hud.text !== '100%'", timeout=5000)
+    page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+    _wait_frames(page, 10)
+    before = _js(page, 'handle.state().view')
+    assert before[key] != base
+    _ensure_tray_visible(page)
+    _click_tray_id(page, 'zoom')
+    page.wait_for_function(f'(b) => handle.state().view.{key} === b', arg=base, timeout=5000)
+    stored = json.loads(_js(page, "localStorage.getItem('oa-vr-view')"))
+    after = _js(page, 'handle.state().view')
+    assert stored[key] == base and stored['curve'] == before['curve']
+    assert all(after[k] == before[k] for k in (other, 'curve', 'yaw', 'tilt'))
+    page.evaluate('handle.exit()')
+
+
+def test_vr_tap_only_pause_opens_tray(page, long_video):
+    page.context.add_init_script(script=TRIGGER_ONLY)
+    page.goto(URL, wait_until='domcontentloaded')
+    _install_vr_hooks(page)
+    page.evaluate('p => startVr(p)', str(long_video))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    assert _js(page, 'handle.state().input.kind') == 'tap'
+    _aim_screen(page)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=10000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === true && handle.state().tray.visible === true', timeout=5000)
+    _trigger(page, 1); _trigger(page, 0)
+    page.wait_for_function('() => handle.state().time.paused === false && handle.state().tray.visible === true', timeout=5000)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=8000)
+    page.evaluate('handle.exit()')
