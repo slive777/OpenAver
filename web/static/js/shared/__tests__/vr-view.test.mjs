@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Group, Vector3 } from '../../../vendor/three/three.module.js';
 import {
     TAP_MOVE_RAD, TILT_LIMIT, ZOOM_RATE, W_MIN, W_MAX, D_FIXED, DEFAULT_VIEW,
+    ZOOM_VR_MIN, ZOOM_VR_MAX, ZOOM_VR_RATE, stepZoomVr,
     dirOf, beginDrag, dragMove, stepZoom, nextCurve, normalizeView,
 } from '../vr/vr-view.js';
 function vec(yaw, pitch) {
@@ -40,7 +41,7 @@ test('T2-zoom-clamp：上下推方向對、夾 14／1.2；舊記憶去 d；彎�
     assert.equal(W_MIN, 1.2);
     assert.equal(W_MAX, 14);
     assert.equal(D_FIXED, 3);
-    assert.deepEqual(DEFAULT_VIEW, { curve: 2, W: 10 / 3 });
+    assert.deepEqual(DEFAULT_VIEW, { curve: 2, W: 10 / 3, Z: 1 });
     assert.ok(stepZoom(4, -1, 100) > 4 && stepZoom(4, 1, 100) < 4);
     let up = 10, dn = 2;
     for (let i = 0; i < 80; i++) { up = stepZoom(up, -1, 100); dn = stepZoom(dn, 1, 100); }
@@ -48,12 +49,40 @@ test('T2-zoom-clamp：上下推方向對、夾 14／1.2；舊記憶去 d；彎�
     assert.equal(dn, W_MIN);
     assert.equal(stepZoom(4, -1, 5000), stepZoom(4, -1, 100));
     const n = normalizeView({ curve: 1, W: 5, d: 3 });
-    assert.deepEqual(n, { curve: 1, W: 5 });
-    assert.deepEqual(Object.keys(n).sort(), ['W', 'curve']);
+    assert.deepEqual(n, { curve: 1, W: 5, Z: 1 });
+    assert.deepEqual(Object.keys(n).sort(), ['W', 'Z', 'curve']);
     assert.deepEqual(normalizeView(null), DEFAULT_VIEW);
     assert.deepEqual(normalizeView('x'), DEFAULT_VIEW);
     assert.equal(nextCurve(2), 0);
     assert.equal(nextCurve(0), 1);
     assert.equal(nextCurve(1), 2);
+});
+
+test('T5-A：往上推拉近、夾 0.7–1.5、y=0 不變', () => {
+    assert.equal(ZOOM_VR_MIN, 0.7);
+    assert.equal(ZOOM_VR_MAX, 1.5);
+    assert.equal(ZOOM_VR_RATE, 0.35);
+    assert.ok(stepZoomVr(1, -1, 100) > 1);
+    assert.ok(stepZoomVr(1, 1, 100) < 1);
+    assert.equal(stepZoomVr(1.2, 0, 100), 1.2);
+    let up = 1, dn = 1;
+    for (let i = 0; i < 80; i++) { up = stepZoomVr(up, -1, 100); dn = stepZoomVr(dn, 1, 100); }
+    assert.equal(up, ZOOM_VR_MAX);
+    assert.equal(dn, ZOOM_VR_MIN);
+    assert.equal(stepZoomVr(1, -1, 5000), stepZoomVr(1, -1, 100));
+});
+
+test('T5-C：normalizeView 的 Z round-trip／缺值／越界／非有限', () => {
+    assert.equal(normalizeView({ curve: 2, W: 3, Z: 1.25 }).Z, 1.25);
+    assert.equal(normalizeView({ curve: 2, W: 3 }).Z, 1);
+    assert.equal(normalizeView({ curve: 2, W: 3, Z: 2 }).Z, ZOOM_VR_MAX);
+    assert.equal(normalizeView({ curve: 2, W: 3, Z: 0.2 }).Z, ZOOM_VR_MIN);
+    assert.equal(normalizeView({ curve: 2, W: 3, Z: NaN }).Z, 1);
+    assert.equal(normalizeView({ curve: 2, W: 3, Z: Infinity }).Z, 1);
+    const a = normalizeView({ curve: 1, W: 4, Z: 1.1 });
+    const b = normalizeView(a);
+    assert.deepEqual(b, a);
+    assert.notEqual(b, a);
+    assert.notEqual(normalizeView(null), DEFAULT_VIEW);
 });
 

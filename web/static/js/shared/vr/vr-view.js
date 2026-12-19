@@ -6,7 +6,16 @@ export const ZOOM_RATE = 0.9;
 export const W_MIN = 1.2;
 export const W_MAX = 14;
 export const D_FIXED = 3;
-export const DEFAULT_VIEW = { curve: 2, W: 10 / 3 };
+export const ZOOM_VR_MIN = 0.7;
+export const ZOOM_VR_MAX = 1.5;
+export const ZOOM_VR_RATE = 0.35;
+export const DEFAULT_VIEW = { curve: 2, W: 10 / 3, Z: 1 };
+/** @param {number} Z @param {number} y @param {number} dtMs */
+export function stepZoomVr(Z, y, dtMs) {
+    // XR 幀時間戳偶發回退；負 dt 會在夾限附近抖動，永遠到不了 MAX
+    const dtSec = Math.min(0.1, Math.max(0, dtMs / 1000));
+    return clamp(Z * Math.exp(-y * ZOOM_VR_RATE * dtSec), ZOOM_VR_MIN, ZOOM_VR_MAX);
+}
 
 function clamp(n, lo, hi) {
     return Math.min(hi, Math.max(lo, n));
@@ -56,5 +65,8 @@ export function normalizeView(raw) {
     const W = typeof raw.W === 'number' && Number.isFinite(raw.W)
         ? clamp(raw.W, W_MIN, W_MAX)
         : DEFAULT_VIEW.W;
-    return { curve, W };
+    const Z = typeof raw.Z === 'number' && Number.isFinite(raw.Z)
+        ? clamp(raw.Z, ZOOM_VR_MIN, ZOOM_VR_MAX)
+        : DEFAULT_VIEW.Z;
+    return { curve, W, Z };
 }

@@ -5,11 +5,15 @@ import { layoutTray } from '../vr/vr-tray-layout.js';
 
 test('T7-actions-contract', () => {
     const calls = [];
-    const deps = Object.fromEntries(['skip', 'togglePlay', 'exit', 'recenter', 'toggleSwap', 'cycleCurve', 'toggleProjection', 'gotoPart'].map(k => [k, (...args) => calls.push([k, ...args])]));
+    const deps = Object.fromEntries(['skip', 'togglePlay', 'exit', 'recenter', 'toggleSwap', 'cycleCurve', 'toggleProjection', 'gotoPart', 'pick'].map(k => [k, (...args) => calls.push([k, ...args])]));
     const actions = createActions(deps);
-    const expected = { back10: ['skip', -10, 123], play: ['togglePlay'], fwd10: ['skip', 10, 123], center: ['recenter'], swap: ['toggleSwap'], curve: ['cycleCurve'], proj180: ['toggleProjection'], exit: ['exit'] };
+    const expected = { back10: ['skip', -10, 123], play: ['togglePlay'], fwd10: ['skip', 10, 123], center: ['recenter'], swap: ['toggleSwap'], curve: ['cycleCurve'], proj180: ['toggleProjection'], exit: ['exit'], star: ['pick'] };
     for (const [vr, partCount] of [[true, 3], [false, 1]]) {
-        const layout = layoutTray({ vr, partCount, labels: {}, measureText: (s, px) => s.length * px * 0.6 });
+        const layout = layoutTray({
+            vr, partCount, input: 'hand', labels: {},
+            features: { star: true, stills: false, similar: false },
+            measureText: (s, px) => s.length * px * 0.6,
+        });
         for (const { id } of layout.buttons) {
             calls.length = 0;
             assert.equal(actions.run(id, 123), true, id);

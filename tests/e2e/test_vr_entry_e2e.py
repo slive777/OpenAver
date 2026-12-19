@@ -154,6 +154,104 @@ def test_return_state(browser_page):
     assert after == before
 
 
+def test_vr_pick_page_sync(browser_page):
+    """頭盔點星後退出，卡與燈箱立刻是金星，不重整。"""
+    page = browser_page
+    video_path = str(helpers.ROOT / 'library' / 'a.mp4')
+    video = {
+        'path': video_path,
+        'number': 'VR-001',
+        'title': 'VR demo',
+        'has_cover': False,
+        'cover_url': '',
+        'user_rating': 0,
+        'actors': ['Test Actor'],
+    }
+    showcase_hits = {'n': 0}
+
+    def on_showcase(route):
+        showcase_hits['n'] += 1
+        route.fulfill(json={'success': True, 'videos': [video]})
+
+    page.route('**/api/showcase/videos?*', on_showcase)
+    rating = helpers._install_user_rating_route(page)
+    token = helpers.quote(video_path, safe='')
+
+    def on_parts(route):
+        route.fulfill(json={
+            'success': True,
+            'parts': [{'url': f'/api/gallery/video?path={token}', 'token': ''}],
+            'index': 0,
+            'video_id': 7,
+            'user_rating': 0,
+            'stills': [],
+            'number': 'VR-001',
+        })
+
+    page.route('**/api/gallery/video/parts?*', on_parts)
+    helpers._install_tray_canvas_hook(page)
+
+    try:
+        page.goto(helpers.URL, wait_until='domcontentloaded')
+        page.locator('.btn-vr').wait_for(state='visible', timeout=15000)
+        before_hits = showcase_hits['n']
+        page.get_by_title(page.evaluate("t('showcase.action.play_video')")).last.locator(
+            'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " av-card-preview ")][1]'
+        ).click(force=True)
+        page.locator('.showcase-lightbox.show').wait_for(state='visible')
+        page.locator('.showcase-lightbox button[aria-label]').filter(
+            has=page.locator('i.bi-play-fill')
+        ).first.click(force=True)
+        page.wait_for_function('window.vrCalls === 1', timeout=20000)
+        page.wait_for_function('() => document.querySelector("[data-vr-player]")', timeout=15000)
+        page.wait_for_function("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          return v && !v.paused && v.readyState >= 2;
+        }""", timeout=20000)
+
+        # 頁面以 importmap `@/shared/...` 載入；裸 `/static/js/...` 是另一份模組實例（見 DEVIATIONS）
+        handle_info = page.evaluate("""async (p) => {
+          const before = document.querySelectorAll('[data-vr-player]').length;
+          const mod = await import('@/shared/vr/vr-player.js');
+          window.handle = mod.playInVr({ path: p });
+          const after = document.querySelectorAll('[data-vr-player]').length;
+          const st = window.handle && window.handle.state ? window.handle.state() : null;
+          return {
+            path: st && st.path,
+            phase: st && st.phase,
+            videosBefore: before,
+            videosAfter: after,
+            sameInstance: before === 1 && after === 1,
+          };
+        }""", video_path)
+        assert handle_info['sameInstance'] is True, handle_info
+        assert handle_info['path'] == video_path or str(handle_info['path']).endswith('a.mp4'), handle_info
+
+        page.wait_for_function('() => handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        helpers._ensure_tray_visible(page)
+        helpers._click_tray_star(page)
+        page.wait_for_function('() => handle.state().work.justGold === true', timeout=5000)
+        page.evaluate('handle.exit()')
+        page.locator('[data-vr-player]').wait_for(state='detached', timeout=10000)
+
+        assert showcase_hits['n'] == before_hits
+        page.wait_for_function("""() => {
+          const card = document.querySelector('[data-pick-tier="gold"]');
+          return !!card;
+        }""", timeout=5000)
+        mark = page.locator('[data-pick-tier="gold"] .pick-star-mark').first
+        mark.wait_for(state='visible', timeout=5000)
+        assert mark.is_visible()
+        lb_star = page.locator('.showcase-lightbox button.pick-star')
+        assert lb_star.get_attribute('aria-pressed') == 'true'
+    finally:
+        helpers._release_rating_gate(rating)
+        helpers._assert_rating_accounted(rating)
+        if page.evaluate('() => !!window.handle && handle.state && handle.state().phase !== "stopped"'):
+            page.evaluate('() => { try { handle.exit(); } catch (e) {} }')
+
+
 def test_viewport_metrics(browser_page):
     page = browser_page
     page.set_viewport_size({'width': 1280, 'height': 720})

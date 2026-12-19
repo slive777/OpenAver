@@ -22,6 +22,9 @@ from core.config import load_config, iter_gallery_sources, get_gallery_source_pa
 from core.database import get_db_path, VideoRepository
 from core.multipart_group import resolve_group
 from core.mp4_keyframes import read_keyframes
+from core.pick_tier import best
+from core.sample_images import sample_image_urls
+from core.version_group import resolve_work
 from core.video_extensions import get_proxy_extensions
 from core.readonly_paths import resolve_output_root
 from core import thumbnail_cache
@@ -331,6 +334,31 @@ def video_keyframes(path: str = Query(..., description="影片路徑（file:/// 
     return {"success": True, "keys": keys}
 
 
+def _parts_extra_fields(repo, path: str, path_mappings: dict, row, group) -> dict:
+    """CD-224b-8：video_id／作品層 user_rating／stills（最多 18）。查詢失敗由呼叫端吞掉。"""
+    video_id = row.id if row is not None else None
+    user_rating = 0
+    stills: list[str] = []
+    if row is None:
+        return {"video_id": video_id, "user_rating": user_rating, "stills": stills}
+
+    work = resolve_work(repo, path, path_mappings, folder_source_uri=row.path)
+    if work is not None:
+        user_rating = best(m.user_rating or 0 for m in (g.members[0] for g in work.versions))
+    else:
+        user_rating = row.user_rating or 0
+
+    # 劇照：該列優先，否則分組內第一個有 sample_images 者
+    sample_src = row
+    if not (row.sample_images or []):
+        members = group.members if group is not None else [row]
+        sample_src = next((m for m in members if m.sample_images), row)
+    stills = sample_image_urls(
+        getattr(sample_src, "sample_images", None), path_mappings, limit=18,
+    )
+    return {"video_id": video_id, "user_rating": user_rating, "stills": stills}
+
+
 @router.get("/video/parts")
 def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
     """回傳分集片各段 /video 網址與 token；單檔／DB 不可用 → 單一元素 index 0。"""
@@ -344,23 +372,37 @@ def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 
 
     group = None
     number = ""
+    row = None
+    repo = None
+    extra = {"video_id": None, "user_rating": 0, "stills": []}
     try:
         db_path = get_db_path()
         if db_path.exists():
             repo = VideoRepository(db_path)
-            v = repo.get_by_path(path)
-            if v is not None:
-                number = v.number or ""
-                group = resolve_group(repo, path, path_mappings, folder_source_uri=v.path)
+            row = repo.get_by_path(path)
+            if row is not None:
+                number = row.number or ""
+                group = resolve_group(repo, path, path_mappings, folder_source_uri=row.path)
     except Exception:
         logger.warning("video_parts: 分組查詢失敗，退回單檔", exc_info=True)
         group = None
+        row = None
+        repo = None
+
+    # extras 獨立：失敗只退三新欄預設，不影響 group／number
+    if repo is not None:
+        try:
+            extra = _parts_extra_fields(repo, path, path_mappings, row, group)
+        except Exception:
+            logger.warning("video_parts: extras 查詢失敗，退三欄預設", exc_info=True)
+            extra = {"video_id": None, "user_rating": 0, "stills": []}
 
     single = {
         "success": True,
         "parts": [{"url": f"/api/gallery/video?path={quote(path, safe='')}", "token": ""}],
         "index": 0,
         "number": number,
+        **extra,
     }
 
     if group is not None and len(group.members) > 1:
@@ -374,7 +416,7 @@ def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 
             })
             if m.path == path:
                 index = i
-        return {"success": True, "parts": parts, "index": index, "number": number}
+        return {"success": True, "parts": parts, "index": index, "number": number, **extra}
 
     return single
 

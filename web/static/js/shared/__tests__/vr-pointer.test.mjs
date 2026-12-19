@@ -17,7 +17,7 @@ test('T8a-pointer-active-only', () => {
     assert.equal(padActive({ axes: [0, 0, 0, 0.4], buttons: [] }), true);
     const scene = new three.Scene();
     const mesh = new three.Mesh(
-        new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),
+        new three.PlaneGeometry(1.0, 1.0 * 320 / 1088), new three.MeshBasicMaterial(),
     );
     mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
     let open = false;
@@ -63,7 +63,7 @@ test('T8a-pointer-active-only', () => {
 test('BR1-pointing-active-only', () => {
     const scene = new three.Scene();
     const mesh = new three.Mesh(
-        new three.PlaneGeometry(1.3, 0.3516), new three.MeshBasicMaterial(),
+        new three.PlaneGeometry(1.0, 1.0 * 320 / 1088), new three.MeshBasicMaterial(),
     );
     mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
     let open = true;
@@ -142,4 +142,51 @@ test('BR1-pointing-active-only', () => {
     c1.visible = true;
     assert.equal(ptr.frame([false, false]), null);
     assert.equal(ptr.active(), 0);
+});
+
+// YXZ Group + plane at world (0,0,z); Raycaster must read matrixWorld.
+function wallAt(scene, z, id) {
+    const g = new three.Group(); g.rotation.order = 'YXZ'; g.rotation.set(0.35, 0.5, 0); scene.add(g);
+    const m = new three.Mesh(new three.PlaneGeometry(2, 2), new three.MeshBasicMaterial()); g.add(m);
+    g.updateMatrixWorld(true);
+    new three.Matrix4().copy(g.matrixWorld).invert()
+        .multiply(new three.Matrix4().compose(new three.Vector3(0, 0, z), new three.Quaternion(), new three.Vector3(1, 1, 1)))
+        .decompose(m.position, m.quaternion, m.scale);
+    g.updateMatrixWorld(true); return { mesh: m, id, g };
+}
+function aim(c, p) {
+    c.quaternion.setFromUnitVectors(new three.Vector3(0, 0, -1),
+        p.clone().sub(new three.Vector3().setFromMatrixPosition(c.matrixWorld)).normalize());
+    c.updateMatrixWorld(true);
+}
+function ptrScene() {
+    const scene = new three.Scene();
+    const mesh = new three.Mesh(new three.PlaneGeometry(1, 1 * 320 / 1088), new three.MeshBasicMaterial());
+    mesh.position.z = -1; scene.add(mesh); mesh.updateMatrixWorld(true);
+    let walls = [];
+    const ptr = createPointers({ three, scene, mesh, isOpen: () => true, hitId: () => 'play', layout: () => null, targets: () => walls });
+    const c0 = new three.Group(); scene.add(c0); ptr.add(c0); c0.updateMatrixWorld(true);
+    return { scene, mesh, ptr, c0, setWalls: (w) => { walls = w; } };
+}
+
+test('T9a-P1 nearer of tray and wall wins (both orders, world matrix)', () => {
+    const { scene, ptr, c0, setWalls } = ptrScene();
+    const near = wallAt(scene, -0.5, 'sim:0'); setWalls([{ mesh: near.mesh, id: near.id }]);
+    aim(c0, near.mesh.getWorldPosition(new three.Vector3()));
+    assert.equal(ptr.hit(c0)?.id, 'sim:0');
+    scene.remove(near.g); const far = wallAt(scene, -2, 'sim:1'); setWalls([{ mesh: far.mesh, id: far.id }]);
+    aim(c0, new three.Vector3(0, 0, -1));
+    assert.equal(ptr.hit(c0)?.id, 'play');
+});
+
+test('T9a-P3 hit() id matches hovered() after frame() (wall and tray)', () => {
+    const { scene, mesh, ptr, c0, setWalls } = ptrScene();
+    const w = wallAt(scene, -0.5, 'still'); setWalls([{ mesh: w.mesh, id: w.id }]);
+    aim(c0, w.mesh.getWorldPosition(new three.Vector3()));
+    const hw = ptr.hit(c0); ptr.frame([true, false]);
+    assert.equal(hw?.id, 'still'); assert.equal(ptr.hovered(), 'still');
+    assert.equal(ptr.frame([true, false]), null); assert.equal(ptr.pointing(), false);
+    scene.remove(w.g); setWalls([]); aim(c0, mesh.getWorldPosition(new three.Vector3()));
+    const ht = ptr.hit(c0); ptr.frame([true, false]);
+    assert.equal(ht?.id, ptr.hovered()); assert.equal(ht?.id, 'play');
 });

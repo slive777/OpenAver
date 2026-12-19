@@ -626,3 +626,301 @@ class TestSimilarCoverSignature:
         assert results[signed.id]["cover_full_url"].endswith(suffix)
         assert "/api/gallery/thumb?" in results[signed.id]["cover_url"]
         assert "&v=" not in results[signed.id]["cover_url"]
+
+
+# ---------------------------------------------------------------------------
+# TASK-224b-T1：kind=vr 多段補滿＋作品層 user_rating
+# ---------------------------------------------------------------------------
+
+_VR_SHARED = ["vrrarealpha", "vrrarebeta", "vrraregamma"]
+
+
+def _vr_part(folder: str, number: str, part: int, tags: list[str], *, vr: bool = True) -> Video:
+    stem = f"{number}-cd{part}"
+    name = f"{stem}-VR.mp4" if vr else f"{stem}.mp4"
+    row_tags = list(tags) + (["VR"] if vr else [])
+    return Video(
+        path=to_file_uri(f"{folder}/{name}"),
+        number=number,
+        title=name,
+        maker="VrMaker",
+        series=None,
+        actresses=[],
+        tags=row_tags,
+        release_date="2023-01-01",
+        duration=90,
+        cover_path="",
+        mtime=float(part),
+    )
+
+
+class TestSimilarKindVrAndWorkRating:
+    def test_kind_vr_multipart_fills_twelve(self, tmp_path, monkeypatch):
+        """每部 4 段、≥13 部 VR 作品；kind=vr 應補滿 12 且全是 VR（列數>36）。"""
+        db_path = tmp_path / "kind_vr.db"
+        init_db(db_path)
+        repo = VideoRepository(db_path)
+
+        rows: list[Video] = []
+        # target：VR-000 四段
+        for p in range(1, 5):
+            rows.append(_vr_part("/fake/vrwall", "VRWALL-000", p, list(_VR_SHARED), vr=True))
+        # 13 部其他 VR，各 4 段 → 52 列；總 VR 列 56 > 36
+        for i in range(1, 14):
+            for p in range(1, 5):
+                rows.append(
+                    _vr_part("/fake/vrwall", f"VRWALL-{i:03d}", p, list(_VR_SHARED), vr=True)
+                )
+        # 高相關一般片（同標籤）——未濾會混入
+        for i in range(1, 6):
+            rows.append(
+                _vr_part("/fake/vrwall", f"FLAT-{i:03d}", 1, list(_VR_SHARED), vr=False)
+            )
+        repo.upsert_batch(rows)
+
+        class _PatchedRepo(VideoRepository):
+            def __init__(self, _=None):
+                super().__init__(db_path)
+
+        monkeypatch.setattr("web.routers.similar.VideoRepository", _PatchedRepo)
+        monkeypatch.setattr(
+            "web.routers.similar.load_config",
+            lambda: {"gallery": {"path_mappings": {}}},
+        )
+
+        corpus = VideoRepository(db_path).get_all()
+        ranker = SimilarRanker(corpus)
+        monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
+
+        target = repo.get_by_path(to_file_uri("/fake/vrwall/VRWALL-000-cd1-VR.mp4"))
+        assert target is not None
+        client = TestClient(_make_test_app())
+        try:
+            resp = client.get(f"/api/similar-covers/{target.id}?kind=vr&limit=12")
+            assert resp.status_code == 200
+            data = resp.json()
+            results = data["results"]
+            assert len(results) == 12
+            for r in results:
+                assert r["is_vr"] is True
+                assert "FLAT-" not in (r["number"] or "")
+                assert "path" in r and r["path"]
+                assert "user_rating" in r
+            # 非法 kind → 422
+            bad = client.get(f"/api/similar-covers/{target.id}?kind=nope")
+            assert bad.status_code == 422
+        finally:
+            SimilarRankerCache._instance = None
+
+    def test_result_user_rating_is_work_level(self, tmp_path, monkeypatch):
+        """多段已精選作品，命中列不是第一段時，結果的 user_rating 取作品層。"""
+        db_path = tmp_path / "work_rating.db"
+        init_db(db_path)
+        repo = VideoRepository(db_path)
+
+        shared = ["workratealpha", "workratebeta", "workrategamma"]
+        target = Video(
+            path=to_file_uri("/fake/wrate/TARGET-001.mp4"),
+            number="TARGET-001",
+            title="target",
+            maker="WR",
+            tags=list(shared),
+            release_date="2023-01-01",
+            duration=90,
+            mtime=1.0,
+        )
+        cd1 = Video(
+            path=to_file_uri("/fake/wrate/HIT-001-cd1.mp4"),
+            number="HIT-001",
+            title="hit-cd1",
+            maker="WR",
+            tags=list(shared) + ["hitextra"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=1.0,
+        )
+        cd2 = Video(
+            path=to_file_uri("/fake/wrate/HIT-001-cd2.mp4"),
+            number="HIT-001",
+            title="hit-cd2",
+            maker="WR",
+            tags=list(shared) + ["hitextra"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=2.0,
+        )
+        pads = [
+            Video(
+                path=to_file_uri(f"/fake/wrate/pad_{i:03d}.mp4"),
+                number=f"WRPAD-{i:03d}",
+                title=f"pad{i}",
+                maker=f"P{i}",
+                tags=[f"wrpad{i}"],
+                release_date="2023-01-01",
+                duration=90,
+                mtime=float(i),
+            )
+            for i in range(40)
+        ]
+        repo.upsert_batch([target, cd1, cd2] + pads)
+
+        class _PatchedRepo(VideoRepository):
+            def __init__(self, _=None):
+                super().__init__(db_path)
+
+        monkeypatch.setattr("web.routers.similar.VideoRepository", _PatchedRepo)
+        monkeypatch.setattr(
+            "web.routers.similar.load_config",
+            lambda: {"gallery": {"path_mappings": {}}},
+        )
+
+        assert repo.set_user_rating(cd1.path, 3) is True
+        assert repo.get_by_path(cd2.path).user_rating == 0
+
+        target_row = repo.get_by_path(target.path)
+        client = TestClient(_make_test_app())
+        try:
+            # 為何命中列不是第一段：cd1 留在 DB 供作品層 resolve，但不進 ranker corpus。
+            ordered = [v for v in VideoRepository(db_path).get_all() if v.path != cd1.path]
+            ranker = SimilarRanker(ordered)
+            monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
+
+            resp = client.get(f"/api/similar-covers/{target_row.id}?limit=12")
+            assert resp.status_code == 200
+            hit = next(r for r in resp.json()["results"] if r["number"] == "HIT-001")
+            assert hit["user_rating"] == 3
+            assert hit["path"] == cd1.path
+            assert hit["video_id"] == repo.get_by_path(cd2.path).id
+        finally:
+            SimilarRankerCache._instance = None
+
+    def test_path_follows_candidate_version_not_work_default(self, tmp_path, monkeypatch):
+        """同夾同番號一般版＋VR：path 取候選列所屬版本第一段，評分仍作品層。
+
+        一般版 mtime 較新 → versions[0]；kind=vr 仍須回 VR 檔。VR 兩段時取該版
+        members[0]。kind=flat 反向（VR 較新時仍回一般版路徑）。
+        """
+        db_path = tmp_path / "path_version.db"
+        init_db(db_path)
+        repo = VideoRepository(db_path)
+
+        shared = ["pathveralpha", "pathverbeta", "pathvergamma"]
+        target = Video(
+            path=to_file_uri("/fake/pver/TARGET-001.mp4"),
+            number="TARGET-001",
+            title="target",
+            maker="PV",
+            tags=list(shared),
+            release_date="2023-01-01",
+            duration=90,
+            mtime=1.0,
+        )
+        # HIT-A：一般版較新 → versions[0]；VR 兩段較舊
+        hit_a_flat = Video(
+            path=to_file_uri("/fake/pver/HIT-A.mp4"),
+            number="HIT-A",
+            title="hit-a-flat",
+            maker="PV",
+            tags=list(shared) + ["hitextra"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=20.0,
+        )
+        hit_a_vr1 = Video(
+            path=to_file_uri("/fake/pver/HIT-A-cd1-VR.mp4"),
+            number="HIT-A",
+            title="hit-a-vr1",
+            maker="PV",
+            tags=list(shared) + ["hitextra", "VR"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=5.0,
+        )
+        hit_a_vr2 = Video(
+            path=to_file_uri("/fake/pver/HIT-A-cd2-VR.mp4"),
+            number="HIT-A",
+            title="hit-a-vr2",
+            maker="PV",
+            tags=list(shared) + ["hitextra", "VR"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=4.0,
+        )
+        # HIT-B：VR 較新 → versions[0]；一般版較舊（kind=flat 反向）
+        hit_b_vr = Video(
+            path=to_file_uri("/fake/pver/HIT-B-VR.mp4"),
+            number="HIT-B",
+            title="hit-b-vr",
+            maker="PV",
+            tags=list(shared) + ["hitbextra", "VR"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=30.0,
+        )
+        hit_b_flat = Video(
+            path=to_file_uri("/fake/pver/HIT-B.mp4"),
+            number="HIT-B",
+            title="hit-b-flat",
+            maker="PV",
+            tags=list(shared) + ["hitbextra"],
+            release_date="2023-01-01",
+            duration=90,
+            mtime=2.0,
+        )
+        pads = [
+            Video(
+                path=to_file_uri(f"/fake/pver/pad_{i:03d}.mp4"),
+                number=f"PVPAD-{i:03d}",
+                title=f"pad{i}",
+                maker=f"P{i}",
+                tags=[f"pvpad{i}"],
+                release_date="2023-01-01",
+                duration=90,
+                mtime=float(i),
+            )
+            for i in range(40)
+        ]
+        repo.upsert_batch(
+            [target, hit_a_flat, hit_a_vr1, hit_a_vr2, hit_b_vr, hit_b_flat] + pads
+        )
+        assert repo.set_user_rating(hit_a_flat.path, 3) is True
+
+        class _PatchedRepo(VideoRepository):
+            def __init__(self, _=None):
+                super().__init__(db_path)
+
+        monkeypatch.setattr("web.routers.similar.VideoRepository", _PatchedRepo)
+        monkeypatch.setattr(
+            "web.routers.similar.load_config",
+            lambda: {"gallery": {"path_mappings": {}}},
+        )
+
+        # 命中列用 VR cd2（非該版第一段）；cd1／flat 留在 DB 供 resolve
+        corpus = [
+            v for v in VideoRepository(db_path).get_all()
+            if v.path not in {hit_a_flat.path, hit_a_vr1.path, hit_b_vr.path}
+        ]
+        ranker = SimilarRanker(corpus)
+        monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
+
+        target_row = repo.get_by_path(target.path)
+        client = TestClient(_make_test_app())
+        try:
+            resp_vr = client.get(f"/api/similar-covers/{target_row.id}?kind=vr&limit=12")
+            assert resp_vr.status_code == 200
+            hit_a = next(r for r in resp_vr.json()["results"] if r["number"] == "HIT-A")
+            assert hit_a["is_vr"] is True
+            assert hit_a["path"] == hit_a_vr1.path
+            assert hit_a["user_rating"] == 3
+            assert hit_a["video_id"] == repo.get_by_path(hit_a_vr2.path).id
+
+            resp_flat = client.get(
+                f"/api/similar-covers/{target_row.id}?kind=flat&limit=12"
+            )
+            assert resp_flat.status_code == 200
+            hit_b = next(r for r in resp_flat.json()["results"] if r["number"] == "HIT-B")
+            assert hit_b["is_vr"] is False
+            assert hit_b["path"] == hit_b_flat.path
+            assert hit_b["video_id"] == repo.get_by_path(hit_b_flat.path).id
+        finally:
+            SimilarRankerCache._instance = None

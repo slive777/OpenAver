@@ -5,13 +5,34 @@ import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
 import { createActions } from './vr-actions.js';
 import { videoMemoryKey, readMemory, writeMemory } from './vr-memory.js';
-import { nextCurve, stepZoom, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
+import { nextCurve, stepZoom, stepZoomVr, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
+import { createEyeGeometry, applyZoom } from './vr-sphere.js';
 import { titleOf } from './vr-format.js';
 import { createPointers, padActive } from './vr-pointer.js';
 import { createGestures } from './vr-gesture.js';
-import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M } from './vr-hud.js';
+import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M, LOADING_HUD_DELAY_MS } from './vr-hud.js';
+import {
+    createUploader, createUploadQueue, configureUiTexture, uiTexturePx,
+    TRAY_TEX_SCALE,
+} from './vr-upload.js';
+import { createFeed } from './vr-feed.js';
+import { createSwitcher, createPreflight, SWITCH_TIMEOUT_MS } from './vr-switch.js';
+import { createWorkLoader } from './vr-work-load.js';
+import { normalizeParts } from './vr-work.js';
+import { createNotice, NOTICE_MS } from './vr-notice.js';
+import { pickButton, createPicker } from './vr-pick.js';
+import { createWallLoader } from './vr-wall-load.js';
+import { createWalls } from './vr-walls.js';
+import { createSimilar } from './vr-similar.js';
+import { createStills } from './vr-stills.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
+const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
+
+/** idle loadedmetadata：與上次 build 記下的 src 相同則跳過（換片 commit 後排隊的舊事件） */
+export function sameBuiltSrc(currentSrc, builtSrc) {
+    return Boolean(builtSrc) && (currentSrc || '') === builtSrc;
+}
 
 let active = null;
 const videoUrl = path => `/api/gallery/video?path=${encodeURIComponent(path)}`;
@@ -34,11 +55,12 @@ export function recenterPose(position, quaternion) {
     return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: Math.abs(pitch) > 0.35 ? pitch : 0 };
 }
 
-export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps = {}) {
+export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick = () => {} }, deps = {}) {
     if (active) return active;
     const doc = deps.document ?? globalThis.document;
     const nav = deps.navigator ?? globalThis.navigator;
-    const fetcher = deps.fetch ?? globalThis.fetch;
+    // deps.fetch(...) 以物件方法呼叫時 this 不是 window，直接回傳 globalThis.fetch 會 Illegal invocation；包一層固定 this
+    const fetcher = deps.fetch ?? ((input, init) => globalThis.fetch(input, init));
     const storage = deps.localStorage ?? globalThis.localStorage;
     const t = deps.t ?? globalThis.window.t;
     const toast = deps.toast ?? ((...args) => globalThis.Alpine.store('toast').show(...args));
@@ -61,6 +83,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let session = null, renderer = null, texture = null, stage = null, scene = null, camera = null;
     let meshes = [], stopped = false, phase = 'entering', parts = [{ url: videoUrl(path) }],
         partIndex = 0, keys = [], swap = false, projection = null, three = null;
+    let curPath = path;
     let view = { ...DEFAULT_VIEW };
     let memoryKey = '', number = '', tray = null, input = null, trayMesh = null, trayTexture = null;
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
@@ -68,9 +91,36 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     let zoomed = false, lastNow = null, loopFrames = 0;
-    const trayTitle = () => titleOf({ path, number });
+    let recenterAt = deps.recenterFrames ?? 10;
+    let uploader = null, notice = null, feed = null;
+    let walls = null, wallQueue = null, similar = null, stills = null;
+    const trayAnchor = { head: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
+    let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
+    let builtSrc = '';
+    const noticeState = createNotice({ noticeMs: deps.noticeMs ?? NOTICE_MS, loadingDelayMs: LOADING_HUD_DELAY_MS });
+    const justGoldPaths = new Set();
+    const syncJustGold = () => { work = { ...work, justGold: justGoldPaths.has(curPath) }; };
+    const picker = createPicker({
+        fetch: fetcher,
+        getWork: () => work,
+        getPath: () => curPath,
+        patchWork: (f) => { work = { ...work, ...f }; },
+        onPick: (p) => { try { onPick(p); } catch { /* 頁面同步失敗不影響 VR */ } similar?.syncRating(p); },
+        onFail: () => { if (!stopped && switchIdle()) noticeState.fail('pick_failed'); },
+        justGoldPaths,
+    });
+    const trayTitle = () => titleOf({ path: curPath, number });
+    const switchIdle = () => !switcher || switcher.state().phase === 'idle';
+    const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
+    const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+    const isVr = () => {
+        const st = switcher?.state();
+        if (st?.from) return st.from.vr;
+        return liveVr();
+    };
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
+        path: curPath,
         panelVisible: tray?.visible() ?? false,
         hud: { mode: hudView.mode, text: hudView.text },
         tray: {
@@ -78,9 +128,16 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null, scrub: gestures?.scrub() ?? null,
             seekTarget: input?.hudState()?.seekTarget ?? null, title: trayTitle(),
         },
-        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve },
+        vr: isVr(),
+        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve, Z: view.Z },
         pointers: pointers?.state() ?? [],
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
+        notice,
+        feed: feed?.state() ?? null,
+        work,
+        builds,
+        switch: switcher?.state() ?? { phase: 'idle', seq: 0, touched: false, from: null, pauseIntent: false },
+        wall: walls?.state() ?? { open: null, cards: [], queue: 0, hover: null },
     });
     function remember() {
         if (!memoryKey) return;
@@ -100,10 +157,42 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (!stopped && partIndex === index && requestId === keyRequest) keys = Array.isArray(data.keys) ? data.keys : [];
     }
     function loadPartKeys() {
+        // 作廢進行中的 loadWork，避免舊片 keys 在接段後覆寫
+        workLoader?.bump();
         gestures?.reset();
         input?.reset();
-        const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? path;
+        const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? curPath;
         loadKeys(partPath);
+    }
+    function applyWorkPayload(payload) {
+        if (stopped) return;
+        if (payload.kind === 'keys' || (payload.keys && !payload.parts)) {
+            if (Array.isArray(payload.keys)) keys = payload.keys;
+            return;
+        }
+        const pd = payload.parts;
+        if (!pd) return;
+        const oldIndex = partIndex;
+        if (Array.isArray(pd.parts) && pd.parts.length) {
+            parts = pd.parts;
+            partIndex = pd.index ?? 0;
+        }
+        number = payload.number || (typeof pd.number === 'string' ? pd.number : '');
+        work = payload.work ?? EMPTY_WORK();
+        syncJustGold();
+        memoryKey = videoMemoryKey(curPath, parts);
+        const saved = readMemory(storage, memoryKey);
+        swap = Boolean(saved.swap);
+        projection = saved.projection ?? null;
+        if (partIndex !== oldIndex) loadKeys(curPath);
+        build();
+    }
+    function loadWork(requestPath) {
+        if (!workLoader) return;
+        const expectSeq = workLoader.bump();
+        keys = [];
+        work = EMPTY_WORK();
+        workLoader.load(requestPath, { seq: expectSeq });
     }
     function clearMeshes() {
         for (const mesh of meshes) { stage.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
@@ -136,20 +225,21 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         };
         if ((projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180') {
             for (const eye of [0, 1]) {
-                const geometry = new three.SphereGeometry(50, 64, 48, Math.PI, Math.PI);
-                geometry.scale(-1, 1, 1);
-                const uv = geometry.attributes.uv, offset = (eye === 1) !== swap ? 0.5 : 0;
-                for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + offset);
-                add(geometry, eye + 1);
+                add(createEyeGeometry(three, { eye, swap, Z: view.Z }), eye + 1);
             }
         } else {
             add(flatGeometry(), 0);
         }
-        texture.needsUpdate = true;
+        builds += 1;
+        if (video.videoWidth > 0) builtSrc = video.currentSrc || video.src || '';
+        feed?.request();
     }
     function teardown(reason) {
         if (stopped) return;
         stopped = true; phase = 'stopped';
+        workLoader?.bump();
+        switcher?.dispose();
+        switcher = null;
         gestures?.reset();
         video.pause();
     video.removeAttribute('src');
@@ -161,10 +251,13 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         }
         controllers = [];
         pointers?.dispose(); pointers = null; hover = null;
+        similar?.dispose(); similar = null;
+        walls?.dispose(); walls = null; wallQueue = null;
         if (trayMesh) { scene.remove(trayMesh); trayMesh.geometry.dispose(); trayMesh.material.dispose(); }
         if (hudMesh) { scene.remove(hudMesh); hudMesh.geometry.dispose(); hudMesh.material.dispose(); }
         trayTexture?.dispose(); hudTexture?.dispose();
         if (stage) clearMeshes();
+        feed?.dispose();
         texture?.dispose();
         const oldSession = session; session = null;
         const oldRenderer = renderer;
@@ -182,16 +275,26 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         if (reason === 'error' || reason === 'enter-failed' || reason === 'load-failed') {
             const key = reason === 'error' ? 'fail_media' : reason === 'enter-failed' ? 'fail_enter' : 'fail_load';
             toast(t(`showcase.vr_player.${key}`), 'error', 8000, { label: t('showcase.vr.web_fallback'), onClick: () => {
-                if (deps.webPlay) deps.webPlay(path);
-                else import('../play-video.js').then(({ playVideo }) => playVideo.call({ showToast: toast }, path));
+                if (deps.webPlay) deps.webPlay(curPath);
+                else import('../play-video.js').then(({ playVideo }) => playVideo.call({ showToast: toast }, curPath));
             } });
         }
     }
     const handle = {
         exit: () => end('user'),
         state,
-        setSwap(value) { swap = Boolean(value); remember(); build(); },
-        setProjection(value) { projection = value; remember(); build(); },
+        switchTo(args) {
+            if (stopped || !switcher) return false;
+            const ok = switcher.switchTo(args);
+            if (ok) noticeState.clear(frameNow);
+            return ok;
+        },
+        setSwap(value) { if (!switchIdle()) return; swap = Boolean(value); remember(); build(); },
+        setProjection(value) {
+            if (!switchIdle()) return;
+            if (walls?.openKind() === 'similar') walls.close();
+            similar?.cancel(); projection = value; remember(); build();
+        },
         probe: {
             head() {
                 if (!three || !renderer || !camera) return null;
@@ -207,41 +310,80 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
             },
             trayPoint(id, frac) { return pointers?.trayPoint(id, frac) ?? null; },
             controller(i) { return pointers?.pose(i) ?? null; },
+            meshIds() { return meshes.map((m) => m.uuid); },
             clearColor() {
                 if (!renderer || !three) return null;
                 return { hex: renderer.getClearColor(new three.Color()).getHex(), alpha: renderer.getClearAlpha() };
             },
+            wallPose() { return walls?.poseInfo?.() ?? null; },
+            wallCorners() { return walls?.poseInfo?.()?.corners ?? null; },
+            trayCorners() {
+                if (!trayMesh?.geometry?.parameters || !three) return null;
+                trayMesh.updateWorldMatrix(true, false);
+                const hw = trayMesh.geometry.parameters.width / 2, hh = trayMesh.geometry.parameters.height / 2, v = new three.Vector3();
+                return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => {
+                    v.set(x, y, 0).applyMatrix4(trayMesh.matrixWorld); return { x: v.x, y: v.y, z: v.z };
+                });
+            },
+            trayBtn(id) {
+                const L = tray?.layout?.(), b = L?.buttons?.find((x) => x.id === id);
+                return b && L ? { x: b.x, y: b.y, w: b.w, h: b.h, sw: L.size.w, sh: L.size.h } : null;
+            },
+            wallCard(id, index) { return walls?.cardInfo?.(id, index) ?? null; },
+            wallCardPoint(id, index) { return walls?.cardInfo?.(id, index)?.center ?? null; },
         },
     };
-    const isVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
     function headPose() {
         const position = new three.Vector3(), quaternion = new three.Quaternion();
         (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
         return { position, quaternion };
     }
-    function placeMesh(mesh, drop, dist) {
+    function placeMesh(mesh, drop, dist, out) {
         const { position, quaternion } = headPose();
         const placed = placeInFront(position, quaternion, { drop, dist });
         mesh.position.set(placed.position.x, placed.position.y, placed.position.z);
         mesh.lookAt(position);
+        if (out) {
+            out.head.x = position.x; out.head.y = position.y; out.head.z = position.z;
+            out.yaw = placed.yaw; out.pitch = placed.pitch;
+        }
     }
     function openTray(now, entry = false) {
         if (!tray) return;
-        placeMesh(trayMesh, TRAY_DROP_RAD, TRAY_DIST_M);
+        placeMesh(trayMesh, TRAY_DROP_RAD, TRAY_DIST_M, trayAnchor);
         entry ? tray.enter(now) : tray.show(now);
         trayMesh.visible = true;
+        walls?.relayout(trayAnchor);
     }
     active = handle;
-    video.addEventListener('error', () => end('error'));
+    // switcher 接手後清掉換段 loading，避免 h.loading 蓋住到期 notice
+    const afterHandled = () => { waiting = false; if (phase === 'loading') phase = 'playing'; };
+    video.addEventListener('error', () => {
+        if (stopped) return;
+        if (switcher?.onError()) { afterHandled(); return; }
+        end('error');
+    });
     video.addEventListener('waiting', () => { waiting = true; });
     video.addEventListener('playing', () => { waiting = false; });
-    video.addEventListener('seeked', () => { waiting = false; });
+    video.addEventListener('seeked', () => { waiting = false; feed?.onSeeked(); });
     video.addEventListener('canplay', () => { waiting = false; });
-    video.addEventListener('loadedmetadata', () => { if (video.videoWidth === 0) end('error'); else build(); });
+    video.addEventListener('loadedmetadata', () => {
+        if (stopped) return;
+        if (switcher?.onLoadedMetadata()) { afterHandled(); return; }
+        if (video.videoWidth === 0) end('error');
+        // 與上次 build 同一 src 的排隊 metadata（換片 commit 後）跳過，其餘照建
+        else if (sameBuiltSrc(video.currentSrc || video.src || '', builtSrc)) return;
+        else build();
+    });
+    video.addEventListener('loadeddata', () => { if (!switchIdle()) switcher.onLoadedData(); });
     video.addEventListener('ended', () => {
+        if (!switchIdle()) return;
         const next = onEnded({ index: partIndex, count: parts.length });
-        if (next.action === 'next') { partIndex = next.index; loadPartKeys(); phase = 'loading'; video.src = parts[partIndex].url; video.play().catch(() => {}); }
-        else { gestures?.cancel(); input?.reset(); video.pause(); openTray(frameNow); onSummon(); }
+        if (next.action === 'next') {
+            partIndex = next.index; loadPartKeys(); phase = 'loading';
+            video.src = parts[partIndex].url; feed?.freezeSource(); video.play().catch(() => {});
+        }
+        else { gestures?.cancel(); input?.reset(); video.pause(); if (!tray?.visible()) openTray(frameNow); onSummon(); similar?.auto(); }
     });
     Promise.resolve(playPromise).catch(() => {});
     async function start() {
@@ -257,52 +399,100 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
         } catch { end('enter-failed'); return; }
         session.addEventListener('end', () => end('session-end'));
         session.addEventListener('visibilitychange', () => {
-            if (session.visibilityState !== 'visible') { video.pause(); gestures?.cancel(); }
+            if (session.visibilityState !== 'visible') {
+                switcher?.setPauseIntent(true);
+                video.pause();
+                gestures?.cancel();
+            }
         });
         try {
             phase = 'loading'; three = await loadThree();
             if (stopped) return;
             view = normalizeView(readMemory(storage, 'oa-vr-view'));
-            renderer = new three.WebGLRenderer({ antialias: true }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+            // Quest 2 開抗鋸齒時托盤開著快轉偶發黑色方塊；真機確認關閉後消失，請勿開啟。
+            renderer = new three.WebGLRenderer({ antialias: false }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
-            texture = new three.VideoTexture(video);
+            feed = createFeed({ three, video });
+            texture = feed.texture;
             texture.colorSpace = three.SRGBColorSpace;
+            workLoader = createWorkLoader({
+                getParts: async (p) => {
+                    const raw = await get('parts', p);
+                    return { ...normalizeParts(raw), number: typeof raw.number === 'string' ? raw.number : '' };
+                },
+                getKeys: async (p) => get('keyframes', p),
+                apply: applyWorkPayload,
+            });
             const canvas = doc.createElement('canvas');
             const context = canvas.getContext('2d');
             build();
             // The legacy session fixture supplies a minimal canvas and no XR controllers.
             if (context.clearRect && renderer.xr.getController) {
-                const trayCanvas = doc.createElement('canvas'); trayCanvas.width = TRAY_CANVAS.w; trayCanvas.height = TRAY_CANVAS.h;
+                uploader = createUploader({ renderer });
+                wallQueue = createUploadQueue({ uploader });
+                const wallMeasureCtx = doc.createElement('canvas').getContext('2d');
+                walls = createWalls({
+                    three, scene, queue: wallQueue,
+                    loader: createWallLoader({}),
+                    makeCanvas: () => doc.createElement('canvas'),
+                    measureText: (text, px) => {
+                        wallMeasureCtx.font = `${px}px sans-serif`;
+                        return wallMeasureCtx.measureText(text).width;
+                    },
+                    t,
+                });
+                similar = createSimilar({
+                    fetch: fetcher, now: () => frameNow, getPath: () => curPath,
+                    getKey: () => ({ videoId: work.video_id, kind: isVr() ? 'vr' : 'flat' }),
+                    openWall: (o) => walls.open('similar', { ...o, anchor: trayAnchor }),
+                    closeWall: () => walls.close(),
+                    similarOpen: () => walls.openKind() === 'similar',
+                    stillsOpen: () => walls.openKind() === 'stills',
+                    switchTo: (a) => handle.switchTo(a),
+                    noticeClear: (n) => noticeState.clear(n), noticeFail: (k) => noticeState.fail(k),
+                    trayVisible: () => tray.visible(),
+                    autoOk: () => video.ended && video.paused && switchIdle() && walls.openKind() !== 'stills',
+                    more: (n) => t('showcase.vr_player.similar_more').replace('{n}', String(n)),
+                });
+                stills = createStills({
+                    getWork: () => work, getAnchor: () => trayAnchor,
+                    openWall: (n, o) => walls.open(n, o), closeWall: () => walls.close(),
+                    openKind: () => walls.openKind(), cancelSimilar: () => similar?.cancel(),
+                });
+                const trayPx = uiTexturePx(TRAY_CANVAS, TRAY_TEX_SCALE);
+                const trayCanvas = doc.createElement('canvas'); trayCanvas.width = trayPx.w; trayCanvas.height = trayPx.h;
                 const trayContext = trayCanvas.getContext('2d'); trayTexture = new three.CanvasTexture(trayCanvas);
-                trayTexture.colorSpace = three.SRGBColorSpace;
+                configureUiTexture(trayTexture, three, { mipmaps: false });
                 const trayH = TRAY_WIDTH_M * TRAY_CANVAS.h / TRAY_CANVAS.w;
                 trayMesh = new three.Mesh(
                     new three.PlaneGeometry(TRAY_WIDTH_M, trayH),
                     new three.MeshBasicMaterial({ map: trayTexture, transparent: true, depthTest: false }),
                 );
                 trayMesh.renderOrder = 10; trayMesh.visible = false; scene.add(trayMesh);
-                tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t });
-                const hudCanvas = doc.createElement('canvas'); hudCanvas.width = HUD_CANVAS.w; hudCanvas.height = HUD_CANVAS.h;
+                tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t, scale: TRAY_TEX_SCALE });
+                const hudPx = uiTexturePx(HUD_CANVAS, TRAY_TEX_SCALE);
+                const hudCanvas = doc.createElement('canvas'); hudCanvas.width = hudPx.w; hudCanvas.height = hudPx.h;
                 const hudContext = hudCanvas.getContext('2d'); hudTexture = new three.CanvasTexture(hudCanvas);
-                hudTexture.colorSpace = three.SRGBColorSpace;
+                configureUiTexture(hudTexture, three, { mipmaps: false });
                 hudMesh = new three.Mesh(
                     new three.PlaneGeometry(0.64, 0.128),
                     new three.MeshBasicMaterial({ map: hudTexture, transparent: true, depthTest: false }),
                 );
                 hudMesh.renderOrder = 9; hudMesh.visible = false; scene.add(hudMesh);
-                hud = createHud({ ctx: hudContext, t });
-                const seek = target => { video.currentTime = target; };
-                const togglePlay = () => {
+                hud = createHud({ ctx: hudContext, t, scale: TRAY_TEX_SCALE });
+                const seekRaw = target => { video.currentTime = target; feed?.freezeSeek(); };
+                const seek = idleOnly(seekRaw);
+                const togglePlay = idleOnly(() => {
                     if (video.paused) {
-                        if (video.ended) { input?.reset(); video.currentTime = 0; }
+                        if (video.ended) { input?.reset(); seekRaw(0); }
                         video.play().catch(() => {});
                         return true;
                     }
                     video.pause();
                     return false;
-                };
+                });
                 const recenter = () => {
                     const { position, quaternion } = headPose();
                     const pose = recenterPose(position, quaternion);
@@ -310,19 +500,24 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     stage.rotation.set(pose.tilt, pose.yaw, 0);
                     if (tray.visible()) openTray(frameNow);
                 };
-                const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); } else openTray(now); };
+                const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); } else openTray(now); };
                 actions = createActions({
-                    skip: (s, now) => input.skip(s, now),
+                    skip: idleOnly((s, now) => input.skip(s, now)),
                     togglePlay,
                     exit: () => handle.exit(),
                     recenter,
-                    toggleSwap: () => handle.setSwap(!swap),
-                    cycleCurve: () => { view.curve = nextCurve(view.curve); build(); saveView(); },
-                    toggleProjection: () => handle.setProjection(isVr() ? 'flat' : '180'),
-                    gotoPart: i => {
+                    toggleSwap: idleOnly(() => handle.setSwap(!swap)),
+                    cycleCurve: idleOnly(() => { view.curve = nextCurve(view.curve); build(); saveView(); }),
+                    toggleProjection: idleOnly(() => handle.setProjection(liveVr() ? 'flat' : '180')),
+                    gotoPart: idleOnly((i) => {
                         if (i === partIndex || i < 0 || i >= parts.length) return;
-                        partIndex = i; loadPartKeys(); video.src = parts[i].url; video.play().catch(() => {});
-                    },
+                        partIndex = i; loadPartKeys();
+                        video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
+                    }),
+                    pick: idleOnly(() => picker.click()),
+                    similar: () => similar?.toggle(),
+                    pickSimilar: (i) => similar?.pick(i),
+                    stills: () => stills?.toggle(),
                 });
                 input = createInput({
                     getCurrent: () => video.currentTime,
@@ -333,7 +528,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     exit: () => handle.exit(),
                 });
                 pointers = createPointers({ three, scene, mesh: trayMesh, isOpen: () => tray.visible(),
-                    hitId: uv => tray.hit(uv), layout: () => tray.layout() });
+                    hitId: uv => tray.hit(uv), layout: () => tray.layout(),
+                    targets: () => walls?.targets() ?? [] });
                 const trayAxes = () => {
                     const e = trayMesh.matrixWorld.elements;
                     return { center: { x: e[12], y: e[13], z: e[14] }, right: { x: e[0], y: e[1], z: e[2] }, up: { x: e[4], y: e[5], z: e[6] } };
@@ -344,13 +540,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     return r.valid ? r.frac : null;
                 };
                 gestures = createGestures({
-                    hitId: i => { const uv = pointers.hit(controllers[i].controller); return uv ? (tray.hit(uv) ?? 'tray') : null; },
+                    hitId: i => pointers.hit(controllers[i].controller)?.id ?? null,
                     dir: i => pointers.pose(i)?.dir ?? null,
                     frac: barFracOf,
                     getView: () => ({ yaw: stage.rotation.y, tilt: stage.rotation.x }),
                     setView: v => { stage.rotation.y = v.yaw; stage.rotation.x = v.tilt; },
                     getCurrent: () => video.currentTime, getDuration: () => video.duration || 0,
-                    getKeys: () => keys, seekTo: t => { input?.reset(); seek(t); }, run: (id, now) => actions.run(id, now), togglePlay,
+                    getKeys: () => keys,
+                    seekTo: idleOnly((t) => { input?.reset(); seekRaw(t); }),
+                    run: (id, now) => actions.run(id, now),
+                    togglePlay,
+                    canSeek: switchIdle,
                 });
                 for (let i = 0; i < 2; i++) {
                     const controller = renderer.xr.getController(i);
@@ -366,68 +566,147 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {} }, deps 
                     scene.add(controller);
                     controllers.push({ controller, listeners, pad: () => source?.gamepad, hand: () => source?.handedness });
                 }
+                const preflight = createPreflight({ fetch: fetcher });
+                switcher = createSwitcher({
+                    video,
+                    videoUrl,
+                    timeoutMs: deps.switchTimeoutMs ?? SWITCH_TIMEOUT_MS,
+                    setTimer: (fn, ms) => setTimeout(fn, ms),
+                    clearTimer: (id) => clearTimeout(id),
+                    closeWalls: () => { walls?.close(); similar?.reset(); },
+                    gesturesCancel: () => gestures?.cancel(),
+                    gesturesReset: () => gestures?.reset(),
+                    inputReset: () => input?.reset(),
+                    build,
+                    feedFreeze: () => feed.freeze(),
+                    feedUnfreeze: (g) => feed.unfreeze(g),
+                    feedReset: () => feed.reset(),
+                    onFail: () => { noticeState.fail(); },
+                    snapshotFrom: () => ({
+                        url: parts[partIndex]?.url ?? videoUrl(curPath),
+                        time: video.currentTime,
+                        partIndex,
+                        duration: video.duration || 0,
+                        vr: liveVr(),
+                        muted: video.muted,
+                    }),
+                    applyCommit: (fields) => {
+                        workLoader?.bump();
+                        curPath = fields.curPath;
+                        parts = fields.parts;
+                        partIndex = fields.partIndex;
+                        keys = fields.keys;
+                        swap = fields.swap;
+                        projection = fields.projection;
+                        memoryKey = fields.memoryKey;
+                        waiting = fields.waiting;
+                        hudView = fields.hudView;
+                        number = fields.number;
+                        work = fields.work;
+                        syncJustGold();
+                        zoomed = fields.zoomed;
+                        keyRequest += 1;
+                        recenterAt = loopFrames + (deps.recenterFrames ?? 10);
+                    },
+                    prefetchWork: (p, tag) => { workLoader?.prefetch(p, tag); },
+                    takePrefetch: (tag) => {
+                        const entry = workLoader?.take(tag);
+                        if (!entry) return null;
+                        const list = Array.isArray(entry.parts) ? entry.parts : [];
+                        const partsList = list.length ? list : [{ url: videoUrl(entry.path) }];
+                        const mk = videoMemoryKey(entry.path, partsList);
+                        return {
+                            ...entry,
+                            parts: partsList,
+                            saved: readMemory(storage, mk),
+                            memoryKey: mk,
+                        };
+                    },
+                    loadWork: (p) => loadWork(p),
+                    loadKeys: (p) => loadKeys(p),
+                    startPreflight: (url, s) => new Promise((resolve) => {
+                        preflight.start(url, { seq: s, onResult: (r) => resolve(r.ok) });
+                    }),
+                });
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
-            let lastVideoTime = video.currentTime;
             renderer.setAnimationLoop(now => {
                 frameNow = now;
-                if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-                    lastVideoTime = video.currentTime;
-                    texture.needsUpdate = true;
-                }
+                feed.poll();
                 if (video.readyState >= 2 && phase !== 'playing') {
                     phase = 'playing';
                     if (firstPlay) { firstPlay = false; openTray(now, true); }
                 }
                 if (input && tray) {
                     loopFrames += 1;
-                    if (loopFrames === (deps.recenterFrames ?? 10)) actions.run('center', now);
+                    if (loopFrames === recenterAt) actions.run('center', now);
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
+                    walls?.setHover(pointers.hovered());
                     gestures?.frame(now);
                     if (stopped) return;
                     hoverFrac = (hover === 'bar' && gestures?.scrub() == null) ? barFracOf?.(pointers.active()) : null;
+                    switcher?.tick();
+                    if (stopped) return;
                     const { y } = input.tick({
                         pads: controllers.map(c => { const pad = c.pad(); return pad ? { pad, hand: c.hand() } : null; }),
                         now,
+                        block: !switchIdle(),
                     });
                     const dtMs = lastNow == null ? 0 : now - lastNow; lastNow = now;
-                    if (!isVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    if (!liveVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    else if (liveVr() && y !== 0) {
+                        view.Z = stepZoomVr(view.Z, y, dtMs); zoomed = true;
+                        let rebuild = false;
+                        for (let eye = 0; eye < meshes.length; eye++) {
+                            if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
+                        }
+                        if (rebuild) build();
+                    }
                     else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();
-                    const h = hud.draw({ seeking: video.seeking || phase !== 'playing' || waiting, trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget, exit: hs.exit }, now);
+                    if (hs.seekDelta) noticeState.yieldSeek();
+                    const kind = noticeState.resolve({ now, pending: !switchIdle() || !!similar?.pending() });
+                    const h = hud.draw({
+                        seeking: video.seeking || phase !== 'playing' || waiting,
+                        trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget,
+                        exit: hs.exit, notice: kind,
+                    }, now);
                     hudView = { mode: h.mode, text: h.text };
+                    notice = !tray.visible() ? null
+                        : kind === 'unplayable' ? t('showcase.vr_player.unplayable')
+                        : kind === 'pick_failed' ? t('showcase.vr_player.pick_failed')
+                        : kind === 'similar_empty' ? t('showcase.vr_player.similar_empty')
+                        : kind === 'similar_failed' ? t('showcase.vr_player.similar_failed')
+                        : (kind === 'loading' || h.loading) ? t('showcase.vr_player.loading') : null;
                     if (h.mode != null) placeMesh(hudMesh, HUD_DROP_RAD, HUD_DIST_M);
                     hudMesh.visible = h.mode != null;
-                    if (h.redrawn) hudTexture.needsUpdate = true;
-                    tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0 });
+                    if (h.redrawn) uploader.upload(hudTexture);
+                    tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0, holdOpen: walls?.isOpen() || !!similar?.pending() });
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
+                        const swFrom = switcher?.state()?.from;
+                        const star = pickButton(work);
                         const s = {
                             vr: isVr(), partCount: parts.length, partIndex, paused: video.paused, ended: video.ended,
-                            current: video.currentTime, duration: video.duration, curve: view.curve, swap,
+                            current: swFrom ? swFrom.time : video.currentTime,
+                            duration: swFrom ? swFrom.duration : video.duration,
+                            curve: view.curve, swap,
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
+                            notice,
+                            features: { star: star.visible, similar: work.video_id != null, stills: stills?.available() }, pickFilled: star.filled,
+                            wallOpen: walls?.openKind() ?? null,
                         };
-                        if (tray.draw(s, now)) trayTexture.needsUpdate = true;
+                        if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }
+                    walls?.drain(now, feed.state().frozen || hs.seekDelta !== 0);
                 }
+                feed.flush();
                 renderer.render(scene, camera);
             });
-            loadKeys(path);
-            get('parts', path).then(partData => {
-                if (stopped) return;
-                const oldIndex = partIndex;
-                if (Array.isArray(partData.parts) && partData.parts.length) { parts = partData.parts; partIndex = partData.index ?? 0; }
-                if (partIndex !== oldIndex) loadKeys(path);
-                number = typeof partData.number === 'string' ? partData.number : '';
-                memoryKey = videoMemoryKey(path, parts);
-                const saved = readMemory(storage, memoryKey);
-                swap = Boolean(saved.swap);
-                projection = saved.projection ?? null;
-                build();
-            });
+            loadWork(curPath);
         } catch { end('load-failed'); }
     }
     start();

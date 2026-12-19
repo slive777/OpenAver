@@ -1,7 +1,6 @@
 import { detectVrSupport } from '@/shared/vr/vr-capability.js';
 import { playVideo } from '@/shared/play-video.js';
 import { normalizePillValue } from '@/shared/pill-filter.js';
-
 export function vrEntryState(deps = {}) {
   const env = deps.env ?? { location: window.location, xr: navigator.xr, isSecure: window.isSecureContext, pywebview: window.pywebview };
   const detect = deps.detect ?? detectVrSupport;
@@ -31,7 +30,11 @@ export function vrEntryState(deps = {}) {
     vrPlay(path) {
       if (this._vrBusy || !player) return;
       this._vrBusy = true;
-      return player.playInVr({ path, onExit: () => { this._vrBusy = false; } }, { webPlay: p => playVideo.call(this, p) });
+      return player.playInVr({
+        path,
+        onExit: () => { this._vrBusy = false; },
+        onPick: (p) => this.applyVrPick?.(p),
+      }, { webPlay: p => playVideo.call(this, p) });
     },
   };
 }

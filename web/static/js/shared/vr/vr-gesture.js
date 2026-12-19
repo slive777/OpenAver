@@ -2,9 +2,14 @@ import { dirOf, beginDrag, dragMove } from './vr-view.js';
 import { createJumpMark } from './vr-jump-mark.js';
 import { snapToKey } from './vr-seek.js';
 
+// Tray chrome, wall board/gaps, and stills: press must not start screen drag or toggle play.
+const SWALLOWED = new Set(['tray', 'wall', 'still']);
+
 export function createGestures(deps) {
     let x = null;
     const mark = createJumpMark();
+    // 缺 canSeek＝舊呼叫端；換片等待中禁止改記號／拖進度，否則失敗回退後「剛才位置」跑掉
+    const canSeek = () => deps.canSeek == null || deps.canSeek();
     function track(x) {
         if (x.kind === 'bar') {
             x.frac = deps.frac(x.i) ?? x.frac;
@@ -22,7 +27,8 @@ export function createGestures(deps) {
         press(i, now) {
             if (x) return;
             const id = deps.hitId(i);
-            if (id === 'tray') return;
+            if (SWALLOWED.has(id)) return;
+            if ((id === 'bar' || id === 'mark') && !canSeek()) return;
             if (id === 'bar') { x = { i, kind: 'bar', frac: deps.frac(i) ?? 0, from: deps.getCurrent() }; return; }
             if (id) {
                 x = { i, kind: id };
@@ -38,6 +44,7 @@ export function createGestures(deps) {
             if (!x || x.i !== i) return;
             track(x);
             if (x.kind === 'bar') {
+                if (!canSeek()) { x = null; return; }
                 const duration = deps.getDuration();
                 const to = snapToKey(deps.getKeys(), x.frac * duration, 0, duration);
                 mark.commitScrub(x.from, to); deps.seekTo(to);

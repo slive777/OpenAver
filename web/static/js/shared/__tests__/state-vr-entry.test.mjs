@@ -31,3 +31,36 @@ test('T6-vrplay-sync-gesture', async () => {
     await x.vrDetect(); assert.equal(loads, 0);
   }
 });
+
+test('PICK-U3 vrPlay passes onPick to applyVrPick', async () => {
+  let captured;
+  const picks = [];
+  const s = Object.assign(
+    vrEntryState({
+      detect: async () => true,
+      env: { location: { protocol: 'https:' }, xr: {}, isSecure: true },
+      loadPlayer: async () => ({
+        playInVr: (opts) => { captured = opts; },
+      }),
+      loadThree: async () => ({}),
+    }),
+    { applyVrPick: (p) => picks.push(p) },
+  );
+  await s.vrDetect();
+  s.vrPlay('file:///m/A.mp4');
+  assert.equal(typeof captured.onPick, 'function');
+  captured.onPick({ path: 'file:///m/A.mp4', value: 3 });
+  assert.deepEqual(picks, [{ path: 'file:///m/A.mp4', value: 3 }]);
+
+  // 缺 applyVrPick 時 ?. 不丟
+  const t = vrEntryState({
+    detect: async () => true,
+    env: { location: { protocol: 'https:' }, xr: {}, isSecure: true },
+    loadPlayer: async () => ({
+      playInVr: (opts) => { opts.onPick({ path: 'x', value: 0 }); },
+    }),
+    loadThree: async () => ({}),
+  });
+  await t.vrDetect();
+  assert.doesNotThrow(() => t.vrPlay('x'));
+});

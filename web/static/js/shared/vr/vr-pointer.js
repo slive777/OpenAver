@@ -1,6 +1,8 @@
 // TASK-224a-T8a：指標線／游標點／hover（three 由參數注入）。
+// TASK-224b-T9a：多目標取近（托盤＋targets），hovered() 給牆高亮。
 import { createActivity } from './vr-activity.js';
 import { STICK_STEP, STICK_VERT } from './vr-stick.js';
+import { TRAY_CANVAS, TRAY_WIDTH_M } from './vr-tray-layout.js';
 
 export const LINE_RENDER_ORDER = 11;
 export const DOT_RENDER_ORDER = 12;
@@ -15,7 +17,7 @@ export function padActive(pad) {
     return a2 >= STICK_STEP || a3 >= STICK_VERT;
 }
 
-export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
+export function createPointers({ three, scene, mesh, isOpen, hitId, layout, targets }) {
     const activity = createActivity();
     const entries = [];
     const raycaster = new three.Raycaster();
@@ -25,6 +27,15 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
     const local = new three.Vector3();
     const world = new three.Vector3();
     let pointed = false;
+    let hoveredId = null;
+
+    // Reused so frame() allocates nothing when walls are absent.
+    const emptyExtra = [];
+    const getExtra = typeof targets === 'function' ? targets : () => emptyExtra;
+    const trayEntry = { mesh, id: 'tray' };
+    const trayOnly = [trayEntry];
+    const combined = [];
+    const meshList = [];
 
     function makeLine() {
         const geometry = new three.BufferGeometry().setFromPoints([
@@ -54,6 +65,44 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         dir.set(0, 0, -1).applyMatrix4(matrix).normalize();
     }
 
+    function targetList() {
+        const extra = getExtra();
+        const open = isOpen();
+        if (!open) return extra.length ? extra : emptyExtra;
+        if (!extra.length) return trayOnly;
+        combined.length = 0;
+        combined.push(trayEntry);
+        for (let i = 0; i < extra.length; i++) combined.push(extra[i]);
+        return combined;
+    }
+
+    function pickTarget(controller) {
+        const list = targetList();
+        if (!list.length) return null;
+        controller.updateMatrixWorld(true);
+        readRay(controller);
+        raycaster.ray.origin.copy(origin);
+        raycaster.ray.direction.copy(dir);
+        meshList.length = 0;
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            if (t.mesh !== mesh) t.mesh.updateWorldMatrix(true, false);
+            meshList.push(t.mesh);
+        }
+        const meshes = meshList;
+        const hits = raycaster.intersectObjects(meshes, false);
+        if (!hits.length) return null;
+        const first = hits[0];
+        let entry = null;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].mesh === first.object) { entry = list[i]; break; }
+        }
+        if (!entry) return null;
+        const tray = entry.mesh === mesh;
+        const id = tray ? (hitId(first.uv) ?? 'tray') : entry.id;
+        return { id, uv: first.uv, point: first.point, distance: first.distance, tray };
+    }
+
     function add(controller) {
         const id = entries.length;
         const line = makeLine();
@@ -72,16 +121,11 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
     }
 
     function hit(controller) {
-        if (!isOpen()) return null;
-        controller.updateMatrixWorld(true);
-        readRay(controller);
-        raycaster.ray.origin.copy(origin);
-        raycaster.ray.direction.copy(dir);
-        return raycaster.intersectObject(mesh)[0]?.uv ?? null;
+        return pickTarget(controller);
     }
 
     function frame(inputs) {
-        const open = isOpen();
+        hoveredId = null;
         let hover = null;
         pointed = false;
         for (const entry of entries) {
@@ -102,25 +146,25 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         for (const entry of entries) {
             if (entry.id !== active) continue;
             if (entry.controller.visible === false) continue;
-            if (!open) break;
-            entry.controller.updateMatrixWorld(true);
-            readRay(entry.controller);
-            raycaster.ray.origin.copy(origin);
-            raycaster.ray.direction.copy(dir);
-            const hitInfo = raycaster.intersectObject(mesh)[0] ?? null;
+            const list = targetList();
+            if (!list.length) break;
+            const hitInfo = pickTarget(entry.controller);
             entry._hit = hitInfo;
-            if (hitInfo) pointed = true;
             entry.line.visible = true;
             if (hitInfo) {
                 entry.line.scale.z = hitInfo.distance;
                 entry.dot.visible = true;
                 entry.dot.position.copy(hitInfo.point);
-                hover = hitId(hitInfo.uv) ?? null;
+                hoveredId = hitInfo.id;
+                if (hitInfo.tray) {
+                    pointed = true;
+                    hover = hitInfo.id === 'tray' ? null : hitInfo.id;
+                }
             } else {
                 entry.line.scale.z = MISS_LEN_M;
             }
         }
-        return open ? hover : null;
+        return hover;
     }
 
     function state() {
@@ -146,8 +190,8 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
         const size = L.size;
         const u = cx / size.w;
         const v = 1 - cy / size.h;
-        const w = mesh.geometry.parameters?.width ?? 1.3;
-        const h = mesh.geometry.parameters?.height ?? 0.3516;
+        const w = mesh.geometry.parameters?.width ?? TRAY_WIDTH_M;
+        const h = mesh.geometry.parameters?.height ?? TRAY_WIDTH_M * TRAY_CANVAS.h / TRAY_CANVAS.w;
         local.set((u - 0.5) * w, (v - 0.5) * h, 0);
         mesh.updateWorldMatrix(true, false);
         mesh.localToWorld(world.copy(local));
@@ -180,6 +224,7 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout }) {
     return {
         add, forget, hit, frame, state, trayPoint, pose, dispose,
         pointing: () => pointed,
+        hovered: () => hoveredId,
         active: () => activity.current(),
     };
 }
