@@ -747,3 +747,20 @@ def test_build_download_skip_if_no_win_wheel(monkeypatch, tmp_path):
     result = build._download_one_package("uvloop==0.22.1", tmp_path)
     assert result == set(), f"uvloop 應 skip 並回空集，實際 {result}"
     assert len(calls) == 1, f"應只嘗試一次（不 fallback），實際 {len(calls)} 次"
+
+
+def test_lint_frontend_fetches_vendor_before_lint(workflow):
+    # [lint-guard: pytest-justified YAML step ordering and conditional semantics | migrate → none]
+    def valid(job):
+        steps = job.get('steps', [])
+        setup = [i for i, s in enumerate(steps) if str(s.get('uses', '')).startswith('actions/setup-python@')]
+        lint = [i for i, s in enumerate(steps) if any(re.fullmatch(r'\s*npm\s+run\s+lint\s*', line) for line in s.get('run', '').splitlines())]
+        fetch = [i for i, s in enumerate(steps) if 'if' not in s and 'continue-on-error' not in s and any('fetch_vendor.py' in line and '--check' not in line and not line.lstrip().startswith('#') for line in s.get('run', '').splitlines())]
+        return bool(setup and lint and fetch and setup[0] < fetch[0] < lint[0])
+    setup = {'uses': 'actions/setup-python@v6'}
+    fetch = {'run': 'python scripts/fetch_vendor.py'}
+    lint = {'run': 'npm run lint'}
+    assert not valid({'steps': [setup, lint]})
+    assert not valid({'steps': [setup, lint, fetch]})
+    assert not valid({'steps': [setup, {'run': 'python scripts/fetch_vendor.py --check'}, {'run': 'python scripts/fetch_vendor.py', 'continue-on-error': True}, lint]})
+    assert valid(workflow['jobs']['lint-frontend'])

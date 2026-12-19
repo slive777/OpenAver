@@ -25,6 +25,7 @@ max-complexity = 30
 "logging.getLogger".msg = "改用 from core.logger import get_logger（見 CLAUDE.md Logger 規則）"
 
 [tool.ruff.lint.per-file-ignores]
+"scripts/fetch_vendor.py" = ["T201"]
 "core/scrapers/avsox.py" = ["T201"]
 "core/gallery_generator.py" = ["T201"]
 "core/gallery_scanner.py" = ["T201"]

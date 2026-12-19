@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 單一驗證入口 —— 內容必須與 .github/workflows/test.yml 兩個 job 保持一致。
+# 單一驗證入口 —— 內容必須與 .github/workflows/test.yml 兩個 job 保持一致（例外：本機離線檢查，CI 補檔）。
 #
 #   ./scripts/check.sh --fast   lint 六道，不含 pytest（約 10 秒）→ 每個 task 收尾
 #   ./scripts/check.sh          全部七道（約 5 分鐘：2026-09-28 本機實測 xdist -n 2，pytest 270–289 秒）→ commit / PR 前
@@ -20,6 +20,8 @@ FAST=0
 [[ "${1:-}" == "--fast" ]] && FAST=1
 
 # --- CI job: lint-frontend ---
+# 本機離線檢查；CI 補檔。
+python scripts/fetch_vendor.py --check
 echo "▶ npm run lint";  npm run lint
 echo "▶ npm test";      npm test
 echo "▶ ruff";          ruff check .
