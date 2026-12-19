@@ -1634,7 +1634,7 @@ def test_vr_ui_texture_spec(page, long_video):
     assert data['hud']['colorSpace'] == 'srgb'
     assert 1.35 <= data['tray']['w'] / 1088 <= 1.45
     assert data['diag'] == {
-        'preUpload': True, 'freeze': True, 'hudOverTray': False, 'oldTray': False, 'aa': True,
+        'preUpload': True, 'freeze': True, 'hudOverTray': False, 'oldTray': False, 'aa': False,
     }
     page.evaluate('handle.exit()')
 

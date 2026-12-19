@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDiag, captureDiag, diagBadge } from '../vr/vr-diag.js';
 
-const DEFAULT = { preUpload: true, freeze: true, hudOverTray: false, oldTray: false, aa: true };
+const DEFAULT = { preUpload: true, freeze: true, hudOverTray: false, oldTray: false, aa: false };
 
 test('T4a-D1', () => {
     assert.deepEqual(parseDiag('', null), DEFAULT);
@@ -27,13 +27,13 @@ test('T4a-D1', () => {
     });
 
     assert.equal(diagBadge(DEFAULT), '');
-    assert.equal(diagBadge({ ...DEFAULT, aa: false }), 'D:AA0');
+    assert.equal(diagBadge({ ...DEFAULT, aa: true }), 'D:AA0');
     assert.equal(diagBadge({ ...DEFAULT, preUpload: false }), 'D:NI');
     assert.equal(diagBadge({ ...DEFAULT, freeze: false }), 'D:NF');
     assert.equal(diagBadge({ ...DEFAULT, hudOverTray: true }), 'D:HU');
     assert.equal(diagBadge({ ...DEFAULT, oldTray: true }), 'D:OT');
     assert.equal(
-        diagBadge({ preUpload: false, freeze: false, hudOverTray: true, oldTray: true, aa: false }),
+        diagBadge({ preUpload: false, freeze: false, hudOverTray: true, oldTray: true, aa: true }),
         'D:AA0,NI,NF,HU,OT',
     );
 

@@ -9,7 +9,7 @@ const TOKENS = {
 };
 const BADGE = { aa: 'AA0', preUpload: 'NI', freeze: 'NF', hudOverTray: 'HU', oldTray: 'OT' };
 const BADGE_ORDER = ['aa', 'preUpload', 'freeze', 'hudOverTray', 'oldTray'];
-const DEFAULT = { preUpload: true, freeze: true, hudOverTray: false, oldTray: false, aa: true };
+const DEFAULT = { preUpload: true, freeze: true, hudOverTray: false, oldTray: false, aa: false };
 
 function tokensOf(raw) {
     if (!raw || typeof raw !== 'string') return [];
