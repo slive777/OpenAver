@@ -49,7 +49,7 @@ export function createGestures(deps) {
                 const to = snapToKey(deps.getKeys(), x.frac * duration, 0, duration);
                 mark.commitScrub(x.from, to); deps.seekTo(to);
             }
-            if (x.kind === 'screen' && !x.moved) deps.togglePlay();
+            if (x.kind === 'screen' && !x.moved) deps.togglePlay(i);
             x = null;
         },
         cancel,

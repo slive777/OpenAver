@@ -117,3 +117,14 @@ test('BR1-F2 canSeek gates bar/mark; absent canSeek still seeks', () => {
     g2.press(0, 0); g2.release(0, 1);
     assert.equal(seeks, before + 1);
 });
+
+import { opensTrayOnPause } from '../vr/vr-source.js';
+test('T2b-pause-opens-tray', () => {
+    const infos = [{ kind: 'pad' }, { kind: 'tap' }], slots = [];
+    let opened = 0;
+    const g = createGestures({ hitId: () => null, dir: () => ({ x: 0, y: 0, z: -1 }),
+        getView: () => ({ yaw: 0, tilt: 0 }), togglePlay: i => { slots.push(i); if (opensTrayOnPause(false, infos[i])) opened++; } });
+    g.press(1, 0); g.release(1, 1); g.press(0, 2); g.release(0, 3);
+    assert.deepEqual(slots, [1, 0]); assert.equal(opened, 1);
+    assert.equal(opensTrayOnPause(undefined, infos[1]), false); assert.equal(opensTrayOnPause(true, infos[1]), false);
+});

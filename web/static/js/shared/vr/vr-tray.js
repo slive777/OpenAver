@@ -1,3 +1,4 @@
+import { DEFAULT_SOURCE_INFO, helpSpec } from './vr-source.js';
 // TASK-224a-T5 tray rendering and state.
 import { layoutTray, hitTray, uvToPx, TRAY_WIDTH_M } from './vr-tray-layout.js';
 import { drawIcon } from './vr-icons.js';
@@ -44,15 +45,8 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
         ctx.fillStyle = color; ctx.font = `${size}px sans-serif`; ctx.textAlign = align;
         ctx.textBaseline = 'middle'; ctx.fillText(value, x, y, maxWidth);
     }
-    function helpGroups(vr) {
-        const seek = [t('showcase.vr_player.help_key_seek'), t('showcase.vr_player.help_seek')];
-        const zoom = [t('showcase.vr_player.help_key_zoom'), t('showcase.vr_player.help_zoom')];
-        const zoomVr = [t('showcase.vr_player.help_key_zoom'), t('showcase.vr_player.help_zoom_vr')];
-        const trigger = [t('showcase.vr_player.help_key_trigger'), t('showcase.vr_player.help_pause')];
-        const drag = [t('showcase.vr_player.help_key_drag'), vr ? t('showcase.vr_player.help_drag_vr') : t('showcase.vr_player.help_drag_flat')];
-        const tray = [t('showcase.vr_player.help_key_tray'), t('showcase.vr_player.help_tray')];
-        const exit = [t('showcase.vr_player.help_key_exit'), t('showcase.vr_player.help_exit')];
-        return vr ? [seek, zoomVr, trigger, drag, tray, exit] : [seek, zoom, trigger, drag, tray, exit];
+    function helpGroups(input, vr) {
+        return helpSpec(input ?? DEFAULT_SOURCE_INFO, vr).map(([key, label]) => [t(key), t(label)]);
     }
     function drawHelp(groups) {
         // 字級固定；放不下就從最左組起丟按鍵框，不縮到 18 以下、不默默截尾。
@@ -172,7 +166,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
         const sig = JSON.stringify({ ...s, current: Math.floor(s.current) });
         if ((s.scrub || (s.hover === 'bar' && s.hoverFrac != null)) && now - lastTime < DRAG_REDRAW_MS) return false;
         if (sig === signature) return false;
-        const groups = helpGroups(s.vr);
+        const groups = helpGroups(s.input, s.vr);
         const duration = Number.isFinite(s.duration) && s.duration > 0 ? s.duration : 0;
         const target = s.scrub ? clamp(s.scrub.frac, 0, 1) * duration : s.seekTarget != null ? s.seekTarget : s.current;
         const fraction = duration ? clamp(target / duration, 0, 1) : 0;

@@ -1,7 +1,7 @@
 import { detectProjection } from './vr-projection.js';
 import { onEnded } from './vr-playlist.js';
 import { createInput } from './vr-input.js';
-import { classifySource } from './vr-source.js';
+import { classifySource, DEFAULT_SOURCE_INFO, createActiveSourcePicker, opensTrayOnPause } from './vr-source.js';
 import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
 import { createZoomFeedback, resetZoom, zoomStepView } from './vr-zoom.js';
@@ -91,6 +91,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
     let controllers = [], frameNow = 0, keyRequest = 0;
     const infos = [null, null];
+    const visInfos = [null, null], pickActiveSource = createActiveSourcePicker();
+    let activeInfo = DEFAULT_SOURCE_INFO;
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     const zoomFeedback = createZoomFeedback();
@@ -124,6 +126,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     };
     const state = () => ({
         phase, partIndex, partCount: parts.length, swap, projection, keys,
+        input: { kind: activeInfo.kind },
         path: curPath,
         panelVisible: tray?.visible() ?? false,
         hud: { mode: hudView.mode, text: hudView.text },
@@ -565,7 +568,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     getKeys: () => keys,
                     seekTo: idleOnly((t) => { input?.reset(); seekRaw(t); }),
                     run: (id, now) => actions.run(id, now),
-                    togglePlay,
+                    togglePlay: i => { if (opensTrayOnPause(togglePlay(), infos[i]) && !tray.visible()) openTray(frameNow); },
                     canSeek: switchIdle,
                 });
                 for (let i = 0; i < 2; i++) {
@@ -697,12 +700,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     hudMesh.visible = h.mode != null;
                     if (h.redrawn) uploader.upload(hudTexture);
                     tray.tick(now, { playing: !video.paused, pointed: pointers.pointing(), dragging: gestures?.scrub() != null || gestures?.dragging() || hs.seekDelta !== 0, holdOpen: walls?.isOpen() || !!similar?.pending() });
+                    for (let i = 0; i < 2; i++) visInfos[i] = controllers[i]?.controller.visible === false ? null : infos[i];
+                    activeInfo = pickActiveSource(visInfos, pointers.active());
                     trayMesh.visible = tray.visible();
                     if (tray.visible()) {
                         const swFrom = switcher?.state()?.from;
                         const star = pickButton(work);
                         const s = {
-                            vr: isVr(), partCount: parts.length, partIndex, zoom: { text: zoom.text, off: zoom.off },
+                            input: activeInfo, vr: isVr(), partCount: parts.length, partIndex, zoom: { text: zoom.text, off: zoom.off },
                             current: swFrom ? swFrom.time : video.currentTime,
                             duration: swFrom ? swFrom.duration : video.duration,
                             curve: view.curve, swap,
