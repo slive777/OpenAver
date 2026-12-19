@@ -554,6 +554,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     seekTo: idleOnly((t) => { input?.reset(); seekRaw(t); }),
                     run: (id, now) => actions.run(id, now),
                     togglePlay,
+                    canSeek: switchIdle,
                 });
                 for (let i = 0; i < 2; i++) {
                     const controller = renderer.xr.getController(i);

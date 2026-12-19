@@ -347,3 +347,58 @@ test('T10-S3 D2 table: button, auto discard, cancel vs reset, notices', async ()
         assert.equal(h.pendingFetches.length, 1);
     }
 });
+
+test('BR1-F3 finish checks epoch/ticket after json(); pending until then', async () => {
+    function delayedOk(list = items()) {
+        let release;
+        const body = new Promise((r) => { release = () => r({
+            results: list.map((it) => ({
+                video_id: it.videoId, path: it.path, number: it.number,
+                title: it.title, cover_url: it.coverUrl, cover_full_url: it.coverFullUrl,
+                actresses: it.actresses, user_rating: it.userRating, is_vr: it.isVr,
+            })),
+        }); });
+        return { res: { ok: true, json: () => body }, release };
+    }
+
+    // cancel after headers, during json(): no open; result still caches
+    {
+        const delayed = delayedOk();
+        const h = harness({ fetch: async () => delayed.res });
+        h.api.toggle();
+        await Promise.resolve();
+        assert.equal(h.api.pending(), true, 'pending while json() in flight');
+        h.api.cancel();
+        h.similarOpen = false;
+        // simulate user opening stills after cancel
+        h.stillsOpen = true;
+        delayed.release();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(h.opens.length, 0, 'cancel mid-json must not open');
+        assert.equal(h.api.pending(), false);
+        h.stillsOpen = false;
+        h.api.toggle();
+        assert.equal(h.opens.length, 1, 'cancel result may cache');
+        assert.equal(h.pendingFetches.length, 0);
+    }
+
+    // reset after headers, during json(): no open; no cache → refetch
+    {
+        let fetches = 0;
+        const delayed = delayedOk();
+        const h = harness({
+            fetch: async () => { fetches++; return delayed.res; },
+        });
+        h.api.toggle();
+        await Promise.resolve();
+        assert.equal(h.api.pending(), true);
+        h.api.reset();
+        delayed.release();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(h.opens.length, 0, 'reset mid-json must not open');
+        h.api.toggle();
+        assert.equal(fetches, 2, 'reset drops cache → new request');
+    }
+});

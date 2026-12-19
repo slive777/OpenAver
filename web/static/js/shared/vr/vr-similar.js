@@ -45,9 +45,8 @@ export function createSimilar(deps) {
     }
 
     async function finish(req, res) {
-        const staleEpoch = req.epoch !== epoch;
-        const cancelled = req.ticket !== ticket;
-        if (inflight === req) inflight = null;
+        // 先讀完 body 再比 epoch／ticket：headers 已到、json 未完時 cancel／reset／開劇照
+        // 仍會被舊結果蓋牆；inflight 也延到讀完後、且只清自己的，pending() 才蓋得到讀取中。
         let list = null, failKind = null;
         try {
             if (!res || !res.ok) failKind = 'similar_failed';
@@ -60,9 +59,10 @@ export function createSimilar(deps) {
             failKind = 'similar_failed';
             list = null;
         }
-        if (staleEpoch) return;
+        if (inflight === req) inflight = null;
+        if (req.epoch !== epoch) return;
         if (list && list.length) cache.set(req.key, list);
-        if (cancelled) return;
+        if (req.ticket !== ticket) return;
         if (!deps.trayVisible()) return;
         if (req.source === 'auto' && !deps.autoOk()) return;
         if (list && list.length) {

@@ -93,10 +93,18 @@ def _kind_accept(kind: str | None, path_mappings: dict):
 
 
 def _work_path_and_rating(work, fallback_video) -> tuple[str, int]:
-    """代表路徑＋作品層 best 評分；resolve 不到則退列值。"""
+    """候選列所屬版本的第一段路徑＋作品層 best 評分；找不到版本才退列值。
+
+    為何不用 versions[0]：同夾同番號一般版／VR 會排進同一 Work，versions[0]
+    只反映排序（字幕／解析度／mtime），點 VR 封面卻可能播到一般版。
+    """
     if work is None:
         return fallback_video.path, fallback_video.user_rating or 0
-    path = work.versions[0].members[0].path
+    path = fallback_video.path
+    for version in work.versions:
+        if any(getattr(m, "path", None) == fallback_video.path for m in version.members):
+            path = version.members[0].path
+            break
     work_rating = best(m.user_rating or 0 for m in (g.members[0] for g in work.versions))
     return path, work_rating
 
