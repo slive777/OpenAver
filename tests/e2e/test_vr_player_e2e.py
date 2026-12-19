@@ -1271,115 +1271,278 @@ def _start_flat(page, long_video):
     page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
 
 
+def _install_scene_hook(page):
+    """讓 playInVr 的 Scene 掛到 window.__scene，供離屏 WebGL 截圖。"""
+    page.evaluate("""() => {
+      window.__scene = null;
+      window.__T = null;
+      window.__loadThree = async () => {
+        const T = await import('/static/vendor/three/three.module.js');
+        window.__T = T;
+        return {...T, Scene: class extends T.Scene {
+          constructor() { super(); window.__scene = this; }
+        }};
+      };
+    }""")
+
+
+def _capture_scene_png(page, out_path, *, yawdeg=0, fov=85, dy=-0.25, clear=0x202830):
+    """IWER 場景離屏渲染（牆＋托盤同框）；不做頁內 2D 合成。
+
+    劇照貼圖開了 mipmap、綁在 XR 的 GL context；離屏 renderer 看不到。
+    截圖前把有 image 的貼圖 clone 一份給離屏用（只影響這一幀匯出）。
+    """
+    import base64
+    _aim_right_dir(page, 0.0, 1.0, 0.0)
+    page.wait_for_function("""() => {
+      const t = handle.state().tray;
+      return t && t.visible === true && window.__scene && window.__T;
+    }""", timeout=10000)
+    _wait_frames(page, 5)
+    data_url = page.evaluate("""([yawdeg, fov, dy, clear]) => {
+      const T = window.__T, h = handle.probe.head(), scene = window.__scene;
+      if (!T || !scene || !h) return null;
+      const restored = [];
+      scene.traverse(o => {
+        const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const mat of mats) {
+          const map = mat && mat.map;
+          if (!map || !map.image) continue;
+          const img = map.image;
+          if (!(img.width || img.videoWidth || img.naturalWidth)) continue;
+          const fresh = new T.Texture(img);
+          fresh.colorSpace = map.colorSpace;
+          fresh.wrapS = map.wrapS; fresh.wrapT = map.wrapT;
+          fresh.repeat.copy(map.repeat); fresh.offset.copy(map.offset);
+          fresh.generateMipmaps = false;
+          fresh.minFilter = T.LinearFilter;
+          fresh.magFilter = map.magFilter;
+          fresh.needsUpdate = true;
+          restored.push([mat, map]);
+          mat.map = fresh;
+          mat.needsUpdate = true;
+        }
+      });
+      const cv = document.createElement('canvas');
+      cv.width = 1600; cv.height = 1000;
+      const r = new T.WebGLRenderer({canvas: cv, preserveDrawingBuffer: true, antialias: true});
+      r.setSize(1600, 1000, false); r.setClearColor(clear, 1);
+      const cam = new T.PerspectiveCamera(fov, 1.6, 0.05, 50);
+      cam.position.set(h.position.x, h.position.y, h.position.z);
+      const a = yawdeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      const dx = h.dir.x * c - h.dir.z * s, dz = h.dir.x * s + h.dir.z * c;
+      cam.lookAt(h.position.x + dx, h.position.y + h.dir.y + dy, h.position.z + dz);
+      cam.updateMatrixWorld();
+      r.render(scene, cam);
+      const url = cv.toDataURL('image/png');
+      for (const [mat, map] of restored) { mat.map = map; mat.needsUpdate = true; }
+      r.dispose();
+      return url;
+    }""", [yawdeg, fov, dy, clear])
+    assert data_url and data_url.startswith('data:image/png;base64,'), (
+        f'scene capture failed: {data_url!r}'
+    )
+    raw = base64.b64decode(data_url.split(',', 1)[1])
+    assert raw[:4] == b'\x89PNG'
+    path = Path(out_path)
+    path.write_bytes(raw)
+    assert path.stat().st_size > 0
+    return path
+
+def _exit_vr(page):
+    page.evaluate('handle.exit()')
+    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
+
+
+def _grad_cover_png(w, h, i):
+    """漸層封面 PNG，方便肉眼分辨牆卡。"""
+    import struct as _st
+    import zlib as _zb
+    def chunk(tag, data):
+        return _st.pack('>I', len(data)) + tag + data + _st.pack('>I', _zb.crc32(tag + data) & 0xffffffff)
+    rows = b''
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            r = (60 + i * 17) % 256
+            g = int(255 * x / max(1, w - 1))
+            b = int(255 * y / max(1, h - 1))
+            border = x < 6 or y < 6 or x >= w - 6 or y >= h - 6
+            row += bytes([255, 255, 255, 255]) if border else bytes([r, g, b, 255])
+        rows += bytes(row)
+    return (
+        b'\x89PNG\r\n\x1a\n'
+        + chunk(b'IHDR', _st.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+        + chunk(b'IDAT', _zb.compress(rows, 6))
+        + chunk(b'IEND', b'')
+    )
+
+
 def test_vr_tray_png_export(page, long_video):
+    """環境變數觸發的靜態匯出（非斷言）；平常 skip。"""
     out_dir = os.environ.get('OPENAVER_TRAY_PNG_DIR')
     if not out_dir:
         pytest.skip('OPENAVER_TRAY_PNG_DIR not set')
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    import re
 
     _install_tray_canvas_hook(page)
+    _install_scene_hook(page)
+    rating = _install_user_rating_route(page)
 
-    # --- VR 三分段：playing / paused ---
-    _start_vr3(page, long_video)
-    _refresh_tray_for_playing_capture(page)
-    assert page.evaluate('() => handle.state().time.paused') is False
-    _capture_tray_png(page, out / 'tray-vr3-playing.png')
-    _set_paused(page, True)
-    _ensure_tray_visible(page)
-    assert page.evaluate('() => handle.state().time.paused') is True
-    _capture_tray_png(page, out / 'tray-vr3-paused.png')
-    page.evaluate('handle.exit()')
-    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
-
-    # --- 一般片 flat：playing / paused ---
-    _start_flat(page, long_video)
-    _refresh_tray_for_playing_capture(page)
-    assert page.evaluate('() => handle.state().time.paused') is False
-    _capture_tray_png(page, out / 'tray-flat-playing.png')
-    _set_paused(page, True)
-    _ensure_tray_visible(page)
-    assert page.evaluate('() => handle.state().time.paused') is True
-    _capture_tray_png(page, out / 'tray-flat-paused.png')
-    page.evaluate('handle.exit()')
-    page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
-
-    # --- 記號 + 拖曳中 scrub ---
-    _start_flat(page, long_video)
-    page.evaluate("""() => {
-      const v = document.querySelector('[data-vr-player]');
-      v.pause(); v.currentTime = 40;
-    }""")
+    # 1) tray-vr-pad：VR、features 開、星空心
+    _install_stills_routes(page, long_video, n_stills=18)
+    _start_vr_stills(page, long_video, notice_ms=8000)
+    _set_projection(page, '180')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
     page.wait_for_function(
-        'handle.state().time.paused === true && Math.abs(handle.state().time.current - 40) < 1',
-        timeout=5000,
+        "() => handle.state().work && handle.state().work.video_id != null"
+        " && handle.probe.trayPoint('star') != null"
+        " && handle.probe.trayPoint('similar') != null"
+        " && handle.probe.trayPoint('stills') != null",
+        timeout=10000,
     )
-    right = _right_controller_index(page)
-    bar40 = page.evaluate("() => handle.probe.trayPoint('bar', 40/120)")
-    assert bar40 is not None
-    _aim_right_at(page, right, bar40)
-    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
-    _trigger(page, 1)
-    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
-    bar100 = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
-    assert bar100 is not None
-    away = {'x': bar100['x'], 'y': bar100['y'] + 0.3, 'z': bar100['z']}
-    _aim_right_at(page, right, away)
-    page.wait_for_function("""() => {
-      const s = handle.state().tray.scrub; const h = handle.state().tray.hover;
-      return h === null && s && Math.abs(s.frac - 100/120) < 0.04;
-    }""", timeout=5000)
-    _trigger(page, 0)
-    page.wait_for_function("""() => {
-      const t = handle.state();
-      return t.tray.scrub === null && Math.abs(t.time.current - 100) < 2.5
-        && t.tray.mark != null && Math.abs(t.tray.mark - 40) < 2;
-    }""", timeout=5000)
+    assert page.evaluate('() => handle.state().work.justGold') is False
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    _capture_tray_png(page, out / 'tray-vr-pad.png')
 
-    # 再瞄進度條按下扳機，拖曳中且無 hover 時擷圖
-    bar_mid = page.evaluate("() => handle.probe.trayPoint('bar', 100/120)")
-    _aim_right_at(page, right, bar_mid)
-    page.wait_for_function("() => handle.state().tray.hover === 'bar'", timeout=5000)
-    _trigger(page, 1)
-    page.wait_for_function('() => handle.state().tray.scrub !== null', timeout=5000)
-    away2 = {'x': bar_mid['x'], 'y': bar_mid['y'] + 0.3, 'z': bar_mid['z']}
-    _aim_right_at(page, right, away2)
-    page.wait_for_function("""() => {
-      const t = handle.state().tray;
-      return t.visible === true && t.hover == null && t.scrub !== null && t.mark != null;
-    }""", timeout=5000)
-    mark_scrub = page.evaluate('() => ({ mark: handle.state().tray.mark, scrub: handle.state().tray.scrub })')
-    (out / 'tray-scrub-mark-state.json').write_text(json.dumps(mark_scrub), encoding='utf-8')
-    assert mark_scrub['mark'] is not None
-    assert mark_scrub['scrub'] is not None
+    # 3) tray-vr-gold：同場點星變金
+    _click_tray_star(page)
+    page.wait_for_function('() => handle.state().work.justGold === true', timeout=5000)
+    _aim_right_dir(page, 0.0, 1.0, 0.0)
+    page.wait_for_function("() => handle.state().tray.hover == null", timeout=5000)
     _wait_frames(page, 5)
-    data_url = page.evaluate("""() => {
-      const c = window.__trayCanvas;
-      if (!c) return null;
-      return c.toDataURL('image/png');
-    }""")
-    assert data_url and data_url.startswith('data:image/png;base64,'), (
-        f'tray canvas missing or not png: {data_url!r}'
+    _capture_tray_png(page, out / 'tray-vr-gold.png')
+    _exit_vr(page)
+
+    # 2) tray-flat-pad：一般片
+    _reset_tray_canvas_hook(page)
+    _install_stills_routes(page, long_video, n_stills=6)
+    _start_vr_stills(page, long_video, notice_ms=8000)
+    _set_projection(page, 'flat')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+    page.wait_for_function("() => handle.probe.trayPoint('star') != null", timeout=10000)
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    _capture_tray_png(page, out / 'tray-flat-pad.png')
+    _exit_vr(page)
+
+    # 4–5) 相似片牆＋托盤同框（IWER 場景）
+    def on_cover(route):
+        url = route.request.url
+        m = re.search(r'/(\d+)\.png', url)
+        i = int(m.group(1)) if m else 0
+        body = _grad_cover_png(200, 150, i) if '/vr/' in url else _grad_cover_png(160, 240, i)
+        route.fulfill(status=200, content_type='image/png', body=body)
+
+    _reset_tray_canvas_hook(page)
+    ctl_sim = _install_similar_routes(page, long_video)
+    page.route(lambda url: 't10-cover' in url, on_cover)
+    _start_vr_similar(page, long_video, notice_ms=8000)
+    _set_projection(page, '180')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+    _open_similar_wall(page, ctl_sim)
+    page.wait_for_function(
+        "() => { const c = handle.probe.wallCard('sim:11'); return c && c.map && c.map.image.w > 0; }",
+        timeout=20000,
     )
-    import base64
-    raw = base64.b64decode(data_url.split(',', 1)[1])
-    assert raw[:4] == b'\x89PNG'
-    mark_path = out / 'tray-scrub-mark.png'
-    mark_path.write_bytes(raw)
-    assert mark_path.stat().st_size > 0
-    _trigger(page, 0)
-    page.evaluate('handle.exit()')
+    _wait_frames(page, 30)
+    page.wait_for_timeout(1500)
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    _capture_scene_png(page, out / 'tray-wall-open.png', yawdeg=0, fov=85, dy=-0.25)
+    _capture_scene_png(page, out / 'similar-vr-wall.png', yawdeg=0, fov=85, dy=-0.15)
+    _exit_vr(page)
+
+    _reset_tray_canvas_hook(page)
+    items_flat = _similar_fake_items(long_video)
+    for it in items_flat:
+        it['is_vr'] = False
+    ctl_sim_f = _install_similar_routes(page, long_video, body=items_flat)
+    page.route(lambda url: 't10-cover' in url, on_cover)
+    _start_vr_similar(page, long_video, notice_ms=8000)
+    _set_projection(page, 'flat')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+    _open_similar_wall(page, ctl_sim_f)
+    page.wait_for_function(
+        "() => { const c = handle.probe.wallCard('sim:11'); return c && c.map && c.map.image.w > 0; }",
+        timeout=20000,
+    )
+    _wait_frames(page, 30)
+    page.wait_for_timeout(1500)
+    _set_paused(page, True)
+    _ensure_tray_visible(page)
+    _capture_scene_png(page, out / 'similar-flat-wall.png', yawdeg=0, fov=85, dy=-0.15)
+    _exit_vr(page)
+
+    # 6) 劇照牆
+    _reset_tray_canvas_hook(page)
+    _install_stills_routes(page, long_video, n_stills=18)
+
+    def on_still(route):
+        m = re.search(r'/(\d+)\.png', route.request.url)
+        i = int(m.group(1)) if m else 0
+        body = _grad_cover_png(562, 800, i) if i == 5 else _grad_cover_png(800, 534, i)
+        route.fulfill(status=200, content_type='image/png', body=body)
+
+    page.route(lambda url: '/t11-still/' in url, on_still)
+    _start_vr_stills(page, long_video, notice_ms=8000)
+    _set_projection(page, '180')
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+    _open_stills_wall(page)
+    _wait_still_maps(page, 18)
+    _wait_frames(page, 30)
+    page.wait_for_timeout(3000)
+    page.wait_for_function("() => handle.state().wall.open === 'stills'", timeout=5000)
+    _ensure_tray_visible(page)
+    # 略抬頭看得到三排劇照，托盤仍留在畫面下方
+    _capture_scene_png(page, out / 'stills-wall.png', yawdeg=0, fov=115, dy=0.15)
+    _exit_vr(page)
+
+    # 7) 播不了：托盤右下角「這部播不了」
+    _reset_tray_canvas_hook(page)
+    _install_pick_parts(page, long_video, video_id=7, user_rating=0, number='A-001')
+    page.evaluate(
+        """([p, nms]) => {
+          window.exits = []; window.fallbacks = [];
+          window.handle = vrModule.playInVr({
+            path: p,
+            onExit: x => exits.push(x),
+          }, {
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree,
+            noticeMs: nms,
+            switchTimeoutMs: 8000,
+          });
+        }""",
+        [str(long_video), 12000],
+    )
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+    _set_projection(page, '180')
+    page.evaluate('p => handle.switchTo({path: p})', path('bad.mp4'))
+    page.wait_for_function("() => handle.state().notice === '這部播不了'", timeout=20000)
+    _ensure_tray_visible(page)
+    _capture_tray_png(page, out / 'hud-unplayable.png')
+    _exit_vr(page)
 
     for name in (
-        'tray-vr3-playing.png',
-        'tray-vr3-paused.png',
-        'tray-flat-playing.png',
-        'tray-flat-paused.png',
-        'tray-scrub-mark.png',
+        'tray-vr-pad.png',
+        'tray-flat-pad.png',
+        'tray-vr-gold.png',
+        'tray-wall-open.png',
+        'similar-vr-wall.png',
+        'similar-flat-wall.png',
+        'stills-wall.png',
+        'hud-unplayable.png',
     ):
         p = out / name
         assert p.is_file() and p.stat().st_size > 0
         assert p.read_bytes()[:4] == b'\x89PNG'
+
+    _assert_rating_accounted(rating)
 
 
 def _start_gl_session(page, long_video, mode):

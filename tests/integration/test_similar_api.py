@@ -713,7 +713,7 @@ class TestSimilarKindVrAndWorkRating:
             SimilarRankerCache._instance = None
 
     def test_result_user_rating_is_work_level(self, tmp_path, monkeypatch):
-        """命中列＝cd2、評分在 cd1；ranker 建好後才寫評分 → 回應仍是作品層。"""
+        """多段已精選作品，命中列不是第一段時，結果的 user_rating 取作品層。"""
         db_path = tmp_path / "work_rating.db"
         init_db(db_path)
         repo = VideoRepository(db_path)
@@ -774,38 +774,22 @@ class TestSimilarKindVrAndWorkRating:
             lambda: {"gallery": {"path_mappings": {}}},
         )
 
-        # 先建 ranker（corpus 當下 cd1/cd2 皆未精選）
-        corpus = VideoRepository(db_path).get_all()
-        ranker = SimilarRanker(corpus)
-        monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
-
-        # ranker 建好之後才把評分寫在 cd1（代表段）
         assert repo.set_user_rating(cd1.path, 3) is True
         assert repo.get_by_path(cd2.path).user_rating == 0
 
         target_row = repo.get_by_path(target.path)
         client = TestClient(_make_test_app())
         try:
-            # 先打一次確認 HIT 會出現；若命中的是 cd1 則改用只讓 cd2 進 corpus 的手法
-            # 實務上 dedupe 會留第一個看到的段——為強制命中 cd2，把 cd2 排在 corpus 較前
-            # 並從 ranker corpus 拿掉 cd1 物件後重建不可行（已建）。改：直接檢查回應裡
-            # HIT-001 的 user_rating，無論命中哪一段都應是作品層 3。
-            # 假綠陷阱：若命中 cd1 看不出覆寫——因此斷言命中列 path 必須是 cd2。
-            # 做法：重建 ranker，corpus 順序讓 cd2 先於 cd1（同 work 時 dedupe 留先到者）。
-            SimilarRankerCache._instance = None
+            # 為何命中列不是第一段：cd1 留在 DB 供作品層 resolve，但不進 ranker corpus。
             ordered = [v for v in VideoRepository(db_path).get_all() if v.path != cd1.path]
-            # cd1 仍在 DB（作品層 resolve 需要），但不進 ranker corpus → 命中必為 cd2
-            ranker2 = SimilarRanker(ordered)
-            monkeypatch.setattr(SimilarRankerCache, "_instance", ranker2)
+            ranker = SimilarRanker(ordered)
+            monkeypatch.setattr(SimilarRankerCache, "_instance", ranker)
 
             resp = client.get(f"/api/similar-covers/{target_row.id}?limit=12")
             assert resp.status_code == 200
             hit = next(r for r in resp.json()["results"] if r["number"] == "HIT-001")
-            assert hit["path"] == cd1.path or hit["path"] == cd2.path
-            # 代表路徑應是 versions[0].members[0]＝cd1；評分必為作品層 3
             assert hit["user_rating"] == 3
             assert hit["path"] == cd1.path
-            # 命中列本身是 cd2（ranker 沒有 cd1）
             assert hit["video_id"] == repo.get_by_path(cd2.path).id
         finally:
             SimilarRankerCache._instance = None
