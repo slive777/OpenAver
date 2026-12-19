@@ -5,8 +5,8 @@ export function videoMemoryKey(path, parts = []) {
     return `oa-vr-video-${hash >>> 0}`;
 }
 
-export function readMemory(storage, key, fallback = {}) {
-    try { return JSON.parse(storage?.getItem(key) || '{}') ?? fallback; } catch { return fallback; }
+export function readMemory(storage, key) {
+    try { return JSON.parse(storage?.getItem(key) || '{}') ?? {}; } catch { return {}; }
 }
 
 export function writeMemory(storage, key, value) {

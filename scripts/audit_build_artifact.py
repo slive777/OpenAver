@@ -73,7 +73,7 @@ facefinder cascade existence check (TASK-98a-T1, added in feature/98):
     elsewhere (app/core/facefinder, site-packages/x/facefinder) does not
     satisfy the check.
 
-VR assets existence check (TASK-223-T8, feature/223):
+VR assets existence check:
     ONE HARD-FAIL check (both platforms + SPK, see _vr_assets_check),
     unconditional and positive: four release assets must always be present
     under app/ and meet decimal-byte size floors —

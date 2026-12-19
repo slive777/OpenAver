@@ -1,4 +1,4 @@
-// TASK-224b-T7：托盤星鈕條件與 POST（純邏輯；fetch 注入）
+// 托盤星鈕條件與 POST（純邏輯；fetch 注入）
 
 export function pickButton(work) {
     const visible = work.video_id != null && (work.user_rating === 0 || work.justGold === true);

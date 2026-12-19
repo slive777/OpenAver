@@ -1,4 +1,4 @@
-// TASK-224b-T5：半球網格建立與原地縮放（three 由呼叫端注入）。
+// 半球網格建立與原地縮放（three 由呼叫端注入）。
 
 const RADIUS = 50;
 const WIDTH_SEGMENTS = 64;
@@ -68,8 +68,8 @@ export function createEyeGeometry(three, { eye, swap, Z }) {
     return geometry;
 }
 
-/** @param {object} geometry @param {{eye:number,swap:boolean,Z:number}} opts */
-export function applyZoom(geometry, { eye, swap, Z }) {
+/** @param {object} geometry @param {{Z:number}} opts */
+export function applyZoom(geometry, { Z }) {
     const meta = geometry.userData.oaVr;
     if (!meta) return 'rebuild';
     const z = typeof Z === 'number' && Number.isFinite(Z) ? Z : 1;

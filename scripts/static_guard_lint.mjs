@@ -11253,8 +11253,6 @@ const RULES = [
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: [/(?<![\w:-])x-data="settingsVrMode"/, '@settings:server-mode-changed.window'], note: '[lint-guard:223-T4-template] VR 元件與更新事件須接線。' },
   { file: 'web/static/js/pages/settings/state-config.js', kind: 'structure-count', pattern: /this\.\$dispatch\('settings:server-mode-changed'\)/g, count: 2, note: '[lint-guard:223-T4-dispatch] 兩種模式更新須通知 VR 元件。' },
   { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('settingsVrMode'", note: '[lint-guard:223-T4-register] 註冊 VR 元件。' },
-  { file: { dir: 'web/static/js/shared/vr', ext: ['.js'] }, kind: 'forbidden-string', pattern: /A-B|createAbLoop|ab_set_b|ab_cancel/, note: '[lint-guard:224a-T7-no-ab-loop] A-B 循環或舊鈕字樣再被帶回播放器，使用者又看到已移除的按鈕' },
-  { file: 'locales/zh_TW.json', kind: 'forbidden-string', scope: { anchor: /"vr_player"\s*:\s*\{/, braceBalanced: true }, pattern: /A-B|createAbLoop|ab_set_b|ab_cancel/, note: '[lint-guard:224a-T7-no-ab-loop] A-B 循環或舊鈕字樣再被帶回播放器，使用者又看到已移除的按鈕' },
 ];
 
 // ---- helpers ----

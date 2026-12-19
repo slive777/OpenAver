@@ -32,7 +32,7 @@ const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
 
 /** idle loadedmetadata：與上次 build 記下的 src 相同則跳過（換片 commit 後排隊的舊事件） */
-export function sameBuiltSrc(currentSrc, builtSrc) {
+function sameBuiltSrc(currentSrc, builtSrc) {
     return Boolean(builtSrc) && (currentSrc || '') === builtSrc;
 }
 
@@ -128,16 +128,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         phase, partIndex, partCount: parts.length, swap, projection, keys,
         input: { kind: activeInfo.kind },
         path: curPath,
-        panelVisible: tray?.visible() ?? false,
         hud: { mode: hudView.mode, text: hudView.text },
         tray: {
             visible: tray?.visible() ?? false, hover, hoverFrac,
-            pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null, scrub: gestures?.scrub() ?? null,
+            mark: gestures?.mark() ?? null, scrub: gestures?.scrub() ?? null,
             seekTarget: input?.hudState()?.seekTarget ?? null, title: trayTitle(),
         },
         vr: isVr(),
         view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve, Z: view.Z },
-        pointers: pointers?.state() ?? [],
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
         notice,
         feed: feed?.state() ?? null,
@@ -229,7 +227,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         else {
             let rebuild = false;
             for (let eye = 0; eye < meshes.length; eye++) {
-                if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
+                if (applyZoom(meshes[eye].geometry, { Z: view.Z }) === 'rebuild') rebuild = true;
             }
             if (rebuild) build();
         }
@@ -260,7 +258,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         switcher = null;
         gestures?.reset();
         video.pause();
-    video.removeAttribute('src');
+        video.removeAttribute('src');
         video.load(); video.remove();
         if (renderer) renderer.setAnimationLoop(null);
         for (const { controller, listeners } of controllers) {
@@ -330,20 +328,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             trayPoint(id, frac) { return pointers?.trayPoint(id, frac) ?? null; },
             controller(i) { return pointers?.pose(i) ?? null; },
             meshIds() { return meshes.map((m) => m.uuid); },
-            clearColor() {
-                if (!renderer || !three) return null;
-                return { hex: renderer.getClearColor(new three.Color()).getHex(), alpha: renderer.getClearAlpha() };
-            },
             wallPose() { return walls?.poseInfo?.() ?? null; },
-            wallCorners() { return walls?.poseInfo?.()?.corners ?? null; },
-            trayCorners() {
-                if (!trayMesh?.geometry?.parameters || !three) return null;
-                trayMesh.updateWorldMatrix(true, false);
-                const hw = trayMesh.geometry.parameters.width / 2, hh = trayMesh.geometry.parameters.height / 2, v = new three.Vector3();
-                return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => {
-                    v.set(x, y, 0).applyMatrix4(trayMesh.matrixWorld); return { x: v.x, y: v.y, z: v.z };
-                });
-            },
             trayBtn(id) {
                 const L = tray?.layout?.(), b = L?.buttons?.find((x) => x.id === id);
                 return b && L ? { x: b.x, y: b.y, w: b.w, h: b.h, sw: L.size.w, sh: L.size.h } : null;
@@ -460,7 +445,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         wallMeasureCtx.font = `${px}px sans-serif`;
                         return wallMeasureCtx.measureText(text).width;
                     },
-                    t,
                 });
                 similar = createSimilar({
                     fetch: fetcher, now: () => frameNow, getPath: () => curPath,

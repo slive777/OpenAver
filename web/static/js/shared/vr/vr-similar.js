@@ -1,4 +1,4 @@
-// TASK-224b-T10：相似片牆狀態機（取資料／快取／在飛／點選／自動出牆）
+// 相似片牆狀態機（取資料／快取／在飛／點選／自動出牆）
 import { PICK_GOLD_STAR } from './vr-tray.js';
 import { normalizeSimilar } from './vr-work.js';
 

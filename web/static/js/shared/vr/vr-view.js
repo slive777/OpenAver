@@ -1,4 +1,4 @@
-// TASK-224a-T2：視角純函式（拖角度／縮放／彎度／記憶正規化）。
+// 視角純函式（拖角度／縮放／彎度／記憶正規化）。
 
 export const TAP_MOVE_RAD = 0.06;
 export const TILT_LIMIT = 1.5;

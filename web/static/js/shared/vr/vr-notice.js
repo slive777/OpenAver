@@ -1,4 +1,4 @@
-// TASK-224b-T6b／T7：換片 notice 狀態（純邏輯）
+// 換片 notice 狀態（純邏輯）
 
 export const NOTICE_MS = 4000;
 

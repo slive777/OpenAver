@@ -1,24 +1,23 @@
 import { DEFAULT_SOURCE_INFO, helpSpec } from './vr-source.js';
-// TASK-224a-T5 tray rendering and state.
+// Tray rendering and state.
 import { layoutTray, hitTray, uvToPx, TRAY_WIDTH_M } from './vr-tray-layout.js';
 import { drawIcon } from './vr-icons.js';
 import { formatClock, formatSigned } from './vr-format.js';
-export const TRAY_AUTOHIDE_MS = 4000;
-export const ENTRY_SHOW_MS = 4000;
-export const DRAG_REDRAW_MS = 33;
+const TRAY_AUTOHIDE_MS = 4000;
+const DRAG_REDRAW_MS = 33;
 export const TRAY_FILL_ALPHA = 0.88;
 export const TRAY_COLORS = {
-    fill: 'rgba(11, 16, 22, 0.88)', // --tray-fill
-    border: 'rgba(255, 255, 255, 0.15)', // --tray-border
-    ink: 'rgba(255, 255, 255, 0.92)', // --ink
-    ink2: 'rgba(255, 255, 255, 0.66)', // --ink-2
-    ink3: 'rgba(255, 255, 255, 0.42)', // --ink-3
-    hairline: 'rgba(255, 255, 255, 0.10)', // --hairline
-    hover: 'rgba(255, 255, 255, 0.10)', // --hover
-    press: 'rgba(255, 255, 255, 0.18)', // --press
-    on: 'rgba(255, 255, 255, 0.15)', // --on
-    track: 'rgba(255, 255, 255, 0.16)', // --track
-    bubble: 'rgba(5, 7, 13, 0.94)', // .peek
+    fill: 'rgba(11, 16, 22, 0.88)',
+    border: 'rgba(255, 255, 255, 0.15)',
+    ink: 'rgba(255, 255, 255, 0.92)',
+    ink2: 'rgba(255, 255, 255, 0.66)',
+    ink3: 'rgba(255, 255, 255, 0.42)',
+    hairline: 'rgba(255, 255, 255, 0.10)',
+    hover: 'rgba(255, 255, 255, 0.10)',
+    press: 'rgba(255, 255, 255, 0.18)',
+    on: 'rgba(255, 255, 255, 0.15)',
+    track: 'rgba(255, 255, 255, 0.16)',
+    bubble: 'rgba(5, 7, 13, 0.94)',
 };
 // 深色 --pick-gold-star oklch(0.88 0.14 78) → sRGB（L/C/H→OKLab→線性 RGB→gamma）
 export const PICK_GOLD_STAR = '#ffcb63';
@@ -207,7 +206,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
         if (idleSince === null) idleSince = now;
         if (now >= deadline && now - idleSince >= TRAY_AUTOHIDE_MS) hide();
     }
-    function enter(now) { if (!entered) { entered = true; show(now); deadline = now + ENTRY_SHOW_MS; } }
+    function enter(now) { if (!entered) { entered = true; show(now); } }
     return { draw, hit, layout: () => L, rayToTray, show, hide,
         toggle: (now) => shown ? hide() : show(now), enter, visible: () => shown, tick };
 }

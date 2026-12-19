@@ -1,5 +1,5 @@
-// TASK-224a-T3：誰是「正在用」的手把（純邏輯，方向向量參數注入）。
-export const ACTIVE_ROT_DEG = 1.5;
+// 誰是「正在用」的手把（純邏輯，方向向量參數注入）。
+const ACTIVE_ROT_DEG = 1.5;
 
 /** @param {{rotDeg?:number}} [opts] */
 export function createActivity({ rotDeg = ACTIVE_ROT_DEG } = {}) {

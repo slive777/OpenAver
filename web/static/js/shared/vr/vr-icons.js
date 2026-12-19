@@ -1,4 +1,4 @@
-// TASK-224a-T4：托盤圖示資料（自 poc SVG 換算；Path2D 由參數注入）。
+// 托盤圖示資料（自 poc SVG 換算；Path2D 由參數注入）。
 
 function rr(x, y, w, h, r) {
     const s = w - 2 * r;

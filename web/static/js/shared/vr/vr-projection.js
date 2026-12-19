@@ -1,4 +1,4 @@
-// TASK-223-T5b：平面／180° 投影判定（純邏輯）。
+// 平面／180° 投影判定（純邏輯）。
 
 /** @param {number} w @param {number} h @returns {'180'|'flat'} */
 export function detectProjection(w, h) {

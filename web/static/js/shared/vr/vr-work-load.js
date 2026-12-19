@@ -1,4 +1,4 @@
-// TASK-224b-T6a：parts／keys 世代戳載入（純邏輯；fetch 注入）
+// parts／keys 世代戳載入（純邏輯；fetch 注入）
 
 function emptyWork() {
     return { video_id: null, user_rating: 0, stills: [], justGold: false };

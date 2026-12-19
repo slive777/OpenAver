@@ -1,6 +1,6 @@
-// TASK-224a-T3：按住退出計時＋提示圈進度（純邏輯，毫秒時鐘參數注入）。
+// 按住退出計時＋提示圈進度（純邏輯，毫秒時鐘參數注入）。
 export const EXIT_HOLD_MS = 1000;
-export const EXIT_HINT_LINGER_MS = 1500;
+const EXIT_HINT_LINGER_MS = 1500;
 
 /** @param {{holdMs?:number,lingerMs?:number}} [opts] */
 export function createHold({ holdMs = EXIT_HOLD_MS, lingerMs = EXIT_HINT_LINGER_MS } = {}) {

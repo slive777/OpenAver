@@ -1,10 +1,10 @@
-// TASK-224b-T3：托盤版面（純函式；繪製／命中接線在 tray／pointer）。
+// 托盤版面（純函式；繪製／命中接線在 tray／pointer）。
 
 export const TRAY_CANVAS = { w: 1088, h: 320 };
 export const TRAY_WIDTH_M = 1.0;
 export const TRAY_DIST_M = 1.0;
 export const HIT_MIN_DEG = 3.5;
-export const BTN_W = 80;
+const BTN_W = 80;
 const BTN_H = 100;
 const BTN_GAP = 8;
 const SEP_W = 24;
@@ -23,10 +23,8 @@ const ROW3_Y = 232;
 const ROW3_H = 72;
 const NUMBER_W = 170;
 const NUMBER_X = 882;
-const MIN_CAP_FONT = 20;
-const MAX_CAP_FONT = 20;
-const MIN_HELP_FONT = 18;
-const MAX_HELP_FONT = 18;
+const CAP_FONT = 20;
+const HELP_FONT = 18;
 const MIN_PART_LABEL_FONT = 12;
 const MAX_PART_LABEL_FONT = 32;
 const MIN_PART_GAP = 4;
@@ -66,7 +64,7 @@ function placeGroup(buttons, ids, group, x, y, btnW, meta, gap = BTN_GAP) {
         }
         if (m.cap != null) {
             btn.cap = m.cap;
-            const fit = fitFont(m.cap, btnW - 16, MAX_CAP_FONT, MIN_CAP_FONT, m.measureText);
+            const fit = fitFont(m.cap, btnW - 16, CAP_FONT, CAP_FONT, m.measureText);
             btn.capFontPx = fit.fontPx;
             if (fit.overflow) btn.overflow = true;
             else btn.overflow = false;
@@ -129,7 +127,7 @@ export function layoutTray({
     if (partIds.length) {
         const fixed = w.screenW + w.featureW + w.rightW + w.sepTotal;
         const partAvail = w.content - fixed;
-        // 224a：partBtnW = min(BTN_W, floor((avail − (n−1)×gap) / n))
+        // partBtnW = min(BTN_W, floor((avail − (n−1)×gap) / n))
         partBtnW = Math.min(
             BTN_W,
             Math.floor((partAvail - (partIds.length - 1) * partGap) / partIds.length),
@@ -202,8 +200,8 @@ export function layoutTray({
     }
 
     const helpMaxW = NUMBER_X - pad;
-    const helpFit = fitFont(labels.help || '', helpMaxW, MAX_HELP_FONT, MIN_HELP_FONT, measureText);
-    const numFit = fitFont(labels.number || '', NUMBER_W, MAX_HELP_FONT, MIN_HELP_FONT, measureText);
+    const helpFit = fitFont(labels.help || '', helpMaxW, HELP_FONT, HELP_FONT, measureText);
+    const numFit = fitFont(labels.number || '', NUMBER_W, HELP_FONT, HELP_FONT, measureText);
 
     return {
         size: TRAY_CANVAS,

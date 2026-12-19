@@ -1,4 +1,4 @@
-// TASK-224b-T4b：影片貼圖閘門。
+// 影片貼圖閘門。
 // 子類別避開：不用 class field（super 返回後才初始化）；setter 只記待更新；
 // super.needsUpdate 只在 _release；覆寫 update() 為空（無 rVFC 時 renderer 每格會呼叫，繞過 poll）。
 
@@ -7,9 +7,6 @@ export const FREEZE_MAX_MS = 8000;
 
 export function createFeed({ three, video, setTimer = setTimeout, clearTimer = clearTimeout }) {
     class FeedTexture extends three.VideoTexture {
-        constructor(v) {
-            super(v);
-        }
         set needsUpdate(value) {
             if (value === true) this._onFrame?.();
         }

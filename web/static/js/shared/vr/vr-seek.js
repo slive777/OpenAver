@@ -1,5 +1,5 @@
-// TASK-224b-T2：推住旗標＋兩段合併窗＋repeater STICK_REARM（純邏輯，時鐘參數注入）。
-// INV-J1／F1：pushing 期間 poll 恆 null；放開後去抖與提交共用同一段 settle。
+// 推住旗標＋兩段合併窗＋repeater STICK_REARM（純邏輯，時鐘參數注入）。
+// pushing 期間 poll 恆 null；放開後去抖與提交共用同一段 settle。
 
 import { STICK_STEP } from './vr-stick.js';
 

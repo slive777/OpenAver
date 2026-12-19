@@ -1,6 +1,6 @@
 import { DEFAULT_VIEW, W_MIN, W_MAX, ZOOM_VR_MIN, ZOOM_VR_MAX } from './vr-view.js';
 
-export const ZOOM_LABEL_MS = 100;
+const ZOOM_LABEL_MS = 100;
 export const ZOOM_HINT_MS = 800;
 
 export function zoomLabel(view, vr) {

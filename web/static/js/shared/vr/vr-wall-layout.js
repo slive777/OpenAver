@@ -1,4 +1,4 @@
-// TASK-224b-T8／T9b：牆角度版面／擺位／命中／海報 UV／圓柱底板（純邏輯）。
+// 牆角度版面／擺位／命中／海報 UV／圓柱底板（純邏輯）。
 
 import { focalCellObjectPosition } from '../focal.js';
 
@@ -89,31 +89,6 @@ export function layoutWall(kind, count) {
         elMax: elTop,
     };
     return { kind, distM: cfg.distM, cols, rows, cards, board };
-}
-
-/**
- * sizeDistM → 寬高；placeDistM → 位置（預設＝sizeDistM＝舊球面）。
- * 圓柱：placeDistM＝layout.distM/cos(el0) → 水平半徑＝layout.distM。
- * （tilt／等比縮放改由 cardPlane 的 k 統一處理，此處不再縮寬。）
- */
-export function cardPose(rect, sizeDistM, placeDistM = sizeDistM) {
-    const az0 = ((rect.azMin + rect.azMax) / 2) * Math.PI / 180;
-    const el0 = ((rect.elMin + rect.elMax) / 2) * Math.PI / 180;
-    const dAz = (rect.azMax - rect.azMin) * Math.PI / 180;
-    const dEl = (rect.elMax - rect.elMin) * Math.PI / 180;
-    const horiz = Math.cos(el0) * placeDistM;
-    return {
-        position: {
-            x: -Math.sin(az0) * horiz,
-            y: Math.sin(el0) * placeDistM,
-            z: -Math.cos(az0) * horiz,
-        },
-        // +Z 法線朝原點：elevation 正 → Rx 正
-        rotation: { x: el0, y: az0, z: 0 },
-        order: 'YXZ',
-        widthM: 2 * sizeDistM * Math.tan(dAz / 2),
-        heightM: 2 * sizeDistM * Math.tan(dEl / 2),
-    };
 }
 
 /**
