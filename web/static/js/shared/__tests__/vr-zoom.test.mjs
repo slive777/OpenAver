@@ -30,3 +30,19 @@ test('T1-zoom-throttle', () => {
     assert.equal(previous, zoomLabel(view, true).text);
     assert.equal(feedback.read(view, true, 2000 + ZOOM_HINT_MS + 16).hint, null);
 });
+
+test('T2a-zoom-step 格線回到精確 100% 並保留其他欄位', async () => {
+    const { zoomStepView } = await import('../vr/vr-zoom.js');
+    let v = { ...DEFAULT_VIEW, W: DEFAULT_VIEW.W * 0.36, Z: 1.2, curve: 1 };
+    for (let i = 0; i < 4; i++) v = zoomStepView(v, false, 1);
+    assert.equal(v.W, DEFAULT_VIEW.W); assert.deepEqual(v, { ...DEFAULT_VIEW, Z: 1.2, curve: 1 });
+    for (const z of [1.04, 0.96, 1.003]) {
+        const start = { ...DEFAULT_VIEW, Z: z, curve: 1 };
+        const result = zoomStepView(start, true, z > 1 ? -1 : 1);
+        assert.equal(result.Z, 1); assert.deepEqual(result, { ...start, Z: 1 });
+    }
+    for (const [vr, value, dir] of [[false, 14, 1], [true, 1.5, 1], [true, 0.7, -1]]) {
+        const start = { ...DEFAULT_VIEW, [vr ? 'Z' : 'W']: value };
+        assert.deepEqual(zoomStepView(start, vr, dir), start);
+    }
+});

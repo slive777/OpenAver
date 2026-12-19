@@ -1,4 +1,4 @@
-import { DEFAULT_VIEW } from './vr-view.js';
+import { DEFAULT_VIEW, W_MIN, W_MAX, ZOOM_VR_MIN, ZOOM_VR_MAX } from './vr-view.js';
 
 export const ZOOM_LABEL_MS = 100;
 export const ZOOM_HINT_MS = 800;
@@ -28,4 +28,17 @@ export function createZoomFeedback() {
             return { ...label, hint: now - touched < ZOOM_HINT_MS ? label.text : null };
         },
     };
+}
+
+export function zoomStepView(view, vr, dir) {
+    const grid = vr ? Array.from({ length: 9 }, (_, i) => 70 + i * 10)
+        : [36, ...Array.from({ length: 20 }, (_, i) => 40 + i * 20)];
+    const pct = vr ? view.Z * 100 : view.W / DEFAULT_VIEW.W * 100;
+    const next = dir > 0 ? grid.find(n => n > pct + 1e-6)
+        : grid.findLast(n => n < pct - 1e-6);
+    if (next === undefined) return { ...view };
+    const value = next === 100 ? (vr ? DEFAULT_VIEW.Z : DEFAULT_VIEW.W)
+        : vr ? Math.min(ZOOM_VR_MAX, Math.max(ZOOM_VR_MIN, next / 100))
+            : Math.min(W_MAX, Math.max(W_MIN, next / 100 * DEFAULT_VIEW.W));
+    return vr ? { ...view, Z: value } : { ...view, W: value };
 }

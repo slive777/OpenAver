@@ -1,9 +1,10 @@
 import { detectProjection } from './vr-projection.js';
 import { onEnded } from './vr-playlist.js';
 import { createInput } from './vr-input.js';
+import { classifySource } from './vr-source.js';
 import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
-import { createZoomFeedback, resetZoom } from './vr-zoom.js';
+import { createZoomFeedback, resetZoom, zoomStepView } from './vr-zoom.js';
 import { createActions } from './vr-actions.js';
 import { videoMemoryKey, readMemory, writeMemory } from './vr-memory.js';
 import { nextCurve, stepZoom, stepZoomVr, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
@@ -89,6 +90,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let memoryKey = '', number = '', tray = null, input = null, trayMesh = null, trayTexture = null;
     let hud = null, hudMesh = null, hudTexture = null, hudView = { mode: null, text: '' };
     let controllers = [], frameNow = 0, keyRequest = 0;
+    const infos = [null, null];
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     const zoomFeedback = createZoomFeedback();
@@ -263,6 +265,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             scene?.remove(controller);
         }
         controllers = [];
+        infos[0] = infos[1] = null;
         pointers?.dispose(); pointers = null; hover = null;
         similar?.dispose(); similar = null;
         walls?.dispose(); walls = null; wallQueue = null;
@@ -537,6 +540,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     getKeys: () => keys,
                     seekTo: seek,
                     toggleTray,
+                    zoomStep: idleOnly((dir) => { zoomApply(zoomStepView(view, liveVr(), dir)); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
                 });
                 pointers = createPointers({ three, scene, mesh: trayMesh, isOpen: () => tray.visible(),
@@ -566,13 +570,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 });
                 for (let i = 0; i < 2; i++) {
                     const controller = renderer.xr.getController(i);
-                    let source = null;
+                    let source = null, selected = false;
                     pointers.add(controller);
                     const listeners = {
-                        connected: event => { source = event.data; },
-                        disconnected: () => { source = null; pointers.forget(controller); gestures.cancel(i); },
-                        selectstart: () => { gestures.press(i, frameNow); },
-                        selectend: () => { gestures.release(i, frameNow); },
+                        connected: event => { source = event.data; infos[i] = classifySource(source); input.rearm(i); },
+                        disconnected: () => { source = null; infos[i] = null; pointers.forget(controller); gestures.cancel(i); },
+                        selectstart: () => { selected = false; gestures.press(i, frameNow); },
+                        select: () => { selected = true; },
+                        selectend: () => { const released = selected; selected = false; if (released) gestures.release(i, frameNow); else gestures.cancel(i); },
                     };
                     for (const [name, fn] of Object.entries(listeners)) controller.addEventListener(name, fn);
                     scene.add(controller);
@@ -661,7 +666,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     switcher?.tick();
                     if (stopped) return;
                     const { y } = input.tick({
-                        pads: controllers.map(c => { const pad = c.pad(); return pad ? { pad, hand: c.hand() } : null; }),
+                        pads: controllers.map((c, i) => { const pad = c.pad(); return pad ? { pad, hand: c.hand(), kind: infos[i]?.kind } : null; }),
                         now,
                         block: !switchIdle(),
                     });
