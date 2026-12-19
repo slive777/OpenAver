@@ -2251,6 +2251,7 @@ def test_vr_switch_w3b(page, long_video, kind):
             _press_button(page, 'right', 'a-button', 0)
             page.wait_for_function('() => handle.state().tray.visible === true', timeout=5000)
             page.wait_for_function("() => handle.state().notice === '這部播不了'", timeout=3000)
+            assert page.evaluate('() => handle.state().wall.open') is None
             _assert_w3b_restored(page, before, notice_ms=notice_ms)
             return
 
@@ -2261,6 +2262,7 @@ def test_vr_switch_w3b(page, long_video, kind):
             mid = page.evaluate('() => handle.state().notice')
             assert mid == '這部播不了', mid
             page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+            assert page.evaluate('() => handle.state().wall.open') is None
             _assert_w3b_restored(page, before, notice_ms=notice_ms)
             return
 
@@ -2273,6 +2275,7 @@ def test_vr_switch_w3b(page, long_video, kind):
             mid = page.evaluate('() => handle.state().notice')
             assert mid == '這部播不了', mid
             page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=20000)
+            assert page.evaluate('() => handle.state().wall.open') is None
             _assert_w3b_restored(page, before, notice_ms=notice_ms)
             return
 
@@ -2294,6 +2297,7 @@ def test_vr_switch_w3b(page, long_video, kind):
         t1 = page.evaluate('() => handle.state().time.current')
         assert t1 > t0, (t0, t1)
         page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
+        assert page.evaluate('() => handle.state().wall.open') is None
         # 點擊前時間以 switch 當下為準（播放中會前進）
         _assert_w3b_restored(page, before, notice_ms=notice_ms)
     finally:
@@ -2893,5 +2897,719 @@ def test_vr_pick_gold_survives_switch_back(page, long_video):
     finally:
         _release_rating_gate(rating)
         _assert_rating_accounted(rating)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+# ── TASK-224b-T10：相似片牆 ─────────────────────────────────────────────
+# e2e 斷言多於產品碼：卡上允許（ledger 移交＋清單 1–8）；理由見 TASK-224b-T10。
+
+import struct
+import zlib
+
+
+def _png_bytes(w, h, rgb=(80, 120, 200)):
+    """最小 RGBA PNG（stdlib；不下載、不入 repo）。"""
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+    r, g, b = rgb
+    row = b'\x00' + bytes([r, g, b, 255]) * w
+    return (
+        b'\x89PNG\r\n\x1a\n'
+        + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+        + chunk(b'IDAT', zlib.compress(row * h, 9))
+        + chunk(b'IEND', b'')
+    )
+
+
+def _similar_fake_items(long_video, *, n=12):
+    """12 筆假資料：評分 0–3、path 含好片／bad／missing；封面走本機 route PNG。"""
+    good = str(long_video)
+    bad = path('bad.mp4')
+    missing = '/no/such/similar.mp4'
+    items = []
+    for i in range(n):
+        if i == 3:
+            p = str(path('b.mp4'))
+            vid = 4242
+        elif i == 4:
+            p, vid = bad, 9004
+        elif i == 5:
+            p, vid = missing, 9005
+        else:
+            p, vid = good if i != 2 else str(path('a.mp4')), 1000 + i
+        if i == 0:
+            actresses = ['唯', '葵', '奈']
+        elif i == 1:
+            actresses = []
+        else:
+            actresses = ['A']
+        items.append({
+            'video_id': vid,
+            'path': p,
+            'number': f'N-{i}',
+            'title': f'T{i}',
+            'cover_url': f'/t10-cover/vr/{i}.png',
+            'cover_full_url': f'/t10-cover/flat/{i}.png',
+            'actresses': actresses,
+            'user_rating': i % 4,
+            'is_vr': True,
+        })
+    return items
+
+
+def _expected_label_lines(item):
+    acts = [a for a in item.get('actresses') or [] if isinstance(a, str) and a.strip()]
+    lines = []
+    if len(acts) == 1:
+        lines.append(acts[0])
+    elif len(acts) > 1:
+        lines.append(acts[0] + f'+{len(acts) - 1}')
+    if item.get('number'):
+        lines.append(item['number'])
+    return lines
+
+
+def _expected_star_tier(rating):
+    return {1: 'bronze', 2: 'silver', 3: 'gold'}.get(int(rating or 0))
+
+
+def _install_similar_routes(page, long_video, *, delay=False, status=200, body=None, video_parts=None):
+    """similar-covers／封面 PNG／parts 一律 fulfill；禁 continue_/fallback。"""
+    items = body if body is not None else _similar_fake_items(long_video)
+    vr_png = _png_bytes(400, 300)
+    flat_png = _png_bytes(800, 538)
+    ctl = {
+        'similar_received': [], 'similar_handled': 0,
+        'cover_received': [], 'cover_handled': 0,
+        'parts_received': [], 'parts_handled': 0,
+        'delay': delay, 'pending': [], 'status': status, 'items': items,
+        'parts': video_parts or {},
+    }
+
+    def on_similar(route):
+        ctl['similar_received'].append(route.request.url)
+        if ctl['delay']:
+            ctl['pending'].append(route)
+            return
+        if ctl['status'] >= 400:
+            route.fulfill(status=ctl['status'], body='err')
+        else:
+            route.fulfill(json={'results': ctl['items']})
+        ctl['similar_handled'] += 1
+
+    def on_cover(route):
+        ctl['cover_received'].append(route.request.url)
+        url = route.request.url
+        blob = flat_png if '/flat/' in url else vr_png
+        route.fulfill(status=200, content_type='image/png', body=blob)
+        ctl['cover_handled'] += 1
+
+    def on_parts(route):
+        ctl['parts_received'].append(route.request.url)
+        url = route.request.url
+        # 依 path token 決定 video_id／number
+        payload = {
+            'success': True,
+            'parts': [{'url': f"/api/gallery/video?path={quote(str(long_video), safe='')}", 'token': ''}],
+            'index': 0,
+            'video_id': 7,
+            'user_rating': 0,
+            'stills': [],
+            'number': 'A-001',
+        }
+        b_token = quote(path('b.mp4'), safe='')
+        a_token = quote(path('a.mp4'), safe='')
+        if b_token in url:
+            payload.update({
+                'parts': [{'url': f'/api/gallery/video?path={b_token}', 'token': ''}],
+                'video_id': 4242, 'number': 'B-001', 'stills': ['/still-b.jpg'],
+            })
+        elif a_token in url and quote(str(long_video), safe='') not in url:
+            payload.update({
+                'parts': [{'url': f'/api/gallery/video?path={a_token}', 'token': ''}],
+                'video_id': 1002, 'number': 'A-ONLY',
+            })
+        for k, v in ctl['parts'].items():
+            payload[k] = v
+        route.fulfill(json=payload)
+        ctl['parts_handled'] += 1
+
+    # 後註冊先匹配；parts 必須在 similar 之前註冊（similar 最後＝優先）
+    page.route(lambda url: '/api/gallery/video/parts' in url, on_parts)
+    page.route(lambda url: 't10-cover' in url, on_cover)
+    page.route(lambda url: 'similar-covers' in url, on_similar)
+    return ctl
+
+
+def _release_similar_gate(ctl):
+    ctl['delay'] = False
+    for route in list(ctl['pending']):
+        try:
+            if ctl['status'] >= 400:
+                route.fulfill(status=ctl['status'], body='err')
+            else:
+                route.fulfill(json={'results': ctl['items']})
+            ctl['similar_handled'] += 1
+        except Exception:
+            pass
+    ctl['pending'].clear()
+
+
+def _assert_similar_accounted(ctl):
+    assert len(ctl['similar_received']) == ctl['similar_handled'], (
+        f"similar recv={len(ctl['similar_received'])} handled={ctl['similar_handled']}"
+    )
+    assert len(ctl['cover_received']) == ctl['cover_handled']
+    assert len(ctl['parts_received']) == ctl['parts_handled']
+
+
+def _start_vr_similar(page, video_path, *, notice_ms=4000, switch_timeout_ms=20000):
+    page.evaluate(
+        """([p, nms, sms]) => {
+          window.exits = []; window.fallbacks = []; window.picks = [];
+          window.handle = vrModule.playInVr({
+            path: p,
+            onExit: x => exits.push(x),
+            onPick: p => picks.push(p),
+          }, {
+            webPlay: path => fallbacks.push(path),
+            loadThree: window.__loadThree,
+            noticeMs: nms,
+            switchTimeoutMs: sms,
+          });
+        }""",
+        [str(video_path), notice_ms, switch_timeout_ms],
+    )
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    page.wait_for_function('() => handle.state().time.paused === false', timeout=10000)
+    page.wait_for_function('() => handle.state().work && handle.state().work.video_id != null', timeout=10000)
+
+
+def _click_tray_id(page, button_id):
+    page.wait_for_function('(id) => handle.probe.trayPoint(id) != null', arg=button_id, timeout=8000)
+    right = _right_controller_index(page)
+    pt = page.evaluate('(id) => handle.probe.trayPoint(id)', button_id)
+    assert pt is not None
+    _aim_right_at(page, right, pt)
+    _wait_frames(page, 3)
+    pt = page.evaluate('(id) => handle.probe.trayPoint(id)', button_id)
+    assert pt is not None, f'{button_id} layout shifted'
+    _aim_right_at(page, right, pt)
+    _trigger(page, 1)
+    _trigger(page, 0)
+
+
+def _click_wall_card(page, card_id):
+    page.wait_for_function('(id) => handle.probe.wallCardPoint(id) != null', arg=card_id, timeout=15000)
+    right = _right_controller_index(page)
+    pt = page.evaluate('(id) => handle.probe.wallCardPoint(id)', card_id)
+    assert pt is not None, card_id
+    _aim_right_at(page, right, pt)
+    _wait_frames(page, 3)
+    pt = page.evaluate('(id) => handle.probe.wallCardPoint(id)', card_id)
+    assert pt is not None, f'{card_id} shifted'
+    _aim_right_at(page, right, pt)
+    _trigger(page, 1)
+    _trigger(page, 0)
+
+
+def _open_similar_wall(page, ctl=None):
+    _ensure_tray_visible(page)
+    assert page.evaluate("() => handle.probe.trayPoint('similar')") is not None, 'similar button missing'
+    _click_tray_id(page, 'similar')
+    try:
+        page.wait_for_function("() => handle.state().wall.open === 'similar'", timeout=15000)
+    except Exception:
+        snap = page.evaluate("""() => ({
+          wall: handle.state().wall, notice: handle.state().notice, work: handle.state().work,
+          tray: handle.state().tray.visible, hover: handle.state().tray.hover,
+          vr: handle.state().vr, path: handle.state().path,
+        })""")
+        extra = ''
+        if ctl is not None:
+            extra = f" similar_recv={ctl['similar_received']} handled={ctl['similar_handled']}"
+        raise AssertionError(f'similar wall did not open: {snap}{extra}') from None
+
+
+def _underline_sample(page):
+    """「相似片」鈕區塊底線（亮色細條）像素簽名。"""
+    return page.evaluate("""() => {
+      const c = window.__trayCanvas;
+      const b = handle.probe.trayBtn('similar');
+      if (!c || !b) return null;
+      const sx = c.width / b.sw, sy = c.height / b.sh;
+      const x0 = Math.floor(b.x * sx), y0 = Math.floor(b.y * sy);
+      const x1 = Math.ceil((b.x + b.w) * sx), y1 = Math.ceil((b.y + b.h) * sy);
+      const { data, width } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      let n = 0, sum = 0;
+      const yLo = Math.floor(y0 + (y1 - y0) * 0.65);
+      for (let y = yLo; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * width + x) * 4;
+          if (data[i + 3] > 180 && data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) {
+            n++; sum += x + y * 3;
+          }
+        }
+      }
+      return { n, sum };
+    }""")
+
+
+def test_vr_similar_open_close_hold(page, long_video):
+    """e2e 1：開牆／再按關／A 收；托盤 10 秒不收；底線；播放前進。"""
+    _install_tray_canvas_hook(page)
+    ctl = _install_similar_routes(page, long_video)
+    try:
+        _start_vr_similar(page, long_video)
+        _set_projection(page, '180')
+        page.wait_for_function('() => window.__trayCanvas != null', timeout=10000)
+        before_u = _underline_sample(page)
+        t0 = page.evaluate('() => handle.state().time.current')
+        _open_similar_wall(page, ctl)
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+        after_u = _underline_sample(page)
+        assert after_u and before_u and (after_u['n'] != before_u['n'] or after_u['sum'] != before_u['sum']), (before_u, after_u)
+        page.wait_for_timeout(10000)
+        assert page.evaluate('() => handle.state().tray.visible') is True
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+        t1 = page.evaluate('() => handle.state().time.current')
+        assert t1 > t0, (t0, t1)
+        _click_tray_id(page, 'similar')
+        page.wait_for_function('() => handle.state().wall.open === null', timeout=5000)
+        assert page.evaluate('() => handle.state().time.paused') is False
+        _open_similar_wall(page, ctl)
+        _press_button(page, 'right', 'a-button', 1)
+        _press_button(page, 'right', 'a-button', 0)
+        page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+        assert page.evaluate('() => handle.state().wall.open') is None
+    finally:
+        _assert_similar_accounted(ctl)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_similar_cards_labels_stars(page, long_video):
+    """e2e 2–3：VR／flat 比例與未裁切、labelLines／starTier、星色 token。"""
+    ctl = _install_similar_routes(page, long_video)
+    items = ctl['items']
+    try:
+        _start_vr_similar(page, long_video)
+        _set_projection(page, '180')
+        _open_similar_wall(page)
+        page.wait_for_function("""() => {
+          const c = handle.probe.wallCard('sim:0');
+          return c && c.map && c.map.image && c.map.image.w > 0;
+        }""", timeout=20000)
+        for i in range(12):
+            info = page.evaluate('(id) => handle.probe.wallCard(id)', f'sim:{i}')
+            assert info, i
+            assert info['size']['w'] > info['size']['h'], (i, info['size'])
+            assert info['map']['repeat'] == [1, 1], info['map']
+            assert info['map']['offset'] == [0, 0], info['map']
+            assert 'srgb' in str(info['map']['colorSpace']).lower(), info['map']['colorSpace']
+            iw, ih = info['map']['image']['w'], info['map']['image']['h']
+            disp = info['size']['w'] / info['size']['h']
+            src = iw / ih
+            assert abs(disp / src - 1) <= 0.02, (i, disp, src)
+            assert info['labelLines'] == _expected_label_lines(items[i]), (i, info['labelLines'], items[i])
+            assert info['starTier'] == _expected_star_tier(items[i]['user_rating']), (i, info['starTier'])
+
+        # 設 oklch 後讀 1×1 像素（fillStyle 字串可能仍是 oklch）
+        colors = page.evaluate("""() => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 1;
+          const ctx = c.getContext('2d', { colorSpace: 'srgb' });
+          const read = (s) => {
+            ctx.fillStyle = s;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            return [r, g, b];
+          };
+          return {
+            bronze: read('oklch(0.72 0.13 52)'),
+            silver: read('oklch(0.87 0.07 235)'),
+            gold: read('oklch(0.88 0.14 78)'),
+          };
+        }""")
+        hexes = {'bronze': '#e48b53', 'silver': '#a8dcfc', 'gold': '#ffcb63'}
+
+        def parse_hex(hx):
+            h = hx[1:]
+            return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+        for k, hx in hexes.items():
+            a = tuple(colors[k])
+            b = parse_hex(hx)
+            assert all(abs(a[i] - b[i]) <= 3 for i in range(3)), (k, a, b)
+
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # flat 牆：直式
+        _start_vr_similar(page, long_video)
+        _set_projection(page, 'flat')
+        _open_similar_wall(page)
+        page.wait_for_function("""() => {
+          const c = handle.probe.wallCard('sim:0');
+          return c && c.size && c.size.h > c.size.w;
+        }""", timeout=20000)
+        for i in range(12):
+            info = page.evaluate('(id) => handle.probe.wallCard(id)', f'sim:{i}')
+            assert info['size']['w'] < info['size']['h'], (i, info['size'])
+    finally:
+        _assert_similar_accounted(ctl)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_similar_pick_switch_and_fail(page, long_video):
+    """e2e 4–5：真牆點第 3 張換片；壞片／missing 牆仍開；restoring 再點；W3c 再開。"""
+    ctl = _install_similar_routes(page, long_video)
+    items = ctl['items']
+    try:
+        _start_vr_similar(page, long_video)
+        _set_projection(page, '180')
+        _open_similar_wall(page)
+        page.wait_for_function("() => handle.probe.wallCardPoint('sim:2') != null", timeout=20000)
+        # 同片連按兩次開關只請求一次（先關再開）
+        n0 = len(ctl['similar_received'])
+        _click_tray_id(page, 'similar')
+        page.wait_for_function('() => handle.state().wall.open === null', timeout=5000)
+        _open_similar_wall(page)
+        assert len(ctl['similar_received']) == n0
+
+        target = items[2]['path']
+        _click_wall_card(page, 'sim:2')
+        page.wait_for_function(
+            '(p) => handle.state().switch.phase === "idle" && String(handle.state().path) === p',
+            arg=target, timeout=30000,
+        )
+        assert page.evaluate('() => handle.state().wall.open') is None
+        assert page.evaluate('() => handle.state().path') == target
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 1002', timeout=10000)
+        n1 = len(ctl['similar_received'])
+        _open_similar_wall(page)
+        assert len(ctl['similar_received']) == n1 + 1
+        assert f"/api/similar-covers/1002" in ctl['similar_received'][-1] or '1002' in ctl['similar_received'][-1]
+
+        # 壞片卡
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          v.pause();
+        }""")
+        _click_wall_card(page, 'sim:4')
+        page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=30000)
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+        assert page.evaluate('() => handle.state().notice') == '這部播不了'
+        page.wait_for_function('() => handle.state().notice === null', timeout=8000)
+
+        # missing
+        _click_wall_card(page, 'sim:5')
+        page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=30000)
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+
+        # 好片（b.mp4 = sim:3）
+        _click_wall_card(page, 'sim:3')
+        page.wait_for_function("() => String(handle.state().path).endsWith('b.mp4')", timeout=30000)
+        page.wait_for_function("() => handle.state().switch.phase === 'idle'", timeout=10000)
+        assert page.evaluate('() => handle.state().wall.open') is None
+
+        # restoring：點壞片進入 restoring，牆仍開；真射線點別張好片（非目前 path）→ checking → commit
+        _ensure_tray_visible(page)
+        ok = page.evaluate('p => handle.switchTo({path: p})', str(long_video))
+        assert ok is True
+        page.wait_for_function(
+            '(p) => handle.state().switch.phase === "idle" && String(handle.state().path) === p',
+            arg=str(long_video), timeout=30000,
+        )
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id === 7', timeout=10000)
+        _open_similar_wall(page)
+        page.wait_for_function("() => handle.probe.wallCardPoint('sim:4') != null", timeout=20000)
+        _click_wall_card(page, 'sim:4')  # bad.mp4
+        page.wait_for_function("() => handle.state().switch.phase === 'restoring'", timeout=30000)
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+        # sim:0 path＝long_video＝目前片會被 pick 忽略；改點 sim:2（a.mp4）
+        good = items[2]['path']
+        page.evaluate("""() => {
+          window.__swPhases = [];
+          const inner = handle.switchTo.bind(handle);
+          handle.switchTo = (args) => {
+            const ok = inner(args);
+            const push = () => window.__swPhases.push(handle.state().switch.phase);
+            push();
+            let n = 0;
+            const id = setInterval(() => {
+              push();
+              if (++n > 180 || handle.state().switch.phase === 'idle') clearInterval(id);
+            }, 16);
+            return ok;
+          };
+        }""")
+        _click_wall_card(page, 'sim:2')
+        page.wait_for_function(
+            '(p) => handle.state().switch.phase === "idle" && String(handle.state().path) === p',
+            arg=good, timeout=40000,
+        )
+        phases = page.evaluate('() => window.__swPhases || []')
+        assert 'checking' in phases, phases
+        assert page.evaluate('() => handle.state().wall.open') is None
+
+        # W3c：commit 到 B（兩段，第二段 bad）→ 換段 error → 暫停＋提示、牆可再開、不踢出
+        page.evaluate('() => { window.exits = []; }')
+        b = path('b.mp4')
+        bad = path('bad.mp4')
+        _install_switch_routes(page, b, delay_preflight=False, delay_body=False)
+        _install_b_two_parts_bad_second(page, b, bad)
+        _ensure_tray_visible(page)
+        page.wait_for_function('() => handle.state().work && handle.state().work.video_id != null', timeout=10000)
+        _open_similar_wall(page)
+        page.wait_for_function("() => handle.probe.wallCardPoint('sim:3') != null", timeout=20000)
+        _click_wall_card(page, 'sim:3')
+        page.wait_for_function(
+            "() => handle.state().switch.phase === 'idle' && String(handle.state().path).endsWith('b.mp4')",
+            timeout=30000,
+        )
+        page.wait_for_function('() => handle.state().partCount === 2', timeout=10000)
+        page.wait_for_function("() => handle.probe.trayPoint('part:1') != null", timeout=5000)
+        _ensure_tray_visible(page)
+        _click_tray_id(page, 'part:1')
+        page.wait_for_function(
+            "() => handle.state().partIndex === 1 && handle.state().time.paused === true"
+            " && handle.state().notice === '這部播不了'",
+            timeout=15000,
+        )
+        assert page.evaluate('() => exits.length') == 0
+        _ensure_tray_visible(page)
+        _open_similar_wall(page)
+        assert page.evaluate('() => handle.state().wall.open') == 'similar'
+        assert page.evaluate('() => exits.length') == 0
+    finally:
+        _assert_similar_accounted(ctl)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_similar_gl_and_anchor(page, long_video):
+    """e2e 6–7：牆開著 INV-U1／U3／U4；INV-A1 低頭開牆；置中重擺。"""
+    import math
+    ctl = _install_similar_routes(page, long_video)
+    _install_gl_recorder(page)
+    try:
+        _start_vr_similar(page, long_video)
+        _set_projection(page, '180')
+        _open_similar_wall(page)
+        page.wait_for_function("() => handle.probe.wallPose() != null", timeout=10000)
+        base = page.evaluate('() => handle.probe.wallPose()')
+        _click_tray_id(page, 'similar')  # close
+        page.wait_for_function('() => handle.state().wall.open === null', timeout=5000)
+        # 頭往下 25° 後再開：牆應仍用 trayAnchor（與基準差 <1 cm）
+        page.evaluate("""() => {
+          const deg = 25 * Math.PI / 180;
+          const s = Math.sin(deg / 2), c = Math.cos(deg / 2);
+          xrDevice.quaternion.set(s, 0, 0, c);
+        }""")
+        _wait_frames(page, 5)
+        _open_similar_wall(page)
+        tilted = page.evaluate('() => handle.probe.wallPose()')
+        d = math.dist(
+            [base['position']['x'], base['position']['y'], base['position']['z']],
+            [tilted['position']['x'], tilted['position']['y'], tilted['position']['z']],
+        )
+        assert d < 0.01, (d, base, tilted)
+
+        # INV-A1：同一頭錨下牆角（含底板）與托盤角仰角區間不相交，牆整段高於托盤
+        elev = page.evaluate("""() => {
+          const head = handle.probe.head()?.position;
+          const wall = handle.probe.wallCorners();
+          const tray = handle.probe.trayCorners();
+          if (!head || !wall || !tray) return null;
+          const elevs = (pts) => pts.map((p) => {
+            const dx = p.x - head.x, dy = p.y - head.y, dz = p.z - head.z;
+            return Math.atan2(dy, Math.hypot(dx, dz));
+          });
+          const we = elevs(wall), te = elevs(tray);
+          return {
+            wall: [Math.min(...we), Math.max(...we)],
+            tray: [Math.min(...te), Math.max(...te)],
+          };
+        }""")
+        assert elev is not None, elev
+        assert elev['wall'][0] > elev['tray'][1], elev
+
+        # 置中後牆重擺：先偏航再 center（只低頭時 head 位置／yaw 不變，probe 看不出）
+        page.evaluate("""() => {
+          const yaw = 30 * Math.PI / 180, pitch = 25 * Math.PI / 180;
+          const sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2);
+          const sp = Math.sin(pitch / 2), cp = Math.cos(pitch / 2);
+          xrDevice.quaternion.set(sp * cy, sy * cp, -sy * sp, cp * cy);
+        }""")
+        _wait_frames(page, 5)
+        _click_tray_id(page, 'center')
+        _wait_frames(page, 10)
+        after = page.evaluate('() => handle.probe.wallPose()')
+        assert after is not None
+        moved = math.dist(
+            [tilted['position']['x'], tilted['position']['y'], tilted['position']['z']],
+            [after['position']['x'], after['position']['y'], after['position']['z']],
+        )
+        assert moved > 0.001 or abs(after['yaw'] - tilted['yaw']) > 0.001, (tilted, after)
+
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+        for _ in range(20):
+            page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 1, 0)")
+            _wait_frames(page, 2)
+            page.evaluate("() => xrDevice.controllers.left.updateAxes('thumbstick', 0, 0)")
+            _wait_frames(page, 2)
+        report = _gl_report(page)
+        assert report['violations'] == 0, report
+
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; window.__gl.frame = 0; }')
+        page.wait_for_timeout(5000)
+        playing = _gl_report(page)
+        assert playing['canvas_uploads'] / 5.0 <= 1.2, playing['canvas_uploads']
+        page.evaluate("() => document.querySelector('[data-vr-player]').pause()")
+        page.wait_for_function('() => handle.state().time.paused === true', timeout=5000)
+        page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
+        page.wait_for_timeout(2000)
+        paused = _gl_report(page)
+        assert paused['canvas_uploads'] == 0, paused
+    finally:
+        _assert_similar_accounted(ctl)
+        if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+            page.evaluate('handle.exit()')
+
+
+def test_vr_similar_ended_and_notices(page, long_video):
+    """e2e 8：播完出牆；空／500 字；auto 靜默；載入中；A 取消；播放後不彈。"""
+    ctl = _install_similar_routes(page, long_video)
+    try:
+        _start_vr_similar(page, long_video, notice_ms=1500)
+        _set_projection(page, '180')
+        # 推到尾端 → similar 牆
+        page.evaluate("""() => {
+          const v = document.querySelector('[data-vr-player]');
+          v.currentTime = Math.max(0, (v.duration || 1) - 0.05);
+        }""")
+        page.wait_for_function("() => handle.state().wall.open === 'similar'", timeout=20000)
+        assert page.evaluate('() => handle.state().tray.visible') is True
+
+        page.evaluate('handle.exit()')
+        page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # 自動接段不彈：兩段 parts
+        url = f'/api/gallery/video?path={quote(str(long_video), safe="")}'
+        ctl2 = _install_similar_routes(page, long_video, video_parts={
+            'parts': [{'url': url, 'token': ''}, {'url': url, 'token': ''}],
+            'index': 0,
+            'video_id': 7,
+            'number': 'MULTI',
+        })
+        try:
+            _start_vr_similar(page, long_video)
+            page.wait_for_function('() => handle.state().partCount === 2', timeout=10000)
+            page.evaluate("""() => {
+              const v = document.querySelector('[data-vr-player]');
+              v.currentTime = Math.max(0, (v.duration || 1) - 0.05);
+            }""")
+            page.wait_for_function('() => handle.state().partIndex === 1', timeout=15000)
+            _wait_frames(page, 30)
+            assert page.evaluate('() => handle.state().wall.open') is None
+        finally:
+            _assert_similar_accounted(ctl2)
+            if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+                page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # manual 空結果
+        ctl_empty = _install_similar_routes(page, long_video, body=[])
+        try:
+            _start_vr_similar(page, long_video, notice_ms=1500)
+            _ensure_tray_visible(page)
+            _click_tray_id(page, 'similar')
+            page.wait_for_function("() => handle.state().notice === '沒有相似片'", timeout=8000)
+            assert page.evaluate('() => handle.state().wall.open') is None
+        finally:
+            _assert_similar_accounted(ctl_empty)
+            page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # manual HTTP 500
+        ctl_fail = _install_similar_routes(page, long_video, status=500)
+        try:
+            _start_vr_similar(page, long_video, notice_ms=1500)
+            _ensure_tray_visible(page)
+            _click_tray_id(page, 'similar')
+            page.wait_for_function("() => handle.state().notice === '相似片載入失敗'", timeout=8000)
+            assert page.evaluate('() => handle.state().wall.open') is None
+        finally:
+            _assert_similar_accounted(ctl_fail)
+            page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # 延遲 >300ms → 載入中；期間按 A → 不開牆
+        ctl_delay = _install_similar_routes(page, long_video, delay=True)
+        try:
+            _start_vr_similar(page, long_video, notice_ms=1500)
+            _ensure_tray_visible(page)
+            _click_tray_id(page, 'similar')
+            page.wait_for_function("() => handle.state().notice === '載入中…'", timeout=5000)
+            _press_button(page, 'right', 'a-button', 1)
+            _press_button(page, 'right', 'a-button', 0)
+            page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+            _release_similar_gate(ctl_delay)
+            page.wait_for_timeout(500)
+            assert page.evaluate('() => handle.state().wall.open') is None
+        finally:
+            _release_similar_gate(ctl_delay)
+            _assert_similar_accounted(ctl_delay)
+            if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+                page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # auto：播完後先按播放 → 牆不出現
+        ctl_auto = _install_similar_routes(page, long_video, delay=True)
+        try:
+            _start_vr_similar(page, long_video, notice_ms=1500)
+            page.evaluate("""() => {
+              const v = document.querySelector('[data-vr-player]');
+              v.currentTime = Math.max(0, (v.duration || 1) - 0.05);
+            }""")
+            page.wait_for_function('() => handle.state().time.paused === true', timeout=10000)
+            page.evaluate("() => document.querySelector('[data-vr-player]').play()")
+            page.wait_for_function('() => handle.state().time.paused === false', timeout=5000)
+            _release_similar_gate(ctl_auto)
+            page.wait_for_timeout(500)
+            assert page.evaluate('() => handle.state().wall.open') is None
+            assert page.evaluate('() => handle.state().notice') is None
+        finally:
+            _release_similar_gate(ctl_auto)
+            _assert_similar_accounted(ctl_auto)
+            if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+                page.evaluate('handle.exit()')
+            page.wait_for_function('() => !document.querySelector("[data-vr-player]")', timeout=5000)
+
+        # auto 空結果：不按播放、播完 → 空陣列 → 靜默且托盤仍可見
+        ctl_auto_empty = _install_similar_routes(page, long_video, body=[])
+        try:
+            _start_vr_similar(page, long_video, notice_ms=1500)
+            page.evaluate("""() => {
+              const v = document.querySelector('[data-vr-player]');
+              v.currentTime = Math.max(0, (v.duration || 1) - 0.05);
+            }""")
+            page.wait_for_function('() => handle.state().time.paused === true', timeout=10000)
+            page.wait_for_function(
+                "() => handle.state().wall.open === null && handle.state().notice === null",
+                timeout=8000,
+            )
+            assert page.evaluate('() => handle.state().tray.visible') is True
+            assert page.evaluate('() => handle.state().wall.open') is None
+            assert page.evaluate('() => handle.state().notice') is None
+        finally:
+            _assert_similar_accounted(ctl_auto_empty)
+            if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
+                page.evaluate('handle.exit()')
+    finally:
+        _assert_similar_accounted(ctl)
         if page.evaluate('() => !!window.handle && handle.state().phase !== "stopped"'):
             page.evaluate('handle.exit()')

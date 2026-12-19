@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGestures } from '../vr/vr-gesture.js';
-import { createActions } from '../vr/vr-actions.js';
 
 test('T8b-gesture-classify', () => {
     let hit = null, angle = 0, frac = 0.2, current = 40, view = { yaw: 0, tilt: 0 };
@@ -46,7 +45,4 @@ test('T9a-P2 swallow wall/still; null still toggles; sim:i runs once', () => {
     hit = null; angle = 0; g.press(0, 2); g.release(0); assert.equal(plays, 1);
     hit = 'sim:3'; g.press(0, 3); g.release(0);
     assert.equal(runs, 1); assert.deepEqual(runArgs, ['sim:3']); assert.equal(plays, 1);
-    const a = createActions({ skip: nop, togglePlay: nop, exit: nop, recenter: nop, toggleSwap: nop,
-        cycleCurve: nop, toggleProjection: nop, pick: nop, gotoPart: nop });
-    assert.equal(a.run('sim:3'), false);
 });

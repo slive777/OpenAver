@@ -2,7 +2,7 @@
 import {
     layoutWall, cardPlane, wallPose, posterUvWindow, boardGridGeometry, containScale,
 } from './vr-wall-layout.js';
-import { starTier } from './vr-work.js';
+import { starTier, cardLabelLines } from './vr-work.js';
 import { configureUiTexture } from './vr-upload.js';
 import { TRAY_FILL_ALPHA } from './vr-tray.js';
 import { paintLabel, paintStar } from './vr-wall-load.js';
@@ -118,7 +118,9 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
         cards = layout.cards.map((slot, i) => {
             const item = items[i];
             const id = slot.id;
-            const status = { id, status: 'pending' };
+            const tier = name === 'stills' ? null : starTier(item?.userRating);
+            const card = { id, status: 'pending', cover: null,
+                labelLines: name === 'stills' ? [] : cardLabelLines(item, more), starTier: tier };
             const plane = cardPlane(slot, sizeD);
             const group = new three.Group();
             group.rotation.order = plane.pose.order;
@@ -133,6 +135,7 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
             addLocal(group, plane.image, { color: CARD_BG, opacity: 1 }, 8.05);
             const coverMat = trackMat(basicMat(three, { color: 0xffffff, map: null, opacity: 1 }));
             const cover = addLocal(group, plane.image, coverMat, 8.1, false);
+            card.cover = cover;
             const slotAspect = plane.image.w / plane.image.h;
 
             if (plane.label && name !== 'stills') {
@@ -145,9 +148,8 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
                 queue.enqueue(lTex, 'wall', () => { if (myGen === gen) lMesh.visible = true; });
             }
 
-            if (plane.star && name !== 'stills') {
-                const tier = starTier(item?.userRating);
-                const sTex = tier ? tierTex(tier) : null;
+            if (plane.star && name !== 'stills' && tier) {
+                const sTex = tierTex(tier);
                 if (sTex) {
                     const sMesh = addLocal(group, plane.star, { map: sTex, opacity: 1 }, 8.3, false);
                     starMeshes[tier].push(sMesh);
@@ -163,7 +165,7 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
             if (typeof url === 'string' && url) {
                 loader.load(url).then((result) => {
                     if (myGen !== gen) { result?.image?.close?.(); return; }
-                    if (!result.ok) { status.status = 'failed'; return; }
+                    if (!result.ok) { card.status = 'failed'; return; }
                     const image = result.image;
                     owned.images.add(image);
                     const tex = trackTex(new three.Texture(image));
@@ -182,13 +184,13 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
                             cover.scale.set(s.x, s.y, 1);
                         }
                         cover.visible = true;
-                        status.status = 'ready';
+                        card.status = 'ready';
                     });
                 });
             } else {
-                status.status = 'failed';
+                card.status = 'failed';
             }
-            return status;
+            return card;
         });
 
         for (const tier of Object.keys(starTex)) {
@@ -266,10 +268,38 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
         };
     }
 
+    function cardInfo(id) {
+        const card = openName && cards.find((c) => c.id === id);
+        const cover = card?.cover;
+        if (!cover) return null;
+        cover.updateWorldMatrix(true, false);
+        const c = cover.getWorldPosition(new three.Vector3()), map = cover.material?.map, img = map?.image;
+        return {
+            center: { x: c.x, y: c.y, z: c.z },
+            size: { w: cover.geometry.parameters.width * Math.abs(cover.scale.x), h: cover.geometry.parameters.height * Math.abs(cover.scale.y) },
+            map: map ? { repeat: [map.repeat.x, map.repeat.y], offset: [map.offset.x, map.offset.y], image: { w: img?.naturalWidth || img?.width || 0, h: img?.naturalHeight || img?.height || 0 }, colorSpace: map.colorSpace } : null,
+            labelLines: card.labelLines, starTier: card.starTier,
+        };
+    }
+
+    function poseInfo() {
+        if (!openName) return null;
+        wallRoot.updateMatrixWorld(true);
+        const p = wallRoot.getWorldPosition(new three.Vector3()), corners = [], v = new three.Vector3();
+        wallRoot.traverse((o) => {
+            const a = o.visible && o.geometry?.attributes?.position; if (!a) return;
+            for (let i = 0; i < a.count; i++) {
+                v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld);
+                corners.push({ x: v.x, y: v.y, z: v.z });
+            }
+        });
+        return { position: { x: p.x, y: p.y, z: p.z }, yaw: wallRoot.rotation.y, corners };
+    }
+
     return {
         open, close, closeAll: close, dispose, relayout, setHover,
         targets, isOpen: () => openName != null, openKind: () => openName,
         drain: (now, blocked) => queue.drain(now, blocked),
-        state,
+        state, cardInfo, poseInfo,
     };
 }

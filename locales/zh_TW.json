@@ -1533,6 +1533,9 @@
       "star": "精選",
       "stills": "劇照",
       "similar": "相似片",
+      "similar_more": "+{n}",
+      "similar_empty": "沒有相似片",
+      "similar_failed": "相似片載入失敗",
       "hud_seek_sec": "{delta} 秒 → {time}",
       "hud_seek_clock": "{delta} → {time}",
       "hud_exit": "按住 {key} 退出播放"
