@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import importlib.util
 import json
 import stat
@@ -24,21 +25,27 @@ def _fixture(root):
     return entries, bodies
 
 
-@pytest.mark.parametrize('failure', ['download', 'cache'])
-def test_failure_removes_all_mismatches_before_side_effects(tmp_path, monkeypatch, failure):
+@pytest.mark.parametrize('failure', ['download-upstream', 'download-local', 'cache'])
+def test_failure_removes_all_mismatches_before_side_effects(tmp_path, monkeypatch, capsys, failure):
     entries, bodies = _fixture(tmp_path)
+    if failure == 'download-local':
+        entries[0]['local_sha256'] = '0' * 64
+        (tmp_path / 'web/static/vendor/manifest.json').write_text(json.dumps({'vendor': entries}))
     bad = tmp_path / entries[-1]['path']
     bad.write_bytes(b'wrong')
     def download(url):
         assert not bad.exists()
-        return b'wrong' if failure == 'download' else bodies[0]
+        return b'wrong' if failure == 'download-upstream' else bodies[0]
     def cache(*args):
         assert not bad.exists()
-        raise OSError('cache failure')
+        if failure == 'cache':
+            raise OSError('cache failure')
     monkeypatch.setattr(fetch_vendor, 'download', download)
     monkeypatch.setattr(fetch_vendor, 'write_cache', cache)
     assert fetch_vendor.main(['--root', str(tmp_path), '--cache', str(tmp_path / 'cache')]) != 0
     assert not bad.exists()
+    if failure.startswith('download-'):
+        assert f'{failure.split("-")[1]} hash mismatch' in capsys.readouterr().out
     assert {p.name for p in bad.parent.iterdir()} <= {'manifest.json'} | {Path(e['path']).name for e in entries}
 
 
@@ -78,3 +85,18 @@ def _umask():
     mask = os.umask(0)
     os.umask(mask)
     return mask
+
+
+def test_incomplete_download_retries_and_reports_failure(tmp_path, monkeypatch, capsys):
+    _fixture(tmp_path)
+    calls = []
+    waits = []
+    def incomplete(*args, **kwargs):
+        calls.append(1)
+        raise http.client.IncompleteRead(b'partial')
+    monkeypatch.setattr(fetch_vendor, 'urlopen', incomplete)
+    monkeypatch.setattr(fetch_vendor, '_sleep', waits.append, raising=False)
+    assert fetch_vendor.main(['--root', str(tmp_path), '--cache', str(tmp_path / 'cache')]) == 1
+    assert len(calls) == 3
+    assert waits == [1, 2]
+    assert 'IncompleteRead' in capsys.readouterr().out

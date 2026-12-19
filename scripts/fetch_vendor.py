@@ -3,9 +3,11 @@
 import argparse
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import tempfile
+from time import sleep as _sleep
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
@@ -23,9 +25,10 @@ def download(url):
         try:
             with urlopen(Request(url, headers={'User-Agent': 'OpenAver vendor fetcher'}), timeout=30) as response:
                 return response.read()
-        except OSError:
+        except (OSError, http.client.IncompleteRead, http.client.HTTPException) as exc:
             if attempt == 2:
-                raise
+                raise ValueError(f"{type(exc).__name__}: {exc}") from exc
+            _sleep(attempt + 1)
     raise RuntimeError('download failed')
 
 

@@ -726,3 +726,33 @@ test('〔形狀〕一筆畸形不會吃掉其他條目的診斷（聚合契約�
     assert.match(r.output, /內容與清單不符/);            // 其他條目仍被檢查
   });
 });
+
+test('〔引用〕受支援引用與散文，未登記路徑逐檔點名', () => {
+  withScratch(({ root }) => {
+    const file = 'web/templates/ref.html';
+    writeAt(root, file, `<script src="/static/vendor/alpine/alpine.min.js?v=1#x"></script>\n<script type="importmap">{"imports":{"x/":"/static/vendor/alpine/"}}</script>\n散文 vendor/alpine/no.js\n`);
+    writeAt(root, 'web/static/css/ref.css', `@import url(../vendor/gsap/gsap.min.js);\na{src:url("../vendor/bootstrap-icons/fonts/icons.woff#x")}`);
+    writeAt(root, 'web/static/js/ref.js', `import '/static/vendor/alpine/alpine.min.js';\nimport('/static/vendor/gsap/gsap.min.js');`);
+    assert.equal(runGuard(root).status, 0);
+    writeAt(root, file, `<script src="/static/vendor/missing/no.js?v=1"></script>`);
+    const r = runGuard(root);
+    assert.notEqual(r.status, 0, r.output);
+    assert.match(r.output, /web\/templates\/ref.html:1.*web\/static\/vendor\/missing\/no.js.*沒登記/);
+    writeAt(root, file, `<script type="importmap">{"imports":{"x/":"/static/vendor/missing/"}}</script>`);
+    assert.notEqual(runGuard(root).status, 0);
+  });
+});
+
+test('〔引用〕無法辨識的寫法 fail-closed，排除測試與 dotfile', () => {
+  withScratch(({ root }) => {
+    writeAt(root, 'web/static/js/__tests__/ignored.js', `import '/static/vendor/missing.js'`);
+    writeAt(root, 'web/templates/.ignored', `<script src="/static/vendor/missing.js">`);
+    assert.equal(runGuard(root).status, 0);
+    for (const text of [`{{ url_for('static', filename='vendor/no.js') }}`, `const x = '/static/other/vendor/no.js';`, `const x = '/static/vendor/' + name;`]) {
+      writeAt(root, 'web/templates/ref.html', text);
+      const r = runGuard(root);
+      assert.notEqual(r.status, 0, r.output);
+      assert.match(r.output, /web\/templates\/ref.html:1.*無法辨識的 vendor 引用寫法/);
+    }
+  });
+});

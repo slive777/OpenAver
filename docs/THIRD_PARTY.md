@@ -29,7 +29,7 @@ python scripts/fetch_vendor.py --check  # 只檢查、不連網；缺檔或不�
      （`$PACKAGE_FIELD` 是該筆 `package` 欄位的值；唯獨 `alpinejs` 本體要寫成 `Alpine.js`。）
 3. `python scripts/fetch_vendor.py`：雜湊不符的舊檔會被刪掉重下，不必手動先刪。`upstream_sha256` 填錯會停在 `upstream hash mismatch`、`local_sha256` 填錯會停在 `local hash mismatch`，兩種都不會寫檔。
 4. `python scripts/fetch_vendor.py --check`（要是 0）→ `npm run lint`（`vendor_guard_lint` 另驗「剝掉 banner 後等於上游」）。
-5. 新增一個檔案＝在 manifest 加一筆（沒登記 lint 會紅）。這個檔本身**不要 commit**（已被 `.gitignore` 忽略）；commit 只含 `manifest.json` 與本文件改到的版本字樣。
+5. 新增一個檔案＝在 manifest 加一筆（沒登記 lint 會紅）。模板、CSS、JS 引用了沒登記的 vendor 路徑時，lint 會紅並點名檔與行。這個檔本身**不要 commit**（已被 `.gitignore` 忽略）；commit 只含 `manifest.json` 與本文件改到的版本字樣。
 6. 開瀏覽頁、片庫分析（ECharts）、設定、說明各看一眼；打包用的 CI 快取以 manifest 內容為 key，會自動重下新檔。
 
 三個區塊：
