@@ -3,6 +3,7 @@ import { onEnded } from './vr-playlist.js';
 import { createInput } from './vr-input.js';
 import { createTray } from './vr-tray.js';
 import { TRAY_CANVAS, TRAY_DIST_M, TRAY_WIDTH_M } from './vr-tray-layout.js';
+import { createZoomFeedback, resetZoom } from './vr-zoom.js';
 import { createActions } from './vr-actions.js';
 import { videoMemoryKey, readMemory, writeMemory } from './vr-memory.js';
 import { nextCurve, stepZoom, stepZoomVr, normalizeView, DEFAULT_VIEW, D_FIXED } from './vr-view.js';
@@ -90,6 +91,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let controllers = [], frameNow = 0, keyRequest = 0;
     let firstPlay = true, actions = null, waiting = false;
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
+    const zoomFeedback = createZoomFeedback();
     let zoomed = false, lastNow = null, loopFrames = 0;
     let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
@@ -215,6 +217,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         const old = meshes[0].geometry;
         meshes[0].geometry = flatGeometry();
         old.dispose();
+    }
+    function zoomApply(next) {
+        view = next;
+        if (!liveVr()) resizeFlat();
+        else {
+            let rebuild = false;
+            for (let eye = 0; eye < meshes.length; eye++) {
+                if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
+            }
+            if (rebuild) build();
+        }
     }
     function build() {
         if (!stage || !texture) return;
@@ -502,8 +515,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 };
                 const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); } else openTray(now); };
                 actions = createActions({
-                    skip: idleOnly((s, now) => input.skip(s, now)),
-                    togglePlay,
+                    zoomReset: idleOnly(() => { zoomApply(resetZoom(view, liveVr())); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
                     recenter,
                     toggleSwap: idleOnly(() => handle.setSwap(!swap)),
@@ -654,24 +666,20 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         block: !switchIdle(),
                     });
                     const dtMs = lastNow == null ? 0 : now - lastNow; lastNow = now;
-                    if (!liveVr() && y !== 0) { view.W = stepZoom(view.W, y, dtMs); zoomed = true; resizeFlat(); }
+                    if (!liveVr() && y !== 0) { zoomApply({ ...view, W: stepZoom(view.W, y, dtMs) }); zoomed = true; zoomFeedback.touch(now); }
                     else if (liveVr() && y !== 0) {
-                        view.Z = stepZoomVr(view.Z, y, dtMs); zoomed = true;
-                        let rebuild = false;
-                        for (let eye = 0; eye < meshes.length; eye++) {
-                            if (applyZoom(meshes[eye].geometry, { eye, swap, Z: view.Z }) === 'rebuild') rebuild = true;
-                        }
-                        if (rebuild) build();
+                        zoomApply({ ...view, Z: stepZoomVr(view.Z, y, dtMs) }); zoomed = true; zoomFeedback.touch(now);
                     }
                     else if (zoomed && y === 0) { zoomed = false; saveView(); }
                     if (stopped) return;
                     const hs = input.hudState();
                     if (hs.seekDelta) noticeState.yieldSeek();
                     const kind = noticeState.resolve({ now, pending: !switchIdle() || !!similar?.pending() });
+                    const zoom = zoomFeedback.read(view, isVr(), now);
                     const h = hud.draw({
                         seeking: video.seeking || phase !== 'playing' || waiting,
                         trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget,
-                        exit: hs.exit, notice: kind,
+                        exit: hs.exit, notice: kind, zoomHint: zoom.hint,
                     }, now);
                     hudView = { mode: h.mode, text: h.text };
                     notice = !tray.visible() ? null
@@ -689,7 +697,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         const swFrom = switcher?.state()?.from;
                         const star = pickButton(work);
                         const s = {
-                            vr: isVr(), partCount: parts.length, partIndex, paused: video.paused, ended: video.ended,
+                            vr: isVr(), partCount: parts.length, partIndex, zoom: { text: zoom.text, off: zoom.off },
                             current: swFrom ? swFrom.time : video.currentTime,
                             duration: swFrom ? swFrom.duration : video.duration,
                             curve: view.curve, swap,

@@ -1514,6 +1514,8 @@
       "curve_flat": "平面",
       "curve_mild": "微彎",
       "curve_curve": "曲面",
+      "zoom_cap_vr": "遠近",
+      "zoom_cap_flat": "大小",
       "proj_180": "180°",
       "mark": "剛才位置",
       "help_key_seek": "◀▶",

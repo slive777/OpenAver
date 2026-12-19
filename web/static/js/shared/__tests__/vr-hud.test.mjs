@@ -188,3 +188,15 @@ test('T4a-H1', () => {
     assert.equal(h3.model(closed, 1300).mode, 'loading');
     assert.equal(h3.model(closed, 1300).loading, true);
 });
+
+test('T1-hud-zoom priority and tray visibility', () => {
+    const { hud } = setup();
+    const zoom = base({ zoomHint: '120%', seeking: true });
+    hud.model(zoom, 0);
+    assert.equal(hud.model(zoom, 300).mode, 'zoom');
+    assert.equal(hud.model(zoom, 300).text, '120%');
+    assert.equal(hud.model({ ...zoom, exit: { key: 'B', progress: 0.5 } }, 300).mode, 'exit');
+    assert.equal(hud.model({ ...zoom, notice: 'unplayable' }, 300).mode, 'notice');
+    assert.equal(hud.model({ ...zoom, seekDelta: 10, seekTarget: 20 }, 300).mode, 'seek');
+    assert.equal(hud.model({ ...zoom, trayVisible: true, seeking: false }, 300).mode, null);
+});

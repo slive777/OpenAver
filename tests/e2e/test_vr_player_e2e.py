@@ -357,8 +357,8 @@ def test_vr_pointer_active_only(page, long_video):
 
 
 @pytest.mark.parametrize('mode,ids', [
-    ('vr3', ['part:0', 'part:1', 'part:2', 'center', 'swap', 'proj180', 'exit', 'bar']),
-    ('flat', ['center', 'curve', 'proj180', 'exit', 'bar']),
+    ('vr3', ['part:0', 'part:1', 'part:2', 'center', 'swap', 'proj180', 'zoom', 'exit', 'bar']),
+    ('flat', ['center', 'curve', 'proj180', 'zoom', 'exit', 'bar']),
 ])
 def test_vr_tray_hover_all_buttons(page, long_video, mode, ids):
     if mode == 'vr3':
@@ -396,7 +396,7 @@ def test_vr_tray_hover_all_buttons(page, long_video, mode, ids):
         )
         seen.append(page.evaluate('() => handle.state().tray.hover'))
     print(f'hover_ids_{mode}=' + ' '.join(seen))
-    for absent in ('back10', 'play', 'fwd10', 'star', 'stills', 'similar'):
+    for absent in ('star', 'stills', 'similar'):
         assert page.evaluate('(id) => handle.probe.trayPoint(id)', absent) is None, absent
     # 對畫面（不是托盤）扣扳機：先確認暫停→再扣一次播放
     import math

@@ -31,8 +31,7 @@ const T_SHORT = {
     'showcase.vr_player.stills': '劇照',
     'showcase.vr_player.similar': '相似片',
 };
-const state = (extra = {}) => ({ vr: true, partCount: 3, partIndex: 1, paused: false,
-    ended: false, current: 20, duration: 100, curve: 0, swap: false, hover: null,
+const state = (extra = {}) => ({ vr: true, partCount: 3, partIndex: 1, current: 20, duration: 100, curve: 0, swap: false, hover: null,
     hoverFrac: null, pressed: null, mark: null, scrub: null, seekTarget: null,
     title: 'ABC-001', ...extra });
 function setup(t = (k) => T_SHORT[k] || k, { scale } = {}) {
@@ -160,10 +159,14 @@ test('T5-ray continues beyond edges and hits buttons', () => {
 });
 
 test('T4a-R1', () => {
-    const { tray } = setup();
+    const { tray, calls } = setup();
     tray.show(0);
     assert.equal(tray.draw(state(), 0), true);
     assert.equal(tray.draw(state(), 10000), false);
+    calls.length = 0;
+    assert.equal(tray.draw(state({ zoom: { text: '101%', off: true } }), 10001), true);
+    assert.ok(calls.some(c => c.name === 'fillText' && c.args[0] === '101%'));
+    assert.equal(tray.draw(state({ zoom: { text: '101%', off: true } }), 10002), false);
 
     tray.hide();
     tray.show(20000);

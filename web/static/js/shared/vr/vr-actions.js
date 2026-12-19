@@ -2,9 +2,7 @@ import { parsePartId } from './vr-tray-layout.js';
 
 export function createActions(deps) {
     const handlers = {
-        back10: now => deps.skip(-10, now),
-        play: () => deps.togglePlay(),
-        fwd10: now => deps.skip(10, now),
+        zoom: () => deps.zoomReset(),
         exit: () => deps.exit(),
         center: () => deps.recenter(),
         swap: () => deps.toggleSwap(),
