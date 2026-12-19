@@ -1,6 +1,5 @@
 // Non-video texture upload gate + UI texture sizing.
 export const TRAY_TEX_SCALE = 1.4;
-export const OLD_TRAY_TEX_SCALE = 1.765;
 export const UPLOAD_PER_FRAME_WALL = 3;
 export const UPLOAD_PER_FRAME_STILL = 2;
 /** Must exceed FREEZE_MAX_MS (8s) so INV-U3 freeze window still drains 0. */
@@ -20,12 +19,11 @@ export function configureUiTexture(texture, three, { mipmaps = false } = {}) {
     texture.colorSpace = three.SRGBColorSpace;
 }
 
-export function createUploader({ renderer, diag }) {
-    const preUpload = diag?.preUpload !== false;
+export function createUploader({ renderer }) {
     let n = 0;
     function upload(texture) {
         texture.needsUpdate = true;
-        if (preUpload) renderer.initTexture?.(texture);
+        renderer.initTexture?.(texture);
         n += 1;
     }
     return { upload, count() { return n; } };

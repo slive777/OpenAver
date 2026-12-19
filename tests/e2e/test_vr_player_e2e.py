@@ -1090,6 +1090,7 @@ def _install_gl_recorder(page):
           WebGLRenderer: class extends T.WebGLRenderer {
             constructor(p) {
               super(p);
+              window.__glRendererParams = p;
               const orig = this.setAnimationLoop;
               this.setAnimationLoop = (cb) => orig.call(
                 this,
@@ -1131,6 +1132,21 @@ def _gl_report(page):
       const canvas_uploads = events.filter((e) => e.kind === 'upload' && e.src === 'canvas').length;
       return { violations, canvas_uploads, frames_with_draw, events };
     }""")
+
+
+def _gl_recorder_selfcheck(page):
+    page.evaluate("""() => {
+      window.__gl.frame = 1;
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl2');
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    }""")
+    report = _gl_report(page)
+    print('gl_recorder_selfcheck=' + json.dumps(report))
+    assert report['violations'] >= 1, report
+    assert report['frames_with_draw'] >= 1, report
+    page.evaluate('() => { window.__gl.frame = 0; window.__gl.n = 0; window.__gl.events = []; }')
 
 
 def _gl_seek_and_toggle_script(page):
@@ -1561,6 +1577,7 @@ def _start_gl_session(page, long_video, mode):
 def test_vr_gl_upload_order(page, long_video, mode):
     """INV-U1: non-video uploads must finish before the frame's first draw."""
     _install_gl_recorder(page)
+    _gl_recorder_selfcheck(page)
     _start_gl_session(page, long_video, mode)
     _gl_seek_and_toggle_script(page)
     report = _gl_report(page)
@@ -1579,25 +1596,10 @@ def test_vr_gl_upload_order(page, long_video, mode):
     page.evaluate('handle.exit()')
     page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
 
-    if mode != 'flat':
-        return
-    # Recorder falsify with no-init: uploads fall after draw again.
-    page.evaluate("() => localStorage.setItem('oa-vr-diag', 'no-init')")
-    _install_gl_recorder(page)
-    _start_gl_session(page, long_video, 'flat')
-    assert page.evaluate('() => handle.state().diag.preUpload') is False
-    _gl_seek_and_toggle_script(page)
-    bad = _gl_report(page)
-    print('gl_upload_order_no_init=' + json.dumps({
-        'violations': bad['violations'],
-        'canvas_uploads': bad['canvas_uploads'],
-    }))
-    assert bad['violations'] > 0, bad
-    page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")
 
 
 def test_vr_ui_texture_spec(page, long_video):
-    """INV-T2: tray/HUD canvas texture size, filters, colorSpace, diag defaults."""
+    """INV-T2: tray/HUD canvas texture size, filters, colorSpace."""
     _install_gl_recorder(page)
     page.evaluate('p => startVr(p)', str(long_video))
     page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
@@ -1619,7 +1621,6 @@ def test_vr_ui_texture_spec(page, long_video):
           colorSpace: list[1].colorSpace,
         } : null,
         linearFilter: T.LinearFilter,
-        diag: handle.state().diag,
       };
     }""")
     print('ui_texture_spec=' + json.dumps(data))
@@ -1633,9 +1634,8 @@ def test_vr_ui_texture_spec(page, long_video):
     assert data['tray']['colorSpace'] == 'srgb'
     assert data['hud']['colorSpace'] == 'srgb'
     assert 1.35 <= data['tray']['w'] / 1088 <= 1.45
-    assert data['diag'] == {
-        'preUpload': True, 'freeze': True, 'hudOverTray': False, 'oldTray': False, 'aa': False,
-    }
+    assert ('di' + 'ag') not in page.evaluate("() => Object.keys(handle.state())")
+    assert page.evaluate('() => window.__glRendererParams?.antialias') is False
     page.evaluate('handle.exit()')
 
 
@@ -1724,28 +1724,6 @@ def test_vr_ui_upload_rate(page, long_video):
     page.evaluate('handle.exit()')
 
 
-def test_vr_diag_url_capture(page, long_video):
-    """?vrdiag= persists via localStorage; reset clears; playInVr reads it."""
-    page.goto(URL + '?vrdiag=no-init', wait_until='domcontentloaded')
-    page.wait_for_function("() => localStorage.getItem('oa-vr-diag') === 'no-init'", timeout=10000)
-    page.goto(URL, wait_until='domcontentloaded')
-    assert page.evaluate("() => localStorage.getItem('oa-vr-diag')") == 'no-init'
-    page.goto(URL + '?vrdiag=reset', wait_until='domcontentloaded')
-    page.wait_for_function("() => localStorage.getItem('oa-vr-diag') === null", timeout=10000)
-    page.evaluate("() => localStorage.setItem('oa-vr-diag', 'no-init')")
-    page.evaluate("""async () => {
-      window.vrModule = await import('/static/js/shared/vr/vr-player.js');
-      window.exits = []; window.toasts = []; window.fallbacks = [];
-      window.startVr = path => { window.handle = vrModule.playInVr({path, onExit: x => exits.push(x)}, {
-        webPlay: path => fallbacks.push(path),
-        loadThree: window.__loadThree
-      }); };
-    }""")
-    page.evaluate('p => startVr(p)', str(long_video))
-    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
-    assert page.evaluate('() => handle.state().diag.preUpload') is False
-    page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")
-
 
 def _video_upload_stats(page):
     return page.evaluate("""() => {
@@ -1812,7 +1790,7 @@ def _stick_seek_burst(page, right, count, hold_ms=120):
 
 
 def test_vr_feed_seek_gate(page, long_video):
-    """INV-U2 e2e: stick seeks freeze video uploads; no-freeze falsify sees would=true uploads."""
+    """INV-U2 e2e: stick seeks freeze video uploads."""
     _install_gl_recorder(page)
     page.evaluate('p => startVr(p)', str(long_video))
     page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
@@ -1868,22 +1846,6 @@ def test_vr_feed_seek_gate(page, long_video):
     page.evaluate('handle.exit()')
     page.wait_for_function('() => document.querySelector("[data-vr-player]") === null', timeout=5000)
 
-    # no-freeze falsify: uploads during would===true must be >0
-    page.evaluate("() => localStorage.setItem('oa-vr-diag', 'no-freeze')")
-    _install_gl_recorder(page)
-    page.evaluate('p => startVr(p)', str(long_video))
-    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
-    assert page.evaluate('() => handle.state().diag.freeze') is False
-    right = _right_controller_index(page)
-    center = page.evaluate("() => handle.probe.trayPoint('center')")
-    assert center is not None
-    _aim_right_at(page, right, center)
-    page.evaluate('() => { window.__gl.events = []; window.__gl.n = 0; }')
-    _stick_seek_burst(page, right, 12, hold_ms=120)
-    bad = _video_upload_stats(page)
-    print('feed_seek_gate_no_freeze=' + json.dumps(bad))
-    assert bad['wouldTrue'] > 0, bad
-    page.evaluate("() => { localStorage.removeItem('oa-vr-diag'); handle.exit(); }")
 
 
 def test_vr_feed_auto_next_gate(page, long_video):

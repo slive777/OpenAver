@@ -68,12 +68,12 @@ function fakeTimers() {
     };
 }
 
-function harness({ rVFC = false, diag = { freeze: true } } = {}) {
+function harness({ rVFC = false } = {}) {
     const three = fakeThree();
     const video = fakeVideo({ rVFC });
     const timers = fakeTimers();
     const feed = createFeed({
-        three, video, diag,
+        three, video,
         setTimer: timers.setTimer,
         clearTimer: timers.clearTimer,
     });

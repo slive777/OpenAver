@@ -11,10 +11,9 @@ import { titleOf } from './vr-format.js';
 import { createPointers, padActive } from './vr-pointer.js';
 import { createGestures } from './vr-gesture.js';
 import { createHud, HUD_CANVAS, HUD_DROP_RAD, HUD_DIST_M, LOADING_HUD_DELAY_MS } from './vr-hud.js';
-import { parseDiag, diagBadge } from './vr-diag.js';
 import {
     createUploader, createUploadQueue, configureUiTexture, uiTexturePx,
-    TRAY_TEX_SCALE, OLD_TRAY_TEX_SCALE,
+    TRAY_TEX_SCALE,
 } from './vr-upload.js';
 import { createFeed } from './vr-feed.js';
 import { createSwitcher, createPreflight, SWITCH_TIMEOUT_MS } from './vr-switch.js';
@@ -110,8 +109,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         onFail: () => { if (!stopped && switchIdle()) noticeState.fail('pick_failed'); },
         justGoldPaths,
     });
-    const diag = parseDiag('', (() => { try { return storage.getItem('oa-vr-diag'); } catch { return null; } })());
-    const badge = diagBadge(diag);
     const trayTitle = () => titleOf({ path: curPath, number });
     const switchIdle = () => !switcher || switcher.state().phase === 'idle';
     const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
@@ -135,7 +132,6 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve, Z: view.Z },
         pointers: pointers?.state() ?? [],
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
-        diag: { ...diag },
         notice,
         feed: feed?.state() ?? null,
         work,
@@ -413,11 +409,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             phase = 'loading'; three = await loadThree();
             if (stopped) return;
             view = normalizeView(readMemory(storage, 'oa-vr-view'));
-            renderer = new three.WebGLRenderer({ antialias: diag.aa }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+            // Quest 2 開抗鋸齒時托盤開著快轉偶發黑色方塊；真機確認關閉後消失，請勿開啟。
+            renderer = new three.WebGLRenderer({ antialias: false }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
             renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
-            feed = createFeed({ three, video, diag });
+            feed = createFeed({ three, video });
             texture = feed.texture;
             texture.colorSpace = three.SRGBColorSpace;
             workLoader = createWorkLoader({
@@ -433,7 +430,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             build();
             // The legacy session fixture supplies a minimal canvas and no XR controllers.
             if (context.clearRect && renderer.xr.getController) {
-                uploader = createUploader({ renderer, diag });
+                uploader = createUploader({ renderer });
                 wallQueue = createUploadQueue({ uploader });
                 const wallMeasureCtx = doc.createElement('canvas').getContext('2d');
                 walls = createWalls({
@@ -464,18 +461,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     openWall: (n, o) => walls.open(n, o), closeWall: () => walls.close(),
                     openKind: () => walls.openKind(), cancelSimilar: () => similar?.cancel(),
                 });
-                const trayScale = diag.oldTray ? OLD_TRAY_TEX_SCALE : TRAY_TEX_SCALE;
-                const trayPx = uiTexturePx(TRAY_CANVAS, trayScale);
+                const trayPx = uiTexturePx(TRAY_CANVAS, TRAY_TEX_SCALE);
                 const trayCanvas = doc.createElement('canvas'); trayCanvas.width = trayPx.w; trayCanvas.height = trayPx.h;
                 const trayContext = trayCanvas.getContext('2d'); trayTexture = new three.CanvasTexture(trayCanvas);
-                configureUiTexture(trayTexture, three, { mipmaps: diag.oldTray });
+                configureUiTexture(trayTexture, three, { mipmaps: false });
                 const trayH = TRAY_WIDTH_M * TRAY_CANVAS.h / TRAY_CANVAS.w;
                 trayMesh = new three.Mesh(
                     new three.PlaneGeometry(TRAY_WIDTH_M, trayH),
                     new three.MeshBasicMaterial({ map: trayTexture, transparent: true, depthTest: false }),
                 );
                 trayMesh.renderOrder = 10; trayMesh.visible = false; scene.add(trayMesh);
-                tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t, scale: trayScale });
+                tray = createTray({ ctx: trayContext, Path2D: deps.Path2D ?? globalThis.Path2D, t, scale: TRAY_TEX_SCALE });
                 const hudPx = uiTexturePx(HUD_CANVAS, TRAY_TEX_SCALE);
                 const hudCanvas = doc.createElement('canvas'); hudCanvas.width = hudPx.w; hudCanvas.height = hudPx.h;
                 const hudContext = hudCanvas.getContext('2d'); hudTexture = new three.CanvasTexture(hudCanvas);
@@ -675,7 +671,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     const h = hud.draw({
                         seeking: video.seeking || phase !== 'playing' || waiting,
                         trayVisible: tray.visible(), seekDelta: hs.seekDelta, seekTarget: hs.seekTarget,
-                        exit: hs.exit, hudOverTray: diag.hudOverTray, notice: kind,
+                        exit: hs.exit, notice: kind,
                     }, now);
                     hudView = { mode: h.mode, text: h.text };
                     notice = !tray.visible() ? null
@@ -699,7 +695,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                             curve: view.curve, swap,
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
-                            notice, diagBadge: badge,
+                            notice,
                             features: { star: star.visible, similar: work.video_id != null, stills: stills?.available() }, pickFilled: star.filled,
                             wallOpen: walls?.openKind() ?? null,
                         };

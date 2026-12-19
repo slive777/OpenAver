@@ -1,12 +1,6 @@
 import { detectVrSupport } from '@/shared/vr/vr-capability.js';
 import { playVideo } from '@/shared/play-video.js';
 import { normalizePillValue } from '@/shared/pill-filter.js';
-import { captureDiag } from '@/shared/vr/vr-diag.js';
-
-try {
-  captureDiag(globalThis.location?.search ?? '', globalThis.localStorage);
-} catch { /* node / missing location */ }
-
 export function vrEntryState(deps = {}) {
   const env = deps.env ?? { location: window.location, xr: navigator.xr, isSecure: window.isSecureContext, pywebview: window.pywebview };
   const detect = deps.detect ?? detectVrSupport;

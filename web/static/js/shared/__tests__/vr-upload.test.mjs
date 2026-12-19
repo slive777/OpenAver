@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     createUploader, configureUiTexture, uiTexturePx,
-    TRAY_TEX_SCALE, OLD_TRAY_TEX_SCALE,
+    TRAY_TEX_SCALE,
 } from '../vr/vr-upload.js';
 
 test('T4a-U1', () => {
@@ -14,21 +14,14 @@ test('T4a-U1', () => {
             calls.push({ atNeedsUpdate: tex.needsUpdate, tex });
         },
     };
-    const up = createUploader({ renderer, diag: { preUpload: true } });
+    const up = createUploader({ renderer });
     up.upload(texture);
     assert.equal(texture.needsUpdate, true);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].atNeedsUpdate, true);
     assert.equal(up.count(), 1);
 
-    const quiet = createUploader({ renderer, diag: { preUpload: false } });
-    const t2 = { needsUpdate: false };
-    quiet.upload(t2);
-    assert.equal(t2.needsUpdate, true);
-    assert.equal(calls.length, 1);
-    assert.equal(quiet.count(), 1);
-
-    const bare = createUploader({ renderer: {}, diag: { preUpload: true } });
+    const bare = createUploader({ renderer: {} });
     assert.doesNotThrow(() => bare.upload({ needsUpdate: false }));
 });
 
@@ -46,7 +39,6 @@ test('T4a-T2', () => {
     assert.equal(withMip.minFilter, 1008);
 
     assert.equal(TRAY_TEX_SCALE, 1.4);
-    assert.equal(OLD_TRAY_TEX_SCALE, 1.765);
     assert.deepEqual(uiTexturePx({ w: 1088, h: 320 }, 1.4), { w: 1523, h: 448 });
     assert.deepEqual(uiTexturePx({ w: 528, h: 106 }, 1.4), { w: 739, h: 148 });
 });

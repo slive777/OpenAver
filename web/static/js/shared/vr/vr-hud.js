@@ -43,9 +43,9 @@ export function createHud({ ctx, t, measureText, scale = 1 }) {
         const exitOn = s.exit != null;
         const seekOn = !s.trayVisible && Number.isFinite(s.seekDelta) && s.seekDelta !== 0;
         const loadingElapsed = seekingSince != null && (now - seekingSince) >= LOADING_HUD_DELAY_MS;
-        const noticeOn = s.notice === 'unplayable' && (!s.trayVisible || s.hudOverTray === true);
+        const noticeOn = s.notice === 'unplayable' && !s.trayVisible;
         const loadingOn = (loadingElapsed || s.notice === 'loading')
-            && (!s.trayVisible || s.hudOverTray === true);
+            && !s.trayVisible;
         let mode = null;
         if (exitOn) mode = 'exit';
         else if (noticeOn) mode = 'notice';

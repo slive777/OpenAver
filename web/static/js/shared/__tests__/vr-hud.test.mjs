@@ -172,13 +172,6 @@ test('T6b-U1 notice priority and tray gating', () => {
         trayVisible: true, notice: 'loading',
     }), 0).mode, null);
 
-    // hudOverTray 例外
-    assert.equal(hud.model(base({
-        trayVisible: true, notice: 'unplayable', hudOverTray: true,
-    }), 0).mode, 'notice');
-    assert.equal(hud.model(base({
-        trayVisible: true, notice: 'loading', hudOverTray: true,
-    }), 0).mode, 'loading');
 });
 
 test('T4a-H1', () => {
@@ -188,12 +181,6 @@ test('T4a-H1', () => {
     const mid = hud.model(open, 1300);
     assert.notEqual(mid.mode, 'loading');
     assert.equal(mid.loading, true);
-
-    const over = base({ trayVisible: true, seeking: true, hudOverTray: true });
-    const { hud: h2 } = setup();
-    h2.model(over, 1000);
-    assert.equal(h2.model(over, 1300).mode, 'loading');
-    assert.equal(h2.model(over, 1300).loading, true);
 
     const closed = base({ trayVisible: false, seeking: true });
     const { hud: h3 } = setup();

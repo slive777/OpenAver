@@ -161,11 +161,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
         ctx.beginPath(); ctx.moveTo(L.rule.x, L.rule.y); ctx.lineTo(L.rule.x + L.rule.w, L.rule.y); ctx.stroke();
         drawHelp(groups);
         const numberLabel = s.notice || L.number.text;
-        if (s.diagBadge) {
-            const n = L.number;
-            if (numberLabel) text(numberLabel, n.x + n.w, n.y + n.h * 0.36, 18, C.ink3, 'right', n.w);
-            text(s.diagBadge, n.x + n.w, n.y + n.h * 0.76, 18, C.ink3, 'right', n.w);
-        } else if (numberLabel) {
+        if (numberLabel) {
             text(numberLabel, L.number.x + L.number.w, L.number.y + L.number.h / 2, L.number.fontPx, C.ink2, 'right', L.number.w);
         }
     }

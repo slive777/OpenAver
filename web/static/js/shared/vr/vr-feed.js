@@ -5,7 +5,7 @@
 export const FREEZE_AFTER_SEEKED_MS = 300;
 export const FREEZE_MAX_MS = 8000;
 
-export function createFeed({ three, video, diag, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function createFeed({ three, video, setTimer = setTimeout, clearTimer = clearTimeout }) {
     class FeedTexture extends three.VideoTexture {
         constructor(v) {
             super(v);
@@ -33,10 +33,6 @@ export function createFeed({ three, video, diag, setTimer = setTimeout, clearTim
     let disposed = false;
     let maxTimer = null;
     let afterSeekedTimer = null;
-
-    function enforceFlag() {
-        return diag?.freeze !== false;
-    }
 
     function clearTimers() {
         if (maxTimer != null) { clearTimer(maxTimer); maxTimer = null; }
@@ -114,13 +110,12 @@ export function createFeed({ three, video, diag, setTimer = setTimeout, clearTim
 
     function flush() {
         if (disposed) return false;
-        const enforce = enforceFlag();
-        let frozen = would && enforce;
+        let frozen = would;
         if (frozen && kind === 'source' && video.readyState >= 2) request();
         if (frozen && kind === 'source' && video.readyState >= 2) lift();
-        frozen = would && enforce;
+        frozen = would;
         if (!pending) return false;
-        if (enforce && (frozen || video.readyState < 2 || video.seeking)) return false;
+        if (frozen || video.readyState < 2 || video.seeking) return false;
         release();
         return true;
     }
@@ -189,15 +184,13 @@ export function createFeed({ three, video, diag, setTimer = setTimeout, clearTim
     }
 
     function state() {
-        const enforce = enforceFlag();
         return {
-            frozen: would && enforce,
+            frozen: would,
             would,
             kind,
             gen,
             pending,
             uploads,
-            enforce,
         };
     }
 
