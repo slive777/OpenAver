@@ -2,6 +2,9 @@ import { dirOf, beginDrag, dragMove } from './vr-view.js';
 import { createJumpMark } from './vr-jump-mark.js';
 import { snapToKey } from './vr-seek.js';
 
+// Tray chrome, wall board/gaps, and stills: press must not start screen drag or toggle play.
+const SWALLOWED = new Set(['tray', 'wall', 'still']);
+
 export function createGestures(deps) {
     let x = null;
     const mark = createJumpMark();
@@ -22,7 +25,7 @@ export function createGestures(deps) {
         press(i, now) {
             if (x) return;
             const id = deps.hitId(i);
-            if (id === 'tray') return;
+            if (SWALLOWED.has(id)) return;
             if (id === 'bar') { x = { i, kind: 'bar', frac: deps.frac(i) ?? 0, from: deps.getCurrent() }; return; }
             if (id) {
                 x = { i, kind: id };

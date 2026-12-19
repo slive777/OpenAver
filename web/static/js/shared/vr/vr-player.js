@@ -475,7 +475,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     return r.valid ? r.frac : null;
                 };
                 gestures = createGestures({
-                    hitId: i => { const uv = pointers.hit(controllers[i].controller); return uv ? (tray.hit(uv) ?? 'tray') : null; },
+                    hitId: i => pointers.hit(controllers[i].controller)?.id ?? null,
                     dir: i => pointers.pose(i)?.dir ?? null,
                     frac: barFracOf,
                     getView: () => ({ yaw: stage.rotation.y, tilt: stage.rotation.x }),
