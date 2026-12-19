@@ -27,6 +27,9 @@ const MIN_CAP_FONT = 20;
 const MAX_CAP_FONT = 20;
 const MIN_HELP_FONT = 18;
 const MAX_HELP_FONT = 18;
+const MIN_PART_LABEL_FONT = 12;
+const MAX_PART_LABEL_FONT = 32;
+const MIN_PART_GAP = 4;
 const RING_INSET = MARK_RING_W / 2;
 const TEXT_INSET = MARK_TEXT_HALF;
 const TRACK_BELOW = 6;
@@ -41,12 +44,12 @@ function fitFont(text, maxW, start, min, measureText) {
     return { fontPx: fp, overflow: measureText(text, fp) > maxW };
 }
 
-function groupWidth(n, btnW) {
+function groupWidth(n, btnW, gap = BTN_GAP) {
     if (n <= 0) return 0;
-    return n * btnW + (n - 1) * BTN_GAP;
+    return n * btnW + (n - 1) * gap;
 }
 
-function placeGroup(buttons, ids, group, x, y, btnW, meta) {
+function placeGroup(buttons, ids, group, x, y, btnW, meta, gap = BTN_GAP) {
     let cx = x;
     for (const id of ids) {
         const m = meta(id) || {};
@@ -54,7 +57,14 @@ function placeGroup(buttons, ids, group, x, y, btnW, meta) {
             id, group, icon: m.icon ?? null, x: cx, y, w: btnW, h: BTN_H,
         };
         if (m.alt != null) btn.alt = m.alt;
-        if (m.label != null) btn.label = m.label;
+        if (m.label != null) {
+            btn.label = m.label;
+            // 鈕縮窄後數字字級跟著縮，下限 12（量「12」寬後定）
+            if (m.measureText) {
+                const fit = fitFont(m.label, btnW - 16, MAX_PART_LABEL_FONT, MIN_PART_LABEL_FONT, m.measureText);
+                btn.labelFontPx = fit.fontPx;
+            }
+        }
         if (m.cap != null) {
             btn.cap = m.cap;
             const fit = fitFont(m.cap, btnW - 16, MAX_CAP_FONT, MIN_CAP_FONT, m.measureText);
@@ -63,11 +73,10 @@ function placeGroup(buttons, ids, group, x, y, btnW, meta) {
             else btn.overflow = false;
         }
         buttons.push(btn);
-        cx += btnW + BTN_GAP;
+        cx += btnW + gap;
     }
-    return groupWidth(ids.length, btnW);
+    return groupWidth(ids.length, btnW, gap);
 }
-
 /**
  * @param {{
  *   vr:boolean, partCount:number, markFrac?:number|null, input?:string,
@@ -91,16 +100,18 @@ export function layoutTray({
     const featureIds = ['star', 'stills', 'similar'].filter((id) => features?.[id]);
     const rightIds = (rightGroup || []).filter((id) => id === 'exit');
 
-    // 量字後放不下才縮分隔／邊；鈕寬不縮。
+    // 先縮分隔／邊到下限；仍放不下再等寬縮數字鈕（≤5 段仍 80）。
     let sepW = SEP_W;
     let pad = PAD;
+    let partBtnW = BTN_W;
+    let partGap = BTN_GAP;
     let rightEdge = TRAY_CANVAS.w - pad;
     const widths = () => {
         const playW = groupWidth(playIds.length, BTN_W);
         const screenW = groupWidth(screenIds.length, BTN_W);
         const featureW = groupWidth(featureIds.length, BTN_W);
         const rightW = groupWidth(rightIds.length, BTN_W);
-        const partW = groupWidth(partIds.length, BTN_W);
+        const partW = groupWidth(partIds.length, partBtnW, partGap);
         const nSep = [playIds, partIds, screenIds, featureIds, rightIds]
             .filter((g) => g.length > 0).length - 1;
         return {
@@ -118,6 +129,24 @@ export function layoutTray({
         w = widths();
         used = w.playW + w.partW + w.screenW + w.featureW + w.rightW + w.sepTotal;
     }
+    if (partIds.length) {
+        const fixed = w.playW + w.screenW + w.featureW + w.rightW + w.sepTotal;
+        const partAvail = w.content - fixed;
+        // 224a：partBtnW = min(BTN_W, floor((avail − (n−1)×gap) / n))
+        partBtnW = Math.min(
+            BTN_W,
+            Math.floor((partAvail - (partIds.length - 1) * partGap) / partIds.length),
+        );
+        if (partBtnW < BTN_W && partGap > MIN_PART_GAP) {
+            partGap = MIN_PART_GAP;
+            partBtnW = Math.min(
+                BTN_W,
+                Math.floor((partAvail - (partIds.length - 1) * partGap) / partIds.length),
+            );
+        }
+        partBtnW = Math.max(1, partBtnW);
+        w = widths();
+    }
 
     const btnMeta = (id) => {
         if (id === 'back10') return { icon: 'back10' };
@@ -125,7 +154,7 @@ export function layoutTray({
         if (id === 'fwd10') return { icon: 'fwd10' };
         if (id.startsWith('part:')) {
             const n = Number(id.slice(5));
-            return { icon: null, label: String(n + 1) };
+            return { icon: null, label: String(n + 1), measureText };
         }
         if (id === 'center') return { icon: 'center', cap: labels.center, measureText };
         if (id === 'swap') return { icon: 'swap', cap: labels.swap, measureText };
@@ -150,7 +179,7 @@ export function layoutTray({
     }
     if (partIds.length) {
         if (buttons.length) pushSep();
-        placeGroup(buttons, partIds, 'part', cx, ROW2_Y, BTN_W, btnMeta);
+        placeGroup(buttons, partIds, 'part', cx, ROW2_Y, partBtnW, btnMeta, partGap);
         cx += w.partW;
     }
     if (screenIds.length) {
@@ -168,7 +197,6 @@ export function layoutTray({
         dividers.push({ x: rightX - sepW / 2, y: ROW2_Y, h: BTN_H });
         placeGroup(buttons, rightIds, 'right', rightX, ROW2_Y, BTN_W, btnMeta);
     }
-
     const bar = { id: 'bar', x: BAR_X, y: ROW1_Y, w: BAR_W, h: ROW1_H };
     let mark = null;
     let markRing = null;

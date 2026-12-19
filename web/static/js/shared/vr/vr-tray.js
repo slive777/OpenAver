@@ -146,7 +146,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
             const starFilled = b.id === 'star' && s.pickFilled;
             const color = starFilled ? PICK_GOLD_STAR
                 : on || s.hover === b.id || s.pressed === b.id || b.id === 'play' ? C.ink : C.ink2;
-            if (b.label) text(b.label, b.x + b.w / 2, b.y + b.h / 2, 32, color, 'center', b.w - 16);
+            if (b.label) text(b.label, b.x + b.w / 2, b.y + b.h / 2, b.labelFontPx ?? 32, color, 'center', b.w - 16);
             else {
                 const icon = b.id === 'play' ? (s.paused || s.ended ? 'play' : 'pause')
                     : starFilled ? 'star-fill'

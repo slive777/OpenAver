@@ -188,3 +188,53 @@ test('T3-F3 four parts and separators fit', () => {
     // exit 右對齊，鈕距含剩餘 8px（940→972）；分隔本體仍是 exit 左側 sep（divider 置中）
     assert.equal(2 * (byId.exit.x - L.dividers[2].x), 24);
 });
+
+// T3b：6～12 段數字鈕等寬縮窄，功能鈕／退出不重疊、不超出畫布
+test('T3b: 1-12 parts no overlap, edge<=1088; <=5 w===80; >=6 equal and <80', () => {
+    for (const vr of [true, false]) {
+        for (let partCount = 1; partCount <= 12; partCount++) {
+            const L = layout({
+                vr, partCount, input: 'pad', rightGroup: ['exit'],
+                features: { star: true, stills: true, similar: true },
+            });
+            for (let i = 0; i < L.buttons.length; i++) {
+                for (let j = i + 1; j < L.buttons.length; j++) {
+                    assert.equal(
+                        overlaps(L.buttons[i], L.buttons[j]), false,
+                        `vr=${vr} n=${partCount} ${L.buttons[i].id}/${L.buttons[j].id}`,
+                    );
+                }
+            }
+            for (const b of L.buttons) {
+                assert.ok(
+                    b.x + b.w <= 1088,
+                    `vr=${vr} n=${partCount} ${b.id} right=${b.x + b.w}`,
+                );
+            }
+            const parts = L.buttons.filter((b) => b.id.startsWith('part:'));
+            if (partCount <= 1) {
+                assert.equal(parts.length, 0, `vr=${vr} n=${partCount}`);
+            } else if (partCount <= 5) {
+                assert.ok(parts.every((b) => b.w === 80), `vr=${vr} n=${partCount} w`);
+            } else {
+                assert.equal(parts.length, partCount, `vr=${vr} n=${partCount}`);
+                const w0 = parts[0].w;
+                assert.ok(w0 < 80, `vr=${vr} n=${partCount} w0=${w0}`);
+                assert.ok(parts.every((b) => b.w === w0), `vr=${vr} n=${partCount} equal`);
+            }
+        }
+    }
+    // hand／功能全關也不炸、不重疊
+    for (const opts of [
+        { input: 'hand', partCount: 8, features: { star: true, stills: true, similar: true } },
+        { input: 'pad', partCount: 12, features: { star: false, stills: false, similar: false } },
+    ]) {
+        const L = layout(opts);
+        for (let i = 0; i < L.buttons.length; i++) {
+            for (let j = i + 1; j < L.buttons.length; j++) {
+                assert.equal(overlaps(L.buttons[i], L.buttons[j]), false);
+            }
+            assert.ok(L.buttons[i].x + L.buttons[i].w <= 1088);
+        }
+    }
+});
