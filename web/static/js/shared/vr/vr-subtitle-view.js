@@ -79,6 +79,7 @@ export function createSubtitleView({ three, scene, stage, trayMesh, makeCanvas, 
             trayVisible: input.trayVisible,
             isVr: input.isVr,
             head: input.head,
+            trayAnchor: input.trayAnchor,
             now: input.now,
         });
         if (placement === 'rig' && (!input.head || !rig)) placement = 'hidden';

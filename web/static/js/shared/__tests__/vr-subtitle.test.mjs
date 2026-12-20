@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSubtitles } from '../vr/vr-subtitle.js';
 import { SUB_MEMORY_KEY } from '../vr/vr-subtitle-cues.js';
+import { SWITCH_TIMEOUT_MS } from '../vr/vr-switch.js';
 
 const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
@@ -56,7 +57,7 @@ describe('vr-subtitle', () => {
             setTimer: timers.setTimer,
             clearTimer: timers.clearTimer,
             onEpoch: (r) => epochs.push(r),
-            timeoutMs: 8000,
+            timeoutMs: SWITCH_TIMEOUT_MS,
         });
 
         const listUrl = (p) => `/api/gallery/subtitles?path=${encodeURIComponent(p)}`;

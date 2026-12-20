@@ -762,6 +762,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         uploadBlocked: feed.state().frozen || hs.seekDelta !== 0,
                         W: view.W, aspect: video.videoHeight / video.videoWidth,
                         head: isVr() ? headAngles() : null,
+                        trayAnchor,
                     });
                     if (stopped) return;
                     walls?.drain(now, feed.state().frozen || hs.seekDelta !== 0);

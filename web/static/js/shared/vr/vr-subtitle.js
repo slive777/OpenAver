@@ -1,5 +1,6 @@
 // Subtitle source controller: list/content fetching, epoch guarding, memory writes.
 import { readMemory, writeMemory } from './vr-memory.js';
+import { SWITCH_TIMEOUT_MS } from './vr-switch.js';
 import {
     SUB_MEMORY_KEY,
     parseVtt,
@@ -11,7 +12,7 @@ import {
     sanitizeScale,
 } from './vr-subtitle-cues.js';
 
-export function createSubtitles({ fetch, storage, setTimer, clearTimer, onEpoch, timeoutMs = 8000 }) {
+export function createSubtitles({ fetch, storage, setTimer, clearTimer, onEpoch, timeoutMs = SWITCH_TIMEOUT_MS }) {
     const doFetch = fetch;
     const startTimer = setTimer;
     const stopTimer = clearTimer;

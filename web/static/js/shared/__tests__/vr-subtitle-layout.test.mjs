@@ -101,6 +101,31 @@ test('225b-T2-S1 placement relations', () => {
     checkLines(c, enMeasure);
     assert.ok(c.length >= 2 && c.every(l => !l.startsWith(' ') && !l.endsWith(' ')));
     assert.equal(c.join(' '), enText);
+
+    // F3(a): emoji followed by closing punctuation at line end must stay well-formed and intact
+    const cpMeasure = s => Array.from(s).length * charW;
+    const emojiText = '甲乙丙丁😀！';
+    const emojiLine = wrapSentences([emojiText], cpMeasure, maxW);
+    for (const line of emojiLine) {
+        assert.equal(line, line.toWellFormed());
+        assert.ok(!noStart.includes(line[0]), `bad line start: ${line}`);
+    }
+    assert.ok(emojiLine.some(line => line.includes('😀')));
+    assert.equal(emojiLine.join(''), emojiText);
+
+    // F3(b): contractions with ASCII ' and curly ’ stay whole on one line (break before ' and after ')
+    for (const word of ["don't", 'don’t']) {
+        const sentence = `hi ${word} stop`;
+        for (const chars of [6, 7]) {
+            const wrapped = wrapSentences([sentence], cpMeasure, chars * charW);
+            for (const line of wrapped) {
+                assert.equal(line, line.toWellFormed());
+                assert.ok(!noStart.includes(line[0]), `bad line start: ${line}`);
+            }
+            assert.ok(wrapped.some(line => line.includes(word)), `split contraction (${chars}): ${JSON.stringify(wrapped)}`);
+            assert.equal(wrapped.join(' '), sentence);
+        }
+    }
 });
 
 test('225b-T2-S2 pickPlacement priority and snap', () => {
@@ -131,4 +156,29 @@ test('225b-T2-S2 pickPlacement priority and snap', () => {
     const rSnap = f.step({ trayVisible: false, isVr: true, head: hFar, now: 300 });
     assert.equal(rSnap.yaw, hFar.yaw);
     assert.equal(rSnap.pitch, hFar.pitch);
+
+    // F1: closing tray with trayAnchor within dead zone restores anchor (not lowered head)
+    const anchor = { yaw: 0.1, pitch: 0 };
+    const headDown = { yaw: 0.1, pitch: rad(-20) };
+    const fAnchor = createFollow();
+    fAnchor.step({ trayVisible: true, isVr: true, head: headDown, trayAnchor: anchor, now: 0 });
+    const rAnchor = fAnchor.step({ trayVisible: false, isVr: true, head: headDown, trayAnchor: anchor, now: 100 });
+    assert.equal(rAnchor.yaw, anchor.yaw);
+    assert.equal(rAnchor.pitch, anchor.pitch);
+    const rLevel = fAnchor.step({ trayVisible: false, isVr: true, head: anchor, trayAnchor: anchor, now: 200 });
+    assert.equal(rLevel.yaw, anchor.yaw);
+    assert.equal(rLevel.pitch, anchor.pitch);
+
+    // F1: closing tray with head deviated > followDeadDeg snaps to current head
+    const headTurned = { yaw: anchor.yaw + rad(SUB.followDeadDeg + 10), pitch: 0 };
+    fAnchor.step({ trayVisible: true, isVr: true, head: headTurned, trayAnchor: anchor, now: 300 });
+    const rTurned = fAnchor.step({ trayVisible: false, isVr: true, head: headTurned, trayAnchor: anchor, now: 400 });
+    assert.equal(rTurned.yaw, headTurned.yaw);
+    assert.equal(rTurned.pitch, headTurned.pitch);
+
+    // F1: closing tray with trayAnchor=null snaps to current head
+    fAnchor.step({ trayVisible: true, isVr: true, head: headDown, trayAnchor: null, now: 500 });
+    const rNull = fAnchor.step({ trayVisible: false, isVr: true, head: headDown, trayAnchor: null, now: 600 });
+    assert.equal(rNull.yaw, headDown.yaw);
+    assert.equal(rNull.pitch, headDown.pitch);
 });

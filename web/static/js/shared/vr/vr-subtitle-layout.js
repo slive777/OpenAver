@@ -24,6 +24,7 @@ export const SUB = Object.freeze({
 export const RIG_BOTTOM_DEG = SUB.firstLineCenterDeg + SUB.lineStepDeg / 2 + SUB.bottomPadDeg;
 
 const NO_LINE_START = new Set([...'，。、！？；：」』）,.!?;:)']);
+const APOSTROPHE = new Set(["'", '\u2019']);
 const ALNUM = /^[A-Za-z0-9]$/;
 const rad = d => d * Math.PI / 180;
 const deg = r => r * 180 / Math.PI;
@@ -43,46 +44,63 @@ export function flatBottomDeg(W, aspect) {
     return Math.min(deg(Math.atan((W * a / 2) / SUB.flatDistM)) - SUB.flatBottomGapDeg, SUB.flatMaxBottomDeg);
 }
 
+function isWordJoin(chars, i) {
+    if (i <= 0) return false;
+    const prev = chars[i - 1];
+    const ch = chars[i];
+    if (ALNUM.test(prev) && ALNUM.test(ch)) return true;
+    if (ALNUM.test(prev) && APOSTROPHE.has(ch) && i + 1 < chars.length && ALNUM.test(chars[i + 1])) return true;
+    if (APOSTROPHE.has(prev) && i - 2 >= 0 && ALNUM.test(chars[i - 2]) && ALNUM.test(ch)) return true;
+    return false;
+}
+
 export function wrapSentences(sentences, measure, maxWidthPx, maxLines = SUB.maxLines) {
     const lines = [];
     for (const sentence of sentences || []) {
         for (const raw of String(sentence).split('\n')) {
             if (!raw) continue;
-            let cur = '';
-            for (const ch of raw) {
-                if (cur && measure(cur + ch) > maxWidthPx) {
+            const chars = Array.from(raw);
+            let cur = [];
+            for (let i = 0; i < chars.length; i++) {
+                const ch = chars[i];
+                if (cur.length > 0 && measure(cur.join('') + ch) > maxWidthPx) {
                     if (NO_LINE_START.has(ch)) {
                         let idx = cur.length - 1;
                         while (idx > 0 && NO_LINE_START.has(cur[idx])) idx -= 1;
                         if (ALNUM.test(cur[idx])) {
-                            while (idx > 0 && ALNUM.test(cur[idx - 1])) idx -= 1;
+                            while (idx > 0 && (ALNUM.test(cur[idx - 1])
+                                || (APOSTROPHE.has(cur[idx - 1]) && idx - 2 >= 0
+                                    && ALNUM.test(cur[idx - 2]) && ALNUM.test(cur[idx])))) {
+                                idx -= 1;
+                            }
                         }
                         if (idx > 0) {
-                            lines.push(cur.slice(0, idx).trimEnd());
-                            cur = cur.slice(idx).trimStart() + ch;
+                            lines.push(cur.slice(0, idx).join('').trimEnd());
+                            cur = Array.from(cur.slice(idx).join('').trimStart());
+                            cur.push(ch);
                         } else {
-                            lines.push(cur);
-                            cur = ch;
+                            lines.push(cur.join(''));
+                            cur = [ch];
                         }
                         continue;
                     }
-                    const prevCh = cur[cur.length - 1];
                     const lastSpace = cur.lastIndexOf(' ');
-                    if (ALNUM.test(prevCh) && ALNUM.test(ch) && lastSpace > 0) {
-                        lines.push(cur.slice(0, lastSpace).trimEnd());
-                        cur = cur.slice(lastSpace + 1) + ch;
+                    if (lastSpace > 0 && isWordJoin(chars, i)) {
+                        lines.push(cur.slice(0, lastSpace).join('').trimEnd());
+                        cur = cur.slice(lastSpace + 1);
+                        cur.push(ch);
                     } else if (ch === ' ') {
-                        lines.push(cur.trimEnd());
-                        cur = '';
+                        lines.push(cur.join('').trimEnd());
+                        cur = [];
                     } else {
-                        lines.push(cur.trimEnd());
-                        cur = ch;
+                        lines.push(cur.join('').trimEnd());
+                        cur = [ch];
                     }
                 } else {
-                    cur += ch;
+                    cur.push(ch);
                 }
             }
-            if (cur) lines.push(cur);
+            if (cur.length > 0) lines.push(cur.join(''));
         }
     }
     return lines.length > maxLines ? lines.slice(-maxLines) : lines;
@@ -123,16 +141,22 @@ export function createFollow() {
     let rig = null;
     let following = false;
     let snapNext = true;
+    let fromTray = false;
     let lastNow = null;
 
-    function step({ trayVisible, isVr, head, now }) {
+    function step({ trayVisible, isVr, head, trayAnchor, now }) {
         if (trayVisible || !isVr || !head) {
+            fromTray = Boolean(trayVisible && isVr && head);
             snapNext = true;
             lastNow = now;
             return rig;
         }
         if (snapNext || !rig) {
-            rig = { yaw: head.yaw, pitch: head.pitch };
+            const useAnchor = fromTray && trayAnchor != null
+                && greatCircleDeg(trayAnchor, head) <= SUB.followDeadDeg;
+            const target = useAnchor ? trayAnchor : head;
+            rig = { yaw: target.yaw, pitch: target.pitch };
+            fromTray = false;
             following = false;
             snapNext = false;
             lastNow = now;
