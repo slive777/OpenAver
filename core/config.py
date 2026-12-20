@@ -10,6 +10,7 @@ core/config.py — 設定載入 / 儲存 / 遷移邏輯
 
 import copy
 import json
+import math
 import shutil
 import threading
 from typing import Callable, Dict, Literal, Optional, List
@@ -235,6 +236,17 @@ class ShowcaseConfig(BaseModel):
 _CLOSE_ACTIONS = ("ask", "tray", "exit")
 
 
+def sanitize_vr_subtitle_scale(value) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 1.0
+    scale = float(value)
+    if not math.isfinite(scale):
+        return 1.0
+    if scale < 0.5 or scale > 2.0:
+        return 1.0
+    return scale
+
+
 class GeneralConfig(BaseModel):
     default_page: str = "search"  # 預設開啟頁面: search, gallery, showcase
     theme: str = "light"  # 主題模式: light, dark
@@ -244,6 +256,7 @@ class GeneralConfig(BaseModel):
     locale: Literal["zh-TW", "zh-CN", "ja", "en", "ko"] = "zh-TW"  # 介面語系
     vr_mode: bool = False
     vr_port: Optional[int] = None
+    vr_subtitle_scale: float = 1.0
     server_mode: bool = False  # LAN 伺服器模式開關（feature/80）
     close_action: Literal["ask", "tray", "exit"] = "ask"  # 視窗關閉行為（feature/82）
     auto_check_update: bool = True  # 啟動時檢查更新（feature/107）
@@ -253,6 +266,11 @@ class GeneralConfig(BaseModel):
     @classmethod
     def _coerce_close_action(cls, v):
         return v if v in _CLOSE_ACTIONS else "ask"
+
+    @field_validator("vr_subtitle_scale", mode="before")
+    @classmethod
+    def _coerce_vr_subtitle_scale(cls, v):
+        return sanitize_vr_subtitle_scale(v)
 
 
 class FocalDeviceState(BaseModel):

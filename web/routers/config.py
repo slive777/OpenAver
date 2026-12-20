@@ -206,6 +206,7 @@ def update_config(config: AppConfig) -> dict:
                 payload["general"]["server_mode"] = current_server_mode
                 payload["general"]["vr_mode"] = cfg.get("general", {}).get("vr_mode", False)
                 payload["general"]["vr_port"] = cfg.get("general", {}).get("vr_port")
+                payload["general"]["vr_subtitle_scale"] = cfg.get("general", {}).get("vr_subtitle_scale", 1.0)
                 payload["general"]["last_notified_update_version"] = cfg.get("general", {}).get("last_notified_update_version", "")
                 # focal_device 是**伺服器擁有狀態**：前端只透過專用 toggle 端點
                 # PUT /api/config/focal-device/disabled 寫它（另有背景

@@ -44,6 +44,14 @@ def _sort_key(e: SubtitleEntry):
     return (e.tail.lower() != ".srt", e.tail.lower(), e.tail)
 
 
+def subtitle_label(tail: str) -> str:
+    if tail.lower() == ".srt":
+        return ".srt"
+    if tail.lower().endswith(".srt"):
+        return tail[:-4]
+    return tail
+
+
 def _is_regular_file(entry: os.DirEntry) -> bool:
     try:
         return entry.is_file(follow_symlinks=False)

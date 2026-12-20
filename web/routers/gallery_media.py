@@ -21,7 +21,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, FileResponse, HTMLResponse, StreamingResponse
 
 from core.path_utils import to_file_uri, is_path_under_dir, uri_to_fs_path, uri_to_local_fs_path
-from core.config import load_config, iter_gallery_sources, get_gallery_source_paths
+from core.config import load_config, iter_gallery_sources, get_gallery_source_paths, sanitize_vr_subtitle_scale
 from core.database import get_db_path, VideoRepository
 from core.multipart_group import resolve_group
 from core.mp4_keyframes import read_keyframes
@@ -30,7 +30,7 @@ from core.sample_images import sample_image_urls
 from core.version_group import resolve_work
 from core.video_extensions import get_proxy_extensions
 from core.readonly_paths import resolve_output_root
-from core.subtitles import list_srt_for_video, read_subtitle_bytes, decode_subtitle_bytes, srt_to_vtt
+from core.subtitles import list_srt_for_video, read_subtitle_bytes, decode_subtitle_bytes, srt_to_vtt, subtitle_label
 from core import thumbnail_cache
 from core.logger import get_logger
 
@@ -436,11 +436,18 @@ def _subtitle_url(path: str, name: str) -> str:
     )
 
 
+def _vr_subtitle_scale() -> float:
+    general = load_config().get("general")
+    if not isinstance(general, dict):
+        general = {}
+    return sanitize_vr_subtitle_scale(general.get("vr_subtitle_scale"))
+
+
 def _subtitle_tracks(entries, path: str) -> str:
     tracks = []
     for index, entry in enumerate(entries):
         default_attr = ' default' if index == 0 else ''
-        label = html_escape(entry.tail, quote=True)
+        label = html_escape(subtitle_label(entry.tail), quote=True)
         src = html_escape(_subtitle_url(path, entry.tail), quote=True)
         tracks.append(
             f'<track kind="subtitles" label="{label}" src="{src}"{default_attr}>'
@@ -453,7 +460,7 @@ def _subtitle_subs(entries_by_part) -> list:
     for path, entries in entries_by_part:
         part = []
         for index, entry in enumerate(entries):
-            item = {"l": entry.tail, "u": _subtitle_url(path, entry.tail)}
+            item = {"l": subtitle_label(entry.tail), "u": _subtitle_url(path, entry.tail)}
             if index == 0:
                 item["d"] = 1
             part.append(item)
@@ -501,12 +508,13 @@ def video_subtitles(path: str = Query(..., description="影片路徑（file:/// 
     subtitles = [
         {
             "name": entry.tail,
+            "label": subtitle_label(entry.tail),
             "url": _subtitle_url(path, entry.tail),
             "default": index == 0,
         }
         for index, entry in enumerate(entries)
     ]
-    return {"success": True, "subtitles": subtitles}
+    return {"success": True, "subtitles": subtitles, "scale": _vr_subtitle_scale()}
 
 
 @router.get("/subtitle")
