@@ -130,6 +130,14 @@ def test_decode_subtitle_bytes(data, expected):
 
 
 def test_srt_to_vtt():
+    doubled_cr = "\r\r\n".join([
+        "1", "00:00:01,000 --> 00:00:02,000", "第一句", "",
+        "2", "00:00:03,000 --> 00:00:04,000", "第二句", "",
+    ])
+    assert all(cue in srt_to_vtt(doubled_cr) for cue in (
+        "00:00:01.000 --> 00:00:02.000\n第一句",
+        "00:00:03.000 --> 00:00:04.000\n第二句",
+    ))
     srt = "\r\n".join([
         "1\n00:00:01,000 --> 00:00:02,500 X1:100 Y1:200\n<i></i>\n"
         "<i>Hello</i> <font color=#fff>world</font> {\\an8}",

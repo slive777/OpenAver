@@ -28,6 +28,7 @@ _ENCODING_MAP = {
 }
 
 _TAG_RE = re.compile(r"</?[A-Za-z][^>\n]{0,200}>|\{\\[^}\n]{0,200}\}")
+_EOL_RE = re.compile(r"\r+(\n?)")
 _TIMING_RE = re.compile(
     r"^\s*(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})\s*-->\s*"
     r"(\d+):(\d{1,2}):(\d{1,2})[,.](\d{1,3})\b(?:\s+.*)?$"
@@ -57,13 +58,13 @@ def list_srt_for_video(video_fs_path: str) -> list[SubtitleEntry]:
     entries: list[SubtitleEntry] = []
     with os.scandir(folder) as it:
         for entry in it:
-            if not _is_regular_file(entry):
-                continue
             name = entry.name
             if len(name) <= len(stem) or name[:len(stem)].lower() != stem.lower():
                 continue
             tail = name[len(stem):]
             if not tail.startswith(".") or not tail.lower().endswith(".srt"):
+                continue
+            if not _is_regular_file(entry):
                 continue
             try:
                 name.encode("utf-8")
@@ -145,7 +146,9 @@ def _finish_cue(timing: str | None, raw_lines: list[str], *, drop_index: bool) -
 
 def srt_to_vtt(text: str) -> str:
     """將 SRT 轉成瀏覽器可讀的 WebVTT；壞區塊只丟該塊，全壞回空 WEBVTT。"""
-    normalized = text.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
+    normalized = _EOL_RE.sub(
+        lambda m: "\n" if m.group(1) else "\n" * len(m.group()), text.replace("\ufeff", "")
+    )
     cues: list[str] = []
     timing: str | None = None
     raw_lines: list[str] = []
