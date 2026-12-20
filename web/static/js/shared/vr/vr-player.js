@@ -27,9 +27,11 @@ import { createWallLoader } from './vr-wall-load.js';
 import { createWalls } from './vr-walls.js';
 import { createSimilar } from './vr-similar.js';
 import { createStills } from './vr-stills.js';
+import { createSubtitleView } from './vr-subtitle-view.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
+const EMPTY_SUB = Object.freeze({ enabled: false, cue: null, scale: 1 });
 
 /** idle loadedmetadata：與上次 build 記下的 src 相同則跳過（換片 commit 後排隊的舊事件） */
 function sameBuiltSrc(currentSrc, builtSrc) {
@@ -100,6 +102,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
     let walls = null, wallQueue = null, similar = null, stills = null;
+    let subtitleView = null;
     const trayAnchor = { head: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
     let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
     let builtSrc = '';
@@ -116,6 +119,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         justGoldPaths,
     });
     const trayTitle = () => titleOf({ path: curPath, number });
+    const readSubSource = () => EMPTY_SUB;
     const switchIdle = () => !switcher || switcher.state().phase === 'idle';
     const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
     const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
@@ -143,6 +147,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         builds,
         switch: switcher?.state() ?? { phase: 'idle', seq: 0, touched: false, from: null, pauseIntent: false },
         wall: walls?.state() ?? { open: null, cards: [], queue: 0, hover: null },
+        sub: subtitleView?.state() ?? { visible: false, placement: 'hidden', uploads: 0, want: null, drawn: null },
     });
     function remember() {
         if (!memoryKey) return;
@@ -270,6 +275,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         pointers?.dispose(); pointers = null; hover = null;
         similar?.dispose(); similar = null;
         walls?.dispose(); walls = null; wallQueue = null;
+        subtitleView?.dispose(); subtitleView = null;
         if (trayMesh) { scene.remove(trayMesh); trayMesh.geometry.dispose(); trayMesh.material.dispose(); }
         if (hudMesh) { scene.remove(hudMesh); hudMesh.geometry.dispose(); hudMesh.material.dispose(); }
         trayTexture?.dispose(); hudTexture?.dispose();
@@ -335,12 +341,18 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             },
             wallCard(id, index) { return walls?.cardInfo?.(id, index) ?? null; },
             wallCardPoint(id, index) { return walls?.cardInfo?.(id, index)?.center ?? null; },
+            subPose() { return subtitleView?.pose() ?? null; },
         },
     };
     function headPose() {
         const position = new three.Vector3(), quaternion = new three.Quaternion();
         (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
         return { position, quaternion };
+    }
+    function headAngles() {
+        const { position, quaternion } = headPose();
+        const { yaw, pitch } = placeInFront(position, quaternion, { drop: 0, dist: 1 });
+        return { position: { x: position.x, y: position.y, z: position.z }, yaw, pitch };
     }
     function placeMesh(mesh, drop, dist, out) {
         const { position, quaternion } = headPose();
@@ -485,6 +497,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 );
                 hudMesh.renderOrder = 9; hudMesh.visible = false; scene.add(hudMesh);
                 hud = createHud({ ctx: hudContext, t, scale: TRAY_TEX_SCALE });
+                subtitleView = createSubtitleView({ three, scene, stage, trayMesh, makeCanvas: () => doc.createElement('canvas'), uploader });
                 const seekRaw = target => { video.currentTime = target; feed?.freezeSeek(); };
                 const seek = idleOnly(seekRaw);
                 const togglePlay = idleOnly(() => {
@@ -703,6 +716,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         };
                         if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }
+                    const sub = readSubSource();
+                    subtitleView?.frame({
+                        now, enabled: sub.enabled, cue: sub.cue, scale: sub.scale,
+                        isVr: isVr(), switchIdle: switchIdle(), phase,
+                        hudMode: hudView.mode, wallsOpen: !!walls?.isOpen(),
+                        ccOpen: false /* T4 */, trayVisible: tray.visible(),
+                        uploadBlocked: feed.state().frozen || hs.seekDelta !== 0,
+                        W: view.W, aspect: video.videoHeight / video.videoWidth,
+                        head: isVr() ? headAngles() : null,
+                    });
+                    if (stopped) return;
                     walls?.drain(now, feed.state().frozen || hs.seekDelta !== 0);
                 }
                 feed.flush();

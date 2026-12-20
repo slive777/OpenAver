@@ -242,8 +242,8 @@ def test_vr_tray_entry_pose(page, long_video):
     nd = (nd[0] / nlen, nd[1] / nlen, nd[2] / nlen)
     assert nd[0] * to_head[0] + nd[1] * to_head[1] + nd[2] * to_head[2] > 0.99
     assert abs(data['duration'] - 120) <= 1.5
-    assert len(data['canvasTextures']) == 2, data['canvasTextures']
-    assert data['canvasTextures'] == ['srgb', 'srgb'], data['canvasTextures']
+    assert len(data['canvasTextures']) >= 2, data['canvasTextures']
+    assert all(c == 'srgb' for c in data['canvasTextures']), data['canvasTextures']
     print(f'tray_dist_m={dist:.4f} tray_angle_deg={angle_deg:.4f}')
     page.evaluate('handle.exit()')
 
