@@ -5,11 +5,14 @@ Gallery media 路由 - 圖片／影片代理服務（TASK-150a-T1 自 web/router
 - GET  /api/gallery/image                 — 代理圖片請求（解決 file:// 限制）
 - GET  /api/gallery/video                 — 代理影片請求，支援 Range 請求（影片 seek）
 - GET  /api/gallery/player                — 影片播放頁面（HTML5 player）
+- GET  /api/gallery/subtitles             — 列出影片旁字幕（尾綴、URL、預設標記）
+- GET  /api/gallery/subtitle              — 回傳指定影片旁指定尾綴的字幕（WebVTT）
 """
 
 import json
 import os
 import time
+from html import escape as html_escape
 from pathlib import Path
 from typing import List
 from urllib.parse import quote, unquote
@@ -27,6 +30,7 @@ from core.sample_images import sample_image_urls
 from core.version_group import resolve_work
 from core.video_extensions import get_proxy_extensions
 from core.readonly_paths import resolve_output_root
+from core.subtitles import list_srt_for_video, read_subtitle_bytes, decode_subtitle_bytes, srt_to_vtt
 from core import thumbnail_cache
 from core.logger import get_logger
 
@@ -421,6 +425,124 @@ def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 
     return single
 
 
+def _find_subtitle_entry(entries, name: str):
+    return next((e for e in entries if e.tail == name), None)
+
+
+def _subtitle_url(path: str, name: str) -> str:
+    return (
+        f"/api/gallery/subtitle?path={quote(path, safe='')}"
+        f"&name={quote(name, safe='')}"
+    )
+
+
+def _subtitle_tracks(entries, path: str) -> str:
+    tracks = []
+    for index, entry in enumerate(entries):
+        default_attr = ' default' if index == 0 else ''
+        label = html_escape(entry.tail, quote=True)
+        src = html_escape(_subtitle_url(path, entry.tail), quote=True)
+        tracks.append(
+            f'<track kind="subtitles" label="{label}" src="{src}"{default_attr}>'
+        )
+    return ''.join(tracks)
+
+
+def _subtitle_subs(entries_by_part) -> list:
+    subs = []
+    for path, entries in entries_by_part:
+        part = []
+        for index, entry in enumerate(entries):
+            item = {"l": entry.tail, "u": _subtitle_url(path, entry.tail)}
+            if index == 0:
+                item["d"] = 1
+            part.append(item)
+        subs.append(part)
+    return subs
+
+
+def _subtitle_entries_for(path: str) -> list:
+    """播放頁字幕清單：任何錯誤或白名單拒絕一律回 []。"""
+    try:
+        early_path = unquote(path)
+        from core.path_utils import normalize_path
+        try:
+            early_local = normalize_path(early_path)
+        except ValueError:
+            early_local = early_path
+        config = load_config()
+        gallery_config = config.get('gallery', {})
+        path_mappings = gallery_config.get('path_mappings', {})
+        from core.source_reachability import is_path_on_unreachable_source
+        lexical_uri = to_file_uri(os.path.normpath(early_local), path_mappings)
+        if is_path_on_unreachable_source(lexical_uri, gallery_config):
+            return []
+        resolved = _resolve_served_video(path)
+        if isinstance(resolved, Response):
+            return []
+        local_path, _ext = resolved
+        return list_srt_for_video(local_path)
+    except Exception as subtitle_err:
+        logger.warning(
+            "video_player: 字幕列舉失敗，退回無字幕 path=%s err=%s",
+            path, subtitle_err, exc_info=True,
+        )
+        return []
+
+
+@router.get("/subtitles")
+def video_subtitles(path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
+    """列出影片旁可用的 .srt 字幕（尾綴、URL、預設標記）。"""
+    resolved = _resolve_served_video(path)
+    if isinstance(resolved, Response):
+        return resolved
+    local_path, _ext = resolved
+    try:
+        entries = list_srt_for_video(local_path)
+    except Exception:
+        logger.warning("subtitles: 字幕列舉失敗 path=%s", local_path, exc_info=True)
+        entries = []
+    subtitles = [
+        {
+            "name": entry.tail,
+            "url": _subtitle_url(path, entry.tail),
+            "default": index == 0,
+        }
+        for index, entry in enumerate(entries)
+    ]
+    return {"success": True, "subtitles": subtitles}
+
+
+@router.get("/subtitle")
+def video_subtitle(
+    path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）"),
+    name: str = Query(..., description="字幕尾綴"),
+):
+    """回傳指定影片旁指定尾綴的字幕，轉為 WebVTT。"""
+    resolved = _resolve_served_video(path)
+    if isinstance(resolved, Response):
+        return resolved
+    local_path, _ext = resolved
+    try:
+        entries = list_srt_for_video(local_path)
+    except Exception:
+        logger.warning("subtitle: 字幕列舉失敗 path=%s", local_path, exc_info=True)
+        return Response(status_code=404, content="字幕不存在")
+    entry = _find_subtitle_entry(entries, name)
+    if entry is None:
+        logger.warning("subtitle: 尾綴不存在 path=%s name=%s", local_path, name)
+        return Response(status_code=404, content="字幕不存在")
+    data = read_subtitle_bytes(entry.fs_path)
+    if data is None:
+        logger.warning("subtitle: 讀取字幕失敗或超過上限 path=%s name=%s", local_path, name)
+        return Response(status_code=404, content="字幕不存在")
+    return Response(
+        content=srt_to_vtt(decode_subtitle_bytes(data)),
+        media_type="text/vtt",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
 def _render_player_html(
     *,
     html_lang_safe: str,
@@ -431,6 +553,7 @@ def _render_player_html(
     extra_style: str = '',
     video_open_attrs: str = '',
     video_data_attrs: str = '',
+    video_inner: str = '',
     extra_body: str = '',
     extra_script: str = '',
 ) -> str:
@@ -456,7 +579,7 @@ def _render_player_html(
     </style>
 </head>
 <body>
-    <video {video_open_attrs}controls autoplay src="{src}"{video_data_attrs} onerror="this.style.display='none';var c=this.error?this.error.code:0;document.getElementById((c===3||c===4)?'video-error-hint-format':'video-error-hint-network').style.display='flex'"></video>{extra_body}
+    <video {video_open_attrs}controls autoplay src="{src}"{video_data_attrs} onerror="this.style.display='none';var c=this.error?this.error.code:0;document.getElementById((c===3||c===4)?'video-error-hint-format':'video-error-hint-network').style.display='flex'">{video_inner}</video>{extra_body}
     <div id="video-error-hint-network" style="display:none">{hint_text_network}</div>
     <div id="video-error-hint-format" style="display:none">{hint_text_format}</div>{extra_script}
 </body>
@@ -466,7 +589,6 @@ def _render_player_html(
 @router.get("/player")
 def video_player(path: str = Query(..., description="影片路徑（file:/// URI 或 FS 路徑）")):
     """影片播放頁面 — 用 HTML5 <video> 標籤在新分頁播放"""
-    from html import escape as html_escape
     from core.i18n import SUPPORTED_LOCALES, t as i18n_t
 
     video_url = f"/api/gallery/video?path={quote(path, safe='')}"
@@ -508,6 +630,11 @@ def video_player(path: str = Query(..., description="影片路徑（file:/// URI
         data_parts_json = html_escape(json.dumps(parts_urls), quote=True)
         part_label_template = html_escape(i18n_t('showcase.video.part_progress', locale=html_lang), quote=True)
         first_src = html_escape(parts_urls[0])
+        entries_by_part = [(m.path, _subtitle_entries_for(m.path)) for m in group.members]
+        data_subtitles_attr = ''
+        if any(entries for _, entries in entries_by_part):
+            subs_json = json.dumps(_subtitle_subs(entries_by_part))
+            data_subtitles_attr = f' data-subtitles="{html_escape(subs_json, quote=True)}"'
         return HTMLResponse(content=_render_player_html(
             html_lang_safe=html_lang_safe,
             filename=filename,
@@ -522,17 +649,21 @@ def video_player(path: str = Query(..., description="影片路徑（file:/// URI
             video_data_attrs=(
                 f' data-parts="{data_parts_json}"'
                 f' data-part-label-template="{part_label_template}"'
+                f'{data_subtitles_attr}'
             ),
+            video_inner=_subtitle_tracks(entries_by_part[0][1], group.members[0].path),
             extra_body='\n    <div id="oa-player-progress"></div>',
             extra_script='\n    <script type="module" src="/static/js/pages/player.js"></script>',
         ))
 
+    entries = _subtitle_entries_for(path)
     return HTMLResponse(content=_render_player_html(
         html_lang_safe=html_lang_safe,
         filename=filename,
         src=video_url_safe,
         hint_text_network=hint_text_network,
         hint_text_format=hint_text_format,
+        video_inner=_subtitle_tracks(entries, path),
     ))
 
 
