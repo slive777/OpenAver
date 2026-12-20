@@ -7,6 +7,7 @@ python-multipart==0.0.32  # multipart 上傳解析（鎖最新修補版 head；�
 
 # HTTP & Scraping
 requests==2.33.1
+charset-normalizer==3.5.2  # 字幕解碼需要；現在只靠 requests 順帶裝，缺它時 Big5／GBK／SJIS 會亂碼（CD-3.4、核心發現 H）
 httpx==0.28.1  # Async HTTP client for Ollama API
 beautifulsoup4==4.14.3
 lxml==6.1.0
