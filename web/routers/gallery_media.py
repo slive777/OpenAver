@@ -465,14 +465,10 @@ def _subtitle_entries_for(path: str) -> list:
     """播放頁字幕清單：任何錯誤或白名單拒絕一律回 []。"""
     try:
         early_path = unquote(path)
-        from core.path_utils import normalize_path
-        try:
-            early_local = normalize_path(early_path)
-        except ValueError:
-            early_local = early_path
         config = load_config()
         gallery_config = config.get('gallery', {})
         path_mappings = gallery_config.get('path_mappings', {})
+        early_local = uri_to_local_fs_path(early_path, path_mappings)
         from core.source_reachability import is_path_on_unreachable_source
         lexical_uri = to_file_uri(os.path.normpath(early_local), path_mappings)
         if is_path_on_unreachable_source(lexical_uri, gallery_config):

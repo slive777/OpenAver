@@ -1,5 +1,6 @@
 """TASK-225a-T1: 字幕配對、解碼、SRT→VTT、限量讀檔。"""
 
+import errno
 import os
 
 import pytest
@@ -39,6 +40,14 @@ from core.subtitles import (
 def test_list_srt_for_video(tmp_path, video_name, files, expected):
     for name in files:
         (tmp_path / name).write_text("x", encoding="utf-8")
+    bad_path = os.path.join(os.fsencode(tmp_path), os.fsencode(os.path.splitext(video_name)[0]) + b".\xff.srt")
+    try:
+        with open(bad_path, "wb") as bad_file:
+            bad_file.write(b"x")
+    except OSError as exc:
+        if exc.errno not in (errno.EINVAL, errno.EILSEQ, errno.ENAMETOOLONG, errno.ENOTSUP):
+            raise
+        # 檔案系統不接受此名稱時，仍驗證其他字幕。
     entries = list_srt_for_video(str(tmp_path / video_name))
     assert [e.tail for e in entries] == expected
     stem = os.path.splitext(video_name)[0]
@@ -90,6 +99,16 @@ JP_TEXT = _corpus("""これは日本語の字幕テストです。
 列車がゆっくり駅に着いた。
 窓の外は細い雨が降っている。""")
 _BAD_BYTES = bytes((i * 37 + 11) % 256 for i in range(2000))
+HK_TEXT = _corpus("""他出生於維吉尼亞州。
+這是繁體中文字幕的測試內容。
+時間軸與換行都必須完整保留。
+秋天的落葉飄落在街道上。
+圖書館裡十分安靜。
+我們一起走過那座古老的橋。
+風從山谷吹向遼闊的平原。
+海浪拍打著岩石海岸。
+故事在這裡畫下句點。
+你講乜嘢㗎，快啲嚟啦。""")
 
 
 @pytest.mark.parametrize(
@@ -98,6 +117,7 @@ _BAD_BYTES = bytes((i * 37 + 11) % 256 for i in range(2000))
         pytest.param(TW_TEXT.encode("utf-8"), TW_TEXT, id="utf-8"),
         pytest.param(JP_TEXT.encode("utf-16"), JP_TEXT, id="utf-16-bom"),
         pytest.param(TW_TEXT.encode("cp950"), TW_TEXT, id="cp950-big5"),
+        pytest.param(HK_TEXT.encode("big5hkscs"), HK_TEXT, id="big5hkscs"),
         pytest.param(CN_TEXT.encode("gb18030"), CN_TEXT, id="gb18030"),
         pytest.param(JP_TEXT.encode("cp932"), JP_TEXT, id="cp932"),
         pytest.param(_BAD_BYTES, _BAD_BYTES.decode("utf-8", errors="replace"), id="undetectable-fallback"),

@@ -155,3 +155,10 @@ def test_player_page_listing_failure(client, tmp_path, monkeypatch):
     assert resp.status_code == 200
     # [lint-guard: pytest-justified] 斷言端點 render 出的播放頁 HTML 無字幕
     assert "<track" not in resp.text
+    monkeypatch.setattr("core.source_reachability.get_snapshot", lambda: {str(video_dir): "unreachable"})
+    calls = []
+    monkeypatch.setattr("web.routers.gallery_media._resolve_served_video", lambda path: calls.append(path))
+    resp = client.get("/api/gallery/player", params={"path": uri})
+    assert resp.status_code == 200
+    assert not _parse(resp.text).tracks
+    assert calls == []

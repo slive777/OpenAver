@@ -65,6 +65,10 @@ def list_srt_for_video(video_fs_path: str) -> list[SubtitleEntry]:
             tail = name[len(stem):]
             if not tail.startswith(".") or not tail.lower().endswith(".srt"):
                 continue
+            try:
+                name.encode("utf-8")
+            except UnicodeEncodeError:
+                continue
             entries.append(SubtitleEntry(tail=tail, fs_path=os.path.join(folder, name)))
     return sorted(entries, key=_sort_key)
 
@@ -77,7 +81,7 @@ def _try_decode(data: bytes, encoding: str) -> str | None:
 
 
 def decode_subtitle_bytes(data: bytes) -> str:
-    """依 BOM → 嚴格 UTF-8 → 語碼偵測（映射）→ UTF-8 壞字替換的順序解碼。"""
+    """依 BOM → UTF-8 → 偵測映射 → 偵測原名 → UTF-8 壞字替換解碼。"""
     for bom, codec in (
         (b"\xff\xfe", "utf-16"),
         (b"\xfe\xff", "utf-16"),
@@ -95,6 +99,9 @@ def decode_subtitle_bytes(data: bytes) -> str:
         normalized = best.encoding.lower().replace("-", "_")
         codec = _ENCODING_MAP.get(normalized, best.encoding)
         text = _try_decode(data, codec)
+        if text is not None:
+            return text
+        text = _try_decode(data, best.encoding)
         if text is not None:
             return text
     return data.decode("utf-8", errors="replace")
