@@ -28,10 +28,10 @@ import { createWalls } from './vr-walls.js';
 import { createSimilar } from './vr-similar.js';
 import { createStills } from './vr-stills.js';
 import { createSubtitleView } from './vr-subtitle-view.js';
+import { createSubtitles } from './vr-subtitle.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
-const EMPTY_SUB = Object.freeze({ enabled: false, cue: null, scale: 1 });
 
 /** idle loadedmetadata：與上次 build 記下的 src 相同則跳過（換片 commit 後排隊的舊事件） */
 function sameBuiltSrc(currentSrc, builtSrc) {
@@ -119,7 +119,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         justGoldPaths,
     });
     const trayTitle = () => titleOf({ path: curPath, number });
-    const readSubSource = () => EMPTY_SUB;
+    const subtitles = createSubtitles({ fetch: fetcher, storage, setTimer: (fn, ms) => globalThis.setTimeout(fn, ms), clearTimer: (id) => globalThis.clearTimeout(id), onEpoch: () => subtitleView?.resetCue() });
+    const readSubSource = () => { subtitles.setTarget(subTargetPath()); return subtitles.read(video.currentTime); };
     const switchIdle = () => !switcher || switcher.state().phase === 'idle';
     const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
     const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
@@ -147,7 +148,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         builds,
         switch: switcher?.state() ?? { phase: 'idle', seq: 0, touched: false, from: null, pauseIntent: false },
         wall: walls?.state() ?? { open: null, cards: [], queue: 0, hover: null },
-        sub: subtitleView?.state() ?? { visible: false, placement: 'hidden', uploads: 0, want: null, drawn: null },
+        sub: { ...(subtitleView?.state() ?? { visible: false, placement: 'hidden', uploads: 0, want: null, drawn: null }), ...subtitles.state() },
     });
     function remember() {
         if (!memoryKey) return;
@@ -275,6 +276,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         pointers?.dispose(); pointers = null; hover = null;
         similar?.dispose(); similar = null;
         walls?.dispose(); walls = null; wallQueue = null;
+        subtitles.dispose();
         subtitleView?.dispose(); subtitleView = null;
         if (trayMesh) { scene.remove(trayMesh); trayMesh.geometry.dispose(); trayMesh.material.dispose(); }
         if (hudMesh) { scene.remove(hudMesh); hudMesh.geometry.dispose(); hudMesh.material.dispose(); }
@@ -342,8 +344,14 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             wallCard(id, index) { return walls?.cardInfo?.(id, index) ?? null; },
             wallCardPoint(id, index) { return walls?.cardInfo?.(id, index)?.center ?? null; },
             subPose() { return subtitleView?.pose() ?? null; },
+            subSelect(label) { return subtitles.select(label); },
+            subToggle() { subtitles.toggle(); },
+            subOff() { subtitles.off(); },
         },
     };
+    function subTargetPath() {
+        return new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? curPath;
+    }
     function headPose() {
         const position = new three.Vector3(), quaternion = new three.Quaternion();
         (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
