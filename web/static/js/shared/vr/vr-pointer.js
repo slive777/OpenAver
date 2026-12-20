@@ -98,8 +98,10 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout, targ
             if (list[i].mesh === first.object) { entry = list[i]; break; }
         }
         if (!entry) return null;
-        const tray = entry.mesh === mesh;
-        const id = tray ? (hitId(first.uv) ?? 'tray') : entry.id;
+        const tray = entry.mesh === mesh || entry.asTray === true;
+        const id = entry.mesh === mesh
+            ? (hitId(first.uv) ?? 'tray')
+            : typeof entry.hitId === 'function' ? (entry.hitId(first.uv) ?? 'tray') : entry.id;
         return { id, uv: first.uv, point: first.point, distance: first.distance, tray };
     }
 

@@ -1546,6 +1546,9 @@
       "similar_more": "+{n}",
       "similar_empty": "沒有相似片",
       "similar_failed": "相似片載入失敗",
+      "cc": "字幕",
+      "cc_off": "關閉",
+      "cc_more": "還有 {n} 個",
       "hud_seek_sec": "{delta} 秒 → {time}",
       "hud_seek_clock": "{delta} → {time}",
       "hud_exit": "按住 {key} 退出播放"
@@ -2380,6 +2383,7 @@
       "subtitle_detect": "整理影片時，自動偵測同目錄下同名的字幕檔（<code>.srt</code>、<code>.ass</code>、<code>.ssa</code>）",
       "subtitle_move": "影片搬移成功後，字幕會一起帶到目標資料夾，保留語言後綴（如 <code>.cht.srt</code>）",
       "subtitle_nfo": "偵測到字幕時，NFO 會自動加上「中文字幕」標記",
+      "subtitle_play": "播放影片時，同資料夾、同檔名的 <code>.srt</code> 字幕（含 <code>ABC-123.cht.srt</code> 這類）會自動顯示，網頁與頭盔都看得到；<code>.ass</code>、<code>.ssa</code> 播放時不會顯示",
       "jellyfin_enable": "在<strong>設定頁</strong>的「外部媒體管理器模式」選 Jellyfin、Emby 或 Kodi 後，刮削時自動產生 <code>{番號}-poster.jpg</code> + <code>{番號}-fanart.jpg</code>；選「關閉（預設）」則只產生同名封面。",
       "jellyfin_canonical": "選了媒體管理器模式後<strong>不再另外產生同名封面</strong>——那張圖會被 Jellyfin／Emby 優先讀取，造成封面牆出現橫式圖。既有的片維持原本的封面位置（以免清掉你已調整過的對焦），要修正請自行刪掉該片的同名封面後重新產生。",
       "jellyfin_showcase": "掃描完成後可至 <code>/showcase</code> 頁面瀏覽生成結果",

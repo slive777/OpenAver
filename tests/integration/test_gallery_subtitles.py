@@ -9,11 +9,14 @@ from core.subtitles import MAX_SUBTITLE_BYTES
 _SRT = "1\n00:00:01,000 --> 00:00:02,000\nHello subtitle\n"
 
 
-def _cfg(monkeypatch, directories, db_path):
-    monkeypatch.setattr("web.routers.gallery_media.load_config", lambda: {
+def _cfg(monkeypatch, directories, db_path, general=None):
+    cfg = {
         "gallery": {"directories": [str(d) for d in directories]},
         "scraper": {"video_extensions": [".mp4"]},
-    })
+    }
+    if general is not False:
+        cfg["general"] = general or {}
+    monkeypatch.setattr("web.routers.gallery_media.load_config", lambda: cfg)
     monkeypatch.setattr("web.routers.gallery_media.get_db_path", lambda: db_path)
 
 
@@ -106,7 +109,7 @@ def test_player_page_subtitle_tracks(client, tmp_path, monkeypatch):
     (single_dir / "ABC-123.cht.srt").write_text(_SRT, encoding="utf-8")
     html = client.get("/api/gallery/player", params={"path": single_uri}).text
     parser = _parse(html)
-    assert [t["label"] for t in parser.tracks] == [".srt", ".cht.srt"]
+    assert [t["label"] for t in parser.tracks] == [".srt", ".cht"]
     assert [("default" in t) for t in parser.tracks] == [True, False]  # only first is default
     assert parser.tracks[0]["src"] == f"/api/gallery/subtitle?path={quote(single_uri, safe='')}&name=.srt"
     assert "data-subtitles" not in html
@@ -114,7 +117,7 @@ def test_player_page_subtitle_tracks(client, tmp_path, monkeypatch):
     esc_tail = '.a"b<c&d.srt'
     (single_dir / f"ESC-1{esc_tail}").write_text(_SRT, encoding="utf-8")
     esc_html = client.get("/api/gallery/player", params={"path": esc_uri}).text
-    assert _parse(esc_html).tracks[0]["label"] == esc_tail and esc_tail not in esc_html
+    assert _parse(esc_html).tracks[0]["label"] == esc_tail[:-4] and esc_tail not in esc_html
     multi_dir = tmp_path / "multi_files"
     multi_dir.mkdir()
     db_path = tmp_path / "multi.db"
@@ -130,14 +133,14 @@ def test_player_page_subtitle_tracks(client, tmp_path, monkeypatch):
     (multi_dir / f"ABC-123-cd1{multi_tail}").write_text(_SRT, encoding="utf-8")
     html = client.get("/api/gallery/player", params={"path": uris[0]}).text
     parser = _parse(html)
-    assert [t["label"] for t in parser.tracks] == [".srt", multi_tail]
+    assert [t["label"] for t in parser.tracks] == [".srt", multi_tail[:-4]]
     assert [("default" in t) for t in parser.tracks] == [True, False]
     subs = json.loads(parser.video_attrs["data-subtitles"])
     part1_url = f"/api/gallery/subtitle?path={quote(uris[0], safe='')}"
     assert len(subs) == 2 and subs[1] == []
     assert subs[0] == [
         {"l": ".srt", "u": f"{part1_url}&name=.srt", "d": 1},
-        {"l": multi_tail, "u": f"{part1_url}&name={quote(multi_tail, safe='')}"},
+        {"l": multi_tail[:-4], "u": f"{part1_url}&name={quote(multi_tail, safe='')}"},
     ]
     assert multi_tail not in html
 
@@ -162,3 +165,20 @@ def test_player_page_listing_failure(client, tmp_path, monkeypatch):
     assert resp.status_code == 200
     assert not _parse(resp.text).tracks
     assert calls == []
+
+
+def test_subtitles_endpoint_label_and_scale(client, tmp_path, monkeypatch):
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    _, uri = _video(video_dir, "ABC-123.mp4")
+    (video_dir / "ABC-123.srt").write_text(_SRT, encoding="utf-8")
+    (video_dir / "ABC-123.cht.srt").write_text(_SRT, encoding="utf-8")
+    _cfg(monkeypatch, [video_dir], tmp_path / "missing.db", general={"vr_subtitle_scale": 1.5})
+    data = client.get("/api/gallery/subtitles", params={"path": uri}).json()
+    assert [s["label"] for s in data["subtitles"]] == [".srt", ".cht"]
+    assert data["scale"] == 1.5
+    for bad in ("abc", 0, 99, True, None):
+        _cfg(monkeypatch, [video_dir], tmp_path / "missing.db", general={"vr_subtitle_scale": bad})
+        assert client.get("/api/gallery/subtitles", params={"path": uri}).json()["scale"] == 1.0
+    _cfg(monkeypatch, [video_dir], tmp_path / "missing.db", general=False)
+    assert client.get("/api/gallery/subtitles", params={"path": uri}).json()["scale"] == 1.0

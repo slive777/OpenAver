@@ -68,6 +68,22 @@ def test_full_put_with_stale_snapshot_preserves_toggle_endpoint_write(client, te
     assert persisted["gallery"]["output_dir"] == "../openaver_oracle_b_stale_save"
 
 
+def test_full_save_preserves_vr_subtitle_scale(client, temp_config_path):
+    with open(temp_config_path, "r", encoding="utf-8") as f:
+        disk = json.load(f)
+    disk.setdefault("general", {})["vr_subtitle_scale"] = 1.5
+    with open(temp_config_path, "w", encoding="utf-8") as f:
+        json.dump(disk, f)
+    payload = client.get("/api/config").json()["data"]
+    payload["general"]["theme"] = "dark"
+    payload["general"]["vr_subtitle_scale"] = 1.0
+    assert client.put("/api/config", json=payload).json()["success"] is True
+    with open(temp_config_path, "r", encoding="utf-8") as f:
+        saved = json.load(f)
+    assert saved["general"]["vr_subtitle_scale"] == 1.5
+    assert saved["general"]["theme"] == "dark"
+
+
 # ============ 路由改名向後兼容測試 ============
 
 

@@ -27,6 +27,9 @@ import { createWallLoader } from './vr-wall-load.js';
 import { createWalls } from './vr-walls.js';
 import { createSimilar } from './vr-similar.js';
 import { createStills } from './vr-stills.js';
+import { createSubtitleView } from './vr-subtitle-view.js';
+import { createSubtitles } from './vr-subtitle.js';
+import { createCcMenu, ccMode } from './vr-cc-menu.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -100,6 +103,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let recenterAt = deps.recenterFrames ?? 10;
     let uploader = null, notice = null, feed = null;
     let walls = null, wallQueue = null, similar = null, stills = null;
+    let subtitleView = null;
+    let ccMenu = null;
     const trayAnchor = { head: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 };
     let work = EMPTY_WORK(), builds = 0, switcher = null, workLoader = null;
     let builtSrc = '';
@@ -116,6 +121,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         justGoldPaths,
     });
     const trayTitle = () => titleOf({ path: curPath, number });
+    const subtitles = createSubtitles({ fetch: fetcher, storage, setTimer: (fn, ms) => globalThis.setTimeout(fn, ms), clearTimer: (id) => globalThis.clearTimeout(id), onEpoch: (reason) => { subtitleView?.resetCue(); if (reason === 'target') ccMenu?.close(); } });
+    const readSubSource = () => { subtitles.setTarget(subTargetPath()); return subtitles.read(video.currentTime); };
     const switchIdle = () => !switcher || switcher.state().phase === 'idle';
     const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
     const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
@@ -143,6 +150,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         builds,
         switch: switcher?.state() ?? { phase: 'idle', seq: 0, touched: false, from: null, pauseIntent: false },
         wall: walls?.state() ?? { open: null, cards: [], queue: 0, hover: null },
+        sub: { ...(subtitleView?.state() ?? { visible: false, placement: 'hidden', uploads: 0, want: null, drawn: null }), ...subtitles.state() },
+        cc: ccMenu?.state() ?? { open: false, visible: false, rows: 0 },
     });
     function remember() {
         if (!memoryKey) return;
@@ -270,6 +279,9 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         pointers?.dispose(); pointers = null; hover = null;
         similar?.dispose(); similar = null;
         walls?.dispose(); walls = null; wallQueue = null;
+        subtitles.dispose();
+        ccMenu?.dispose(); ccMenu = null;
+        subtitleView?.dispose(); subtitleView = null;
         if (trayMesh) { scene.remove(trayMesh); trayMesh.geometry.dispose(); trayMesh.material.dispose(); }
         if (hudMesh) { scene.remove(hudMesh); hudMesh.geometry.dispose(); hudMesh.material.dispose(); }
         trayTexture?.dispose(); hudTexture?.dispose();
@@ -335,12 +347,22 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             },
             wallCard(id, index) { return walls?.cardInfo?.(id, index) ?? null; },
             wallCardPoint(id, index) { return walls?.cardInfo?.(id, index)?.center ?? null; },
+            subPose() { return subtitleView?.pose() ?? null; },
+            ccPoint(id) { return ccMenu?.pointOf(id) ?? null; },
         },
     };
+    function subTargetPath() {
+        return new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? curPath;
+    }
     function headPose() {
         const position = new three.Vector3(), quaternion = new three.Quaternion();
         (session ? renderer.xr.getCamera() : camera).matrixWorld.decompose(position, quaternion, new three.Vector3());
         return { position, quaternion };
+    }
+    function headAngles() {
+        const { position, quaternion } = headPose();
+        const { yaw, pitch } = placeInFront(position, quaternion, { drop: 0, dist: 1 });
+        return { position: { x: position.x, y: position.y, z: position.z }, yaw, pitch };
     }
     function placeMesh(mesh, drop, dist, out) {
         const { position, quaternion } = headPose();
@@ -449,7 +471,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 similar = createSimilar({
                     fetch: fetcher, now: () => frameNow, getPath: () => curPath,
                     getKey: () => ({ videoId: work.video_id, kind: isVr() ? 'vr' : 'flat' }),
-                    openWall: (o) => walls.open('similar', { ...o, anchor: trayAnchor }),
+                    openWall: (o) => { ccMenu?.close(); return walls.open('similar', { ...o, anchor: trayAnchor }); },
                     closeWall: () => walls.close(),
                     similarOpen: () => walls.openKind() === 'similar',
                     stillsOpen: () => walls.openKind() === 'stills',
@@ -461,7 +483,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 });
                 stills = createStills({
                     getWork: () => work, getAnchor: () => trayAnchor,
-                    openWall: (n, o) => walls.open(n, o), closeWall: () => walls.close(),
+                    openWall: (n, o) => { ccMenu?.close(); return walls.open(n, o); }, closeWall: () => walls.close(),
                     openKind: () => walls.openKind(), cancelSimilar: () => similar?.cancel(),
                 });
                 const trayPx = uiTexturePx(TRAY_CANVAS, TRAY_TEX_SCALE);
@@ -485,6 +507,24 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 );
                 hudMesh.renderOrder = 9; hudMesh.visible = false; scene.add(hudMesh);
                 hud = createHud({ ctx: hudContext, t, scale: TRAY_TEX_SCALE });
+                subtitleView = createSubtitleView({ three, scene, stage, trayMesh, makeCanvas: () => doc.createElement('canvas'), uploader });
+                ccMenu = createCcMenu({
+                    three, trayMesh,
+                    makeCanvas: () => doc.createElement('canvas'),
+                    Path2D: deps.Path2D ?? globalThis.Path2D,
+                    uploader,
+                    layout: () => tray.layout(),
+                    getState: () => subtitles.state(),
+                    revision: () => subtitles.revision(),
+                    select: (l) => subtitles.select(l),
+                    off: () => subtitles.off(),
+                    closeWalls: () => walls?.close(),
+                    cancelSimilar: () => similar?.cancel(),
+                    texts: {
+                        off: t('showcase.vr_player.cc_off'),
+                        more: (n) => t('showcase.vr_player.cc_more').replace('{n}', String(n)),
+                    },
+                });
                 const seekRaw = target => { video.currentTime = target; feed?.freezeSeek(); };
                 const seek = idleOnly(seekRaw);
                 const togglePlay = idleOnly(() => {
@@ -503,7 +543,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     stage.rotation.set(pose.tilt, pose.yaw, 0);
                     if (tray.visible()) openTray(frameNow);
                 };
-                const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); } else openTray(now); };
+                const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); ccMenu?.close(); } else openTray(now); };
                 actions = createActions({
                     zoomReset: idleOnly(() => { zoomApply(resetZoom(view, liveVr())); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
@@ -520,6 +560,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     similar: () => similar?.toggle(),
                     pickSimilar: (i) => similar?.pick(i),
                     stills: () => stills?.toggle(),
+                    cc: () => {
+                        const m = ccMode(subtitles.state().count);
+                        if (m === 'toggle') subtitles.toggle();
+                        else if (m === 'menu') ccMenu?.toggle();
+                    },
+                    ccPick: (id) => ccMenu?.pick(id),
                 });
                 input = createInput({
                     getCurrent: () => video.currentTime,
@@ -532,7 +578,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 });
                 pointers = createPointers({ three, scene, mesh: trayMesh, isOpen: () => tray.visible(),
                     hitId: uv => tray.hit(uv), layout: () => tray.layout(),
-                    targets: () => walls?.targets() ?? [] });
+                    targets: () => (ccMenu?.isOpen() ? ccMenu.targets() : (walls?.targets() ?? [])) });
                 const trayAxes = () => {
                     const e = trayMesh.matrixWorld.elements;
                     return { center: { x: e[12], y: e[13], z: e[14] }, right: { x: e[0], y: e[1], z: e[2] }, up: { x: e[4], y: e[5], z: e[6] } };
@@ -577,7 +623,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     timeoutMs: deps.switchTimeoutMs ?? SWITCH_TIMEOUT_MS,
                     setTimer: (fn, ms) => setTimeout(fn, ms),
                     clearTimer: (id) => clearTimeout(id),
-                    closeWalls: () => { walls?.close(); similar?.reset(); },
+                    closeWalls: () => { walls?.close(); similar?.reset(); ccMenu?.close(); },
                     gesturesCancel: () => gestures?.cancel(),
                     gesturesReset: () => gestures?.reset(),
                     inputReset: () => input?.reset(),
@@ -647,6 +693,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     if (loopFrames === recenterAt) actions.run('center', now);
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
                     walls?.setHover(pointers.hovered());
+                    ccMenu?.setHover(hover);
                     gestures?.frame(now);
                     if (stopped) return;
                     hoverFrac = (hover === 'bar' && gestures?.scrub() == null) ? barFracOf?.(pointers.active()) : null;
@@ -690,6 +737,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     if (tray.visible()) {
                         const swFrom = switcher?.state()?.from;
                         const star = pickButton(work);
+                        const subSt = subtitles.state();
                         const s = {
                             input: activeInfo, vr: isVr(), partCount: parts.length, partIndex, zoom: { text: zoom.text, off: zoom.off },
                             current: swFrom ? swFrom.time : video.currentTime,
@@ -698,11 +746,25 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                             hover, hoverFrac, pressed: gestures?.pressed() ?? null, mark: gestures?.mark() ?? null,
                             scrub: gestures?.scrub() ?? null, seekTarget: hs.seekTarget, title: trayTitle(),
                             notice,
-                            features: { star: star.visible, similar: work.video_id != null, stills: stills?.available() }, pickFilled: star.filled,
+                            features: { star: star.visible, similar: work.video_id != null, stills: stills?.available(), cc: ccMode(subSt.count) !== 'none' }, pickFilled: star.filled,
+                            ccOn: subSt.on, ccOpen: !!ccMenu?.isOpen(),
                             wallOpen: walls?.openKind() ?? null,
                         };
                         if (tray.draw(s, now)) uploader.upload(trayTexture);
                     }
+                    const sub = readSubSource();
+                    ccMenu?.frame({ trayVisible: tray.visible() });
+                    subtitleView?.frame({
+                        now, enabled: sub.enabled, cue: sub.cue, scale: sub.scale,
+                        isVr: isVr(), switchIdle: switchIdle(), phase,
+                        hudMode: hudView.mode, wallsOpen: !!walls?.isOpen(),
+                        ccOpen: !!ccMenu?.isOpen(), trayVisible: tray.visible(),
+                        uploadBlocked: feed.state().frozen || hs.seekDelta !== 0,
+                        W: view.W, aspect: video.videoHeight / video.videoWidth,
+                        head: isVr() ? headAngles() : null,
+                        trayAnchor,
+                    });
+                    if (stopped) return;
                     walls?.drain(now, feed.state().frozen || hs.seekDelta !== 0);
                 }
                 feed.flush();

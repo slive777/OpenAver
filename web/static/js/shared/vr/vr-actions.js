@@ -11,6 +11,7 @@ export function createActions(deps) {
         star: () => deps.pick(),
         similar: () => deps.similar(),
         stills: () => deps.stills(),
+        cc: () => deps.cc(),
     };
     return { run(id, now) {
         if (Object.hasOwn(handlers, id)) { handlers[id](now); return true; }
@@ -18,6 +19,8 @@ export function createActions(deps) {
         if (part !== null) { deps.gotoPart(part); return true; }
         const sim = /^sim:(\d+)$/.exec(id);
         if (sim) { deps.pickSimilar(Number(sim[1])); return true; }
+        const cc = /^cc:(off|\d+)$/.exec(id);
+        if (cc) { deps.ccPick(cc[1] === 'off' ? 'off' : Number(cc[1])); return true; }
         return false;
     } };
 }

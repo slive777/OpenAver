@@ -200,3 +200,19 @@ def test_read_subtitle_bytes(tmp_path):
 
     assert read_subtitle_bytes(str(tmp_path / "missing.srt")) is None
     assert read_subtitle_bytes(str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "tail, expected",
+    [
+        (".srt", ".srt"),
+        (".SRT", ".srt"),
+        (".cht.srt", ".cht"),
+        (".cht.SRT", ".cht"),
+        (".zh.TW.srt", ".zh.TW"),
+    ],
+)
+def test_subtitle_label(tail, expected):
+    from core.subtitles import subtitle_label
+
+    assert subtitle_label(tail) == expected

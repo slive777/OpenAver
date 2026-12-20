@@ -128,7 +128,7 @@ def advance(page, n):
 def test_single_file_default_subtitle(page, server):
     open_video(page, server, 'SOLO-001.mp4')
     cue(page, 's-srt')
-    assert page.evaluate("[...document.querySelector('video').textTracks].map(t => [t.label,t.mode])") == [['.srt', 'showing'], ['.cht.srt', 'disabled']]
+    assert page.evaluate("[...document.querySelector('video').textTracks].map(t => [t.label,t.mode])") == [['.srt', 'showing'], ['.cht', 'disabled']]
 
 
 def test_multipart_subtitle_carry_over(page, server):
@@ -136,7 +136,7 @@ def test_multipart_subtitle_carry_over(page, server):
     assert page.evaluate("JSON.parse(document.querySelector('video').dataset.parts).length") == 5
     assert page.evaluate("JSON.parse(document.querySelector('video').dataset.subtitles).length") == 5
     cue(page, 'p1-srt')
-    select_caption(page, 529, "[...document.querySelector('video').textTracks].some(t => t.label === '.cht.srt' && t.mode === 'showing')")
+    select_caption(page, 529, "[...document.querySelector('video').textTracks].some(t => t.label === '.cht' && t.mode === 'showing')")
     advance(page, 2)
     cue(page, 'p2-cht')
     advance(page, 3)

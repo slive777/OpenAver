@@ -242,8 +242,8 @@ def test_vr_tray_entry_pose(page, long_video):
     nd = (nd[0] / nlen, nd[1] / nlen, nd[2] / nlen)
     assert nd[0] * to_head[0] + nd[1] * to_head[1] + nd[2] * to_head[2] > 0.99
     assert abs(data['duration'] - 120) <= 1.5
-    assert len(data['canvasTextures']) == 2, data['canvasTextures']
-    assert data['canvasTextures'] == ['srgb', 'srgb'], data['canvasTextures']
+    assert len(data['canvasTextures']) >= 2, data['canvasTextures']
+    assert all(c == 'srgb' for c in data['canvasTextures']), data['canvasTextures']
     print(f'tray_dist_m={dist:.4f} tray_angle_deg={angle_deg:.4f}')
     page.evaluate('handle.exit()')
 
@@ -2033,4 +2033,133 @@ def test_vr_tap_only_pause_opens_tray(page, long_video):
     _trigger(page, 1); _trigger(page, 0)
     page.wait_for_function('() => handle.state().time.paused === false && handle.state().tray.visible === true', timeout=5000)
     page.wait_for_function('() => handle.state().tray.visible === false', timeout=8000)
+    page.evaluate('handle.exit()')
+
+
+@pytest.fixture(scope='module')
+def sub_library(long_video):
+    library = ROOT / 'library'
+    for name in ('s1.mp4', 's2.mp4'):
+        shutil.copyfile(long_video, library / name)
+    for name, text in (
+        ('s1.srt', 'alpha one'),
+        ('s2.srt', 'alpha two'),
+        ('s2.cht.srt', '甲乙丙'),
+    ):
+        (library / name).write_text(
+            f'1\n00:00:00,000 --> 00:01:50,000\n{text}\n',
+            encoding='utf-8',
+        )
+    return library
+
+
+def _click_cc_row(page, row_id):
+    page.wait_for_function('(id) => handle.probe.ccPoint(id) != null', arg=row_id, timeout=8000)
+    right = _right_controller_index(page)
+    pt = page.evaluate('(id) => handle.probe.ccPoint(id)', row_id)
+    assert pt is not None
+    _aim_right_at(page, right, pt)
+    _wait_frames(page, 3)
+    pt = page.evaluate('(id) => handle.probe.ccPoint(id)', row_id)
+    assert pt is not None, f'{row_id} layout shifted'
+    _aim_right_at(page, right, pt)
+    _trigger(page, 1)
+    _trigger(page, 0)
+
+
+def test_vr_subtitle_pick_via_tray(page, sub_library):
+    page.evaluate('p => startVr(p)', path('s2.mp4'))
+    page.wait_for_function('handle.state().tray && handle.state().tray.visible === true', timeout=20000)
+    _set_paused(page, True)
+    page.wait_for_function(
+        '() => handle.state().sub && handle.state().sub.count === 2 && handle.state().sub.on === true',
+        timeout=10000,
+    )
+    sub = page.evaluate('() => handle.state().sub')
+    assert sub['labels'] == ['.srt', '.cht']
+    assert sub['label'] == '.srt'
+    page.wait_for_function(
+        "() => handle.state().sub.text && handle.state().sub.text.startsWith('alpha')",
+        timeout=10000,
+    )
+    _click_tray_id(page, 'cc')
+    page.wait_for_function('() => handle.state().cc && handle.state().cc.open === true', timeout=5000)
+    page.wait_for_function('() => handle.state().sub.visible === false', timeout=5000)
+    _click_cc_row(page, 'cc:1')
+    page.wait_for_function('() => handle.state().cc && handle.state().cc.open === false', timeout=5000)
+    page.wait_for_function(
+        "() => handle.state().sub.label === '.cht' && handle.state().sub.text.startsWith('甲')",
+        timeout=10000,
+    )
+    stored = json.loads(page.evaluate("() => localStorage.getItem('oa-vr-sub')"))
+    assert stored == {'on': True, 'kind': '.cht'}
+    page.wait_for_function(
+        "() => handle.state().sub.placement === 'tray' && handle.state().sub.visible === true",
+        timeout=10000,
+    )
+    page.evaluate('handle.exit()')
+
+
+def test_vr_subtitle_memory_placement_wall(page, long_video, sub_library):
+    ctl = _install_similar_routes(
+        page,
+        long_video,
+        video_parts={
+            'parts': [
+                {'url': '/api/gallery/video?path=' + quote(path('s1.mp4'), safe=''), 'token': ''},
+            ],
+        },
+    )
+    _start_vr_similar(page, path('s1.mp4'))
+    _set_paused(page, True)
+    page.wait_for_function(
+        "() => handle.state().sub && handle.state().sub.count === 1 && handle.state().sub.on === true && handle.state().sub.text.startsWith('alpha')",
+        timeout=10000,
+    )
+    # 單字幕點一下就關
+    _click_tray_id(page, 'cc')
+    page.wait_for_function(
+        '() => handle.state().sub.on === false && handle.state().sub.visible === false',
+        timeout=10000,
+    )
+    stored = json.loads(page.evaluate("() => localStorage.getItem('oa-vr-sub')"))
+    assert stored['on'] is False
+    # 重進仍是關
+    page.evaluate('handle.exit()')
+    _start_vr_similar(page, path('s1.mp4'))
+    _set_paused(page, True)
+    page.wait_for_function('() => handle.state().sub && handle.state().sub.count === 1', timeout=10000)
+    sub = page.evaluate('() => handle.state().sub')
+    assert sub['on'] is False
+    assert sub['visible'] is False
+    page.wait_for_function("() => handle.probe.trayPoint('cc') != null", timeout=8000)
+    # 驗完記憶後先重新開字幕
+    _click_tray_id(page, 'cc')
+    page.wait_for_function(
+        "() => handle.state().sub.on === true && handle.state().sub.text.startsWith('alpha') && handle.state().sub.placement === 'tray' && handle.state().sub.visible === true",
+        timeout=10000,
+    )
+    # 收托盤回銀幕下緣
+    _press_button(page, 'right', 'a-button', 1)
+    _press_button(page, 'right', 'a-button', 0)
+    page.wait_for_function('() => handle.state().tray.visible === false', timeout=5000)
+    page.wait_for_function(
+        "() => handle.state().sub.placement === 'screen' && handle.state().sub.visible === true",
+        timeout=10000,
+    )
+    # 換成 VR 後貼齊頭
+    _set_projection(page, '180')
+    page.wait_for_function(
+        "() => handle.state().sub.placement === 'rig' && handle.state().sub.visible === true",
+        timeout=10000,
+    )
+    # 牆開字幕收
+    _ensure_tray_visible(page)
+    page.wait_for_function(
+        "() => handle.state().sub.placement === 'tray' && handle.state().sub.visible === true",
+        timeout=10000,
+    )
+    _open_similar_wall(page, ctl)
+    page.wait_for_function('() => handle.state().sub.visible === false', timeout=10000)
+    _assert_similar_accounted(ctl)
     page.evaluate('handle.exit()')

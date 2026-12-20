@@ -78,13 +78,13 @@ function placeGroup(buttons, ids, group, x, y, btnW, meta, gap = BTN_GAP) {
  * @param {{
  *   vr:boolean, partCount:number, markFrac?:number|null,
  *   rightGroup?:string[], labels:Record<string,string>,
- *   features?:{star?:boolean,stills?:boolean,similar?:boolean},
+ *   features?:{star?:boolean,stills?:boolean,similar?:boolean,cc?:boolean},
  *   measureText:(text:string,fontPx:number)=>number
  * }} opts
  */
 export function layoutTray({
     vr, partCount, markFrac = null, rightGroup = ['exit'],
-    labels, measureText, features = { star: false, stills: false, similar: false },
+    labels, measureText, features = { star: false, stills: false, similar: false, cc: false },
 }) {
     const buttons = [];
     const dividers = [];
@@ -93,7 +93,7 @@ export function layoutTray({
         ? Array.from({ length: partCount }, (_, i) => `part:${i}`)
         : [];
     const screenIds = vr ? ['center', 'swap', 'proj180', 'zoom'] : ['center', 'curve', 'proj180', 'zoom'];
-    const featureIds = ['star', 'stills', 'similar'].filter((id) => features?.[id]);
+    const featureIds = ['star', 'stills', 'similar', 'cc'].filter((id) => features?.[id]);
     const rightIds = (rightGroup || []).filter((id) => id === 'exit');
 
     // 先縮分隔／邊到下限；仍放不下再等寬縮數字鈕（≤4 段仍 80）。
@@ -157,6 +157,7 @@ export function layoutTray({
         if (id === 'star') return { icon: 'star', cap: labels.star, measureText };
         if (id === 'stills') return { icon: 'stills', cap: labels.stills, measureText };
         if (id === 'similar') return { icon: 'similar', cap: labels.similar, measureText };
+        if (id === 'cc') return { icon: 'cc', cap: labels.cc, measureText };
         return {};
     };
 
