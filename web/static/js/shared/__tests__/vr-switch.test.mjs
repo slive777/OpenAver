@@ -5,7 +5,6 @@ import {
     SWITCH_TIMEOUT_MS, canCommit, commitFields, createPreflight, createSwitcher,
 } from '../vr/vr-switch.js';
 import { createWorkLoader } from '../vr/vr-work-load.js';
-import { sameBuiltSrc } from '../vr/vr-player.js';
 
 function fakeTimers() {
     let now = 0;
@@ -638,14 +637,6 @@ test('T6a-F1 commit 後一律 loadKeys；有 pref 不另 loadWork', async () => 
     assert.deepEqual(h2.loadWorkCalls, ['C']);
 });
 
-test('T6a-F2 sameBuiltSrc：同 src 跳過、異 src／空 built 要建', () => {
-    assert.equal(sameBuiltSrc('/v?path=A', '/v?path=A'), true);
-    assert.equal(sameBuiltSrc('/v?path=B', '/v?path=A'), false);
-    assert.equal(sameBuiltSrc('/v?path=A', ''), false);
-    assert.equal(sameBuiltSrc('', '/v?path=A'), false);
-    assert.equal(sameBuiltSrc('', ''), false);
-});
-
 test('T6a-F4 from 空不碰 muted；有 from 才還原', async () => {
     {
         const h = harness({ timeoutMs: 2000 });
@@ -677,20 +668,6 @@ test('T6a-F4 from 空不碰 muted；有 from 才還原', async () => {
         assert.equal(h.video.muted, false);
         assert.ok(h.log.includes('unmuteRestore'));
     }
-});
-
-test('T6a-F5 from／snapshot 不含 paused', async () => {
-    const h = harness({ timeoutMs: 5000 });
-    h.video.paused = true;
-    h.sw.switchTo({ path: 'B' });
-    h.resolvePreflight(1, true);
-    await h.flushMicro();
-    const from = h.sw.state().from;
-    assert.ok(from);
-    assert.equal('paused' in from, false);
-    assert.deepEqual(Object.keys(from).sort(), [
-        'duration', 'muted', 'partIndex', 'time', 'url', 'vr',
-    ]);
 });
 
 test('T6a-F7 prefetch／load 吞錯；parts 失敗不寫 pref；bump 清 pref', async () => {

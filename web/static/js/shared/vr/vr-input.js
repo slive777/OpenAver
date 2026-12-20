@@ -18,8 +18,8 @@ export function createInput(deps) {
     const hands = [null, null];
     let blocked = false;
     const lastHold = [
-        { fired: false, progress: 0, hint: false },
-        { fired: false, progress: 0, hint: false },
+        { progress: 0, hint: false },
+        { progress: 0, hint: false },
     ];
 
     function skip(sec, now) {
@@ -125,7 +125,7 @@ export function createInput(deps) {
         latch[i].fill(true);
         bGate[i] = true;
         holds[i].reset();
-        lastHold[i] = { fired: false, progress: 0, hint: false };
+        lastHold[i] = { progress: 0, hint: false };
         pinched[i] = false;
         pinchEnd[i] = -Infinity;
     }

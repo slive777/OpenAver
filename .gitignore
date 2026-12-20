@@ -101,3 +101,6 @@ coverage.xml
 <Mock*
 synology/cache/
 synology/out/
+.vendor_cache/
+web/static/vendor/*
+!web/static/vendor/manifest.json

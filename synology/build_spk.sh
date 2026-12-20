@@ -26,6 +26,7 @@ PKG="$WORK/pkg"; mkdir -p "$PKG" "$OUT"
 mkdir -p "$PKG/app"
 git -C "$REPO" archive "$REF" | tar x -C "$PKG/app"
 ( cd "$PKG/app" && rm -rf docs tests .github node_modules CHANGELOG_ARCHIVE.md windows output && find . -name __pycache__ -prune -exec rm -rf {} + )
+"$PYTHON_BIN" "$REPO/scripts/fetch_vendor.py" --root "$PKG/app" --cache "$REPO/.vendor_cache"
 APPVER=$(grep -oP '__version__ = "\K[^"]+' "$PKG/app/core/version.py")
 echo "[build] app version $APPVER from $REF"
 

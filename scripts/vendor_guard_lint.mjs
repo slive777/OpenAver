@@ -14,11 +14,13 @@
  * （「沒被抓到」與「沒有 bug」永遠分不出來）。這裡一律 `JSON.parse`，零手刻解析。
  *
  * 兩條獨立掃描路徑（**不是一次遞迴走完**）：
- *   A. 遞迴掃 `web/static/vendor/**`  → 對帳 manifest.vendor[]（16 筆）
- *      該目錄下的物理檔案有 17 個，多出來的那個是 manifest.json 自己（CD-12 具名排除）。
- *   B. 單獨檢查 `core/focal/facefinder` → 對帳 manifest.facefinder（第 17 筆）
+ *   A. 遞迴掃 `web/static/vendor/**`  → 對帳 manifest.vendor[]
+ *      該目錄的 manifest.json 自己不計入（CD-12 具名排除）。
+ *   B. 單獨檢查 `core/focal/facefinder` → 對帳 manifest.facefinder
  *      **不得寫成遞迴掃 `core/focal/`**——同目錄的 pigo.py／detector.py／gate.py 是
  *      持續維護的移植碼，不是「與磁碟逐位元組對帳」的標的（CD-2）。
+ *
+ * 引用檢查只掃字面字串，不解析拼接；無法辨識的 vendor 寫法會報錯。
  *
  * 離線（CD-6）：不連網。「與上游相同」由 manifest 記錄的 upstream_sha256 承載，
  * 驗上游是 vendored 當下的一次性動作，不是每次 lint 都做。
@@ -34,8 +36,9 @@
 
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, posix } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const argv2 = process.argv[2];
@@ -116,6 +119,66 @@ function walkFiles(absDir, relPrefix, out) {
     }
   }
   return out;
+}
+
+const SOURCE_DIRS = ['web/templates', 'web/static/css', 'web/static/js'];
+
+function sourceFiles() {
+  const git = spawnSync('git', ['ls-files', '-z', '--', ...SOURCE_DIRS], { cwd: ROOT, encoding: 'utf8' });
+  if (existsSync(join(ROOT, '.git'))) {
+    if (git.status !== 0) throw new Error('git ls-files failed');
+    return git.stdout.split('\0').filter(Boolean).filter((file) =>
+      !file.split('/').includes('__tests__') && !file.split('/').at(-1).startsWith('.') && existsSync(join(ROOT, file)));
+  }
+  const files = [];
+  function walk(dir, rel) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = `${rel}/${entry.name}`;
+      if (entry.isDirectory() && entry.name !== '__tests__' && path !== VENDOR_REL) walk(join(dir, entry.name), path);
+      else if (entry.isFile() && !entry.name.startsWith('.')) files.push(path);
+    }
+  }
+  for (const dir of SOURCE_DIRS) if (existsSync(join(ROOT, dir))) walk(join(ROOT, dir), dir);
+  return files;
+}
+
+function checkReferences(registered) {
+  for (const file of sourceFiles()) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
+    for (const match of text.matchAll(/vendor\//g)) {
+      const index = match.index;
+      const before = text[index - 1] ?? '';
+      if (!/["'`(=/.]/.test(before)) continue;
+      let start = index;
+      while (start > 0 && !/[\s"'`(=<>]/.test(text[start - 1])) start--;
+      let end = index + 'vendor/'.length;
+      while (end < text.length && !/[\s"'`)<>;,}]/.test(text[end])) end++;
+      const raw = text.slice(start, end);
+      const line = text.slice(0, index).split('\n').length;
+      const suffix = text.slice(end);
+      const concatenated = /^["'`]\s*\+/.test(suffix);
+      const opening = [...text.slice(0, index).matchAll(/<script\b[^>]*\btype\s*=\s*["']importmap["'][^>]*>/gi)].at(-1);
+      const inImportMap = Boolean(opening && opening.index > text.lastIndexOf('</script>', index));
+      let path;
+      if (raw.startsWith('/static/vendor/')) path = `web${raw}`;
+      else if (file.startsWith('web/static/css/') && /^(?:\.\.\/)+vendor\//.test(raw)) {
+        path = posix.normalize(posix.join(posix.dirname(file), raw));
+      }
+      if (!path || concatenated || /\$\{|\{\{/.test(raw)) {
+        err(`${file}:${line} 無法辨識的 vendor 引用寫法：${raw}`);
+        continue;
+      }
+      path = path.split(/[?#]/, 1)[0];
+      if (path.endsWith('/') && !inImportMap) {
+        err(`${file}:${line} 無法辨識的 vendor 引用寫法：${raw}`);
+        continue;
+      }
+      const found = path.endsWith('/') ? [...registered].some((item) => typeof item === 'string' && item.startsWith(path)) : registered.has(path);
+      if (!found) {
+        err(`${file}:${line} 引用了 ${path}，但 manifest.json 沒登記；新增第三方檔請在 web/static/vendor/manifest.json 加一筆（見 docs/THIRD_PARTY.md）`);
+      }
+    }
+  }
 }
 
 /** 逐筆檢查必填欄位（值不得為 undefined/null/空字串；boolean false 是合法值）。 */
@@ -243,6 +306,11 @@ function main() {
     process.exit(1);
   }
 
+  if (Array.isArray(manifest?.vendor)) {
+    const missing = manifest.vendor.filter((entry) => typeof entry?.path === 'string' && !existsSync(join(ROOT, ...entry.path.split('/')))).length;
+    if (missing) console.error(`✗ vendor_guard_lint: 缺第三方前端檔 ${missing} 個，請先執行 python scripts/fetch_vendor.py`);
+  }
+
   // ---- fail-closed②：頂層本身必須是物件 ----
   // `JSON.parse('null')` 給 null、`JSON.parse('[]')` 給陣列，兩者都是合法 JSON 但不是我們的
   // 清單格式；少了這道，下一行的 manifest.vendor 會直接 TypeError（實測窮舉命中）。
@@ -320,6 +388,7 @@ function main() {
   }
   const diskFiles = walkFiles(vendorDirAbs, VENDOR_REL, []);
   const registered = new Set(vendorEntries.map((e) => e.path));
+  checkReferences(registered);
 
   for (const rel of diskFiles) {
     if (rel === MANIFEST_REL) continue; // CD-12：具名排除守衛自己的清單檔
@@ -330,7 +399,7 @@ function main() {
     }
   }
 
-  // ---- 逐筆對帳（vendor 16 筆） ----
+  // ---- 逐筆對帳（vendor） ----
   // 進 reconcileEntry() 之前先確認 path 可用（review P3）——不合格的這一筆記錯誤後
   // 直接 continue，不讓一筆壞資料的 TypeError 把其餘筆的檢查一起悶掉。
   let okCount = 0;
@@ -339,7 +408,7 @@ function main() {
     if (reconcileEntry(entry, 'vendor')) okCount += 1;
   }
 
-  // ---- 路徑 B：單獨檢查 core/focal/facefinder（第 17 筆，非遞迴） ----
+  // ---- 路徑 B：單獨檢查 core/focal/facefinder（非遞迴） ----
   // facefinder 同樣走 reconcileEntry()，同一個 TypeError 風險要一起擋（review P3）。
   if (facefinder.path !== FACEFINDER_REL) {
     err(`facefinder.path 應為 ${FACEFINDER_REL}，實際為 ${facefinder.path}`);

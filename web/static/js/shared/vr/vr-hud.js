@@ -1,4 +1,4 @@
-// TASK-224a-T6 HUD model and canvas draw (no mesh).
+// HUD model and canvas draw (no mesh).
 import { TRAY_COLORS } from './vr-tray.js';
 import { formatClock, formatSigned } from './vr-format.js';
 

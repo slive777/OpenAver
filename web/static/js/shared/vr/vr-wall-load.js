@@ -1,12 +1,12 @@
-// TASK-224b-T9b：牆圖載入器與標籤／星 canvas 繪製。
+// 牆圖載入器與標籤／星 canvas 繪製。
 import { TRAY_TEX_SCALE } from './vr-upload.js';
 import { cardLabelLines, fitLabel } from './vr-work.js';
 
 export const WALL_FETCH_PARALLEL = 3;
-export const WALL_FETCH_TIMEOUT_MS = 15000;
-export const LABEL_H_PX = 61;
-export const LABEL_W_VR = 287;
-export const LABEL_W_FLAT = 215;
+const WALL_FETCH_TIMEOUT_MS = 15000;
+const LABEL_H_PX = 61;
+const LABEL_W_VR = 287;
+const LABEL_W_FLAT = 215;
 
 async function defaultLoadImage(url) {
     const img = new Image();

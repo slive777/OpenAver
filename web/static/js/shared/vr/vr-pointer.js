@@ -1,5 +1,5 @@
-// TASK-224a-T8a：指標線／游標點／hover（three 由參數注入）。
-// TASK-224b-T9a：多目標取近（托盤＋targets），hovered() 給牆高亮。
+// 指標線／游標點／hover（three 由參數注入）。
+// 多目標取近（托盤＋targets），hovered() 給牆高亮。
 import { createActivity } from './vr-activity.js';
 import { STICK_STEP, STICK_VERT } from './vr-stick.js';
 import { TRAY_CANVAS, TRAY_WIDTH_M } from './vr-tray-layout.js';
@@ -7,7 +7,7 @@ import { TRAY_CANVAS, TRAY_WIDTH_M } from './vr-tray-layout.js';
 export const LINE_RENDER_ORDER = 11;
 export const DOT_RENDER_ORDER = 12;
 export const MISS_LEN_M = 3;
-export const DOT_RADIUS_M = 0.009;
+const DOT_RADIUS_M = 0.009;
 
 export function padActive(pad) {
     if (!pad) return false;
@@ -138,7 +138,6 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout, targ
                 readRay(controller);
                 activity.update(id, { x: dir.x, y: dir.y, z: dir.z }, Boolean(inputs?.[id]));
             }
-            entry._hit = null;
             line.visible = false;
             dot.visible = false;
         }
@@ -149,7 +148,6 @@ export function createPointers({ three, scene, mesh, isOpen, hitId, layout, targ
             const list = targetList();
             if (!list.length) break;
             const hitInfo = pickTarget(entry.controller);
-            entry._hit = hitInfo;
             entry.line.visible = true;
             if (hitInfo) {
                 entry.line.scale.z = hitInfo.distance;

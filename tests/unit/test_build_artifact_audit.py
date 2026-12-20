@@ -378,3 +378,59 @@ def test_audit_rich_group_leftovers(tmp_path, case):
             assert name in combined, f"case={case}: {name!r} missing from output\n{combined}"
     else:
         assert code == 0, f"case={case} must pass, got {code}\n{combined}"
+
+
+def test_zip_vendor_manifest_audit(tmp_path, capsys):
+    import hashlib
+    import json
+    from audit_build_artifact import main
+
+    prefix = 'OpenAver/app/'
+    data = {k[len(prefix):]: v for k, v in _VR_ASSET_ENTRIES.items() if '/vendor/' in k}
+    data['web/static/vendor/extra.bin'] = b'\xffbinary'
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'vendor': [{'path': p, 'local_sha256': hashlib.sha256(v).hexdigest(), 'banner_added': i % 2 == 0} for i, (p, v) in enumerate(data.items())], 'facefinder': {'path': 'core/focal/facefinder'}}))
+    def check(case):
+        entries = {prefix + p: v for p, v in data.items()}
+        entries[prefix + 'web/static/vendor/manifest.json'] = b'{}'
+        target = prefix + 'web/static/vendor/extra.bin'
+        if case == 'missing': del entries[target]
+        if case == 'changed': entries[target] = b'\xfebinary'
+        if case == 'extra': entries[prefix + 'web/static/vendor/gsap/.vendor-ab12'] = b'x'
+        if case == 'manifest': del entries[prefix + 'web/static/vendor/manifest.json']
+        return audit(_make_zip(tmp_path, entries), 'win', 55, False, vendor_manifest=manifest)
+    for case, path in [('ok', '3/3'), ('missing', 'extra.bin'), ('changed', 'extra.bin'), ('extra', '.vendor-ab12'), ('manifest', 'manifest.json')]:
+        code, messages = check(case)
+        vendor = '\n'.join(m for m in messages if 'VENDOR' in m)
+        assert code == (0 if case == 'ok' else 1), vendor
+        assert path in vendor
+        if case in ('missing', 'changed'):
+            assert 'three.module.js' not in vendor and 'three.core.js' not in vendor
+    zp = _make_zip(tmp_path, {})
+    assert main([str(zp), '--platform', 'win']) != 0
+    assert 'VENDOR' in capsys.readouterr().out
+
+
+def test_tar_vendor_manifest_audit(tmp_path):
+    import hashlib
+    import json
+
+    prefix = 'OpenAver/app/'
+    data = {k[len(prefix):]: v for k, v in _VR_ASSET_ENTRIES.items() if '/vendor/' in k}
+    data['web/static/vendor/extra.bin'] = b'\xffbinary'
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'vendor': [{'path': p, 'local_sha256': hashlib.sha256(v).hexdigest(), 'banner_added': i % 2 == 0} for i, (p, v) in enumerate(data.items())], 'facefinder': {'path': 'core/focal/facefinder'}}))
+    for case, path in [('ok', '3/3'), ('missing', 'extra.bin'), ('changed', 'extra.bin'), ('extra', '.vendor-ab12'), ('manifest', 'manifest.json')]:
+        entries = {prefix + p: v for p, v in data.items()}
+        entries[prefix + 'web/static/vendor/manifest.json'] = b'{}'
+        target = prefix + 'web/static/vendor/extra.bin'
+        if case == 'missing': del entries[target]
+        if case == 'changed': entries[target] = b'\xfebinary'
+        if case == 'extra': entries[prefix + 'web/static/vendor/gsap/.vendor-ab12'] = b'x'
+        if case == 'manifest': del entries[prefix + 'web/static/vendor/manifest.json']
+        code, messages = audit(_make_tar(tmp_path, extra=entries), 'linux', 55, False, vendor_manifest=manifest)
+        vendor = '\n'.join(m for m in messages if 'VENDOR' in m)
+        assert code == (0 if case == 'ok' else 1), vendor
+        assert path in vendor
+        if case in ('missing', 'changed'):
+            assert 'three.module.js' not in vendor and 'three.core.js' not in vendor

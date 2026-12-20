@@ -172,6 +172,13 @@ def extract_tar_gz(tar_path: Path, dest_dir: Path) -> None:
 
 # ============ 打包步驟 ============
 
+def ensure_vendor_files():
+    result = subprocess.run([sys.executable, str(PROJECT_ROOT / "scripts" / "fetch_vendor.py"), "--check"])
+    if result.returncode != 0:
+        print("\n[BUILD ERROR] third-party frontend files are missing or modified; run: python scripts/fetch_vendor.py", file=sys.stderr)
+        sys.exit(1)
+
+
 def clean_build():
     """清理舊的建置目錄"""
     print("\n[1/6] 清理舊建置...")
@@ -838,6 +845,7 @@ def main():
     print("=" * 50)
 
     try:
+        ensure_vendor_files()
         clean_build()
         python_dir = download_embedded_python()
         download_and_install_packages(python_dir)

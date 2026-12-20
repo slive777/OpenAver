@@ -56,16 +56,27 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # CI fetches assets; local check.sh only verifies them offline.
+      - name: Cache vendor assets
+        uses: actions/cache@v5
+        with:
+          path: .vendor_cache
+          key: vendor-${{ hashFiles('web/static/vendor/manifest.json') }}
+          restore-keys: vendor-
+
+      - name: Fetch vendor assets
+        run: python scripts/fetch_vendor.py
+
       - name: Run frontend lint (eslint + stylelint)
         run: npm run lint
 
       - name: Run frontend node tests (structural guards + unit)
         run: npm test
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
 
       - name: Install ruff
         run: pip install ruff==0.15.17  # keep in sync with requirements-test.txt pin

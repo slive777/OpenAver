@@ -24,7 +24,7 @@ export function vrEntryState(deps = {}) {
       const pill = this.pills.find(p => p.dim === 'keyword' && normalizePillValue(p.value) === 'vr');
       if (pill) this.removePill('keyword', pill.value);
       else {
-      this.addPill('keyword', 'VR');
+        this.addPill('keyword', 'VR');
       }
     },
     vrPlay(path) {

@@ -1,4 +1,4 @@
-// TASK-224b-T8：作品／相似片正規化、星階級、女優標籤（純邏輯）。
+// 作品／相似片正規化、星階級、女優標籤（純邏輯）。
 
 import { PICK_TIERS, pickTierRank } from '../pick-tier.js';
 

@@ -276,8 +276,9 @@ cd OpenAver
 python3 -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+python scripts/fetch_vendor.py   # Download third-party frontend files (once; run again if pages go blank after a branch switch or pull)
 
-# Development mode (hot reload)
+# Development mode (hot reload); on Linux/macOS ./run.sh checks for missing third-party files first
 uvicorn web.app:app --reload --reload-include 'locales/*.json' --host 127.0.0.1 --port 8000
 
 # Desktop mode (Windows)

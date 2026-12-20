@@ -1,4 +1,4 @@
-// TASK-224a-T1：時間／跳轉量／標題字串格式純函式。
+// 時間／跳轉量／標題字串格式純函式。
 
 /** @param {number} sec */
 export function formatClock(sec) {

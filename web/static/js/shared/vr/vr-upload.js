@@ -2,7 +2,7 @@
 export const TRAY_TEX_SCALE = 1.4;
 export const UPLOAD_PER_FRAME_WALL = 3;
 export const UPLOAD_PER_FRAME_STILL = 2;
-/** Must exceed FREEZE_MAX_MS (8s) so INV-U3 freeze window still drains 0. */
+/** Must exceed FREEZE_MAX_MS (8s) so the freeze window still drains 0. */
 export const UPLOAD_STARVE_MS = 10000;
 
 export function uiTexturePx(layout, scale) {

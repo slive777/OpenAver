@@ -1,4 +1,4 @@
-// TASK-224a-T1：搖桿方向鎖（INV-S1）純函式。
+// 搖桿方向鎖純函式。
 
 export const STICK_STEP = 0.7;
 export const STICK_VERT = 0.4;

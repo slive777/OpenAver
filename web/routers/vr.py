@@ -4,11 +4,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
 from core.config import load_config, mutate_config
-from core.platform_info import is_headless_server
 from web.lan_listener import get_lan_ip
 from web.routers.access import can_edit_access
-from web.routers.config import _server_mode_toggle_lock, _vr_sync_config  # noqa: PLC2701 — 共用切換交易
-from web.vr_listener import vr_listener
+from web.routers.config import _server_mode_toggle_lock  # noqa: PLC2701 — 共用切換交易
+from web.vr_listener import vr_available, vr_listener
 
 router = APIRouter(prefix='/api/vr', tags=['vr'])
 
@@ -23,7 +22,7 @@ def can_edit_vr(request: Request) -> bool:
 
 def _status(request):
     general = load_config().get('general', {})
-    available = bool(is_headless_server() or general.get('server_mode'))
+    available = vr_available(general)
     status = vr_listener.status()
     ip = get_lan_ip() if status.port else None
     return {'available': available, 'enabled': bool(general.get('vr_mode')),
@@ -34,7 +33,7 @@ def _status(request):
 def _deny(request):
     if not can_edit_vr(request):
         return JSONResponse({'success': False, 'reason': 'forbidden'}, status_code=403)
-    if not (is_headless_server() or load_config().get('general', {}).get('server_mode')):
+    if not vr_available():
         return JSONResponse({'success': False, 'reason': 'unavailable'}, status_code=409)
     return None
 
@@ -51,7 +50,7 @@ def mode(body: ModeRequest, request: Request):
         if denied is not None:
             return denied
         mutate_config(lambda cfg: cfg.setdefault('general', {}).update(vr_mode=body.enabled))
-        _vr_sync_config()
+        vr_listener.sync_from_config()
         return {'success': True, **_status(request)}
 
 

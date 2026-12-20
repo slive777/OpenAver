@@ -1,4 +1,4 @@
-// TASK-224b-T9b：牆本體（底板／卡／標籤／星／hover）。
+// 牆本體（底板／卡／標籤／星／hover）。
 import {
     layoutWall, cardPlane, wallPose, posterUvWindow, boardGridGeometry, containScale,
 } from './vr-wall-layout.js';
@@ -27,7 +27,7 @@ function basicMat(three, opts) {
     });
 }
 
-export function createWalls({ three, scene, queue, loader, makeCanvas, measureText, t: _t }) {
+export function createWalls({ three, scene, queue, loader, makeCanvas, measureText }) {
     const wallRoot = new three.Group();
     wallRoot.rotation.order = 'YXZ';
     scene.add(wallRoot);
@@ -293,19 +293,12 @@ export function createWalls({ three, scene, queue, loader, makeCanvas, measureTe
     function poseInfo() {
         if (!openName) return null;
         wallRoot.updateMatrixWorld(true);
-        const p = wallRoot.getWorldPosition(new three.Vector3()), corners = [], v = new three.Vector3();
-        wallRoot.traverse((o) => {
-            const a = o.visible && o.geometry?.attributes?.position; if (!a) return;
-            for (let i = 0; i < a.count; i++) {
-                v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld);
-                corners.push({ x: v.x, y: v.y, z: v.z });
-            }
-        });
-        return { position: { x: p.x, y: p.y, z: p.z }, yaw: wallRoot.rotation.y, corners };
+        const p = wallRoot.getWorldPosition(new three.Vector3());
+        return { position: { x: p.x, y: p.y, z: p.z }, yaw: wallRoot.rotation.y };
     }
 
     return {
-        open, close, closeAll: close, dispose, relayout, setHover,
+        open, close, dispose, relayout, setHover,
         targets, isOpen: () => openName != null, openKind: () => openName,
         drain: (now, blocked) => queue.drain(now, blocked),
         state, cardInfo, poseInfo,

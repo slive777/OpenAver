@@ -276,8 +276,9 @@ cd OpenAver
 python3 -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+python scripts/fetch_vendor.py   # 下載第三方前端檔（只需一次；切 branch、pull 後頁面變空白時再跑一次）
 
-# 開發模式 (Hot Reload)
+# 開發模式 (Hot Reload)；Linux/macOS 可用 ./run.sh，缺第三方檔時會先擋下並提示
 uvicorn web.app:app --reload --reload-include 'locales/*.json' --host 127.0.0.1 --port 8000
 
 # 桌面模式 (Windows)

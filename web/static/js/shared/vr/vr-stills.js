@@ -1,4 +1,4 @@
-// TASK-224b-T11：劇照牆入口（鈕條件／開關／取消在飛相似片）
+// 劇照牆入口（鈕條件／開關／取消在飛相似片）
 import { STILLS_MAX } from './vr-work.js';
 
 export function createStills(deps) {

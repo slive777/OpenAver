@@ -177,7 +177,11 @@ line what category — do not expand them.
 > test — but a missing guard does NOT by itself lower severity. An actual product defect
 > it would have caught is graded by product impact regardless of whether automation exists.
 
-The lint layer. CI `lint-frontend` runs three phases: `npm run lint` (eslint + stylelint +
+The lint layer. CI `lint-frontend` first fetches the third-party frontend files
+(`python scripts/fetch_vendor.py`, cached by the manifest hash; those files are NOT in git — only
+`web/static/vendor/manifest.json` is tracked, so a diff never contains them and their absence from
+the diff is not a finding; local `scripts/check.sh` runs the offline `--check` instead), then runs
+three phases: `npm run lint` (eslint + stylelint +
 the four `.mjs` guards below), then `npm test` (node structural/unit tests), then
 `ruff check .`. Counts below are indicative only — the live config/script is the source
 of truth:

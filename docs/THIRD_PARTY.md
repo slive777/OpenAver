@@ -1,6 +1,6 @@
 # 第三方來源與授權（Third-Party Notices）
 
-這份清單記錄 OpenAver **版控中、不是我們寫的**檔案：它是誰的、哪一版、什麼授權、怎麼重新取得。
+這份清單記錄 OpenAver **用到的、不是我們寫的**檔案：它是誰的、哪一版、什麼授權、怎麼重新取得。
 
 受眾是 clone / fork 這個 repo 的人（含未來的維護者與 AI 助理）。使用者不需要讀這份文件。
 
@@ -8,22 +8,29 @@
 > 理由：同一個 hash 寫兩個地方一定會漂，而人讀文件落後不會被任何機器抓到。
 > 那份 manifest 由 `npm run lint`（`scripts/vendor_guard_lint.mjs`）對帳——換檔、加檔、少檔、改一個位元組，都會讓 lint 變紅。
 
-**重新取得任何一個檔案**——每個檔案的上游 URL 都在 manifest 裡，所以不必逐檔抄指令：
+**取得、補齊、還原第三方前端檔**（27 個，不含 `core/focal/facefinder`——它仍在 git）：
 
 ```bash
-# 重新下載全部 28 個第三方檔案（含 core/focal/facefinder）到原位
-python3 -c "
-import json, urllib.request
-m = json.load(open('web/static/vendor/manifest.json'))
-for e in m['vendor'] + [m['facefinder']]:
-    urllib.request.urlretrieve(e['upstream_url'], e['path'])
-    print('fetched', e['path'])
-"
-# ⚠ Alpine 六檔下載回來是「上游原檔」，會少掉我們加的那行檔頭 banner。
-#   補回 banner 之前 npm run lint 會紅（local_sha256 對不上），這是預期行為。
+python scripts/fetch_vendor.py          # 缺的下載、雜湊不符的刪掉重下；每個檔下載後先驗雜湊才寫入（需連網；已在 .vendor_cache 的不重下）
+python scripts/fetch_vendor.py --check  # 只檢查、不連網；缺檔或不符 → 退出碼 1，並印出上面那行指令
 ```
 
-單獨取回某一個檔案時，`curl -sSL -o <path> <upstream_url>` 即可，兩個欄位都在 manifest 的對應那筆。各套件的代表性範例見下方各節。
+新 clone 要跑一次；之後切 branch／merge／pull 跨過「第三方檔移出 git」那顆 commit 時，磁碟上的檔會消失、git 不報錯，再跑一次即可。缺檔時 `scripts/check.sh`、`run.sh`、`npm run lint` 會先擋下並印出這行指令；直接打 `uvicorn` 不會擋。Alpine 六檔的檔頭 banner 由腳本依 manifest 欄位自動補上。
+
+### 升級第三方前端檔
+
+以升級 Alpine core 為例（其餘套件同理，逐檔 URL 在 manifest 的 `upstream_url`）：
+
+1. 取得新版上游位元組的雜湊：`curl -sSL "$URL" | sha256sum`。
+2. 改 `web/static/vendor/manifest.json` 該筆的五個欄位：`version`、`upstream_url`、`upstream_sha256`（步驟 1 的值）、`local_sha256`、`vendored_date`。
+   - `banner_added: false`（GSAP、Bootstrap Icons、ECharts、three.js、字型）：`local_sha256` ＝ `upstream_sha256`。
+   - `banner_added: true`（Alpine 六檔）：`local_sha256` ＝ 「banner 一行＋上游位元組」的雜湊：
+     `{ printf '/*! %s v%s | %s License | https://alpinejs.dev | %s */\n' "$PACKAGE_FIELD" "$VERSION" "$LICENSE" "$URL"; curl -sSL "$URL"; } | sha256sum`
+     （`$PACKAGE_FIELD` 是該筆 `package` 欄位的值；唯獨 `alpinejs` 本體要寫成 `Alpine.js`。）
+3. `python scripts/fetch_vendor.py`：雜湊不符的舊檔會被刪掉重下，不必手動先刪。`upstream_sha256` 填錯會停在 `upstream hash mismatch`、`local_sha256` 填錯會停在 `local hash mismatch`，兩種都不會寫檔。
+4. `python scripts/fetch_vendor.py --check`（要是 0）→ `npm run lint`（`vendor_guard_lint` 另驗「剝掉 banner 後等於上游」）。
+5. 新增一個檔案＝在 manifest 加一筆（沒登記 lint 會紅）。模板、CSS、JS 引用了沒登記的 vendor 路徑時，lint 會紅並點名檔與行。這個檔本身**不要 commit**（已被 `.gitignore` 忽略）；commit 只含 `manifest.json` 與本文件改到的版本字樣。
+6. 開瀏覽頁、片庫分析（ECharts）、設定、說明各看一眼；打包用的 CI 快取以 manifest 內容為 key，會自動重下新檔。
 
 三個區塊：
 
@@ -37,6 +44,8 @@ for e in m['vendor'] + [m['facefinder']]:
 
 全部位於 `web/static/vendor/`：前端程式庫以 `<script>` / `<link>` 直接載入（無打包步驟），ECharts 只由 `web/templates/insights.html` 載入；字型由 `fonts.css` 載入，授權文字隨程式散布。
 27 檔**全部與上游逐位元組相同**，唯一的例外是我們替 Alpine 六檔加的一行檔頭註解（見下方說明）。
+
+這 27 個檔**不進 git**：`.gitignore` 忽略 `web/static/vendor/` 底下除 `manifest.json` 以外的全部檔案，由 `scripts/fetch_vendor.py` 依 manifest 下載並驗證雜湊。
 
 ### Plus Jakarta Sans 與 Space Grotesk — OFL 1.1
 
@@ -61,13 +70,7 @@ for e in m['vendor'] + [m['facefinder']]:
 - **⚠ 本地檔名不等於上游路徑**：五個插件在上游一律叫 `dist/cdn.min.js`，是套件名（`@alpinejs/persist` 等）在區分它們。照本地檔名去組 URL 會 404。逐檔的正確 URL 見 `manifest.json` 的 `upstream_url`。
 - **這六檔是本 repo 唯一被我們動過的 vendor 檔**：檔頭各加了一行 `/*! ... */` 版本／授權註解（Alpine 官方 CDN build 本來就不帶 banner，不是我們弄掉的）。原始程式碼一個位元組都沒改——`manifest.json` 同時記錄 `upstream_sha256`（上游原檔）與 `local_sha256`（我們這份），剝掉第一行 banner 後必須等於前者，這件事由守衛每次 lint 驗一次。
 
-**重新取得**（以 core 為例，其餘五筆的 URL 見 manifest）：
-
-```bash
-curl -sSL -o web/static/vendor/alpine/alpine.min.js \
-  https://cdn.jsdelivr.net/npm/alpinejs@3.15.12/dist/cdn.min.js
-# 下載後需依既有格式重新加上檔頭 banner，並更新 manifest.json 的 local_sha256
-```
+- 檔頭 banner 由 `scripts/fetch_vendor.py` 依 manifest 的 `package`／`version`／`license`／`upstream_url` 欄位產生，不必手動加；升級照上方「升級第三方前端檔」。
 
 ### GSAP 3.14.2 — GreenSock 標準授權
 
@@ -77,24 +80,12 @@ curl -sSL -o web/static/vendor/alpine/alpine.min.js \
 - Vendored：2026-06-21　·　檔內自帶上游 banner，我們未改動
 - 授權字串取自上游 `package.json` 的 `license` 欄位。**這不是 MIT**；散布前請讀該授權條款（自 GSAP 3.13 起，過去屬 Club GreenSock 的外掛已納入同一份免費授權，本 repo 用到的 `Physics2DPlugin` / `DrawSVGPlugin` / `CustomBounce` 屬之）。
 
-```bash
-curl -sSL -o web/static/vendor/gsap/gsap.min.js \
-  https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js
-```
-
 ### Bootstrap Icons 1.11.1 — MIT
 
 `bootstrap-icons/bootstrap-icons.css`、`bootstrap-icons/fonts/bootstrap-icons.woff`、`bootstrap-icons/fonts/bootstrap-icons.woff2`
 
 - 上游：<https://icons.getbootstrap.com/>　·　授權：MIT（Copyright 2019-2023 The Bootstrap Authors）
 - Vendored：2026-06-21　·　CSS 自帶上游 banner，我們未改動
-
-```bash
-curl -sSL -o web/static/vendor/bootstrap-icons/bootstrap-icons.css \
-  https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css
-curl -sSL -o web/static/vendor/bootstrap-icons/fonts/bootstrap-icons.woff2 \
-  https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/fonts/bootstrap-icons.woff2
-```
 
 ### Apache ECharts 6.1.0 — Apache-2.0
 
@@ -104,11 +95,6 @@ curl -sSL -o web/static/vendor/bootstrap-icons/fonts/bootstrap-icons.woff2 \
 - Vendored：2026-09-25　·　檔內自帶上游 banner，我們未改動
 - 只由 `web/templates/insights.html` 載入（片庫分析頁），不進 `base.html`
 
-```bash
-curl -sSL -o web/static/vendor/echarts/echarts.min.js \
-  https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js
-```
-
 ### three.js 0.187.0 — MIT
 
 `three/` 底下 2 檔：`three.module.js`、`three.core.js`
@@ -116,12 +102,6 @@ curl -sSL -o web/static/vendor/echarts/echarts.min.js \
 - 上游：<https://threejs.org>　·　授權：MIT — <https://github.com/mrdoob/three.js/blob/master/LICENSE>
 - Vendored：2026-12-18　·　未改動、只由 VR 播放器動態載入、不進 `base.html`
 
-```bash
-curl -sSL -o web/static/vendor/three/three.module.js \
-  https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js
-curl -sSL -o web/static/vendor/three/three.core.js \
-  https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js
-```
 
 ---
 
@@ -183,10 +163,10 @@ curl -sSL -o core/focal/facefinder \
 
 ## 這份清單守得住什麼、守不住什麼
 
-**守得住**（`npm run lint` 會紅）：`web/static/vendor/` 底下換了檔、加了新檔、刪了檔、或改了任何一個位元組而沒更新 `manifest.json`；以及 `core/focal/facefinder` 被動過。
+**守得住**（`npm run lint` 會紅）：`web/static/vendor/` 底下換了檔、加了新檔、刪了檔（磁碟上缺檔時，lint 會先印一行補檔指令）、或改了任何一個位元組而沒更新 `manifest.json`；以及 `core/focal/facefinder` 被動過。四個打包產物（Windows ZIP、macOS ZIP、Synology SPK、Linux tar.gz）另由 `scripts/audit_build_artifact.py`／`scripts/audit_spk_artifact.py` 逐筆對 manifest 稽核（少一檔、位元組不同、多出沒登記的檔都擋下並點名）。
 
 **守不住**（靠人）：
 
-- `manifest.json` 裡的 `upstream_sha256` 是人填的。**填錯不會被機器抓到**——守衛驗的是「磁碟內容 == 記錄值」，不會連網去問上游。驗上游是 vendored 當下的一次性動作。
+- manifest 裡的 `upstream_sha256` 是人填的。`npm run lint` 本身不連網，所以不驗它；但補檔時（`python scripts/fetch_vendor.py`、CI、打包）下載回來的位元組要與它相符，**填錯會在補檔時以 `upstream hash mismatch` 擋下並拒絕寫檔**。`facefinder` 不走這條路，它的 `upstream_sha256` 填錯仍不會被機器抓到。
 - 第 2、3 區只有 `facefinder` 進對帳，2.1 那三支 `.py` 不進（它們是持續維護的移植，不是拿來跟磁碟逐位元組對帳的標的）。之後若有人在別處再加一份第三方程式碼，守衛也看不到。
 - 這份清單是**快照**，不是訂閱。它告訴你「vendored 當下是 3.15.12」，不會告訴你上游已經出到哪一版。

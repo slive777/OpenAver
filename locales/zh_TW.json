@@ -2559,7 +2559,7 @@
       "vr_only_browse": "這個網址只顯示片庫，沒有側邊欄；要改設定，請用原本的 http 網址或桌面 App。一般電腦和手機開啟時也只有片庫，影片會照原本的網頁方式播放。",
       "vr_warning": "第一次開啟時會看到「不安全」警告，這是正常的。按「進階」再按「繼續前往」即可；每台頭盔都要按一次。",
       "vr_ip_change": "這台機器的 IP 位址換了，網址也會改變，警告會再出現；一樣按「進階」再按「繼續前往」。",
-      "vr_limit_devices": "目前只有 Quest 2 實測過；Quest 3、Pico、Vive 和 Apple Vision Pro 理論上可以使用，但還沒測過。",
+      "vr_limit_devices": "目前只有 Quest 2 實測過；Quest 3、Pico、Vive 理論上可以使用，但還沒測過。Apple Vision Pro 不支援。",
       "vr_limit_format": "瀏覽器原本無法播放的影片格式（例如部分 mkv、wmv），在頭盔裡也無法播放。",
       "vr_limit_firewall": "NAS 和 Linux 版如果開了防火牆，請自行放行設定頁網址上的 port（連接埠）號碼；Synology 請在 DSM 防火牆放行。",
       "h6_recover": "不小心按了「取消 / 拒絕」怎麼救回",

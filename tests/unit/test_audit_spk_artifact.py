@@ -57,7 +57,7 @@ def _make_spk(
 
 def _audit(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(AUDITOR), str(path), "--strict", *args],
+        [sys.executable, str(AUDITOR), str(path), "--strict", "--no-vendor-check", *args],
         capture_output=True,
         text=True,
         check=False,
@@ -169,3 +169,33 @@ def test_audit_spk_slim_leftovers(tmp_path: Path, case: str) -> None:
         assert ("x86_64" if arch == "aarch64" else "aarch64") not in failures
         for path in paths:
             assert path in failures
+
+
+def test_spk_vendor_manifest_audit(tmp_path):
+    import hashlib
+    import json
+
+    prefix = 'app/'
+    data = {k[len(prefix):]: v for k, v in _VR_SPK_ENTRIES.items() if '/vendor/' in k}
+    data['web/static/vendor/extra.bin'] = b'\xffbinary'
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'vendor': [{'path': p, 'local_sha256': hashlib.sha256(v).hexdigest(), 'banner_added': i % 2 == 0} for i, (p, v) in enumerate(data.items())], 'facefinder': {'path': 'core/focal/facefinder'}}))
+    spk = tmp_path / 'vendor.spk'
+    for case, path in [('ok', '3/3'), ('missing', 'extra.bin'), ('changed', 'extra.bin'), ('extra', '.vendor-ab12'), ('manifest', 'manifest.json')]:
+        entries = {prefix + p: v for p, v in data.items()}
+        entries[prefix + 'web/static/vendor/manifest.json'] = b'{}'
+        target = prefix + 'web/static/vendor/extra.bin'
+        if case == 'missing': del entries[target]
+        if case == 'changed': entries[target] = b'\xfebinary'
+        if case == 'extra': entries[prefix + 'web/static/vendor/gsap/.vendor-ab12'] = b'x'
+        if case == 'manifest': del entries[prefix + 'web/static/vendor/manifest.json']
+        _make_spk(spk, ('aarch64', 'x86_64'), extra=entries)
+        result = subprocess.run([sys.executable, str(AUDITOR), str(spk), '--vendor-manifest', str(manifest)], capture_output=True, text=True, check=False)
+        vendor = '\n'.join(line for line in result.stdout.splitlines() if 'VENDOR' in line)
+        assert result.returncode == (0 if case == 'ok' else 1), result.stdout + result.stderr
+        assert path in vendor
+        if case in ('missing', 'changed'):
+            assert 'three.module.js' not in vendor and 'three.core.js' not in vendor
+    _make_spk(spk, ('aarch64', 'x86_64'))
+    result = subprocess.run([sys.executable, str(AUDITOR), str(spk)], capture_output=True, text=True, check=False)
+    assert result.returncode != 0 and 'VENDOR' in result.stdout

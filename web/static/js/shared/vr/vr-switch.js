@@ -1,4 +1,4 @@
-// TASK-224b-T6a：換片狀態機（純邏輯；video／feed／計時器／fetch 全注入）
+// 換片狀態機（純邏輯；video／feed／計時器／fetch 全注入）
 
 export const SWITCH_TIMEOUT_MS = 20000;
 

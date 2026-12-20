@@ -14,7 +14,11 @@ from pathlib import Path
 
 from audit_build_artifact import (
     RICH_GROUP_TOP_DIRS,
-    _vr_assets_check,  # noqa: PLC2701 — TASK-223-T8：build／spk 共用同一支 VR 資產檢查，不另寫第二份
+    _vr_assets_check,  # noqa: PLC2701 - shared asset check
+    add_vendor_arguments,
+    vendor_check,
+    vendor_hash,
+    vendor_manifest_argument,
     rich_group_dist_info_dirs,
 )
 
@@ -41,17 +45,23 @@ def slim_leftovers(names, arch_prefix) -> list[str]:
     return sorted(leftovers)
 
 
-def audit(spk_path: str | Path, strict: bool = False, max_mb: float | None = None) -> tuple[int, list[str]]:
+def audit(spk_path: str | Path, strict: bool = False, max_mb: float | None = None, vendor_manifest: str | Path | None = None) -> tuple[int, list[str]]:
     """Return an exit code and findings; all checks hard-fail regardless of strict."""
     path = Path(spk_path)
     messages: list[str] = []
+    hashes = {}
     try:
         with tarfile.open(path, "r:*") as spk:
             member = spk.extractfile("package.tgz")
             if member is None:
                 raise ValueError("package.tgz is missing")
             with member, tarfile.open(fileobj=member, mode="r|gz") as package:
-                members = {item.name.removeprefix("./").rstrip("/"): item for item in package}
+                members = {}
+                for item in package:
+                    name = item.name.removeprefix("./").rstrip("/")
+                    members[name] = item
+                    if vendor_manifest is not None and not item.isdir():
+                        vendor_hash(name, item.isfile(), package.extractfile(item) if item.isfile() and "/vendor/" in name else None, hashes)
     except (OSError, tarfile.TarError, ValueError, KeyError) as exc:
         return 1, [f"[FAIL] Invalid SPK {path.name}: {exc}"]
 
@@ -107,12 +117,15 @@ def audit(spk_path: str | Path, strict: bool = False, max_mb: float | None = Non
                 f"(ratio {ratio:.2f} < {MIN_DIST_INFO_RATIO:.2f})"
             )
 
-    # VR assets (TASK-223-T8): shared check; members keys already drop ./ and /
+    # Shared VR check; member names already drop ./ and /
     messages.extend(
         _vr_assets_check((name, member.size) for name, member in members.items())
     )
 
-    if messages:
+    if vendor_manifest is not None:
+        messages.extend(vendor_check(vendor_manifest, hashes))
+
+    if any(m.startswith("[FAIL]") for m in messages):
         return 1, messages
     if max_mb is not None:
         messages.append(f"[OK  ] Size within ceiling ({size_mb:.1f} MB <= {max_mb} MB)")
@@ -131,12 +144,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Compatibility with audit_build_artifact.py; all checks already hard-fail",
     )
     parser.add_argument("--max-mb", type=float, default=None)
+    add_vendor_arguments(parser)
     args = parser.parse_args(argv)
     matches = glob.glob(args.spk_glob)
     if len(matches) != 1:
         print(f"[FAIL] Expected exactly one SPK, got {len(matches)}: {args.spk_glob}")
         return 1
-    code, messages = audit(matches[0], args.strict, args.max_mb)
+    code, messages = audit(matches[0], args.strict, args.max_mb, vendor_manifest_argument(args))
     for message in messages:
         print(message)
     return code
