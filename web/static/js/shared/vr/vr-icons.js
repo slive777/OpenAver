@@ -79,6 +79,29 @@ export const ICONS = {
             { d: rr(13.5, 13.5, 7, 7, 1.6), mode: 'stroke' },
         ],
     },
+    cc: {
+        box: 24,
+        parts: [
+            { d: rr(3, 5, 18, 14, 2.5), mode: 'stroke' },
+            { d: 'M10.2 10.2a2.4 2.4 0 1 0 0 3.6', mode: 'stroke' },
+            { d: 'M16.4 10.2a2.4 2.4 0 1 0 0 3.6', mode: 'stroke' },
+        ],
+    },
+    'cc-off': {
+        box: 24,
+        parts: [
+            { d: rr(3, 5, 18, 14, 2.5), mode: 'stroke' },
+            { d: 'M10.2 10.2a2.4 2.4 0 1 0 0 3.6', mode: 'stroke', alpha: 0.45 },
+            { d: 'M16.4 10.2a2.4 2.4 0 1 0 0 3.6', mode: 'stroke', alpha: 0.45 },
+            { d: 'M4 20L20 4', mode: 'stroke' },
+        ],
+    },
+    check: {
+        box: 24,
+        parts: [
+            { d: 'M5 12.5l4.5 4.5L19 7.5', mode: 'stroke' },
+        ],
+    },
 };
 
 /**

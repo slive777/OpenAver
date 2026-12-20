@@ -132,7 +132,8 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
         }
         for (const b of L.buttons) {
             const on = (b.id === 'swap' && s.swap) || (b.id === 'proj180' && s.vr)
-                || (b.id === 'zoom' && s.zoom?.off) || b.id === `part:${s.partIndex}` || (s.wallOpen != null && b.id === s.wallOpen);
+                || (b.id === 'zoom' && s.zoom?.off) || b.id === `part:${s.partIndex}`
+                || (s.wallOpen != null && b.id === s.wallOpen) || (b.id === 'cc' && s.ccOpen);
             const bg = s.pressed === b.id ? C.press : s.hover === b.id ? C.hover : on ? C.on : null;
             if (bg) rect(b.x, b.y, b.w, b.h, 12, bg);
             if (on) rect(b.x + b.w * 0.32, b.y + b.h - 5, b.w * 0.36, 3, 1, C.ink);
@@ -145,6 +146,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
             }
             else {
                 const icon = starFilled ? 'star-fill'
+                    : b.id === 'cc' ? (s.ccOn ? 'cc' : 'cc-off')
                     : b.id === 'curve' ? ['flat', 'mild', 'curve'][s.curve] : b.icon;
                 const size = 31;
                 drawIcon(iconCtx, Path2D, icon, { x: b.x + (b.w - size) / 2, y: b.y + (b.cap ? 14 : (b.h - size) / 2), size, color });
@@ -176,7 +178,7 @@ export function createTray({ ctx, Path2D, t, measureText, scale = 1 }) {
                 proj180: t('showcase.vr_player.proj_180'), zoom: s.zoom?.text || '100%',
                 zoomCap: s.vr ? t('showcase.vr_player.zoom_cap_vr') : t('showcase.vr_player.zoom_cap_flat'), exit: t('showcase.vr_player.leave'),
                 star: t('showcase.vr_player.star'), stills: t('showcase.vr_player.stills'),
-                similar: t('showcase.vr_player.similar'),
+                similar: t('showcase.vr_player.similar'), cc: t('showcase.vr_player.cc'),
                 help: groups.map((g) => g.join(' ')).join(' '), number: s.title }, measureText: measure });
         paint(s, groups, target, fraction); lastTime = now; signature = sig; return true;
     }
