@@ -681,7 +681,7 @@ class TestStartupReconnect:
         monkeypatch.setattr("core.database.connection.get_db_path", lambda: tmp_path / "app.db")
         monkeypatch.setattr("core.access_auth.get_db_path", lambda: tmp_path / "access.db")
         with patch("web.app.load_config") as mock_load, \
-             patch("web.app.backfill_readonly_nfo_mtime_once", return_value=None), \
+             patch("web.app._nfo_backfill_sync", return_value=None), \
              patch("web.app.startup_reconnect") as mock_sr, \
              patch("web.app._fire_probe") as mock_probe:
 
@@ -704,7 +704,7 @@ class TestStartupReconnect:
         monkeypatch.setattr("core.access_auth.get_db_path", lambda: tmp_path / "access.db")
 
         with patch("web.app.load_config") as mock_load, \
-             patch("web.app.backfill_readonly_nfo_mtime_once", return_value=None), \
+             patch("web.app._nfo_backfill_sync", return_value=None), \
              patch("web.app.startup_reconnect") as mock_sr, \
              patch("web.app._fire_probe") as mock_probe:
 

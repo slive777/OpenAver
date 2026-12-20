@@ -83,9 +83,8 @@ def _seed_rows(db_path):
 
 
 def _skip_backfill(monkeypatch):
-    # raising=False：改前 web.app 尚無此名字，RED 才會紅在斷言而非 AttributeError。
-    monkeypatch.setattr("web.app.backfill_readonly_nfo_mtime_once",
-                        lambda *a, **kw: None, raising=False)
+    # patch 整支 _nfo_backfill_sync：daemon thread 可能活過測試，還原後才解析內層名字會拿到真函式。
+    monkeypatch.setattr("web.app._nfo_backfill_sync", lambda *a, **kw: None)
 
 
 def _blackhole_exists(monkeypatch, gate, seen=None):
