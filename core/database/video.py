@@ -53,6 +53,19 @@ class Video:
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
+    # 226b CD-1：非欄位（不加型別註記、不進 dataclass fields / to_dict() / UPSERT）
+    _probe_raw = None
+    _probe_view = None
+
+    @property
+    def probe(self) -> Optional['MediaProbeView']:
+        """Lazy 探針視圖；未載入或 media_probe_status 為 NULL 時回 None。"""
+        if self._probe_raw is None:
+            return None
+        if self._probe_view is None:
+            self._probe_view = MediaProbeView.from_row_dict(self._probe_raw)
+        return self._probe_view
+
     @classmethod
     def from_video_info(cls, info) -> 'Video':
         """從 gallery_scanner.VideoInfo 轉換"""
@@ -156,13 +169,21 @@ class Video:
             if isinstance(data['updated_at'], str):
                 data['updated_at'] = datetime.fromisoformat(data['updated_at'])
 
+        # 226b CD-1：在濾掉非欄位前先取出探針原始欄位（用 DB 原值）
+        probe_raw = (
+            {k: data.get(k) for k in _MEDIA_PROBE_COLS}
+            if 'media_probe_status' in data
+            else None
+        )
+
         # focal_model 等不進 dataclass 的 DB 欄位：過濾後再建，避免 TypeError 癱瘓讀取
         allowed = {f.name for f in fields(cls)}
         data = {k: v for k, v in data.items() if k in allowed}
         # SQLite INTEGER 0/1 → bool；NULL 保持 None（CD-187b-1）
         if data.get('has_plot') is not None:
             data['has_plot'] = bool(data['has_plot'])
-        return cls(**data)
+        video = cls(**data)
+        return _attach_probe_raw(video, probe_raw)
 
 
 def _parse_lang_tuple(raw) -> tuple:
@@ -263,6 +284,19 @@ _MEDIA_PROBE_COLS = (
     "media_truncated",
 )
 _MEDIA_PROBE_SELECT_COLS = ", ".join(_MEDIA_PROBE_COLS)
+_MEDIA_PROBE_EXTRA_COLS = tuple(
+    c for c in _MEDIA_PROBE_COLS if c not in ("path", "mtime", "size_bytes")
+)
+
+
+def _attach_probe_raw(video: 'Video', raw: Optional[dict]) -> 'Video':
+    """把 DB 探針原值 dict 掛到非欄位 _probe_raw（status 為 NULL 則保持 None）。"""
+    if raw is not None and raw.get("media_probe_status") is not None:
+        video._probe_raw = raw
+    else:
+        video._probe_raw = None
+    video._probe_view = None
+    return video
 
 
 # 200c-T3：update_nfo_fields() 可寫欄位白名單（進階編輯 NFO 回寫的窄更新）。
@@ -1029,20 +1063,35 @@ class VideoRepository:
         cursor = conn.cursor()
 
         try:
-            cursor.execute("SELECT path, number, maker, release_date, tags, mtime, nfo_mtime FROM videos ORDER BY id")
+            extra_sql = ", ".join(_MEDIA_PROBE_EXTRA_COLS)
+            cursor.execute(
+                "SELECT path, number, maker, release_date, tags, mtime, nfo_mtime, "
+                f"duration, size_bytes, {extra_sql} FROM videos ORDER BY id"
+            )
             rows = []
-            for path, number, maker, release_date, tags_raw, mtime, nfo_mtime in cursor.fetchall():
+            for row in cursor.fetchall():
+                path, number, maker, release_date, tags_raw, mtime, nfo_mtime, duration, size_bytes = row[:9]
+                extra = row[9:]
                 try:
                     tags = json.loads(tags_raw) if tags_raw else []
                 except (TypeError, json.JSONDecodeError):
                     tags = []
                 if not isinstance(tags, list):
                     tags = []
-                rows.append(Video(
+                video = Video(
                     path=path, number=number, maker=maker, release_date=release_date,
                     tags=tags, mtime=mtime if mtime is not None else 0.0,
                     nfo_mtime=nfo_mtime if nfo_mtime is not None else 0.0,
-                ))
+                    duration=duration,
+                    size_bytes=size_bytes if size_bytes is not None else 0,
+                )
+                probe_raw = {
+                    "path": path,
+                    "mtime": mtime,
+                    "size_bytes": size_bytes,
+                    **dict(zip(_MEDIA_PROBE_EXTRA_COLS, extra, strict=True)),
+                }
+                rows.append(_attach_probe_raw(video, probe_raw))
             return rows
         finally:
             conn.close()

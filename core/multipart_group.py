@@ -29,15 +29,36 @@ spec §7 明文不做多版本合併。比對用 part **number** 而非 token �
 lower()」；回傳給前端的顯示值（`part_tokens` 的 token 字面）不額外正規化。
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Callable, Generic, List, Optional, Tuple, TypeVar
 import os
 import re
 
-from core.organizer import _detect_multipart_token, _strip_part_token
+from core.media_probe import resolution_tier
+from core.organizer import _detect_multipart_token, _strip_part_token, strip_vr_tokens
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path
+from core.scrapers.utils import extract_number, normalize_number_impl
 
 T = TypeVar('T')  # 呼叫端的 row 型別（Video ORM 物件、或任意帶 path 的物件）
+
+# ── 226b Phase B 推斷常數（CD-3 / CD-4；不對外暴露）──────────────────────────
+_PRE = r'(?:cd|dvd|part|pt|disc|disk|r)'
+_DIG_SLOT_RE = re.compile(
+    rf'(?<![A-Za-z0-9])({_PRE}) ?(0?[1-9])(?!\d)|(?<!\d)(0?[1-9])(?!\d)',
+    re.I,
+)
+_LET_SLOT_RE = re.compile(
+    r'(?<![A-Za-z0-9])(part)([A-I])(?![A-Za-z])|(?<![A-Za-z])([A-I])(?![A-Za-z])',
+    re.I,
+)
+_CUT = '\ue000'  # 切口：任何番號樣式都跨不過去的字元
+_NOISE = re.compile(
+    r'[A-Za-z0-9]+\.(?:com|net|org|cc|tv|me|xyz|top|club|vip|info|la|app|live|site|online|fun|pw|io|co)(?![A-Za-z0-9])'
+    r'|(?<!\d)\d{3,4}[pi](?![A-Za-z])',
+    re.I,
+)
+_SQ_RE = re.compile(r'[\s_\-.\[\]()]+')
 
 
 def normalize_stem_key(stem: str) -> str:
@@ -87,14 +108,212 @@ class VideoGroup(Generic[T]):
     members: 依 part_number 升冪排序，長度 >= 1；members[0] 恆為 part-1
              （單檔片時就是它自己）。
     part_tokens: 對應 members 的 token 字面（如 ['cd1', 'cd2']）；單檔片為 []。
+    inferred: 是否由 226b Phase B 推斷而成（舊規則 Phase A 為 False）。
     """
     members: List[T]
     part_tokens: List[str]
+    inferred: bool = False
+
+
+@dataclass
+class _Candidate:
+    """Phase B 候選組（CD-3 / CD-4）。"""
+    members: list
+    fs_paths: list
+    cuts: list
+    kind: str
+    prefixed: bool
+    evidence: bool
+    key: str
+
+
+def _squeeze(text: str) -> str:
+    return _SQ_RE.sub('', text).lower()
+
+
+def _number_key(number: Optional[str]) -> str:
+    """CD-4-7：番號正規化比較鍵（忽略分隔符號、字母前 1–4 位數字前綴、字母後補零）。"""
+    if not number or not number.strip():
+        return ''
+    s = re.sub(r'[^A-Z0-9]', '', normalize_number_impl(number).upper())
+    s = re.sub(r'^\d{1,4}(?=[A-Z])', '', s)
+    return re.sub(r'(?<=[A-Z])0+(?=\d)', '', s)
+
+
+def _db_keys(members) -> set:
+    return {_number_key(getattr(m, 'number', None)) for m in members} - {''}
+
+
+def _db_veto(members) -> bool:
+    """CD-4-1：成員 DB 番號原值正規化後有兩種以上 → 否決（Phase A 與 B 共用）。"""
+    return len(_db_keys(members)) > 1
+
+
+def _denoise(text: str) -> str:
+    return _NOISE.sub(' \ue001 ', text)
+
+
+def _outside(cut: str) -> Tuple[str, str]:
+    """挖掉段號後的 (左, 右)，限縮在同一截 @ 內並抹掉雜訊。"""
+    left, right = cut.split(_CUT)
+    return _denoise(left.rsplit('@', 1)[-1]), _denoise(right.split('@', 1)[0])
+
+
+def _recognise(text: str) -> str:
+    return _number_key(extract_number(text + '.x') or '')
+
+
+def _written(key: str, text: str) -> bool:
+    body = re.escape(key[0]) + ''.join(
+        r'[\s_-]*' + ('0*' if a.isalpha() and b.isdigit() else '') + re.escape(b)
+        for a, b in zip(key, key[1:], strict=False)
+    )
+    prefix = '' if key[0].isalpha() else r'(?<!\d)'
+    return bool(re.search(prefix + body + r'(?!\d)', text, re.I)) or _recognise(text) == key
+
+
+def _permit(members, cuts: List[str]) -> bool:
+    """CD-4-2：共同番號必須寫在段號以外的檔名裡。"""
+    sides = [_outside(c) for c in cuts if _CUT in c]
+    keys = _db_keys(members)
+    if keys:
+        return any(all(_written(k, l) or _written(k, r) for l, r in sides) for k in keys)
+    got = {_recognise(l) for l, _ in sides}
+    return len(got) == 1 and '' not in got
+
+
+def _slots(stem: str):
+    for m in _DIG_SLOT_RE.finditer(stem):
+        pre, v = (m.group(1), m.group(2)) if m.group(1) else (None, m.group(3))
+        yield ('digit', int(v), m.span(), bool(pre))
+    for m in _LET_SLOT_RE.finditer(stem):
+        pre, v = (m.group(1), m.group(2)) if m.group(1) else (None, m.group(3))
+        yield ('letter', ord(v.upper()) - 64, m.span(), bool(pre))
+
+
+def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) -> List[_Candidate]:
+    """從同資料夾剩餘單檔 items=[(row, fs_path, stem)] 產生候選（CD-3）。"""
+    table = defaultdict(lambda: defaultdict(list))
+    plain = defaultdict(list)
+    for item in items:
+        s = stem_of(item[2])
+        plain[_squeeze(s)].append(item)
+        for kind, v, (a, b), pre in _slots(s):
+            cut = s[:a] + _CUT + s[b:]
+            key = _squeeze(cut.replace(_CUT, ''))
+            if key:
+                table[(kind, key)][v].append((item, cut, pre))
+
+    out: List[_Candidate] = []
+    for (kind, key), by in table.items():
+        ev = need_changed
+        if 1 not in by:
+            p = plain.get(key, [])
+            if len(p) != 1:
+                continue
+            by = dict(by)
+            by[1] = [(p[0], stem_of(p[0][2]), True)]
+            ev = True
+        n = max(by)
+        if n < 2 or sorted(by) != list(range(1, n + 1)) or any(len(x) != 1 for x in by.values()):
+            continue
+        ms = [by[i][0] for i in range(1, n + 1)]
+        if len({id(m[0][0]) for m in ms}) != n:
+            continue
+        if need_changed and all(stem_of(m[0][2]) == m[0][2] for m in ms):
+            continue
+        out.append(_Candidate(
+            members=[m[0][0] for m in ms],
+            fs_paths=[m[0][1] for m in ms],
+            cuts=[m[1] for m in ms],
+            kind=kind,
+            prefixed=all(m[2] for m in ms),
+            evidence=ev,
+            key=key,
+        ))
+    return out
+
+
+def _media_ok(cand: _Candidate) -> bool:
+    """CD-4(a)/(b)：探針僅在候選通過番號關後讀取；以 is_ok_current 為有效準則。"""
+    tiers = set()
+    acts = []
+    src_vals = []
+    for m in cand.members:
+        probe = getattr(m, 'probe', None)
+        if probe is not None and probe.is_ok_current:
+            tiers.add(resolution_tier(probe.media_width, probe.media_height))
+            ms = probe.media_duration_ms
+            acts.append(ms / 60000 if ms else None)
+        else:
+            tiers.add(None)
+            acts.append(None)
+        dur = getattr(m, 'duration', None)
+        if dur and dur > 0:
+            src_vals.append(dur)
+    src_max = max(src_vals) if src_vals else 0
+
+    if cand.evidence:
+        if not src_max or None in acts:
+            return False
+        return 0.9 * src_max <= sum(acts) <= 1.3 * src_max and max(acts) <= 0.9 * src_max
+    if None in tiers or len(tiers) > 1:
+        return False
+    if src_max and None not in acts and all(abs(a - src_max) <= 0.05 * src_max for a in acts):
+        return False
+    return True
+
+
+def _candidate_ok(cand: _Candidate) -> bool:
+    if _db_veto(cand.members):
+        return False
+    if not _permit(cand.members, cand.cuts):
+        return False
+    return _media_ok(cand)
+
+
+def _format_inferred_tokens(cand: _Candidate) -> List[str]:
+    n = len(cand.members)
+    if cand.kind == 'digit':
+        return [f'part{i}' for i in range(1, n + 1)]
+    prefix = 'part' if cand.prefixed else ''
+    return [f'{prefix}{chr(64 + i)}' for i in range(1, n + 1)]
+
+
+def _claim_phase(items, stem_of: Callable[[str], str], need_changed: bool):
+    accepted = [c for c in _build_candidates(items, stem_of, need_changed) if _candidate_ok(c)]
+    accepted.sort(key=lambda c: (
+        not c.prefixed,
+        c.kind == 'letter',
+        -len(c.members),
+        c.kind,
+        c.key,
+        tuple(sorted(c.fs_paths)),
+    ))
+    used = set()
+    claimed: List[_Candidate] = []
+    for c in accepted:
+        ids = {id(m) for m in c.members}
+        if ids & used:
+            continue
+        used |= ids
+        claimed.append(c)
+    remaining = [item for item in items if id(item[0]) not in used]
+    return claimed, remaining
+
+
+def _infer_folder_groups(items) -> List[_Candidate]:
+    """對同資料夾剩餘單檔依序跑 Phase B1（完整檔名）與 Phase B2（去 VR 標記）。"""
+    claimed_b1, left = _claim_phase(items, lambda s: s, False)
+    if len(left) < 2:
+        return claimed_b1
+    claimed_b2, _ = _claim_phase(left, strip_vr_tokens, True)
+    return claimed_b1 + claimed_b2
 
 
 def group_rows(rows: List[T], fs_path_of: Callable[[T], str]) -> List['VideoGroup[T]']:
     """把 rows 依「同資料夾 + 剝 token 後正規化 stem 相同」分桶，再依 CD-122-10 判定
-    每個桶是否成組。
+    每個桶是否成組；226b 對 Phase A 桶加 DB 番號否決，並對剩餘單檔跑 Phase B1／B2。
 
     Args:
         rows: 任意物件列表（Video ORM 或 dict-like），只要求可用 fs_path_of(row)
@@ -104,7 +323,7 @@ def group_rows(rows: List[T], fs_path_of: Callable[[T], str]) -> List['VideoGrou
 
     Returns:
         groups，組內 members 依 part_number 升冪排列；組間順序＝第一次見到該 key
-        的順序（呼叫端若要整體排序，序列化前再排 videos 陣列，不影響分組正確性）。
+        的順序（被 Phase B 合併的組放在其成員在 Phase A 結果中位置最前者）。
     """
     # bucket 內存 (row, fs_path)：`fs_path_of` 是呼叫端的 URI→FS 轉換
     # （`uri_to_local_fs_path`，含 unquote ＋ normalize ＋ path_mapping 反查），
@@ -120,12 +339,14 @@ def group_rows(rows: List[T], fs_path_of: Callable[[T], str]) -> List['VideoGrou
             order.append(key)
         buckets[key].append((row, fs_path))
 
-    groups: List[VideoGroup] = []
+    groups: List[Optional[VideoGroup]] = []
+    singles_by_folder: dict = defaultdict(list)
+    single_pos: dict = {}
     for key in order:
         # parsed: [(row, token, number)]，每列的 token/段號也只解析一次（同上）。
-        parsed = [(r, *part_info(fs_path)) for r, fs_path in buckets[key]]
-        members = [r for r, _, _ in parsed]
-        tokens = [t for _, t, _ in parsed]
+        parsed = [(r, fs_path, *part_info(fs_path)) for r, fs_path in buckets[key]]
+        members = [r for r, _, _, _ in parsed]
+        tokens = [t for _, _, t, _ in parsed]
 
         # CD-122-10（P0）：一組成立的條件是「成員 >= 2 且每一個成員都帶 part token」。
         # 不成立 → bucket 內每一列各自單飛成單檔組。少了這條，
@@ -141,20 +362,43 @@ def group_rows(rows: List[T], fs_path_of: Callable[[T], str]) -> List['VideoGrou
         # 使用者得重新框一次。
         # 比對用 part **number** 而非 token 字面：`cd1` 與 `pt1` 字面不同但都是第 1 段，
         # 同樣是衝突（這條順手把 Codex 沒點名的同款漏洞一起堵掉）。
-        part_numbers = [n for _, _, n in parsed]
+        #
+        # CD-226b-2：桶本來會成立時再加 DB 番號否決；非空者兩種以上則各列單飛。
+        part_numbers = [n for _, _, _, n in parsed]
         if (len(members) < 2
                 or not all(tokens)
-                or len(set(part_numbers)) != len(part_numbers)):
-            for row in members:
-                groups.append(VideoGroup(members=[row], part_tokens=[]))
+                or len(set(part_numbers)) != len(part_numbers)
+                or _db_veto(members)):
+            for r, fs_path, _, _ in parsed:
+                idx = len(groups)
+                groups.append(VideoGroup(members=[r], part_tokens=[]))
+                folder = os.path.dirname(fs_path)
+                stem = os.path.splitext(os.path.basename(fs_path))[0]
+                singles_by_folder[folder].append((r, fs_path, stem))
+                single_pos[id(r)] = idx
             continue
 
-        order_pairs = sorted(parsed, key=lambda p: p[2])
+        order_pairs = sorted(parsed, key=lambda p: p[3])
         groups.append(VideoGroup(
-            members=[m for m, _, _ in order_pairs],
-            part_tokens=[t for _, t, _ in order_pairs],
+            members=[m for m, _, _, _ in order_pairs],
+            part_tokens=[t for _, _, t, _ in order_pairs],
         ))
-    return groups
+
+    for items in singles_by_folder.values():
+        if len(items) < 2:
+            continue
+        for cand in _infer_folder_groups(items):
+            positions = [single_pos[id(m)] for m in cand.members]
+            first_pos = min(positions)
+            groups[first_pos] = VideoGroup(
+                members=cand.members,
+                part_tokens=_format_inferred_tokens(cand),
+                inferred=True,
+            )
+            for pos in positions:
+                if pos != first_pos:
+                    groups[pos] = None
+    return [g for g in groups if g is not None]
 
 
 def resolve_group_for_path(

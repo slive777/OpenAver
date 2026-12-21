@@ -438,6 +438,17 @@ _VR_AMBIGUOUS: frozenset = frozenset({
     '180', '360', 'sbs', 'lr', 'rl', 'tb', 'bt', 'ou',
 })
 
+_VR_ALL_TOKENS: frozenset = _VR_UNIQUE | _VR_AMBIGUOUS
+
+
+def strip_vr_tokens(stem: str) -> str:
+    """移除檔名 stem 中的 VR 投影標記（不要求共現），供分段推斷 Phase B2 比對用（CD-226b-13）。"""
+    return re.sub(
+        r'[^_.\-\s\[\]()]+',
+        lambda m: '' if m.group().lower() in _VR_ALL_TOKENS else m.group(),
+        stem,
+    )
+
 
 def _detect_vr_cluster(filename: str) -> Optional[str]:
     """
