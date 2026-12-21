@@ -25,9 +25,8 @@ from core.cover_signature import cover_version_suffix
 from core.database import VideoRepository
 from core.logger import get_logger
 from core.path_utils import uri_to_local_fs_path
-from core.pick_tier import best
 from core.similar.ranker_cache import SimilarRankerCache
-from core.version_group import resolve_works_bulk, work_key_of_row
+from core.version_group import resolve_works_bulk, work_best_rating, work_key_of_row
 
 logger = get_logger(__name__)
 
@@ -105,7 +104,7 @@ def _work_path_and_rating(work, fallback_video) -> tuple[str, int]:
         if any(getattr(m, "path", None) == fallback_video.path for m in version.members):
             path = version.members[0].path
             break
-    work_rating = best(m.user_rating or 0 for m in (g.members[0] for g in work.versions))
+    work_rating = work_best_rating(work)
     return path, work_rating
 
 

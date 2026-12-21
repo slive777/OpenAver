@@ -25,9 +25,8 @@ from core.config import load_config, iter_gallery_sources, get_gallery_source_pa
 from core.database import get_db_path, VideoRepository
 from core.multipart_group import resolve_group
 from core.mp4_keyframes import read_keyframes
-from core.pick_tier import best
 from core.sample_images import sample_image_urls
-from core.version_group import resolve_work
+from core.version_group import group_number, resolve_work, work_best_rating
 from core.video_extensions import get_proxy_extensions
 from core.readonly_paths import resolve_output_root
 from core.subtitles import list_srt_for_video, read_subtitle_bytes, decode_subtitle_bytes, srt_to_vtt, subtitle_label
@@ -348,7 +347,7 @@ def _parts_extra_fields(repo, path: str, path_mappings: dict, row, group) -> dic
 
     work = resolve_work(repo, path, path_mappings, folder_source_uri=row.path)
     if work is not None:
-        user_rating = best(m.user_rating or 0 for m in (g.members[0] for g in work.versions))
+        user_rating = work_best_rating(work)
     else:
         user_rating = row.user_rating or 0
 
@@ -387,6 +386,8 @@ def video_parts(path: str = Query(..., description="影片路徑（file:/// URI 
             if row is not None:
                 number = row.number or ""
                 group = resolve_group(repo, path, path_mappings, folder_source_uri=row.path)
+                if group is not None:
+                    number = group_number(group) or number
     except Exception:
         logger.warning("video_parts: 分組查詢失敗，退回單檔", exc_info=True)
         group = None

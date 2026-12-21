@@ -33,7 +33,6 @@ from core.path_utils import (
     uri_to_local_fs_path,
 )
 from core.logger import get_logger
-from core.pick_tier import best
 from core.platform_info import DSM_PERMISSION_HINT, LINUX_PERMISSION_HINT, is_headless_server, is_synology
 from core.config import load_config, get_gallery_source_paths, get_configured_gallery_dirs, normalize_external_manager, STEM_IMAGE_MODES
 from core.sample_images import sample_image_urls
@@ -48,7 +47,7 @@ from core.readonly_paths import resolve_owning_output_root
 from core import thumbnail_cache
 from core.library_titles import tier_of_from_probe
 from core.multipart_group import resolve_group
-from core.version_group import group_works, resolve_work, version_containing, work_user_tags
+from core.version_group import group_number, group_works, lead_member, resolve_work, version_containing, work_best_rating, work_user_tags
 
 logger = get_logger(__name__)
 
@@ -160,7 +159,38 @@ def _serialize_video(v, path_mappings: dict, enabled: bool = False, probe=None, 
     }
 
 
-def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None, encode: Callable[[str], str] = _default_encode) -> dict:
+_BORROWED_FIELDS = (
+    "title", "original_title", "actresses", "maker", "release_date", "director", "series", "label",
+    "cover_url", "cover_full_url", "has_cover", "auto_focal", "crop_mode",
+)
+
+
+def _merge_borrowed_tags(source_tags_csv: str, target_member, path_mappings: dict) -> str:
+    """借用來源的 tags 先剝版本類，再補上目標成員自己的版本類 tags（保序去重）。"""
+    src_tags = [t for t in source_tags_csv.split(",") if t and not is_version_kind_tag(t)]
+    own_kinds = [
+        t for t in effective_tags(
+            os.path.basename(uri_to_local_fs_path(target_member.path, path_mappings)),
+            target_member.tags or [],
+        )
+        if is_version_kind_tag(t)
+    ]
+    return ",".join(dict.fromkeys(src_tags + own_kinds))
+
+
+def _group_display_duration(members) -> Optional[int]:
+    """多段組顯示片長：各段來源片長最大值優先；全空且全部探針有效才用探針加總（CD-5）。"""
+    source_max = max((m.duration for m in members if m.duration is not None and m.duration > 0), default=None)
+    if source_max is not None:
+        return source_max
+    probes = [getattr(m, "probe", None) for m in members]
+    if all(p is not None and p.is_ok_current and p.media_duration_ms is not None for p in probes):
+        mins = round(sum(p.media_duration_ms for p in probes) / 60000)
+        return mins if mins >= 1 else None
+    return None
+
+
+def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None, encode: Callable[[str], str] = _default_encode, sig_of=None) -> dict:
     """將 VideoGroup 序列化為前端 JSON dict（feature/122，CD-122-4）。
 
     以 `group.members[0]`（part-1，group_rows 已依 part_number 升冪排序）的
@@ -172,22 +202,31 @@ def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=No
     逐鍵逐值相同，只多 `part_tokens: []` 一個新鍵（AC-4）。
     probe 對應 members[0].path（與序列化基底同一段）。
     """
-    base = _serialize_video(group.members[0], path_mappings, enabled, probe=probe, cover_sig=cover_sig, encode=encode)
+    first = group.members[0]
+    base = _serialize_video(first, path_mappings, enabled, probe=probe, cover_sig=cover_sig, encode=encode)
+    base['number'] = group_number(group) or ''
+    lead = lead_member(group)
+    if (first.nfo_mtime or 0) <= 0 and lead is not first:
+        lead_dict = _serialize_video(
+            lead, path_mappings, enabled, probe=None,
+            cover_sig=(sig_of(lead.path) if sig_of else None), encode=encode,
+        )
+        for key in _BORROWED_FIELDS:
+            base[key] = lead_dict[key]
+        base['tags'] = _merge_borrowed_tags(lead_dict['tags'], first, path_mappings)
+        base['borrowed_from'] = lead.path
     # 單檔片不碰 size：`_serialize_video()` 原樣傳 `v.size_bytes`（DB NULL → None），
     # 套 `or 0` 會把 None 變 0，違反 AC-4「單檔片逐位元組不變」的字面契約。
     # 只有真的多段時才加總，`or 0` 的 NULL 防禦留在那條路上（T2 review P3）。
     if len(group.members) > 1:
+        crop_src = next((m for m in group.members if m.crop_mode == "manual"), lead)
+        base['auto_focal'] = crop_src.auto_focal
+        base['crop_mode'] = crop_src.crop_mode
         base['size'] = sum(m.size_bytes or 0 for m in group.members)
-        base['duration'] = base['source_duration']
+        base['duration'] = _group_display_duration(group.members)
         base['media_duration_min'] = None
     base['part_tokens'] = group.part_tokens
     return base
-
-
-_BORROWED_FIELDS = (
-    "title", "original_title", "actresses", "maker", "release_date", "director", "series", "label",
-    "cover_url", "cover_full_url", "has_cover", "auto_focal", "crop_mode",
-)
 
 
 def _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=None, sig_of=None, encode: Callable[[str], str] = _default_encode):
@@ -201,29 +240,27 @@ def _serialize_work_versions(work, path_mappings, enabled, probe_of, prefixes=No
     """
     from core.source_reachability import owning_source_index
 
-    firsts = [g.members[0] for g in work.versions]
-    work_rating = best(m.user_rating or 0 for m in firsts)
+    work_rating = work_best_rating(work)
     work_tags = work_user_tags(work)
     if len(work.versions) == 1:
         first_path = work.versions[0].members[0].path
-        item = _serialize_group(work.versions[0], path_mappings, enabled, probe=probe_of(first_path), cover_sig=sig_of(first_path) if sig_of else None, encode=encode)
-        item["borrowed_from"] = ""
+        item = _serialize_group(work.versions[0], path_mappings, enabled, probe=probe_of(first_path), cover_sig=sig_of(first_path) if sig_of else None, encode=encode, sig_of=sig_of)
+        item.update(user_rating=work_rating, user_tags=work_tags)
+        item.setdefault("borrowed_from", "")
         return [item]
-    bases = [_serialize_group(g, path_mappings, enabled, probe=probe_of(g.members[0].path), cover_sig=sig_of(g.members[0].path) if sig_of else None, encode=encode) for g in work.versions]
+    bases = [_serialize_group(g, path_mappings, enabled, probe=probe_of(g.members[0].path), cover_sig=sig_of(g.members[0].path) if sig_of else None, encode=encode, sig_of=sig_of) for g in work.versions]
     source = bases[work.data_source] if work.data_source is not None else None
     items = []
     for index, base in enumerate(bases):
-        first = firsts[index]
+        first = work.versions[index].members[0]
         item = dict(base)
-        if source is not None and not item["has_nfo"]:
+        if source is not None and (lead_member(work.versions[index]).nfo_mtime or 0) <= 0:
             for key in _BORROWED_FIELDS:
                 item[key] = source[key]
-            src_tags = [t for t in source["tags"].split(",") if t and not is_version_kind_tag(t)]
-            own_kinds = [t for t in effective_tags(os.path.basename(uri_to_local_fs_path(first.path, path_mappings)), first.tags or []) if is_version_kind_tag(t)]
-            item["tags"] = ",".join(dict.fromkeys(src_tags + own_kinds))
+            item["tags"] = _merge_borrowed_tags(source["tags"], first, path_mappings)
             item["borrowed_from"] = source["path"]
         else:
-            item["borrowed_from"] = ""
+            item["borrowed_from"] = base.get("borrowed_from", "")
         item["user_rating"] = work_rating
         item["user_tags"] = work_tags
         item["version_kinds"] = list(version_kinds(os.path.basename(uri_to_local_fs_path(first.path, path_mappings)), first.tags or []))

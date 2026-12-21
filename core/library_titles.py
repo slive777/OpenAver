@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from core.media_probe import resolution_tier
-from core.version_group import group_works
+from core.version_group import group_works, lead_member
 from core.path_utils import is_path_under_dir, uri_to_local_fs_path
 
 _RELEASE_RE = re.compile(r"^(19\d{2}|20\d{2}|21\d{2})(?:-(\d{2})(?:-(\d{2}))?)?")
@@ -64,7 +64,7 @@ def first_members(rows_in_dir, path_mappings, tier_of=None):
     firsts = []
     for work in works:
         idx = work.data_source if work.data_source is not None else 0
-        firsts.append(work.versions[idx].members[0])
+        firsts.append(lead_member(work.versions[idx]))
     return firsts
 
 

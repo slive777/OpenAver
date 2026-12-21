@@ -17,6 +17,7 @@ from core.cover_attributes import version_kinds
 from core.media_probe import RESOLUTION_TIERS
 from core.multipart_group import VideoGroup, folder_uri_prefix, group_rows
 from core.path_utils import uri_to_fs_path, uri_to_local_fs_path
+from core.pick_tier import best
 
 T = TypeVar("T")
 
@@ -36,8 +37,16 @@ def _key_for(fs_path: str, number: Optional[str]) -> Tuple[str, ...]:
     return ('num', os.path.dirname(fs_path), num)
 
 
+def lead_member(group: VideoGroup[T]) -> T:
+    """依段序第一個有 NFO（nfo_mtime > 0）的成員；全無則退回 members[0]。"""
+    for member in group.members:
+        if (getattr(member, "nfo_mtime", 0) or 0) > 0:
+            return member
+    return group.members[0]
+
+
 def _has_data(group: VideoGroup[T]) -> bool:
-    return (getattr(group.members[0], "nfo_mtime", 0) or 0) > 0
+    return any((getattr(member, "nfo_mtime", 0) or 0) > 0 for member in group.members)
 
 
 def _default_rank_key(
@@ -99,14 +108,17 @@ def group_works(
     return [_build_work(buckets[k], cached_fs_path_of, tier_of) for k in order]
 
 
-def work_key(group: VideoGroup[T], fs_path_of: Callable[[T], str]) -> Tuple[str, ...]:
-    number = None
+def group_number(group: VideoGroup[T]):
+    """依段序第一個非空番號（原值）；全空回 None。"""
     for member in group.members:
         candidate = getattr(member, "number", None)
         if candidate and (not isinstance(candidate, str) or candidate.strip()):
-            number = candidate
-            break
-    return _key_for(fs_path_of(group.members[0]), number)
+            return candidate
+    return None
+
+
+def work_key(group: VideoGroup[T], fs_path_of: Callable[[T], str]) -> Tuple[str, ...]:
+    return _key_for(fs_path_of(group.members[0]), group_number(group))
 
 
 def work_key_of_row(row: T, fs_path: str) -> Tuple[str, ...]:
@@ -123,6 +135,22 @@ def version_containing(work: Work[T], uri: str) -> Optional[int]:
 
 def representative_paths(work: Work[T]) -> List[str]:
     return [version.members[0].path for version in work.versions]
+
+
+def member_paths(work: Work[T]) -> List[str]:
+    """全部版本、全部成員的 .path（版本序再段序、去重保序）。"""
+    return list(dict.fromkeys(
+        member.path for version in work.versions for member in version.members
+    ))
+
+
+def work_best_rating(work: Work[T]) -> int:
+    """整部作品全部版本、全部成員的精選等級最大值（CD-6 INV-READ）。"""
+    return best(
+        (getattr(member, "user_rating", 0) or 0)
+        for version in work.versions
+        for member in version.members
+    )
 
 
 def resolve_work(
@@ -170,9 +198,9 @@ def resolve_works_bulk(
 
 
 def work_user_tags(work: Work) -> List[str]:
-    """整部作品的標籤聯集：依版本順序串接各版本 members[0].user_tags、逐字去重。"""
+    """整部作品的標籤聯集：依版本順序再段序串接全部成員 user_tags、逐字去重。"""
     return list(dict.fromkeys(
-        t for version in work.versions for t in (version.members[0].user_tags or [])
+        t for version in work.versions for member in version.members for t in (member.user_tags or [])
     ))
 
 
