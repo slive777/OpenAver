@@ -304,3 +304,92 @@ class TestAC12DeleteRemovesWholeGroup:
         assert multipart_delete_setup["cd2_uri"] in called_paths
 
 
+# ============ TASK-226b-T3：DELETE /api/showcase/video 的 sig 成員集合比對 ============
+
+
+def _patch_delete_sig_env(mocker, db_path, video_dir):
+    _patch_db_path(mocker, db_path)
+    mocker.patch(
+        "web.routers.showcase.load_config",
+        return_value={
+            "gallery": {"directories": [str(video_dir)], "path_mappings": {}},
+            "thumbnail_cache_enabled": False,
+        },
+    )
+
+
+class TestDeleteVideoSig:
+    @pytest.mark.parametrize("case", ["single-vs-group", "same-count-other-member"])
+    def test_stale_sig_returns_409_and_keeps_every_row(
+        self, client, multipart_delete_setup, mocker, case
+    ):
+        db_path = multipart_delete_setup["db_path"]
+        cd1_uri = multipart_delete_setup["cd1_uri"]
+        cd2_uri = multipart_delete_setup["cd2_uri"]
+        video_dir = multipart_delete_setup["cd1_fs"].parent
+        _patch_delete_sig_env(mocker, db_path, video_dir)
+        inv = mocker.spy(thumbnail_cache, "invalidate")
+        repo = VideoRepository(db_path)
+
+        got = client.get("/api/showcase/video", params={"path": cd1_uri})
+        assert got.status_code == 200
+        v = got.json()["video"]
+        assert v["part_tokens"] == ["cd1", "cd2"]
+        old_sig = v["member_sig"]
+
+        if case == "single-vs-group":
+            sig = "single"
+            keep_paths = [cd1_uri, cd2_uri]
+        else:
+            cd3_uri = to_file_uri(str(video_dir / "ABC-123-cd3.mp4"), {})
+            repo.delete_by_paths([cd2_uri])
+            repo.upsert(Video(path=cd3_uri, number="ABC-123", title="Part 3",
+                              size_bytes=12, mtime=1700000000.0))
+            got2 = client.get("/api/showcase/video", params={"path": cd1_uri})
+            assert got2.status_code == 200
+            v2 = got2.json()["video"]
+            assert v2["part_tokens"] == ["cd1", "cd3"]
+            assert v2["member_sig"] != old_sig
+            sig = old_sig
+            keep_paths = [cd1_uri, cd3_uri]
+
+        resp = client.delete("/api/showcase/video", params={"path": cd1_uri, "sig": sig})
+        assert resp.status_code == 409
+        assert resp.json() == {"deleted": 0, "stale": True}
+        for p in keep_paths:
+            assert repo.get_by_path(p) is not None
+        assert inv.call_count == 0
+
+    def test_matching_sig_deletes_exactly_the_group_rows(
+        self, client, multipart_delete_setup, mocker
+    ):
+        import hashlib
+
+        db_path = multipart_delete_setup["db_path"]
+        cd1_uri = multipart_delete_setup["cd1_uri"]
+        cd2_uri = multipart_delete_setup["cd2_uri"]
+        video_dir = multipart_delete_setup["cd1_fs"].parent
+        _patch_delete_sig_env(mocker, db_path, video_dir)
+        repo = VideoRepository(db_path)
+        bystander_uri = to_file_uri(str(video_dir / "OTHER-001.mp4"), {})
+        repo.upsert(Video(path=bystander_uri, number="OTHER-001", title="Bystander",
+                          size_bytes=12, mtime=1700000000.0))
+
+        got = client.get("/api/showcase/video", params={"path": cd1_uri})
+        assert got.status_code == 200
+        v = got.json()["video"]
+        assert v["part_tokens"] == ["cd1", "cd2"]
+        expected_sig = hashlib.sha256(
+            "\n".join(sorted([cd1_uri, cd2_uri])).encode("utf-8")
+        ).hexdigest()[:10]
+        assert v["member_sig"] == expected_sig
+
+        resp = client.delete("/api/showcase/video", params={"path": cd1_uri, "sig": v["member_sig"]})
+        assert resp.status_code == 200
+        assert resp.json() == {"deleted": 2}
+        assert repo.get_by_path(cd1_uri) is None
+        assert repo.get_by_path(cd2_uri) is None
+        assert repo.get_by_path(bystander_uri) is not None
+
+
+

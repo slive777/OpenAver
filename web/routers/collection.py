@@ -939,7 +939,7 @@ def post_user_rating(request: UserRatingRequest) -> dict:
       查無一律回報 `not_found`，不建 stub 列（CD-123-8）。
     - 單筆 `ok` ＝ 該作品全部成員列都寫入成功（`all`）；`changed` ＝ 命中的**作品數**
       （同一作品的多個輸入只算 1，去重鍵用 `tuple(member_paths(work))`）。
-    - 重複路徑：寫入端去重（set 過的代表段才進 `set_user_rating_bulk`），回報端不去重
+    - 重複路徑：寫入端去重（set 過的成員才進 `set_user_rating_bulk`），回報端不去重
       （`results` 與輸入 1:1）。
     - **不寫 NFO**（spec §4.6，跟 `post_user_tags()` 不同，刻意不同步）。
     """
@@ -987,7 +987,7 @@ def post_user_rating(request: UserRatingRequest) -> dict:
         #    47.6 ms/次 ⇒ 500 路徑 ≈ 24 秒。改用 resolve_groups_bulk()（同一資料夾只做
         #    一次、之後查表），語意逐位元相同。這是 §D 那條「迴圈內重複昂貴工作」的另一半。
         #    TASK-198b-T3：分集組解析換成作品解析（resolve_works_bulk），寫入目標為
-        #    該作品全部代表段（representative_paths）。
+        #    該作品全部成員（member_paths）。
         canonical_of: dict = {}   # raw_path -> canonical URI or None
         for raw in raw_paths:
             canonical_of[raw] = _normalize_to_uri(raw, path_mappings)
@@ -998,13 +998,13 @@ def post_user_rating(request: UserRatingRequest) -> dict:
             path_mappings,
         )
 
-        resolved: dict = {}  # raw_path -> representative paths or None
+        resolved: dict = {}  # raw_path -> member paths or None
         for raw in raw_paths:
             canonical = canonical_of[raw]
             work = works.get(canonical) if canonical else None
             resolved[raw] = member_paths(work) if work is not None else None
 
-        # 4. 去重後批次寫入（只對成功解析的代表段）
+        # 4. 去重後批次寫入（只對成功解析的成員）
         unique_targets = sorted({p for paths in resolved.values() if paths is not None for p in paths})
         write_results = repo.set_user_rating_bulk(unique_targets, value) if unique_targets else {}
 

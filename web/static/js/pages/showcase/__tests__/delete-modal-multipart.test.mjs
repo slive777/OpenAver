@@ -137,3 +137,42 @@ test('confirmDeleteVideo + applyVersionRemoval：移除 LTX 版 → 卡與其他
         wallVideos198.length = 0; wallAll198.length = 0;
     }
 });
+
+test('confirmDeleteVideo：送出 member_sig，409 不刪卡不關燈箱；part_tokens 清空後殘留 member_sig 仍送 single', async () => {
+    const prevFetch = globalThis.fetch;
+    const urls = [];
+    try {
+        const video = normWork198({
+            path: 'file:///m/ABC-123-cd1.mp4',
+            number: 'ABC-123',
+            part_tokens: ['cd1', 'cd2'],
+            member_sig: 'abcdef0123',
+            versions: [],
+        });
+        wallVideos198.length = 0; wallAll198.length = 0;
+        wallVideos198.push(video); wallAll198.push(video);
+        const c = delComp198(video, { lbVersionCapsules: undefined });
+        globalThis.fetch = async (url) => {
+            urls.push(url);
+            return { ok: false, status: 409, json: async () => ({ deleted: 0, stale: true }) };
+        };
+
+        c.openDeleteVideoModal();
+        await c.confirmDeleteVideo();
+        assert.ok(urls[0].includes('sig=abcdef0123'), urls[0]);
+        assert.deepEqual(c.toasts.map((x) => x.msg), ['showcase.video.delete_failed']);
+        assert.deepEqual([wallVideos198.length, wallAll198.length, c.calls.close], [1, 1, 0]);
+        assert.equal(c._pendingDeleteSig, '');
+
+        // 單檔 patch 刷新把 part_tokens 蓋成 []，但殘留 member_sig 未清
+        video.part_tokens = [];
+        urls.length = 0;
+        c.toasts.length = 0;
+        c.openDeleteVideoModal();
+        await c.confirmDeleteVideo();
+        assert.ok(urls[0].includes('sig=single'), urls[0]);
+    } finally {
+        globalThis.fetch = prevFetch;
+        wallVideos198.length = 0; wallAll198.length = 0;
+    }
+});

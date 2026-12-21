@@ -6,6 +6,7 @@ Showcase API 路由 - 影片展示資料端點
 - GET /api/showcase/video?path=   — 取得單筆影片資料（供 T3 enrich 後刷新卡片）
 """
 
+import hashlib
 import os
 import re
 import threading
@@ -190,6 +191,14 @@ def _group_display_duration(members) -> Optional[int]:
     return None
 
 
+def _member_sig(group) -> str:
+    """分組成員指紋：≥2 成員取排序後 DB-key URI 以換行串接的 sha256 前 10 hex；否則 'single'（CD-10）。"""
+    paths = sorted(m.path for m in group.members)
+    if len(paths) < 2:
+        return "single"
+    return hashlib.sha256("\n".join(paths).encode("utf-8")).hexdigest()[:10]
+
+
 def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=None, cover_sig=None, encode: Callable[[str], str] = _default_encode, sig_of=None) -> dict:
     """將 VideoGroup 序列化為前端 JSON dict（feature/122，CD-122-4）。
 
@@ -225,6 +234,7 @@ def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=No
         base['size'] = sum(m.size_bytes or 0 for m in group.members)
         base['duration'] = _group_display_duration(group.members)
         base['media_duration_min'] = None
+        base['member_sig'] = _member_sig(group)
     base['part_tokens'] = group.part_tokens
     return base
 
@@ -455,7 +465,10 @@ def get_video(path: str = Query(..., description="file:/// URI")):
 
 
 @router.delete("/video")
-def delete_video(path: str = Query(..., description="file:/// URI")):
+def delete_video(
+    path: str = Query(..., description="file:/// URI"),
+    sig: Optional[str] = Query(None, description="分組成員指紋（可選）；不符回 409"),
+):
     """從收藏移除影片（71-T7，CD-10 / §1.6；feature/122 T4 改整組刪除）。
 
     只刪 DB row（repo.delete_by_paths，DB-only）+ 砍衍生縮圖 WebP
@@ -473,6 +486,7 @@ def delete_video(path: str = Query(..., description="file:/// URI")):
     輸入是原樣回傳，那條路走的是「反解不到組 → 退回單筆」而非例外。）
 
     `def`（非 async）→ Starlette threadpool，body 內 DB / unlink 在 worker thread。
+    帶 `sig` 時比對當下分組指紋（`_member_sig`）；不符回 409 `{"deleted": 0, "stale": True}`、不寫 DB、不砍縮圖。
     不進 capabilities（D9）。
     """
     db_path = get_db_path()
@@ -490,6 +504,9 @@ def delete_video(path: str = Query(..., description="file:/// URI")):
     except Exception:
         logger.warning("delete_video: 分組反解失敗，退回單路徑刪除", exc_info=True)
         group = None
+
+    if sig and group is not None and sig != _member_sig(group):
+        return JSONResponse({"deleted": 0, "stale": True}, status_code=409)
 
     if group is None:
         n = repo.delete_by_paths([path])
