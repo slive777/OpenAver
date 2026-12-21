@@ -164,7 +164,9 @@ document.addEventListener('DOMContentLoaded', () => {
     container.addEventListener('focusout', bump);
     container.addEventListener('click', e => {
         const b = e.target.closest('.oa-part');
-        if (b) go(Number(b.dataset.i));
+        if (!b) return;
+        go(Number(b.dataset.i));
+        if (e.detail > 0) video.focus({ preventScroll: true });
     });
 
     bump();

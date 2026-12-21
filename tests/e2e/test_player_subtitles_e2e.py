@@ -209,6 +209,7 @@ def test_multipart_subtitle_carry_over(page, server):
     assert page.evaluate("document.querySelector('video').textTracks.length") == 0
     advance(page, 5)
     assert page.evaluate("document.querySelector('video').textTracks.length") == 2
+    assert advancing(page)
     assert page.evaluate("[...document.querySelector('video').textTracks].every(t => t.mode === 'disabled')")
 
 
@@ -255,6 +256,17 @@ def test_multipart_part_buttons_jump_and_resume(page, server):
     click_part(page, 0)
     wait_part(page, 1)
     assert active_index(page) == 0
+
+    click_part(page, 1)
+    wait_part(page, 2)
+    assert advancing(page)
+    advance(page, 3)
+    page.keyboard.press('Space')
+    page.wait_for_function("document.querySelector('video').paused === true", timeout=10000)
+    assert 'cd3' in page.evaluate("document.querySelector('video').currentSrc")
+    assert active_index(page) == 2
+    page.keyboard.press('Space')
+    page.wait_for_function("document.querySelector('video').paused === false", timeout=10000)
 
 
 def test_multipart_part_buttons_keep_subtitle_choice(page, server):
