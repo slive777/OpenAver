@@ -192,23 +192,62 @@ def _build_hard_cases():
         acts=[38, 24],
         src=None,
     ))
+    # T1fix：前綴不同不混桶（partA/B 不併裸 -C、R1/R2 不併裸 -3）
+    cases.append(_g(
+        True,
+        [("ABC-123-partA.mp4", "ABC-123"), ("ABC-123-partB.mp4", "ABC-123"), ("ABC-123-C.mp4", "ABC-123")],
+        cid="prefix-partAB-plus-bare-C",
+        acts=[60, 60, 120],
+        extra_kw={"want_groups": [("ABC-123-partA.mp4", "ABC-123-partB.mp4"), ("ABC-123-C.mp4",)]},
+    ))
+    cases.append(_g(
+        True,
+        [
+            ("ABC-123-partA.mp4", "ABC-123"), ("ABC-123-partB.mp4", "ABC-123"),
+            ("ABC-123-partC.mp4", "ABC-123"), ("ABC-123-partD.mp4", "ABC-123"),
+            ("ABC-123-C.mp4", "ABC-123"),
+        ],
+        cid="prefix-partAD-plus-bare-C-diff-tier",
+        acts=[30, 30, 30, 30, 120],
+        extra_kw={
+            "tiers": ["8K", "8K", "8K", "8K", "HD"],
+            "want_groups": [
+                ("ABC-123-partA.mp4", "ABC-123-partB.mp4", "ABC-123-partC.mp4", "ABC-123-partD.mp4"),
+                ("ABC-123-C.mp4",),
+            ],
+        },
+    ))
+    cases.append(_g(
+        True,
+        [("ABC-123-R1.mp4", "ABC-123"), ("ABC-123-R2.mp4", "ABC-123"), ("ABC-123-3.mp4", "ABC-123")],
+        cid="prefix-R1R2-plus-bare-3",
+        acts=[60, 60, 120],
+        extra_kw={"want_groups": [("ABC-123-R1.mp4", "ABC-123-R2.mp4"), ("ABC-123-3.mp4",)]},
+    ))
     return cases
 
 
 @pytest.mark.parametrize("want_merge,files,tier,acts,src,extra_kw", _build_hard_cases())
 def test_hard_table(want_merge, files, tier, acts, src, extra_kw):
+    kw = dict(extra_kw)
+    want_groups = kw.pop("want_groups", None)
+    tiers = kw.pop("tiers", None)
     rows = [
         _make_video(
-            name, num, tier=tier,
+            name, num, tier=(tiers[i] if tiers else tier),
             act=(acts[i] if acts else 50.0),
             src=src,
-            **extra_kw,
+            **kw,
         )
         for i, (name, num) in enumerate(files)
     ]
     groups = group_rows(rows, lambda r: r.path)
-    merged = any(len(g.members) == len(rows) for g in groups)
-    assert merged is want_merge
+    if want_groups is not None:
+        got = sorted(tuple(m.path.split("/")[-1] for m in g.members) for g in groups)
+        assert got == sorted(want_groups)
+    else:
+        merged = any(len(g.members) == len(rows) for g in groups)
+        assert merged is want_merge
 
 
 def test_input_order_invariance():

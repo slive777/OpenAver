@@ -122,6 +122,7 @@ class _Candidate:
     fs_paths: list
     cuts: list
     kind: str
+    prefix: str
     prefixed: bool
     evidence: bool
     key: str
@@ -185,10 +186,10 @@ def _permit(members, cuts: List[str]) -> bool:
 def _slots(stem: str):
     for m in _DIG_SLOT_RE.finditer(stem):
         pre, v = (m.group(1), m.group(2)) if m.group(1) else (None, m.group(3))
-        yield ('digit', int(v), m.span(), bool(pre))
+        yield ('digit', int(v), m.span(), pre.lower() if pre else '')
     for m in _LET_SLOT_RE.finditer(stem):
         pre, v = (m.group(1), m.group(2)) if m.group(1) else (None, m.group(3))
-        yield ('letter', ord(v.upper()) - 64, m.span(), bool(pre))
+        yield ('letter', ord(v.upper()) - 64, m.span(), pre.lower() if pre else '')
 
 
 def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) -> List[_Candidate]:
@@ -202,17 +203,17 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
             cut = s[:a] + _CUT + s[b:]
             key = _squeeze(cut.replace(_CUT, ''))
             if key:
-                table[(kind, key)][v].append((item, cut, pre))
+                table[(kind, pre, key)][v].append((item, cut, pre))
 
     out: List[_Candidate] = []
-    for (kind, key), by in table.items():
+    for (kind, pre, key), by in table.items():
         ev = need_changed
         if 1 not in by:
             p = plain.get(key, [])
             if len(p) != 1:
                 continue
             by = dict(by)
-            by[1] = [(p[0], stem_of(p[0][2]), True)]
+            by[1] = [(p[0], stem_of(p[0][2]), pre)]
             ev = True
         n = max(by)
         if n < 2 or sorted(by) != list(range(1, n + 1)) or any(len(x) != 1 for x in by.values()):
@@ -227,7 +228,8 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
             fs_paths=[m[0][1] for m in ms],
             cuts=[m[1] for m in ms],
             kind=kind,
-            prefixed=all(m[2] for m in ms),
+            prefix=pre,
+            prefixed=bool(pre),
             evidence=ev,
             key=key,
         ))
@@ -287,6 +289,7 @@ def _claim_phase(items, stem_of: Callable[[str], str], need_changed: bool):
         c.kind == 'letter',
         -len(c.members),
         c.kind,
+        c.prefix,
         c.key,
         tuple(sorted(c.fs_paths)),
     ))
