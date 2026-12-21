@@ -26,14 +26,20 @@ from core.database import VideoRepository
 from core.logger import get_logger
 from core.path_utils import uri_to_local_fs_path
 from core.similar.ranker_cache import SimilarRankerCache
-from core.version_group import resolve_works_bulk, work_best_rating, work_key_of_row
+from core.version_group import (
+    group_number,
+    member_paths,
+    resolve_works_bulk,
+    work_best_rating,
+    work_key_of_row,
+)
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api", tags=["similar"])
 
 
-def _dedupe_by_work(videos: list, target, path_mappings: dict, limit: int) -> list:
+def _dedupe_by_work(videos: list, target, path_mappings: dict) -> list:
     target_num = (target.number or "").strip().upper()
     seen: set = set()
     kept: list = []
@@ -45,7 +51,29 @@ def _dedupe_by_work(videos: list, target, path_mappings: dict, limit: int) -> li
             continue
         seen.add(key)
         kept.append(v)
-    return kept[:limit]
+    return kept
+
+
+def _dedupe_resolved(repo, videos: list, target, path_mappings: dict, limit: int) -> tuple[list, dict]:
+    """依分批解析後的作品成員路徑二次去重，並排除與目標同作品的候選（CD-9）。"""
+    first_batch = videos[:limit]
+    works = resolve_works_bulk(repo, [target.path] + [v.path for v in first_batch], path_mappings)
+    target_work = works.get(target.path)
+    seen_paths = set(member_paths(target_work)) if target_work is not None else {target.path}
+    kept: list = []
+    for start in range(0, len(videos), limit):
+        batch = first_batch if start == 0 else videos[start:start + limit]
+        if start > 0:
+            works.update(resolve_works_bulk(repo, [v.path for v in batch], path_mappings))
+        for v in batch:
+            work = works.get(v.path)
+            if v.path in seen_paths:
+                continue
+            kept.append(v)
+            seen_paths.update(member_paths(work) if work is not None else {v.path})
+            if len(kept) >= limit:
+                return kept, works
+    return kept, works
 
 
 def _build_cover_url(video, enabled: bool = False, path_mappings: dict = None, cover_sig=None) -> str:
@@ -148,7 +176,9 @@ def _compute_similar_covers(
     # feature/71 T4：讀一次 thumbnail_cache flag，套用於 query_video + 每個 result
     enabled = config.get('thumbnail_cache_enabled', False)
 
-    results_videos = _dedupe_by_work(results_videos, target, path_mappings, limit)
+    results_videos = _dedupe_by_work(results_videos, target, path_mappings)
+    # 作品層代表路徑／評分與二次去重：分批 resolve（一般情況只查第一批，留滿即停）
+    results_videos, works = _dedupe_resolved(repo, results_videos, target, path_mappings, limit)
 
     sig_of = repo.get_cover_sig_map().get
 
@@ -158,9 +188,6 @@ def _compute_similar_covers(
     # 不對稱），改為此處批次 fresh 覆蓋，避免卡片顯示 stale 焦點/裁切模式。
     focal_crop_map = repo.get_focal_crop_map([v.path for v in results_videos])
 
-    # 作品層代表路徑／評分：只對最後留下的 limit 筆 resolve（覆寫快取列上的舊評分）
-    works = resolve_works_bulk(repo, [v.path for v in results_videos], path_mappings)
-
     index_model = None
     if fused:
         from core.database import EmbeddingRepository
@@ -169,10 +196,19 @@ def _compute_similar_covers(
     results = []
     for v in results_videos:
         fresh_auto_focal, fresh_crop_mode = focal_crop_map.get(v.path, (v.auto_focal, v.crop_mode))
-        work_path, work_rating = _work_path_and_rating(works.get(v.path), v)
+        work = works.get(v.path)
+        work_path, work_rating = _work_path_and_rating(work, v)
+        number = v.number
+        if work is not None:
+            version = next(
+                (ver for ver in work.versions if any(getattr(m, "path", None) == v.path for m in ver.members)),
+                None,
+            )
+            if version is not None:
+                number = group_number(version) or v.number
         results.append({
             "video_id": v.id,
-            "number": v.number,
+            "number": number,
             "title": v.title,
             "cover_path": v.cover_path,
             "cover_url": _build_cover_url(v, enabled, path_mappings, sig_of(v.path)),
