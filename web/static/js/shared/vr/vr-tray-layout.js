@@ -100,12 +100,13 @@ export function layoutTray({
     let sepW = SEP_W;
     let pad = PAD;
     let partBtnW = BTN_W;
+    let otherBtnW = BTN_W;
     let partGap = BTN_GAP;
     let rightEdge = TRAY_CANVAS.w - pad;
     const widths = () => {
-        const screenW = groupWidth(screenIds.length, BTN_W);
-        const featureW = groupWidth(featureIds.length, BTN_W);
-        const rightW = groupWidth(rightIds.length, BTN_W);
+        const screenW = groupWidth(screenIds.length, otherBtnW);
+        const featureW = groupWidth(featureIds.length, otherBtnW);
+        const rightW = groupWidth(rightIds.length, otherBtnW);
         const partW = groupWidth(partIds.length, partBtnW, partGap);
         const nSep = [partIds, screenIds, featureIds, rightIds]
             .filter((g) => g.length > 0).length - 1;
@@ -124,18 +125,27 @@ export function layoutTray({
         w = widths();
         used = w.partW + w.screenW + w.featureW + w.rightW + w.sepTotal;
     }
+    if (used > w.content) {
+        const groups = [partIds, screenIds, featureIds, rightIds].filter((g) => g.length > 0);
+        const totalBtns = groups.reduce((sum, g) => sum + g.length, 0);
+        const gapsTotal = groups.reduce((sum, g) => sum + (g.length - 1) * BTN_GAP, 0);
+        const otherW = clamp(Math.floor((w.content - w.sepTotal - gapsTotal) / totalBtns), 67, BTN_W);
+        otherBtnW = otherW;
+        if (partIds.length) partBtnW = otherW;
+        w = widths();
+    }
     if (partIds.length) {
         const fixed = w.screenW + w.featureW + w.rightW + w.sepTotal;
         const partAvail = w.content - fixed;
-        // partBtnW = min(BTN_W, floor((avail − (n−1)×gap) / n))
+        // partBtnW = min(partBtnW, floor((avail − (n−1)×gap) / n))
         partBtnW = Math.min(
-            BTN_W,
+            partBtnW,
             Math.floor((partAvail - (partIds.length - 1) * partGap) / partIds.length),
         );
-        if (partBtnW < BTN_W && partGap > MIN_PART_GAP) {
+        if (partBtnW < otherBtnW && partGap > MIN_PART_GAP) {
             partGap = MIN_PART_GAP;
             partBtnW = Math.min(
-                BTN_W,
+                otherBtnW,
                 Math.floor((partAvail - (partIds.length - 1) * partGap) / partIds.length),
             );
         }
@@ -174,18 +184,18 @@ export function layoutTray({
     }
     if (screenIds.length) {
         if (buttons.length) pushSep();
-        placeGroup(buttons, screenIds, 'screen', cx, ROW2_Y, BTN_W, btnMeta);
+        placeGroup(buttons, screenIds, 'screen', cx, ROW2_Y, otherBtnW, btnMeta);
         cx += w.screenW;
     }
     if (featureIds.length) {
         if (buttons.length) pushSep();
-        placeGroup(buttons, featureIds, 'feature', cx, ROW2_Y, BTN_W, btnMeta);
+        placeGroup(buttons, featureIds, 'feature', cx, ROW2_Y, otherBtnW, btnMeta);
         cx += w.featureW;
     }
     if (rightIds.length) {
         const rightX = rightEdge - w.rightW;
         dividers.push({ x: rightX - sepW / 2, y: ROW2_Y, h: BTN_H });
-        placeGroup(buttons, rightIds, 'right', rightX, ROW2_Y, BTN_W, btnMeta);
+        placeGroup(buttons, rightIds, 'right', rightX, ROW2_Y, otherBtnW, btnMeta);
     }
     const bar = { id: 'bar', x: BAR_X, y: ROW1_Y, w: BAR_W, h: ROW1_H };
     let mark = null;

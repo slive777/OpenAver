@@ -548,6 +548,32 @@ def video_subtitle(
     )
 
 
+_PLAYER_PARTS_CSS = (
+    "\n        .oa-parts { position: fixed; top: 1rem; left: 1rem; z-index: 2; max-width: calc(100vw - 2rem); display: flex; flex-wrap: wrap; gap: .5rem; pointer-events: none; opacity: 1; transition: opacity .25s ease; }"
+    "\n        .oa-parts.is-faded { opacity: 0; }"
+    "\n        .oa-parts.is-faded .oa-part { pointer-events: none; }"
+    "\n        .oa-part { pointer-events: auto; min-height: 2.25rem; min-width: 2.25rem; padding: 0 .9rem; border: 1px solid rgba(255,255,255,.4); border-radius: .5rem; background: rgba(0,0,0,.6); color: #fff; font: 14px/1.4 sans-serif; cursor: pointer; }"
+    "\n        .oa-part.is-active { background: #fff; color: #000; border-color: #fff; }"
+    "\n        .oa-part:focus-visible { outline: 2px solid #ffd54a; outline-offset: 2px; }"
+    "\n        @media (prefers-reduced-motion: reduce) { .oa-parts { transition: none; } }"
+    "\n        video:fullscreen ~ .oa-parts { display: none; }"
+    "\n        video:-webkit-full-screen ~ .oa-parts { display: none; }"
+)
+
+
+def _player_parts_html(tokens: list[str], count: int, label_template: str) -> str:
+    texts = [tokens[i] if i < len(tokens) and tokens[i] else str(i + 1) for i in range(count)]
+    buttons = []
+    for i, text in enumerate(texts):
+        safe_text = html_escape(text, quote=True)
+        if i == 0:
+            buttons.append(f'<button type="button" class="oa-part is-active" data-i="{i}" aria-current="true">{safe_text}</button>')
+        else:
+            buttons.append(f'<button type="button" class="oa-part" data-i="{i}">{safe_text}</button>')
+    aria_label = label_template.replace("{current}", "1").replace("{total}", str(count))
+    return f'\n    <div id="oa-player-parts" class="oa-parts" role="group" aria-label="{aria_label}">{"".join(buttons)}</div>'
+
+
 def _render_player_html(
     *,
     html_lang_safe: str,
@@ -556,6 +582,7 @@ def _render_player_html(
     hint_text_network: str,
     hint_text_format: str,
     extra_style: str = '',
+    extra_head: str = '',
     video_open_attrs: str = '',
     video_data_attrs: str = '',
     video_inner: str = '',
@@ -574,7 +601,7 @@ def _render_player_html(
     return f"""<!DOCTYPE html>
 <html lang="{html_lang_safe}">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="UTF-8">{extra_head}
     <title>{filename} - OpenAver</title>
     <style>
         * {{ margin: 0; padding: 0; box-sizing: border-box; }}
@@ -646,10 +673,8 @@ def video_player(path: str = Query(..., description="影片路徑（file:/// URI
             src=first_src,
             hint_text_network=hint_text_network,
             hint_text_format=hint_text_format,
-            extra_style=(
-                "\n        #oa-player-progress { position: fixed; top: 1rem; left: 1rem;"
-                " z-index: 1; pointer-events: none; color: #fff; font: 14px/1.4 sans-serif; }"
-            ),
+            extra_head='<meta name="viewport" content="width=device-width, initial-scale=1">',
+            extra_style=_PLAYER_PARTS_CSS,
             video_open_attrs='id="oa-player" ',
             video_data_attrs=(
                 f' data-parts="{data_parts_json}"'
@@ -657,7 +682,7 @@ def video_player(path: str = Query(..., description="影片路徑（file:/// URI
                 f'{data_subtitles_attr}'
             ),
             video_inner=_subtitle_tracks(entries_by_part[0][1], group.members[0].path),
-            extra_body='\n    <div id="oa-player-progress"></div>',
+            extra_body=_player_parts_html(group.part_tokens, len(group.members), part_label_template),
             extra_script='\n    <script type="module" src="/static/js/pages/player.js"></script>',
         ))
 

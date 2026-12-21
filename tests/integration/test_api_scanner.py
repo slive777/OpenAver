@@ -1923,7 +1923,7 @@ class TestVideoPlayerMultipart:
         assert attrs.get("src") == parts[0]
         assert attrs.get("id") == "oa-player"
         assert attrs.get("data-part-label-template") == "第 {current}／{total} 段"
-        assert 'id="oa-player-progress"' in html
+        assert 'id="oa-player-parts"' in html
         assert "position: fixed" in html
         assert "pointer-events: none" in html
         assert "onerror=" in html
@@ -1962,6 +1962,66 @@ class TestVideoPlayerMultipart:
         scanner_src = Path("web/routers/gallery_media.py").read_text(encoding="utf-8")
         assert "html_escape(json.dumps(parts_urls), quote=True)" in scanner_src
 
+    def test_multipart_part_buttons_follow_part_tokens(
+        self, client, tmp_path, monkeypatch
+    ):
+        """兩段片且 DB 順序與檔名相反時，按鈕文字／順序取自 part_tokens 且第 1 顆亮。"""
+        # [lint-guard: pytest-justified] 斷言端點對這份 DB 列 render 出的按鈕文字／順序
+        # （cd2 先種、cd1 後種仍輸出 [cd1, cd2]、aria-label、aria-current 與兄弟順序）。
+        from html.parser import HTMLParser
+
+        class _PartsParser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.group_attrs = None
+                self.buttons = []
+                self._in_group = False
+                self._current_btn = None
+
+            def handle_starttag(self, tag, attrs):
+                attr_map = dict(attrs)
+                if tag == "div" and attr_map.get("id") == "oa-player-parts":
+                    self.group_attrs = attr_map
+                    self._in_group = True
+                elif tag == "button" and self._in_group:
+                    self._current_btn = {"attrs": attr_map, "text": ""}
+
+            def handle_data(self, data):
+                if self._current_btn is not None:
+                    self._current_btn["text"] += data
+
+            def handle_endtag(self, tag):
+                if tag == "button" and self._current_btn is not None:
+                    self.buttons.append(self._current_btn)
+                    self._current_btn = None
+                elif tag == "div" and self._in_group:
+                    self._in_group = False
+
+        setup = _seed_player_videos(
+            tmp_path, monkeypatch,
+            ["ABC-123-cd2.mp4", "ABC-123-cd1.mp4"],
+        )
+        cd1_uri = setup["uris"][1]
+        response = client.get(f"/api/gallery/player?path={quote(cd1_uri)}")
+        assert response.status_code == 200
+        html = response.text
+        parser = _PartsParser()
+        parser.feed(html)
+        assert parser.group_attrs is not None
+        assert parser.group_attrs.get("class") == "oa-parts"
+        assert parser.group_attrs.get("role") == "group"
+        assert parser.group_attrs.get("aria-label") == "第 1／2 段"
+        assert len(parser.buttons) == 2
+        assert [b["text"] for b in parser.buttons] == ["cd1", "cd2"]
+        assert parser.buttons[0]["attrs"].get("data-i") == "0"
+        assert parser.buttons[0]["attrs"].get("class") == "oa-part is-active"
+        assert parser.buttons[0]["attrs"].get("aria-current") == "true"
+        assert parser.buttons[1]["attrs"].get("data-i") == "1"
+        assert parser.buttons[1]["attrs"].get("class") == "oa-part"
+        assert "aria-current" not in parser.buttons[1]["attrs"]
+        assert html.index("</video>") < html.index('id="oa-player-parts"')
+        assert "oa-player-progress" not in html
+
     def test_ac16_nontoken_plus_cd2_does_not_continue(
         self, client, tmp_path, monkeypatch
     ):
@@ -1982,6 +2042,7 @@ class TestVideoPlayerMultipart:
         html = response.text
         assert "data-parts" not in html
         assert 'id="oa-player"' not in html
+        assert "oa-parts" not in html
         assert "oa-player-progress" not in html
         assert "/static/js/pages/player.js" not in html
         assert "<video controls autoplay src=" in html
