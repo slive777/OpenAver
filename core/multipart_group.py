@@ -31,6 +31,7 @@ lower()」；回傳給前端的顯示值（`part_tokens` 的 token 字面）不�
 
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, Generic, List, Optional, Tuple, TypeVar
 import os
 import re
@@ -50,12 +51,6 @@ _DIG_SLOT_RE = re.compile(
 )
 _LET_SLOT_RE = re.compile(
     r'(?<![A-Za-z0-9])(part)([A-I])(?![A-Za-z])|(?<![A-Za-z])([A-I])(?![A-Za-z])',
-    re.I,
-)
-_CUT = '\ue000'  # 切口：任何番號樣式都跨不過去的字元
-_NOISE = re.compile(
-    r'[A-Za-z0-9]+\.(?:com|net|org|cc|tv|me|xyz|top|club|vip|info|la|app|live|site|online|fun|pw|io|co)(?![A-Za-z0-9])'
-    r'|(?<!\d)\d{3,4}[pi](?![A-Za-z])',
     re.I,
 )
 _SQ_RE = re.compile(r'[\s_\-.\[\]()]+')
@@ -120,7 +115,6 @@ class _Candidate:
     """Phase B 候選組（CD-3 / CD-4）。"""
     members: list
     fs_paths: list
-    cuts: list
     kind: str
     prefix: str
     prefixed: bool
@@ -132,8 +126,15 @@ def _squeeze(text: str) -> str:
     return _SQ_RE.sub('', text).lower()
 
 
+def _has_nfo_number(row) -> bool:
+    """CD-4-2：有 NFO（nfo_mtime > 0）且 DB 番號去空白後非空。"""
+    num = getattr(row, 'number', None)
+    return (getattr(row, 'nfo_mtime', 0) or 0) > 0 and isinstance(num, str) and bool(num.strip())
+
+
+@lru_cache(maxsize=4096)
 def _number_key(number: Optional[str]) -> str:
-    """CD-4-7：番號正規化比較鍵（忽略分隔符號、字母前 1–4 位數字前綴、字母後補零）。"""
+    """CD-4-6：番號正規化比較鍵（忽略分隔符號、字母前 1–4 位數字前綴、字母後補零）。"""
     if not number or not number.strip():
         return ''
     s = re.sub(r'[^A-Z0-9]', '', normalize_number_impl(number).upper())
@@ -142,45 +143,30 @@ def _number_key(number: Optional[str]) -> str:
 
 
 def _db_keys(members) -> set:
-    return {_number_key(getattr(m, 'number', None)) for m in members} - {''}
+    return {_number_key(getattr(m, 'number', None)) for m in members if _has_nfo_number(m)} - {''}
 
 
 def _db_veto(members) -> bool:
-    """CD-4-1：成員 DB 番號原值正規化後有兩種以上 → 否決（Phase A 與 B 共用）。"""
+    """CD-2 / CD-4-1：有 NFO 的成員 DB 番號正規化後有兩種以上 → 否決（Phase A 窄否決）。"""
     return len(_db_keys(members)) > 1
 
 
-def _denoise(text: str) -> str:
-    return _NOISE.sub(' \ue001 ', text)
+def _row_number_key(row, stem: str) -> str:
+    """CD-4-2：優先 DB 番號鍵；空白才用 extract_number(stem + '.x')。"""
+    key = _number_key(getattr(row, 'number', None))
+    if not key:
+        key = _number_key(extract_number(stem + '.x') or '')
+    return key
 
 
-def _outside(cut: str) -> Tuple[str, str]:
-    """挖掉段號後的 (左, 右)，限縮在同一截 @ 內並抹掉雜訊。"""
-    left, right = cut.split(_CUT)
-    return _denoise(left.rsplit('@', 1)[-1]), _denoise(right.split('@', 1)[0])
-
-
-def _recognise(text: str) -> str:
-    return _number_key(extract_number(text + '.x') or '')
-
-
-def _written(key: str, text: str) -> bool:
-    body = re.escape(key[0]) + ''.join(
-        r'[\s_-]*' + ('0*' if a.isalpha() and b.isdigit() else '') + re.escape(b)
-        for a, b in zip(key, key[1:], strict=False)
-    )
-    prefix = '' if key[0].isalpha() else r'(?<!\d)'
-    return bool(re.search(prefix + body + r'(?!\d)', text, re.I)) or _recognise(text) == key
-
-
-def _permit(members, cuts: List[str]) -> bool:
-    """CD-4-2：共同番號必須寫在段號以外的檔名裡。"""
-    sides = [_outside(c) for c in cuts if _CUT in c]
-    keys = _db_keys(members)
-    if keys:
-        return any(all(_written(k, l) or _written(k, r) for l, r in sides) for k in keys)
-    got = {_recognise(l) for l, _ in sides}
-    return len(got) == 1 and '' not in got
+def _number_buckets(items) -> List[list]:
+    """依番號鍵分堆；鍵為空者不參與推斷。"""
+    buckets = defaultdict(list)
+    for item in items:
+        key = _row_number_key(item[0], item[2])
+        if key:
+            buckets[key].append(item)
+    return [b for b in buckets.values() if len(b) >= 2]
 
 
 def _slots(stem: str):
@@ -193,27 +179,27 @@ def _slots(stem: str):
 
 
 def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) -> List[_Candidate]:
-    """從同資料夾剩餘單檔 items=[(row, fs_path, stem)] 產生候選（CD-3）。"""
+    """從同堆剩餘單檔 items=[(row, fs_path, stem)] 產生候選（CD-3）。"""
     table = defaultdict(lambda: defaultdict(list))
     plain = defaultdict(list)
     for item in items:
         s = stem_of(item[2])
         plain[_squeeze(s)].append(item)
         for kind, v, (a, b), pre in _slots(s):
-            cut = s[:a] + _CUT + s[b:]
-            key = _squeeze(cut.replace(_CUT, ''))
-            if key:
-                table[(kind, pre, key)][v].append((item, cut, pre))
+            key = _squeeze(s[:a] + s[b:])
+            table[(kind, pre, key)][v].append((item, pre))
 
     out: List[_Candidate] = []
     for (kind, pre, key), by in table.items():
         ev = need_changed
         if 1 not in by:
+            if not key:
+                continue
             p = plain.get(key, [])
             if len(p) != 1:
                 continue
             by = dict(by)
-            by[1] = [(p[0], stem_of(p[0][2]), pre)]
+            by[1] = [(p[0], pre)]
             ev = True
         n = max(by)
         if n < 2 or sorted(by) != list(range(1, n + 1)) or any(len(x) != 1 for x in by.values()):
@@ -226,7 +212,6 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
         out.append(_Candidate(
             members=[m[0][0] for m in ms],
             fs_paths=[m[0][1] for m in ms],
-            cuts=[m[1] for m in ms],
             kind=kind,
             prefix=pre,
             prefixed=bool(pre),
@@ -237,7 +222,7 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
 
 
 def _media_ok(cand: _Candidate) -> bool:
-    """CD-4(a)/(b)：探針僅在候選通過番號關後讀取；以 is_ok_current 為有效準則。"""
+    """CD-4(a)/(b)：證據型與非證據型一律先要求 tier 已知且全相同。"""
     tiers = set()
     acts = []
     src_vals = []
@@ -253,23 +238,21 @@ def _media_ok(cand: _Candidate) -> bool:
         dur = getattr(m, 'duration', None)
         if dur and dur > 0:
             src_vals.append(dur)
+    if None in tiers or len(tiers) > 1:
+        return False
     src_max = max(src_vals) if src_vals else 0
 
     if cand.evidence:
         if not src_max or None in acts:
             return False
         return 0.9 * src_max <= sum(acts) <= 1.3 * src_max and max(acts) <= 0.9 * src_max
-    if None in tiers or len(tiers) > 1:
-        return False
     if src_max and None not in acts and all(abs(a - src_max) <= 0.05 * src_max for a in acts):
         return False
     return True
 
 
 def _candidate_ok(cand: _Candidate) -> bool:
-    if _db_veto(cand.members):
-        return False
-    if not _permit(cand.members, cand.cuts):
+    if not any(_has_nfo_number(m) for m in cand.members):
         return False
     return _media_ok(cand)
 
@@ -306,12 +289,17 @@ def _claim_phase(items, stem_of: Callable[[str], str], need_changed: bool):
 
 
 def _infer_folder_groups(items) -> List[_Candidate]:
-    """對同資料夾剩餘單檔依序跑 Phase B1（完整檔名）與 Phase B2（去 VR 標記）。"""
-    claimed_b1, left = _claim_phase(items, lambda s: s, False)
-    if len(left) < 2:
-        return claimed_b1
-    claimed_b2, _ = _claim_phase(left, strip_vr_tokens, True)
-    return claimed_b1 + claimed_b2
+    """對同資料夾剩餘單檔先依番號分堆，堆內依序跑 Phase B1 與 Phase B2（CD-2 / CD-4）。"""
+    if not any(_has_nfo_number(item[0]) for item in items):
+        return []
+    claimed: List[_Candidate] = []
+    for bucket in _number_buckets(items):
+        claimed_b1, left = _claim_phase(bucket, lambda s: s, False)
+        claimed.extend(claimed_b1)
+        if len(left) >= 2:
+            claimed_b2, _ = _claim_phase(left, strip_vr_tokens, True)
+            claimed.extend(claimed_b2)
+    return claimed
 
 
 def group_rows(rows: List[T], fs_path_of: Callable[[T], str]) -> List['VideoGroup[T]']:
@@ -366,7 +354,7 @@ def group_rows(rows: List[T], fs_path_of: Callable[[T], str]) -> List['VideoGrou
         # 比對用 part **number** 而非 token 字面：`cd1` 與 `pt1` 字面不同但都是第 1 段，
         # 同樣是衝突（這條順手把 Codex 沒點名的同款漏洞一起堵掉）。
         #
-        # CD-226b-2：桶本來會成立時再加 DB 番號否決；非空者兩種以上則各列單飛。
+        # CD-226b-2：桶本來會成立時再加 DB 番號否決；僅看有 NFO 的成員，非空者兩種以上則各列單飛。
         part_numbers = [n for _, _, _, n in parsed]
         if (len(members) < 2
                 or not all(tokens)

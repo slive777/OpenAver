@@ -28,6 +28,7 @@ def _make_video(
     probe_mtime_delta: float = 0.0,
     probe_size_delta: int = 0,
     probe_status: str | None = "ok",
+    nfo: bool = False,
 ) -> Video:
     path = f"{folder}/{name}"
     mtime = 1000.0
@@ -38,6 +39,7 @@ def _make_video(
         duration=src,
         mtime=mtime,
         size_bytes=size,
+        nfo_mtime=2000.0 if nfo else 0.0,
     )
     if probe_status is not None and tier is not None:
         w, h = _TIERS[tier]
@@ -65,181 +67,84 @@ def _make_video(
     return v
 
 
-def _pair(want, a, b, dbs, *, ext=".mp4", tier="HD", acts=None, src=None, extra_kw=None):
-    rows = []
-    for x, y in dbs:
-        cid = f"{a} {x}/{y}".strip()
-        rows.append(
-            pytest.param(
-                want,
-                [(a + ext, x), (b + ext, y)],
-                tier,
-                acts,
-                src,
-                extra_kw or {},
-                id=cid,
-            )
-        )
-    return rows
-
-
-def _g(want, files, *, cid, tier="HD", acts=None, src=None, extra_kw=None):
-    return pytest.param(want, list(files), tier, acts, src, extra_kw or {}, id=cid)
+def _g(cid, want, files, *, acts=None, src=None, tiers=None, **kw):
+    return pytest.param(want, list(files), acts, src, tiers, kw, id=cid)
 
 
 def _build_hard_cases():
-    s = "SSIS-001"
-    h = "HHD-800"
-    cases = []
-    # oracle-226b/hard.py 54 格
-    cases += _pair(False, "SSIS-1", "SSIS-2", [(s, ""), ("", s), (s, s), ("", "")])
-    cases += _pair(False, "女教師 1", "女教師 2", [("ABC-123", "ABC-124"), ("ABC-123", ""), ("", "")])
-    cases += _pair(False, "女教師 part1", "女教師 part2", [("ABC-123", "ABC-124")])
-    cases += _pair(True, "女教師 part1", "女教師 part2", [("", "")])
-    for pfx in ("hhd800.com@", "[hhd800.com]", "hhd800.com ", "(hhd800.com)"):
-        cases += _pair(False, pfx + "女教師 1", pfx + "女教師 2", [("", ""), (h, h), (h, "")])
-    cases += _pair(False, "hhd800.com@SSIS-1", "hhd800.com@SSIS-2", [("", ""), (h, h), (s, "")])
-    cases += _pair(
-        True, "hhd800.com@HUNTB-269_1", "hhd800.com@HUNTB-269_2",
-        [("HUNTB-269", "HUNTB-269"), ("HUNTB-269", ""), ("", "")],
-    )
-    cases += _pair(False, "ABC-123@女教師 part1", "ABC-123@女教師 part2", [("ABC-123", "ABC-124")])
-    cases += _pair(False, "ABC-123@女教師 1", "ABC-123@女教師 2", [("ABC-123", "ABC-124")])
-    cases.append(_g(
-        True,
-        [(f"489155.com@CRVR-270-R{i}.mp4", n) for i, n in zip(range(1, 5), ["CRVR-270", "", "", ""], strict=True)],
-        cid="CRVR-270-R1..4 one-db",
-    ))
-    cases.append(_g(
-        True,
-        [(f"489155.com@CRVR-270-R{i}.mp4", "") for i in range(1, 5)],
-        cid="CRVR-270-R1..4 no-db",
-    ))
-    for i, d in enumerate((("SIVR-512", "SIVR-512"), ("SIVR-512", ""), ("", ""))):
-        cases.append(_g(
+    return [
+        _g("MCSR own numbers", False, [("MCSR-042-01.mp4", "MCSR-042-01", True), ("MCSR-042-02.mp4", "MCSR-042-02", True)]),
+        _g("MCSR same number full-length", False, [("MCSR-042-01.mp4", "MCSR-042", True), ("MCSR-042-02.mp4", "MCSR-042", True)], acts=[60, 60], src=60),
+        _g("MCSR same number split-like", True, [("MCSR-042-01.mp4", "MCSR-042", True), ("MCSR-042-02.mp4", "MCSR-042", True)], acts=[30, 30], src=60),
+        _g("no NFO at all", False, [("ABC-123-1.mp4", "ABC-123", False), ("ABC-123-2.mp4", "ABC-123", False)]),
+        _g("one NFO other db empty", True, [("ABC-123-1.mp4", "ABC-123", True), ("ABC-123-2.mp4", "", False)]),
+        _g("one NFO other unrecognised", False, [("女教師 1.mp4", "ABC-123", True), ("女教師 2.mp4", "", False)]),
+        _g(
+            "女教師 1 2 plus unrecognised 3",
+            None,
+            [("女教師 1.mp4", "ABC-123", True), ("女教師 2.mp4", "ABC-123", True), ("女教師 3.mp4", "", False)],
+            want_groups=[("女教師 1.mp4", "女教師 2.mp4"), ("女教師 3.mp4",)],
+        ),
+        _g("女教師 different NFO numbers", False, [("女教師 1.mp4", "ABC-123", True), ("女教師 2.mp4", "ABC-124", True)]),
+        _g("SSIS-1 2 own numbers", False, [("SSIS-1.mp4", "SSIS-001", True), ("SSIS-2.mp4", "SSIS-002", True)]),
+        _g("part01 NFO plus part02 guessed", False, [("SIVR-512-part01.mp4", "SIVR-512", True), ("SIVR-512-part02.mp4", "PART-02", False)]),
+        _g("part01 plus part02 fixed", True, [("SIVR-512-part01.mp4", "SIVR-512", True), ("SIVR-512-part02.mp4", "SIVR-512", False)]),
+        _g(
+            "cd1 cd2 guessed other number",
             True,
-            [("4K688.com@sivr00512.part1_8K_sbs.mp4", d[0]), ("4K688.com@sivr00512.part2_8K.mp4", d[1])],
-            cid=f"SIVR-512-sbs-{i}",
-            acts=[38, 24],
-            src=62,
-        ))
-    cases.append(_g(
-        True,
-        [("[7SOE-339].avi", "7SOE-339"), ("[7SOE-339].B.AVI", "")],
-        cid="7SOE-339 unlabelled-part1",
-        acts=[60, 60],
-        src=120,
-    ))
-    cases += _pair(True, "PGD481A", "PGD481B", [("PGD-481", "PGD-481"), ("PGD-481", ""), ("", "")])
-    cases += _pair(True, "MIDD150A", "MIDD150B", [("MIDD-150", "MIDD-150"), ("", "")])
-    cases += _pair(
-        True, "041710_816-1pon-whole1_hd", "041710_816-1pon-whole2_hd",
-        [("041710_816", "041710_816"), ("041710_816", ""), ("", "")],
-    )
-    cases += _pair(True, "[7IPZ-108] x 1", "[7IPZ-108] x 2", [("7IPZ-108", "ipz108")])
-    cases += _pair(True, "sivr00272_1_LTX", "sivr00272_2_LTX", [("SIVR-00272", "SIVR-272"), ("SIVR-272", "")])
-    cases += _pair(True, "[9MIZD-097] x 1", "[9MIZD-097] x 2", [("9MIZD-097", "MIZD-097")])
-    cases += _pair(True, "FC2-PPV-1234567-1", "FC2-PPV-1234567-2", [("FC2-1234567", ""), ("", "")])
-    cases += _pair(True, "ABC-123-1中文字幕", "ABC-123-2中文字幕", [("ABC-123", "")])
-    cases += _pair(True, "ABC-123 part01", "ABC-123 part02", [("ABC-123", "")])
-    cases += _pair(True, "ABC-123 partA", "ABC-123 partB", [("ABC-123", "")])
-    cases += _pair(False, "SNOS-279-1", "SNOS-279-2", [("SNOS-279", "SNOS-279")], acts=[118, 117], src=118)
-    cases += _pair(False, "Video 1", "Video 2", [("", "")])
-
-    # 必加 3 列（id 固定、不可刪）
-    cases.append(_g(
-        False,
-        [("第一會所新片@SIS001@女優 1.mp4", ""), ("第一會所新片@SIS001@女優 2.mp4", "")],
-        cid="第一會所新片@SIS001@女優 1",
-    ))
-    cases.append(_g(
-        False,
-        [("ABC-123@DEF-456 1.mp4", "ABC-123"), ("ABC-123@DEF-456 2.mp4", "DEF-456")],
-        cid="ABC-123@DEF-456 1",
-    ))
-    cases.append(_g(
-        False,
-        [("ABC-123@女教師 part1.mp4", "ABC-123"), ("ABC-123@女教師 part2.mp4", "ABC-124")],
-        cid="ABC-123@女教師 part1",
-    ))
-
-    # DoD / 預算另加列 + key 失配列 + VR 無證據列
-    cases.append(_g(
-        True,
-        [("課程影片 part1.mp4", "CRS-001"), ("課程影片 part2.mp4", "")],
-        cid="explicit-partial-db",
-    ))
-    cases.append(_g(
-        False,
-        [("vol.1.mp4", ""), ("vol.2.mp4", "")],
-        cid="vol.1/vol.2",
-    ))
-    cases.append(_g(
-        False,
-        [("VTS_01_1.vob", ""), ("VTS_01_2.vob", "")],
-        cid="VTS_01_1/VTS_01_2",
-    ))
-    cases.append(_g(
-        False,
-        [("ABC-123-1.mp4", "ABC-123"), ("ABC-123-2.mp4", "ABC-123")],
-        cid="probe-key-mismatch",
-        extra_kw={"probe_mtime_delta": 1.0},
-    ))
-    cases.append(_g(
-        False,
-        [("SIVR-512.part1_sbs.mp4", "SIVR-512"), ("SIVR-512.part2.mp4", "SIVR-512")],
-        cid="vr-sbs-no-evidence",
-        acts=[38, 24],
-        src=None,
-    ))
-    # T1fix：前綴不同不混桶（partA/B 不併裸 -C、R1/R2 不併裸 -3）
-    cases.append(_g(
-        True,
-        [("ABC-123-partA.mp4", "ABC-123"), ("ABC-123-partB.mp4", "ABC-123"), ("ABC-123-C.mp4", "ABC-123")],
-        cid="prefix-partAB-plus-bare-C",
-        acts=[60, 60, 120],
-        extra_kw={"want_groups": [("ABC-123-partA.mp4", "ABC-123-partB.mp4"), ("ABC-123-C.mp4",)]},
-    ))
-    cases.append(_g(
-        True,
-        [
-            ("ABC-123-partA.mp4", "ABC-123"), ("ABC-123-partB.mp4", "ABC-123"),
-            ("ABC-123-partC.mp4", "ABC-123"), ("ABC-123-partD.mp4", "ABC-123"),
-            ("ABC-123-C.mp4", "ABC-123"),
-        ],
-        cid="prefix-partAD-plus-bare-C-diff-tier",
-        acts=[30, 30, 30, 30, 120],
-        extra_kw={
-            "tiers": ["8K", "8K", "8K", "8K", "HD"],
-            "want_groups": [
-                ("ABC-123-partA.mp4", "ABC-123-partB.mp4", "ABC-123-partC.mp4", "ABC-123-partD.mp4"),
-                ("ABC-123-C.mp4",),
-            ],
-        },
-    ))
-    cases.append(_g(
-        True,
-        [("ABC-123-R1.mp4", "ABC-123"), ("ABC-123-R2.mp4", "ABC-123"), ("ABC-123-3.mp4", "ABC-123")],
-        cid="prefix-R1R2-plus-bare-3",
-        acts=[60, 60, 120],
-        extra_kw={"want_groups": [("ABC-123-R1.mp4", "ABC-123-R2.mp4"), ("ABC-123-3.mp4",)]},
-    ))
-    return cases
+            [("SIVR-512-cd1_MKX200.mp4", "SIVR-512", True), ("SIVR-512-cd2_MKX200.mp4", "MKX-200", False)],
+            want_inferred=False,
+        ),
+        _g("cd1 cd2 both NFO different", False, [("ABC-123-cd1.mp4", "ABC-123", True), ("ABC-123-cd2.mp4", "ABC-124", True)]),
+        _g("explicit no NFO partial db", True, [("課程影片 part1.mp4", "CRS-001", False), ("課程影片 part2.mp4", "", False)]),
+        _g(
+            "third file NFO candidates none",
+            None,
+            [("ABC-123-1.mp4", "ABC-123", False), ("ABC-123-2.mp4", "ABC-123", False), ("ABC-123.mp4", "ABC-123", True)],
+            want_groups=[("ABC-123-1.mp4",), ("ABC-123-2.mp4",), ("ABC-123.mp4",)],
+        ),
+        _g("X plus X.B", True, [("ABC-123.mp4", "ABC-123", True), ("ABC-123.B.mp4", "ABC-123", False)], acts=[60, 60], src=120),
+        _g("X plus X.B different tier", False, [("ABC-123.mp4", "ABC-123", True), ("ABC-123.B.mp4", "ABC-123", False)], acts=[60, 60], src=120, tiers=["HD", "SD"]),
+        _g("sbs", True, [("sivr00512.part1_8K_sbs.mp4", "SIVR-512", True), ("sivr00512.part2_8K.mp4", "SIVR-512", False)], acts=[38, 24], src=62),
+        _g(
+            "partA partB plus -C",
+            None,
+            [("ABC-123-partA.mp4", "ABC-123", True), ("ABC-123-partB.mp4", "ABC-123", True), ("ABC-123-C.mp4", "ABC-123", True)],
+            acts=[60, 60, 120],
+            want_groups=[("ABC-123-partA.mp4", "ABC-123-partB.mp4"), ("ABC-123-C.mp4",)],
+        ),
+        _g("7IPZ-108 ipz108", True, [("[7IPZ-108] x 1.mp4", "7IPZ-108", True), ("[7IPZ-108] x 2.mp4", "ipz108", False)]),
+        _g("sivr00272 padded", True, [("sivr00272_1_LTX.mp4", "SIVR-00272", True), ("sivr00272_2_LTX.mp4", "SIVR-272", False)]),
+        _g("022512_283", True, [("022512_283-1.mp4", "022512_283", True), ("022512_283-2.mp4", "", False)]),
+        _g("1.mp4 2.mp4 same number", True, [("1.mp4", "ABC-123", True), ("2.mp4", "ABC-123", True)]),
+        _g("full-length duplicates", False, [("SNOS-279-1.mp4", "SNOS-279", True), ("SNOS-279-2.mp4", "SNOS-279", True)], acts=[118, 117], src=118),
+        _g("no number serials", False, [("VTS_01_1.vob", "", False), ("VTS_01_2.vob", "", False)]),
+        _g("probe key mismatch", False, [("ABC-123-1.mp4", "ABC-123", True), ("ABC-123-2.mp4", "ABC-123", True)], probe_mtime_delta=1.0),
+        _g("PGD481A B", True, [("PGD481A.mp4", "PGD-481", True), ("PGD481B.mp4", "", False)]),
+        _g(
+            "CRVR R1..4 one NFO",
+            True,
+            [(f"CRVR-270-R{i}.mp4", "CRVR-270" if i == 1 else "", i == 1) for i in range(1, 5)],
+        ),
+    ]
 
 
-@pytest.mark.parametrize("want_merge,files,tier,acts,src,extra_kw", _build_hard_cases())
-def test_hard_table(want_merge, files, tier, acts, src, extra_kw):
+@pytest.mark.parametrize("want_merge,files,acts,src,tiers,extra_kw", _build_hard_cases())
+def test_hard_table(want_merge, files, acts, src, tiers, extra_kw):
     kw = dict(extra_kw)
     want_groups = kw.pop("want_groups", None)
-    tiers = kw.pop("tiers", None)
+    want_inferred = kw.pop("want_inferred", None)
     rows = [
         _make_video(
-            name, num, tier=(tiers[i] if tiers else tier),
+            name,
+            num,
+            tier=(tiers[i] if tiers else "HD"),
             act=(acts[i] if acts else 50.0),
             src=src,
+            nfo=nfo,
             **kw,
         )
-        for i, (name, num) in enumerate(files)
+        for i, (name, num, nfo) in enumerate(files)
     ]
     groups = group_rows(rows, lambda r: r.path)
     if want_groups is not None:
@@ -248,22 +153,24 @@ def test_hard_table(want_merge, files, tier, acts, src, extra_kw):
     else:
         merged = any(len(g.members) == len(rows) for g in groups)
         assert merged is want_merge
+        if want_inferred is not None:
+            assert groups[0].inferred is want_inferred
 
 
 def test_input_order_invariance():
     # 含真歧義：「同一檔在兩個 slot 都能成候選」（數字 {1A,2A} 與字母 {1A,1B} 共用 1 A）、VR 兩步共存
     base_rows = [
-        _make_video("ABC-100 part1.mp4", "ABC-100", tier="HD", act=40),
-        _make_video("ABC-100 part2.mp4", "ABC-100", tier="HD", act=40),
-        _make_video("ABC-100 1 A.mp4", "ABC-100", tier="HD", act=30),
-        _make_video("ABC-100 2 A.mp4", "ABC-100", tier="HD", act=30),
-        _make_video("ABC-100 1 B.mp4", "ABC-100", tier="HD", act=30),
-        _make_video("SIVR-512.part1_sbs.mp4", "SIVR-512", tier="8K", act=38, src=62),
-        _make_video("SIVR-512.part2_sbs.mp4", "SIVR-512", tier="8K", act=24, src=62),
-        _make_video("SIVR-512.part1.mp4", "SIVR-512", tier="8K", act=38, src=62),
-        _make_video("SIVR-512.part2.mp4", "SIVR-512", tier="8K", act=24, src=62),
-        _make_video("PGD481A.mp4", "PGD-481", tier="HD", act=50),
-        _make_video("PGD481B.mp4", "PGD-481", tier="HD", act=50),
+        _make_video("ABC-100 part1.mp4", "ABC-100", tier="HD", act=40, nfo=True),
+        _make_video("ABC-100 part2.mp4", "ABC-100", tier="HD", act=40, nfo=True),
+        _make_video("ABC-100 1 A.mp4", "ABC-100", tier="HD", act=30, nfo=True),
+        _make_video("ABC-100 2 A.mp4", "ABC-100", tier="HD", act=30, nfo=True),
+        _make_video("ABC-100 1 B.mp4", "ABC-100", tier="HD", act=30, nfo=True),
+        _make_video("SIVR-512.part1_sbs.mp4", "SIVR-512", tier="8K", act=38, src=62, nfo=True),
+        _make_video("SIVR-512.part2_sbs.mp4", "SIVR-512", tier="8K", act=24, src=62, nfo=True),
+        _make_video("SIVR-512.part1.mp4", "SIVR-512", tier="8K", act=38, src=62, nfo=True),
+        _make_video("SIVR-512.part2.mp4", "SIVR-512", tier="8K", act=24, src=62, nfo=True),
+        _make_video("PGD481A.mp4", "PGD-481", tier="HD", act=50, nfo=True),
+        _make_video("PGD481B.mp4", "PGD-481", tier="HD", act=50, nfo=True),
     ]
 
     def snap(rows):

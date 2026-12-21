@@ -109,12 +109,16 @@ def group_works(
 
 
 def group_number(group: VideoGroup[T]):
-    """依段序第一個非空番號（原值）；全空回 None。"""
+    """依段序第一個有 NFO（nfo_mtime > 0）且番號非空的成員；沒有才退回第一個非空番號；全空回 None。"""
+    first_non_empty = None
     for member in group.members:
         candidate = getattr(member, "number", None)
         if candidate and (not isinstance(candidate, str) or candidate.strip()):
-            return candidate
-    return None
+            if (getattr(member, "nfo_mtime", 0) or 0) > 0:
+                return candidate
+            if first_non_empty is None:
+                first_non_empty = candidate
+    return first_non_empty
 
 
 def work_key(group: VideoGroup[T], fs_path_of: Callable[[T], str]) -> Tuple[str, ...]:

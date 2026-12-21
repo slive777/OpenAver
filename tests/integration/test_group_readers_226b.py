@@ -66,6 +66,12 @@ def _cfg(root: Path) -> dict:
     }
 
 
+def _scan_guess(stem: str) -> str | None:
+    from core.gallery_scanner import VideoScanner
+
+    return VideoScanner().find_num_from_filename(stem) or None
+
+
 def _seed_d3(tmp_path: Path):
     root = tmp_path / "videos"
     db = tmp_path / "readers.db"
@@ -79,7 +85,7 @@ def _seed_d3(tmp_path: Path):
             p = folder / f"{stem}.mp4"
             p.write_bytes(b"\0")
             uri = to_file_uri(str(p), {})
-            repo.upsert(Video(path=uri, number=db_num, title=stem, duration=src_min, size_bytes=_SIZE, mtime=_MTIME, nfo_mtime=0.0))
+            repo.upsert(Video(path=uri, number=db_num or _scan_guess(stem), title=stem, duration=src_min, size_bytes=_SIZE, mtime=_MTIME, nfo_mtime=_MTIME if db_num else 0.0))
             assert repo.update_media_probe(uri, _ok_probe(w, h, pmin), _MTIME, _SIZE) is True
             entries[p.name] = uri
     return root, db, entries
@@ -163,8 +169,9 @@ def test_similar_hides_other_parts_and_uses_group_number(tmp_path, monkeypatch):
     ]
     for path, num, tags, w, h, pmin in specs:
         uri = to_file_uri(path)
-        repo.upsert(Video(path=uri, number=num, title=os.path.basename(path), maker="SimMaker", tags=list(tags),
-                          release_date="2023-01-01", duration=90, size_bytes=_SIZE, mtime=_MTIME, nfo_mtime=0.0))
+        stem = os.path.splitext(os.path.basename(path))[0]
+        repo.upsert(Video(path=uri, number=num or _scan_guess(stem), title=os.path.basename(path), maker="SimMaker", tags=list(tags),
+                          release_date="2023-01-01", duration=90, size_bytes=_SIZE, mtime=_MTIME, nfo_mtime=_MTIME if num else 0.0))
         assert repo.update_media_probe(uri, _ok_probe(w, h, pmin), _MTIME, _SIZE) is True
 
     class _Repo(VideoRepository):
