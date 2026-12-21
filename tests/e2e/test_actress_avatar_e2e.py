@@ -192,7 +192,7 @@ def test_actress_wall_and_lightbox_keep_original(site, server_url):
     page.locator('.mode-toggle-btn').nth(1).click()
     card = page.locator('.actress-card').filter(has_text=A)
     photo = card.locator('.actress-card-photo img')
-    image_is(photo, '/api/actresses/photo/', 300)
+    image_is(photo, '/api/actresses/thumb/', 300)
     expect(photo).not_to_have_attribute('src', re.compile('face-crop'))
     card.click()
     image_is(page.locator('.actress-lb-photo-frame img'), '/api/actresses/photo/', 300)

@@ -103,7 +103,7 @@ document.querySelectorAll('.info-row').forEach(row => {
 ## Settings 頁 (/settings)
 
 ### 語系切換
-- `.locale-toggle-btn` 按鈕，循環：繁 → 简 → あ → EN → 繁
+- `.locale-toggle-btn` 按鈕，循環：繁 → 简 → あ → EN → 한 → 繁
 - 點擊後頁面 **reload**，標題會隨語系變化（設定/设置/設定/Settings）
 - 有 dirty-check 保護：若有未儲存的設定變更，會先提示儲存
 
@@ -152,6 +152,17 @@ curl -s http://localhost:8000/api/capabilities | jq .
 ```
 
 **經驗證可用的輕量模型**：Haiku、Gemini Flash、GPT-4o Mini — 不需要 Opus/Sonnet。Capabilities 的 tool description 足夠清晰，輕量模型能正確選對 endpoint、組合參數、解讀回傳。
+
+---
+
+## 0.20.x 新增的操作點（US22–US24）
+
+- **寫資料的場景只在隔離伺服器跑**：啟動指令見 `e2e-scenarios.md`「執行方式 → 隔離伺服器」（`OPENAVER_DATA_DIR` 指到拋棄式資料根、埠 18123；不可用 8000／8001／8443／8444）。
+- **燈箱 ⋯ 選單**：`.lbx-more-btn[data-lbx-anchor="menu"]`（影片）／`[data-lbx-anchor="actressMenu"]`（女優），項目是 `.lbx-menu-item`；Esc 先關選單再關燈箱。看劇照：`.lbx-sg-btn`（寬 ≥ 769 且高 ≥ 720 才在燈箱內顯示，否則是全螢幕劇照廊）。
+- **影片牆搜尋列**：條件是 `.filter-pill`；手打字折成的「關鍵字」是 `.filter-pill--typed`。最近搜尋清單 `.recent-search`（`sessionStorage.openaver_recent_searches`，最多 5 筆）。
+- **女優牆**：`.mode-toggle-btn[title="女優模式"]` 切換，`.actress-card` 開燈箱，編輯視窗是 `dialog.actress-edit-dialog`（`[data-row="<欄位>"]`）。
+- **播放頁**：`/api/gallery/player?path=<file:/// URI 編碼>`；分段片左上 `#oa-player-parts` 內 `.oa-part`（`aria-current="true"` ＝目前這段）。
+- **設定頁 VR 模式**：「系統設定」分頁 `[data-vr-block]`／`[data-vr-toggle]`，切換即時生效（不用按儲存），只在伺服器模式或無螢幕主機出現。
 
 ---
 

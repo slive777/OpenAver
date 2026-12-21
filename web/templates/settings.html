@@ -1949,7 +1949,7 @@
                     <div class="settings-hint" x-show="vrView.noIpPort" x-text="window.t('settings.vr_mode.no_ip', { port: vrStatus?.port })"></div>
                     <div class="settings-hint" x-show="vrStatus && !vrStatus.can_edit">{{ t('settings.vr_mode.no_permission') }}</div>
                     <div class="settings-server-public-warn" x-show="vrView.errorKey || vrError" role="status" data-vr-error>
-                        <span x-text="window.t(vrError || vrView.errorKey)"></span>
+                        <span x-text="(vrError || vrView.errorKey) ? window.t(vrError || vrView.errorKey) : ''"></span>
                         <button type="button" class="btn btn-sm btn-outline" x-show="vrView.canSwap" :disabled="vrBusy" @click="vrSwap()" data-vr-swap>{{ t('settings.vr_mode.swap') }}</button>
                     </div>
                 </div>

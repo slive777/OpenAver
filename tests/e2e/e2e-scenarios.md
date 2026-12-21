@@ -24,6 +24,72 @@ source venv/bin/activate && uvicorn web.app:app --host 127.0.0.1 --port 8000
 - `run-code` 每次呼叫的 Node 端狀態（`globalThis`、`page.route`）不保留；要跨步驟的 stub 寫在同一次 `run-code` 裡。
 - `[MCP]` 標記沿用舊名，意思是「AI 可驅動」；`[人工]` 一律由使用者驗。
 
+### 隔離伺服器（會寫資料的場景一律用這個，US23、US24 步驟 6）
+
+不要在 8000（dev）、8444 或 8443／8001 上跑寫資料的步驟。下面這段會建一個**拋棄式資料根**（`OPENAVER_DATA_DIR` 指向它，與 `output/` 完全分開）、種幾筆假資料（單片 `SOLO-001`／`SOLO-002`／`SOLO-003`、三段的 `ABC-123-cd1~3`、兩張女優卡 `測試女優甲`／`測試女優丙`、`SOLO-001` 有三張劇照），再在 `127.0.0.1:18123` 起伺服器；設定頁 VR 模式用的 `vr_port` 也預先指到 `18443`，避免開關時綁到 8443。
+
+```bash
+cd /home/slive/OpenAver && source venv/bin/activate && mkdir -p ~/work-tmp
+export E2E_ROOT=$(mktemp -d -p ~/work-tmp e2e-iso.XXXXXX)   # 不放 /tmp、不放 ~/.cache
+export E2E_PORT=18123 E2E_VR_PORT=18443                       # 不可用 8000／8001／8443／8444
+python - <<'PY'
+import json, os, shutil, subprocess
+from pathlib import Path
+from core.data_layout import _write_marker
+from core.database import Video, VideoRepository, init_db
+from core.database.actress import Actress, ActressRepository
+from core.path_utils import to_file_uri
+
+root = Path(os.environ['E2E_ROOT']); data, lib, home = root / 'data', root / 'library', root / 'home'
+for d in (data, lib, home):
+    d.mkdir(parents=True, exist_ok=True)
+png = Path('web/static/openaver.png')
+for n in ('1', '2', '10'):                       # 劇照：natural sort 應排 1、2、10
+    shutil.copyfile(png, lib / f'{n}.png')
+files = ['SOLO-001.mp4', 'SOLO-002.mp4', 'SOLO-003.mp4', 'ABC-123-cd1.mp4', 'ABC-123-cd2.mp4', 'ABC-123-cd3.mp4']
+if shutil.which('ffmpeg'):                        # 要真播才需要；只看牆可略
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+                    'testsrc=size=640x360:rate=15', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                    str(lib / files[0])], check=True)
+    for f in files[1:]:
+        shutil.copyfile(lib / files[0], lib / f)
+cfg = json.loads(Path('web/config.default.json').read_text())
+cfg['gallery']['directories'] = [{'path': str(lib), 'readonly': False, 'output_path': ''}]
+cfg['general'].update(server_mode=True, vr_port=int(os.environ.get('E2E_VR_PORT', '18443')),
+                      auto_check_update=False, tutorial_completed=True)
+for s in cfg.get('sources', []):
+    s['enabled'] = False
+cfg['metatube']['enabled'] = False
+(data / 'config.json').write_text(json.dumps(cfg, ensure_ascii=False))
+_write_marker(data)
+db = data / 'openaver.db'; init_db(db)
+u = lambda f: to_file_uri(str(lib / f), {})
+VideoRepository(db).upsert_batch(
+    [Video(path=u('SOLO-003.mp4'), number='SOLO-003', title='測試單片丙', actresses=['測試別名乙'], maker='測試片商',
+           size_bytes=10, mtime=1.5),   # 讓「別名乙」有一部片 → 刪別名會跳確認
+     Video(path=u('SOLO-001.mp4'), number='SOLO-001', title='測試單片甲', actresses=['測試女優甲'], maker='測試片商',
+           tags=['測試標籤'], release_date='2024-05-01', size_bytes=10, mtime=1.0,
+           sample_images=[u('1.png'), u('2.png'), u('10.png')]),
+     Video(path=u('SOLO-002.mp4'), number='SOLO-002', title='測試單片乙', actresses=['測試女優丙'], maker='測試片商',
+           tags=['測試標籤'], release_date='2024-06-01', size_bytes=10, mtime=2.0)]
+    + [Video(path=u(f'ABC-123-cd{n}.mp4'), number='ABC-123', title='測試分段片', actresses=['測試女優甲'],
+             size_bytes=10, mtime=3.0 + n) for n in (1, 2, 3)])
+ar = ActressRepository(db)
+for name in ('測試女優甲', '測試女優丙'):
+    ar.save(Actress(name=name, height='160', cup='C'))
+print('seeded', root)
+PY
+OPENAVER_DATA_DIR=$E2E_ROOT/data HOME=$E2E_ROOT/home TMPDIR=$E2E_ROOT \
+  nohup uvicorn web.app:app --host 127.0.0.1 --port $E2E_PORT > $E2E_ROOT/server.log 2>&1 &
+echo $! > $E2E_ROOT/pid ; echo "http://127.0.0.1:$E2E_PORT  root=$E2E_ROOT"
+```
+
+- 之後步驟裡的 `$BASE` ＝ `http://127.0.0.1:18123`，`$LIB` ＝ `$E2E_ROOT/library`。
+- 播放頁網址：`$BASE/api/gallery/player?path=` ＋ `encodeURIComponent('file:///' + $LIB + '/ABC-123-cd1.mp4')`（`$LIB` 以 `/` 開頭，所以是四條斜線，要和 DB 存的一致；少一條會靜默變成單檔播放頁、沒有段別按鈕）。
+- 收尾只殺自己記下的 PID：`kill $(cat $E2E_ROOT/pid)`，再 `rm -rf $E2E_ROOT`。**不要依名稱殺行程。**
+- 這份資料根的 `config.json` 已把刮削來源全部關掉、`server_mode=true`、`tutorial_completed=true`；沒有 ffmpeg 時 mp4 不會產生，只影響要真播的步驟。
+- 純唯讀的步驟（US22）可以在 dev server 上跑，也可以在這個隔離伺服器上跑；**寫資料的步驟只准在隔離伺服器**。
+
 **Risk-2 — Cache 黏性**：attach 到使用者 Chrome 會沿用 ESM module map cache；改 JS 模組後 e2e 跑前用 Incognito 視窗或改用 headless。
 
 ### 執行時機
@@ -33,6 +99,7 @@ source venv/bin/activate && uvicorn web.app:app --host 127.0.0.1 --port 8000
 | Milestone pre-merge | US1–US7 全套（外部 API 失敗 skip 並記原因） | 10–20 分 |
 | Release 前 | US1–US7 全套（保險） | 10–20 分 |
 | Feature branch 含 template 改動 | 受影響的 US（1–2 個） | 5 分內 |
+| Milestone（v0.20.x 之後）| 再加 US22–US24；US24 步驟 5 另跑 `pytest tests/e2e/test_player_subtitles_e2e.py tests/e2e/test_vr_player_e2e.py tests/e2e/test_vr_entry_e2e.py`（各自起隔離伺服器；VR 兩支需 IWER，見 `test_vr_player_e2e.py` 檔頭）| 5–10 分 |
 
 ---
 
@@ -292,9 +359,9 @@ N/A — Showcase / Lightbox / 魔杖 探索 完整 browser-only。
    // Alpine store 或 window-level state；可透過 fetch 確認 API 同步
    fetch('/api/tag-aliases').then(r => r.json())
    ```
-7. **點 tag chip 進一步篩選**：在任一影片卡片內找 `.lb-tag` 或 grid tag chip（`@click.prevent.stop="searchFromMetadata(tag.trim(), 'tag')"`，`showcase.html:378`）
+7. **點 tag chip 進一步篩選**：在任一影片卡片內找 `.lb-tag`（燈箱標籤列；`searchFromMetadata(tag, 'tag')`）
    - `click` 其中一個 tag chip
-   - **驗**：搜尋框 `x-model="search"` 更新為 chip 文字、grid 再次 filter
+   - **驗**：搜尋列長出一枚標籤 pill（`.filter-pill`，title 形如 `標籤：…`）、grid 再次 filter；**搜尋框不再被填入 chip 文字**（0.20.4 起：先前打的「女僕」若不被該標籤文字包含，會折成一枚「關鍵字」pill `.filter-pill--typed` 留著、搜尋框清空；純數字或被包含時只清字，詳見 US22 步驟 3）
 8. **清除搜尋驗收**：清空搜尋框（`type` 空字串或 `press` `Escape` if cleared on ESC）
    - **驗**：`filteredCount` 回到 step 2 初始總數、所有影片回來
 
@@ -311,7 +378,7 @@ N/A — Tag alias UI / chip 互動 完全 browser-only。
 ### Regression 偵測點
 
 - Alias 不展開 → `_tagToGroup` map 沒載入或 `/api/tag-aliases` 端點失敗 → 中文搜尋只匹配 tag 字串完全相同的影片
-- Chip click 沒更新 `search` model → `searchFromMetadata` 沒設置 store；觀察搜尋框 input value 未改變
+- Chip click 沒長出標籤 pill（或又把字塞回搜尋框）→ `searchFromMetadata` 沒接到 pill 路徑；觀察 `.filter-pill` 數量與 `input` 值
 - A5 SimilarRanker DB 整合 cache 失效 → CRUD 後 ranker 仍用舊 alias map（不在本 US 範圍，由 US3 魔杖驗收 cover）
 - 搜尋框清空後 `filteredCount` 卡在篩選態 → `applyFilterAndSort` 未在 `search` 變為 `''` 時觸發
 
@@ -746,9 +813,9 @@ N/A — locale 切換、Dark/Light mode、tutorial 文案驗收均為 browser-on
    - **驗**：逐項關掉其中一種 → 那一種不再顯示，**但該片的標籤本身沒有被改掉**（燈箱標籤列仍讀得到「中文字幕」）
    - **還原**：把開關轉回關閉
 4. **[MCP] 分集片合成一張卡**：搜到那組 `-cd1`/`-cd2` 的片
-   - **驗**：牆上是**一張卡**不是兩張；封面上有段別標記（`{n} 段`／`第 {current}／{total} 段`）
+   - **驗**：牆上是**一張卡**不是兩張；封面上有段別標記（`.cover-badges-part .cover-badge`，例 `cd1/cd2`、`cd1–cd3`、`part1–part4`、`A–C`；認不出共同寫法時退成 `{n} 段`）。舊的「第 N／M 段」文字已不在畫面上（0.20.9 起只留在播放頁段別按鈕群組的 aria-label）
    - **驗**：`GET /api/showcase/videos` 的 `total` 把該組算成 **1**（畫面與 API 同一份判斷）
-   - **驗**：開燈箱按播放 → **一段播完自動接續下一段**（瀏覽器內建播放器）
+   - **驗**：開燈箱按播放 → **一段播完自動接續下一段**（瀏覽器內建播放器）；播放頁左上有段別按鈕可直接跳段（見 US24 步驟 5）
    - **驗（唯讀，不要真的按確認）**：「從收藏移除」的確認文案讀得到「這是分集片（…），確認後會一併移除全部 N 段的紀錄」——與單片版本**不同一句**
 5. **[MCP] 發售日點成條件 ＋ 範圍面板**：開任一張有發售日的片 → 點發售日
    - **驗**：搜尋列長出一枚 `=YYYY-MM` 條件、牆上只剩那個月的片；**搜尋框沒有被填字**
@@ -1165,9 +1232,9 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
     - 不點複製按鈕的「複製」動作本身（避免寫剪貼簿造成不可預期副作用時打斷腳本）；若點了
       只驗 toast 文案，不驗真的貼進系統剪貼簿
     - 若掃描頁目前所有計數皆為 0（沒有缺件）→ `N/A(precondition)`
-12. **[MCP] 燈箱 ⚙ 進階重刮「保留標題」勾選**：`/showcase` 開一張卡燈箱 → 點 ⚙ →
+12. **[MCP] 燈箱「重新刮削」的「保留標題」勾選**：`/showcase` 開一張卡燈箱 → 點標題列右側 `.lbx-more-btn`（⋯「更多」）→ `.lbx-menu-item--rescrape`「重新刮削」（0.19.16 起 ⚙ 收進 ⋯ 選單並改名）→
     輸入/沿用番號 → 點「自動」來源 pill 觸發預覽（讀取外部來源，非寫入）
-    - **驗**：預覽結果的標題與目前標題不同時，出現「保留標題：「〈目前標題〉」」勾選
+    - **驗**：預覽結果的標題與目前標題不同時，出現「保留目前標題：「〈目前標題〉」」勾選
       （`showcase.rescrape.preserve_title`），**預設勾選**
     - **完成**：按左上 ✗ 或 Esc 關閉，**不按確認 ✓**（避免寫入）
     - 若外部來源查無結果、或標題剛好相同（勾選不出現）→ 記錄實際情況，不算 FAIL
@@ -1306,6 +1373,199 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
 - 搜尋框 `920` 後點標籤，數字還在 → `digits-only-search.js` 壞
 - 設定頁露出 `settings.gallery.hide_unreachable…`／`settings.ai.tags…` 等 key → 該語系檔漏 key
 - `.locale-toggle-btn` 沒回 `繁` 就收工 → 之後的場景全在別的語系下跑
+
+---
+
+## US22: 開頁不跳動 ＋ 最近搜尋 ＋ 打的字變關鍵字條件 ＋ 燈箱 ⋯ 選單與劇照 ＋ 分段片標記（v0.20.0 ~ v0.20.9 新增）
+
+**故事**：主人開說明、片庫管理、設定頁，版面不再先跳一下、斷網也不會整頁空白。點進搜尋框，下面列出最近搜過的詞，點一個就等於重搜。在影片牆打了字再點燈箱裡的標籤，打的字會留成一枚「關鍵字」條件。燈箱標題列右邊的 ⋯ 選單收著補劇照／翻譯片名／調整海報裁切／編輯 NFO 與路徑／重新刮削／從收藏移除；按劇照圖示，封面位置換成大劇照而不是整個畫面被蓋住。三段的片在牆上是一張卡，封面與燈箱都標出有哪幾段。
+
+> **資料來源**：全程**唯讀**，可在 dev server（`http://localhost:8000`）或隔離伺服器（`$BASE`，見「執行方式」）上跑；步驟 6、7 要有劇照與三段片，**用隔離伺服器最省事**（`SOLO-001` 有三張劇照、`ABC-123-cd1~3` 是三段）。寫入類按鈕（補劇照、翻譯、重新刮削送出、從收藏移除、燈箱標籤 ×）一律只看不按。
+
+### Setup
+
+- 起始 locale = `zh-TW`、`resize` 1280x900（劇照改在燈箱內顯示的條件是寬 ≥ 769 且高 ≥ 720）。
+- 開始前 `localStorage.removeItem('showcase_state'); sessionStorage.removeItem('openaver_recent_searches')`。
+- 不按設定頁「儲存」、不整理、不補完、不真的翻譯。
+
+### Steps
+
+1. **[MCP] 開頁不等 Google 字型、不跳動**（0.20.0）：用 `run-code` 在 `goto` **之前**裝觀察器，對 `/help`、`/scanner`、`/settings` 各跑一次
+   - 同一次 `run-code` 內：`page.addInitScript(() => { window.__cls = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({type: 'layout-shift', buffered: true}); })`；`const reqs = []; page.on('request', r => reqs.push(r.url()))`；`page.route(u => !['127.0.0.1','localhost'].includes(u.hostname), r => r.abort())` 模擬斷網；`goto` 後等 2 秒，回傳 `await page.evaluate(() => window.__cls)` 與 `reqs`
+   - **驗**：三頁 `__cls` 都 < 0.1（粗門檻；手機慢網的片庫管理頁已知仍有小幅跳動，只在 1280 寬量）；請求清單裡**沒有** `fonts.googleapis.com`／`fonts.gstatic.com`；斷網下 `document.body.innerText.length > 200`（不是整頁空白）
+2. **[MCP] 最近搜尋清單**（0.20.4）：`/search` → 在 `#searchQuery` 打 `ZZ-111`、按 Enter（來源全關時會顯示查無／錯誤，**照樣會被記**）→ 再打 `ZZ-222` Enter → 清空輸入框並點進去
+   - **驗**：輸入框正下方出現 `.recent-search`（`aria-label`「最近的搜尋」），`.recent-search__item` 兩筆、**最新的 `ZZ-222` 在最上面**；底部有 `.recent-search__clear`「清除」
+   - **驗**：點 `ZZ-111` → 輸入框填入該詞並重搜、清單收起；輸入框一有字，清單就消失
+   - **驗**：連送 7 個不同詞，清單最多 5 筆；`ZZ-111` 與 `ｚｚ-111`（全形）算同一個詞（NFKC＋不分大小寫），移到最上面、保留最新拼法
+   - **驗**：點「清除」→ 清單消失、`sessionStorage.openaver_recent_searches` 變 `[]`
+   - 影片牆同一份清單：`/showcase` 搜尋框打 `SOLO`、**等 1.5 秒以上**（牆上真的有片才會記）→ 清空搜尋框 → 再點進去，清單裡有 `SOLO`；打到一半就清掉的字（< 1 秒）**不會**進清單；`/search` 與 `/showcase` 同一視窗共用同一份
+3. **[MCP] 打的字變關鍵字條件**（0.20.4）：`/showcase` 搜尋框打 `測試` → 等篩選完 → 開一張卡燈箱 → 點發售日 `a.lbx-work--release`（隔離資料的標籤與片商都含「測試」，點它們只會清字，這是預期）
+   - **驗**：燈箱關閉；搜尋列有**兩枚** pill：點的那一枚，加一枚 `.filter-pill--typed`（title `關鍵字：測試`）；搜尋框變空
+   - **驗**：兩枚 pill 取交集；點 `.filter-pill--typed` 的 `✕`（`.filter-pill-remove`）只移除關鍵字那一枚
+   - **驗**：搜尋框打純數字 `001` 再點標籤 → 數字直接清掉、**不長關鍵字 pill**；打 `測試標` 再點 `測試標籤` → 同樣只清字（被包含）
+   - **驗**：搜尋框打 `constructor` → 牆空、底部狀態列顯示「沒有符合的影片」，重整後不變成空白頁
+   - 收尾：`localStorage.removeItem('showcase_state')`
+4. **[MCP] 女優牆開影片燈箱點標籤＝重新開始**（0.20.4）：切女優牆（`.mode-toggle-btn[title="女優模式"]`）→ 在女優牆搜尋框打 `測試` → 開一位女優燈箱 → 點「年齡／身高／罩杯」任一格
+   - **驗**：女優牆搜尋框打的字被清掉，只剩點的那枚條件；年齡／身高／罩杯之間仍可疊加
+   - 收尾：切回影片牆
+5. **[MCP] 燈箱 ⋯ 選單內容**（取代舊的獨立對焦／垃圾桶鈕）：影片牆開任一張卡燈箱 → 點 `.lbx-more-btn[data-lbx-anchor="menu"]`（aria-label「更多」）
+   - **驗**：`.lbx-menu` 內有 `.lbx-menu-item--rescrape`「重新刮削」（永遠在）；依條件出現 `--samples`「補劇照」（沒劇照才有）、`--translate`「翻譯標題」、`--focal`「調整海報裁切」、`--advedit`「編輯 NFO 與路徑」、`--delete`「從收藏移除」；**不再有**標題列外的獨立對焦鈕與垃圾桶鈕
+   - **驗**：按 Esc 先關選單、再按 Esc 才關燈箱；**不點任何一項**
+6. **[MCP] 燈箱內看劇照**（0.20.5，隔離伺服器的 `SOLO-001`）：開 `SOLO-001` 燈箱 → 點 `.lbx-sg-btn`（aria-label「看劇照（3 張）」）
+   - **驗**：`.showcase-lightbox` 多出 `lbx-stills-on`、封面位置出現 `.lbx-stills-stage`，片名、女優列還在；`.lbx-stills-count` 讀 `1 / 3`、`.lbx-stills-cell` 3 格；順序是 `1.png`、`2.png`、`10.png`（**10 在 2 後面**，不是 1、10、2）
+   - **驗**：`ArrowRight`／`ArrowLeft` 與畫面箭頭 `.lbx-stills-nav` 換張，到最後一張就停（右箭頭消失）；點 `.lbx-stills-cell` 直接跳
+   - **驗**：`Escape` 回到封面（`lbx-stills-on` 消失、燈箱還在 `.show`），再按一次才關燈箱；再開劇照後按 `.lightbox-close`（✕）直接關閉，**下次打開一定是封面**
+   - **驗**：`resize` 390x844 → 同一片點 `.lbx-sg-btn` → 仍是舊的全螢幕劇照廊（`.sample-gallery.show`），不是壞掉；Esc 關閉、視窗拉回 1280x900
+   - 搜尋頁燈箱與書籤燈箱共用同一套（`.lbx-sg-btn` 在 `search.html` 的 `lbx_search_video_meta`）：需真搜出有劇照的結果，移 **[人工]**（步驟 10）
+7. **[MCP] 分段片：牆上一張卡＋段別標記**（0.20.9，隔離伺服器的 `ABC-123-cd1~3`）：`/showcase` 搜尋 `ABC-123`
+   - **驗**：牆上**一張卡**；`.cover-badges-part .cover-badge` 讀 `cd1–cd3`；`GET /api/showcase/videos`（回全庫）裡 `number=='ABC-123'` 只有 1 筆，`part_tokens` 是 `cd1,cd2,cd3`
+   - **驗**：開燈箱 → 規格帶 `.lbx-band` 內有 `.lbx-part` 同樣讀 `cd1–cd3`
+   - **不做**：「從收藏移除」確認（唯讀只看，文案見 US9 步驟 4）
+   - 新寫法（`R1`、`_1`、`-A`、`part01`、`_1_8K`、第 1 段沒標記、只多 `_sbs`）要「同資料夾、番號相同、至少一段刮過、解析度相同、片長加起來接近整部」才合併，**造不出假資料** → **[人工]**（步驟 11）
+8. **[人工] 簡介完整翻譯**（0.20.1，付費 API／會寫 NFO）：設定頁開「啟用標題／簡介翻譯」並設好翻譯引擎 → 整理一部新片 → 燈箱簡介列（`.lbx-plot-row`，點開 `.lbx-plot-pop`）
+   - **驗**：簡介是逐句完整譯文、保留原文分段；浮層有「譯文」「原文」兩段，按 `.lbx-plot-pop-btn`「重新翻譯」可重翻、有「復原」；AI 回「我無法翻譯」之類拒答時，手動翻會跳「翻譯失敗」、簡介**不會**被換成那句話
+   - 從 DMM 搜出來的片（女優名／片商搜尋）卡片與詳細模式要看得到簡介與評分，簡介裡沒有 `<br>` 字樣
+9. **[人工] 唯讀片重新刮削與補封面**（0.20.2）：唯讀來源（`readonly: true`）已整理過的片 → 燈箱 ⋯ →「重新刮削」確認寫入，**重複按兩次**
+   - **驗**：輸出夾裡**只有第一次產出的那套檔名**，不會多出第二套 `.nfo`／`.strm`；畫面與 NFO 的資料有更新
+   - **驗**：有 NFO 但沒封面的片，按 🔍 只補封面，既有標題、片商、簡介不動；找不到封面時提示「這次沒有找到、既有資料沒有變動」，不是「補資料完成」
+10. **[人工] 搜尋頁劇照與 DMM 小圖**（0.20.0、0.20.5）：`/search` 搜一個有劇照的番號（或女優名搜出約 100 張的牆）
+    - **驗**：結果牆往下捲順暢、DMM 封面載較小的圖（Network 裡 DMM 圖明顯比原圖小）；開燈箱時先看到牆上的圖、原圖載好再換；燈箱 `.lbx-sg-btn` 與書籤燈箱的劇照行為同步驟 6
+11. **[人工] 新寫法的分段片**（0.20.9）：真實片庫放一組 `ABC-123_1.mp4`＋`ABC-123_2.mp4`（或 `R1`／`-A`／`part01`），同資料夾、解析度相同，**其中一段先刮過** → 重新整理頁面（不必重掃）
+    - **驗**：兩段併成一張卡，標記 `part1–part2`／`A–B` 之類；精選星、標籤、手動裁切的海報加在哪一段都算整部；取消精選或移除標籤時每一段一起清；相似片裡不再出現同一部片的其他段
+    - **驗**：4K／8K／中字等不同版本仍可在燈箱切換、不被當成分段；**不要按「整理」**（已知限制：整理會掉段號）
+
+### 完成後 state
+
+- 沒有任何寫入：`GET /api/showcase/videos` 的 `total` 與開始前相同；`localStorage.showcase_state`、`sessionStorage.openaver_recent_searches` 已清；視窗還原 1280 寬
+
+### Regression 偵測點
+
+- 開頁請求清單出現 `fonts.googleapis.com`，或斷網時頁面一片空白 → 字型又被設成擋渲染的外部載入
+- `/settings`、`/scanner`、`/help` 的 `__cls` ≥ 0.1 → 頁面骨架／延後出現的區塊沒有預留高度
+- 清單最新的詞沒在最上面、超過 5 筆、全形與半形算兩個詞 → `recent-search.js` 的 `pushWord` 壞
+- 影片牆打到一半的字被記進清單，或一直沒有東西可記 → `typingStep` 的 settle／leave 判斷壞
+- 打的字被點標籤吃掉（沒留 `.filter-pill--typed`），或純數字也長出關鍵字 pill → `_foldSearchText` 判斷順序壞
+- 打 `constructor` 牆空白、重整後頁面壞掉 → pill／alias 查表又吃到原型屬性
+- 燈箱 ⋯ 選單只剩「重新刮削」或 Esc 一次關兩層 → `lbxMenuHas`／選單層級壞
+- 看劇照時整個畫面被蓋住、片名女優消失 → `--lbx-stills-ok` 條件或 `lbx-stills-on` 沒生效
+- 劇照排成 1、10、2 → `natural_sample_key` 沒套用
+- Esc 看劇照時直接關燈箱、或關掉再開仍停在劇照 → `lbxStillsExit`／`lbxStillsReset` 沒接
+- 三段片在牆上變三張或標記讀成「第 1／3 段」 → `part_tokens`／`formatPartLabel` 退版
+
+---
+
+## US23: 女優資料手改 ＋ 別名 ＋ 換主名 ＋ 合併 ＋「沒抓到資料」說明（v0.20.3 新增，**寫資料，只准在隔離伺服器**）
+
+**故事**：主人在女優牆開一位收藏女優，名字列右端的 ⋯ 選單有「編輯資料／臉部對焦／移除收藏」。「編輯資料」視窗裡 12 欄資料可以逐欄手改、清空，格式錯會逐欄說明；別名可以新增、刪除；可以挑一個別名當新主名（兩個名字對調）；別名剛好是另一張女優卡時，會進入並排的合併面板，選保留哪張，另一張就消失。收藏時四個資料來源都抓不到，畫面會逐家說明連不到、逾時或查無。
+
+> **為什麼要隔離**：步驟 2～6 會改女優資料表與別名表，合併還**不可復原**。只准在隔離伺服器（`$BASE`，見「執行方式」）上跑；在 dev server 或真實片庫上**一律不做**。
+
+### Setup
+
+- 隔離伺服器已啟動（種了女優卡 `測試女優甲`、`測試女優丙`，影片 `SOLO-003` 的女優欄是 `測試別名乙`）。
+- `resize` 1280x900；`goto $BASE/showcase` → 點 `.mode-toggle-btn[title="女優模式"]` 切到女優牆。
+- 加好別名（`SOLO-003` 讓它有 1 部片）：`curl -s -X POST $BASE/api/actresses/測試女優甲/aliases -H 'Content-Type: application/json' -d '{"alias":"測試別名乙"}'`（名字記得 URL encode）。
+
+### Steps
+
+1. **[MCP] ⋯ 選單**：點第一張 `.actress-card`（甲）開燈箱 → 點名字列右端 `.lbx-more-btn[data-lbx-anchor="actressMenu"]`
+   - **驗**：`.lbx-menu` 內三項：「編輯資料」「臉部對焦」「移除收藏」（`.lbx-menu-item--delete`）；**不點**「移除收藏」（確認視窗寫著手動填的資料會一併消失，可點開看字再 Esc 取消）
+2. **[MCP] 逐欄手改與格式說明**：點「編輯資料」→ `dialog.actress-edit-dialog.modal-open`，標題「編輯資料 · 測試女優甲」；`[data-row]` 共 12 列（`name_en`、`birth`、`height`、`cup`、`bust`、`waist`、`hip`、`hometown`、`hobby`、`nickname`、`blog_url`、`official_url`），「社群網址」（不再叫部落格）
+   - 在 `[data-row="height"]` 點 `.adv-edit-data-edit` → `.adv-edit-input` 填 `abc` → `.adv-edit-data-save`：**驗** `.adv-edit-data-error` 讀「身高格式不正確」、欄位仍在編輯；填 `165` 存 → 顯示 `165cm`，牆上燈箱的核心資料列同步
+   - `[data-row="birth"]` 填 `2024-02-30` →「日期不存在，請確認生日」；填 `1990-05-01` 存成功；`[data-row="blog_url"]` 填 `example.com` →「網址必須以 http:// 或 https:// 開頭」
+   - 把 `[data-row="cup"]` 清空後存 → 顯示 `—`（可清空）
+   - **驗**：`GET $BASE/api/actresses/測試女優甲` 回的 `.actress.height`／`.birth`／`.cup` 與畫面一致（清空的欄位是空字串）
+3. **[MCP] 別名：新增、有片的刪除要確認**：同視窗 `.adv-edit-tag-text` 已有 `測試別名乙` → 點它的 `[data-actress-alias-remove]`
+   - **驗**：出現確認「有 1 部片用這個名字，刪除後不會再算在她名下。」＋「取消」「刪除」；按「取消」別名還在
+   - 點 `.adv-edit-tag-add` → `.adv-edit-tag-input` 填 `測試別名丁` Enter → 新標籤出現；刪除它（無片，直接刪、不用確認）
+   - 另開 `測試女優丙` 的編輯視窗、新增別名 `測試別名乙`（已是甲的別名）→ 錯誤「已經是「測試女優甲」的別名」、不寫入；主名含括號的卡（例如另建 `某某(別名)`）開別名輸入框會出現「拆名建議」`.adv-edit-alias-suggestions`（隔離資料沒有這種卡，無則略）
+4. **[MCP] 換主名（兩個名字對調）**：點主名列的「更換主名」（`.adv-edit-primary-row` 內的 `.adv-edit-icon-btn`）→ 單選 `input[name="actress-primary"]` 選 `測試別名乙` →「確認更換主名」
+   - **驗**：標題變「編輯資料 · 測試別名乙」，舊主名 `測試女優甲` 變成別名；`.adv-edit-primary-result` 先寫「換主名完成，正在查詢「測試別名乙」的資料…」，查完顯示結果說明（補了幾個欄位、沒補到、或「查詢網路資料失敗」皆可，隔離資料根通常是四家「查無」逐家列出），**已手改的欄位不被覆蓋**（身高仍 165cm）
+   - **驗**：女優牆上那張卡改用新主名；`SOLO-003` 的片仍算在這位名下
+   - 無別名時「更換主名」鈕 disabled，旁邊寫「先新增別名」（可用 `測試女優丙` 驗）
+5. **[MCP] 合併面板（不可復原，只在隔離伺服器）**：仍在上面那張卡的編輯視窗 → 新增別名 `測試女優丙`（它本身有一張卡）
+   - **驗**：**不直接寫入**，改進入合併面板（`.adv-edit-merge-card` 兩張並排，各顯示照片或「無照片」、`N 部`、「保留這張」），底部警告「另一張會移除，無法復原」；未選時確認鈕讀「合併」且 disabled
+   - 點 `測試女優丙` 那張（`aria-pressed="true"`）→ 鈕變「合併，保留「測試女優丙」」→ 按下 → 提示「已合併為「測試女優丙」」；關視窗後女優牆**只剩一張**卡、另一張消失；按「取消」路徑也試一次（回到編輯畫面、資料沒動）
+6. **[人工] 「沒抓到資料」說明**（要連真實網路）：在隔離伺服器（或真實環境）收藏一位**查無資料**的名字（例如「從片庫加入女優」面板收一個杜撰名；或影片燈箱點女優名收藏）
+   - **驗**：toast／面板列顯示「沒有抓到「XXX」的資料」＋一行「日文維基：…｜XCity：…｜Graphis：…｜avbase：…」，每家各是「連不到／逾時／查無」之一；片庫已有她的片時，即使逾時也會建一張只有名字的卡，並多一句「可以在「編輯資料」自己填」
+   - 對照：`curl -s -X POST $BASE/api/actresses/favorite -H 'Content-Type: application/json' -d '{"name":"杜撰名甲乙"}'` 的回應含 `fetch_notice.sources`（`wiki`／`xcity`／`graphis`／`avbase`）與 `card_created`
+7. **[人工] 媒體伺服器頭像**：換主名或合併後，已寫進 Emby／Kodi 的女優頭像**不會跟著改名**（已知限制），到媒體庫確認需自己更新
+
+### 完成後 state
+
+- **整個隔離資料根丟掉**：`kill $(cat $E2E_ROOT/pid) && rm -rf $E2E_ROOT`；dev 的 `output/` 與真實片庫沒有被碰過（`git status`、`output/openaver.db` 修改時間不變）
+
+### Regression 偵測點
+
+- 身高填 `abc` 被存進去，或錯誤訊息不是逐欄的 → `actress-edit-logic.js` 驗證壞
+- 刪有片的別名沒跳確認就刪掉 → `requestActressAliasRemove` 沒檢查 `video_count`
+- 換主名後手改的欄位被網路資料蓋掉、或舊主名消失（沒變別名）→ `/api/actresses/{name}/primary` 或 `fill-from-web` 的「只補空欄」壞
+- 別名剛好是另一張卡時直接寫入而不是進合併面板 → `_run_add_alias` 衝突判斷壞（會變成兩張卡搶同一個名字）
+- 合併後兩張卡都還在，或影片被算到不存在的名字下 → `/api/actresses/{name}/merge` 沒收斂
+- 四家來源都抓不到卻只顯示「查無此女優」沒有逐家說明 → `fetch_notice` 沒帶到前端
+- 在 dev／真實片庫跑到本場景的寫入步驟 → 違反「只准隔離伺服器」；立刻停手、回報
+
+---
+
+## US24: 播放字幕與段別按鈕 ＋ VR 入口與設定頁 VR 模式 ＋ 頭盔播放器 ＋ 右鍵選單（v0.20.4 ~ v0.20.9 新增，多數 [人工]）
+
+**故事**：影片旁邊放同檔名 `.srt`，用瀏覽器播放就有字幕；三段的片播放頁左上有 `cd1`、`cd2`、`cd3` 按鈕，點哪顆就從那段開頭播，字幕選擇跟著走。設定頁「系統設定」有「VR 模式」開關，打開後頭盔瀏覽器開那個 https 網址就能直接看片庫、按播放進 VR；頭盔裡用扳機、A／X、按住 B 退出，托盤上有段別、字幕、倍率、相似片、劇照、精選。桌面 App 的輸入框按右鍵有複製／貼上／全選。
+
+> **自動化分工**：字幕、段別按鈕、VR 入口、頭盔播放器的**行為細節已由 pytest 覆蓋**（各自起隔離伺服器與真 Chromium，不要重寫成 MCP 步驟）；本場景的 MCP 只做畫面「看得到」的冒煙，其餘 [人工]。步驟 6 會改設定，只准在隔離伺服器。
+
+### Setup
+
+- 步驟 1～4：隔離伺服器（`$BASE`，見「執行方式」），`SOLO-001.mp4`、`ABC-123-cd1~3.mp4` 要真的存在（需要 ffmpeg）；字幕檔自己補：`printf '1\n00:00:00,000 --> 00:00:05,000\nHELLO\n' > $LIB/SOLO-001.srt`，另放一份 `$LIB/SOLO-001.cht.srt` 內容改 `HI-CHT`。
+- 步驟 5：`source venv/bin/activate`，已裝 playwright chromium／`channel='chrome'`；VR 兩支需 IWER（`OPENAVER_IWER_DIR`，預設 `~/work-tmp/vr-e2e/`）與 `ffmpeg`。
+
+### Steps
+
+1. **[MCP] 單檔字幕自動出現**（0.20.8）：`goto` 播放頁 `$BASE/api/gallery/player?path=` ＋ `encodeURIComponent('file:///' + $LIB + '/SOLO-001.mp4')` → 等 `video.readyState >= 1` → `video.play()`
+   - **驗**：`[...document.querySelector('video').textTracks].map(t => [t.label, t.mode])` ＝ `[['.srt','showing'],['.cht','disabled']]`；某個 cue 的 `text` 是 `HELLO`（`activeCues` 內）；沒有字幕檔的片（如 `SOLO-002.mp4`）`textTracks.length` 為 0、頁面與以前相同
+   - 選單的點擊（⋮ →「字幕」）座標隨 Chrome 版本漂，**由 `tests/e2e/test_player_subtitles_e2e.py::test_single_file_default_subtitle`／`test_multipart_subtitle_carry_over` 覆蓋**，本步不重寫
+2. **[MCP] 分段片：段別按鈕群組**（0.20.9）：`goto` 播放頁，path 用 `ABC-123-cd1.mp4`
+   - **驗**：`#oa-player-parts.oa-parts`（`role="group"`）內 `.oa-part` 三顆，文字 `cd1`、`cd2`、`cd3`；只有第 1 顆 `.is-active` 且 `aria-current="true"`；**畫面上沒有**舊的「第 1／3 段」文字；`getComputedStyle(#oa-player-parts).position` 為 `fixed`、在左上角
+   - **驗**：播放約 3 秒後 `#oa-player-parts` 變 `.is-faded`（`opacity: 0`）；滑鼠動一下又回來；`video.pause()` 時一直在
+   - 單檔片（`SOLO-001.mp4`）的播放頁**沒有** `#oa-player-parts`
+3. **[MCP] 點段別按鈕跳段**：續上一步，`mouse.move` 到 `.oa-part` 再 click 第 3 顆
+   - **驗**：`video.currentSrc` 含 `cd3`、`currentTime` 從約 0 開始、第 3 顆變 `.is-active`、`aria-current` 只剩 1 個；字幕選擇沿用
+   - 已淡出時在原位置點一下**只會叫出按鈕、不跳段**；某段播不了時可點別段或再點一次重試；全螢幕時按鈕不出現 → 這幾條與「播完最後一段後仍可點任一段重看」**由 `tests/e2e/test_player_subtitles_e2e.py::test_multipart_part_buttons_jump_and_resume`／`test_multipart_part_buttons_keep_subtitle_choice`／`test_multipart_part_buttons_recover_from_broken_part` 覆蓋**
+4. **[MCP] 手機寬度不縮成一小條**：`resize` 390x844 重開步驟 2 的頁面
+   - **驗**：每顆 `.oa-part` 的 `getBoundingClientRect()` 寬、高都 ≥ 36px（`min-width: 2.25rem`），不是被擠成細條；`document.documentElement.scrollWidth <= innerWidth`
+5. **[MCP] 一次跑完 pytest 冒煙**（各自起隔離伺服器，**不要同時開第二份全套 pytest**）：
+   - `pytest tests/e2e/test_player_subtitles_e2e.py -q`：單檔預設字幕、分段字幕接續、點段別跳段／保留字幕選擇／壞掉的一段可繼續
+   - `pytest tests/e2e/test_vr_entry_e2e.py -q`：http 網址沒有 VR 鈕、https 四種進 VR 的入口、被拒絕時回原頁、VR 鈕與搜尋「VR」同步
+   - `pytest tests/e2e/test_vr_player_e2e.py -q`：頭盔播放生命週期（重新進入、播放失敗退回「用網頁播放」、分段自動接續、托盤進場位置與按鈕高亮、拖曳轉視角、進度條跳轉、單擊暫停不跳托盤、按住 B 退出、搖桿快轉 HUD、縮放記憶、換片、精選、相似片牆、劇照牆、空手拇指手勢、字幕托盤鈕與記憶）
+   - **驗**：三支全綠；失敗訊息有 `IWER ... missing` 或 `ffmpeg missing` 是環境沒備好，記錄後不算 FAIL
+6. **[MCP][寫設定] 設定頁 VR 模式開關**（0.20.6，**只准隔離伺服器**）：`goto $BASE/settings` → 點 `#settingsTabSystem` → 往下找 `[data-vr-block]`
+   - **驗**：隔離伺服器 `server_mode=true`，區塊可見：`label`「VR 模式」＋ `[data-vr-toggle]` checkbox 預設**關**
+   - 點開 → `GET $BASE/api/vr/status` 變 `enabled:true`、`running:true`、`port:18443`；畫面 `[data-vr-url]` 顯示 `https://<區網 IP>:18443`（拿不到區網 IP 時改顯示「無法取得區網 IP，請在頭盔輸入 https://本機IP:18443」）、旁有「複製網址」鈕與「頭盔第一次打開會看到「不安全」警告…」提示；**不是**設定頁「儲存」鈕的流程，切換即時生效
+   - **收尾**：再點一次關掉 → `status` 回 `enabled:false`、`running:false`；`$E2E_ROOT/data/config.json` 的 `general.vr_mode` 為 `false`
+   - dev server（沒開伺服器模式、不是無螢幕主機）上這個區塊**不出現**，不算 FAIL
+7. **[人工] 頭盔實機**（Quest 瀏覽器）：設定頁開 VR 模式 → 頭盔輸入顯示的 https 網址 →「進階」→「繼續前往」→ 影片牆（沒有側邊欄）→ 搜尋框旁 VR 鈕（只在 https 且瀏覽器支援 WebXR 時出現）→ 按任一播放進 VR
+   - **驗**：扳機點畫面暫停／繼續、A（左手 X）叫托盤、搖桿左右快轉 10 秒、按住 B（左手 Y）約 1 秒圈跑滿退出、拿下頭盔自動暫停；托盤三排（進度條；分段鈕／置中／彎度或對調／倍率／精選／劇照／相似片／字幕／退出；說明小字）、右下角番號；三段片托盤有三顆段別鈕且目前那段亮著
+   - **驗**：同檔名 `.srt` 有字幕、托盤多「字幕」鈕、`config.json` 的 `general.vr_subtitle_scale` 改 0.5～2 重播後字變大小（只有 Quest 2 測過；Quest 3／Pico／Vive／Vision Pro 未驗，**不算 FAIL**）
+   - **驗**：空手（Quest 瀏覽器 38.1 以上）捏＝暫停／按下、放下手把才生效；換 8K 大片載入時畫面停在上一格，按住 B 或托盤「退出」隨時可脫身
+8. **[人工] 桌面 App 右鍵選單**（0.20.4，Windows／Mac 桌面 App 限定；瀏覽器與 dev server 驗不到）：在搜尋頁搜尋框、影片牆搜尋框、設定頁路徑與金鑰欄按右鍵
+   - **驗**：出現系統樣式選單「複製／貼上／全選」；貼上結果與 Ctrl+V（Mac Cmd+V）相同、貼錯可 Ctrl+Z；**金鑰欄可貼上、不能複製**；選取一段標題／路徑／簡介後右鍵有「複製」；封面、按鈕、空白處右鍵**不出現**選單
+   - **驗**：用瀏覽器開同一個網址右鍵維持瀏覽器原本樣子；舊版 App 連新版 NAS 沒有右鍵選單是已知限制，不算 FAIL
+
+### 完成後 state
+
+- 隔離伺服器已關、資料根已刪（`kill $(cat $E2E_ROOT/pid) && rm -rf $E2E_ROOT`）；沒有任何設定寫進 dev 的 `output/config.json`
+
+### Regression 偵測點
+
+- 單檔片有 `.srt` 卻沒有 `textTracks`，或沒字幕的片多出空的字幕鈕 → `/api/gallery/subtitles` 或播放頁注入壞
+- 播放頁還有「第 1／3 段」文字、或三段片沒有 `#oa-player-parts` → 0.20.9 段別按鈕沒接上或舊字串沒拿掉
+- 單檔片也出現段別按鈕 → `/player` 對只有一段的片誤輸出 `#oa-player-parts`
+- 點段別按鈕後 `currentSrc` 沒換、或換了仍從上一段的時間播 → `player.js` 跳段與 `video/parts` 順序壞
+- 按鈕已淡出時點一下就跳段（只該叫出按鈕）、全螢幕時按鈕還擋在影片上 → `.is-faded .oa-part { pointer-events: none }` 或 `:fullscreen` 規則壞
+- 390px 下 `.oa-part` 縮成細條 → `min-width`／`min-height` 規則被蓋掉
+- http 網址（8000 一類）出現 VR 鈕，或設定頁 VR 開關切了還要按「儲存」才生效 → `state-vr-entry.js`／`/api/vr/mode` 路徑壞
+- 開 VR 模式後 `status.running` 一直 false、`error` 為 `port_in_use` 卻沒有「換一個」鈕 → `vr_listener.start` 或 `settings.vr_mode.swap` 壞
+- 三支 e2e pytest 任一紅（非環境缺件）→ 對應的播放器、入口或字幕行為退版，看失敗測試名即可定位
+- 輸入框右鍵沒有選單（桌面 App）→ `desktop.context_menu.*` 與殼程式版本不一致，先確認 App 已更新
 
 ---
 

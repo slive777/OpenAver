@@ -182,7 +182,7 @@ def test_pick_filter_tiers(page, server_url):
     paths = reset(page, server_url)
     open_wall(page, server_url)
     page.locator('.toolbar-controls .btn-icon:has(.bi-funnel)').locator('visible=true').click()
-    page.locator('.dropdown-item-pick').click()
+    page.locator('.dropdown-item-pick').locator('visible=true').click()
     chip = page.locator('.filter-pill-group:not(.actress-filter-pill-group) .filter-pill-value').filter(has_text='精選')
     popover = page.locator('.pill-editor-popover[aria-labelledby="pick-editor-title"]')
 
