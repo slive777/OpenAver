@@ -20,54 +20,159 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
     }
-    let selection = null;
 
+    const container = document.getElementById('oa-player-parts');
+    if (!container) return;
+    const buttons = Array.from(container.querySelectorAll('.oa-part'));
+    const hints = ['video-error-hint-network', 'video-error-hint-format']
+        .map(id => document.getElementById(id));
     const labelTemplate = video.dataset.partLabelTemplate ?? '';
-    const labelEl = document.getElementById('oa-player-progress');
-    let currentIndex = 0;  // FE-JS-01：0 是合法索引，下面全用 ?? / === undefined，不用 ||
 
-    function renderLabel() {
-        if (!labelEl) return;
-        labelEl.textContent = labelTemplate
-            .replace('{current}', String(currentIndex + 1))
-            .replace('{total}', String(parts.length));
+    let currentIndex = 0;  // FE-JS-01：0 是合法索引，全用 === / ??，不用 || / !i
+    let selection = null;
+    let settled = video.readyState >= 1;
+    let applyPending = false;
+    let pendingSelected = null;
+    let activeUntil = 0;
+    let fadeTimer = null;
+    let hoverBtn = null;
+    let kbFocus = false;
+    let suppressNextClick = false;
+
+    function isVisible() {
+        return video.paused || video.ended || !!video.error
+            || performance.now() < activeUntil || hoverBtn !== null || kbFocus;
     }
 
-    function replaceTracks() {
+    function refresh() {
+        container.classList.toggle('is-faded', !isVisible());
+    }
+
+    function bump() {
+        activeUntil = performance.now() + 3000;
+        clearTimeout(fadeTimer);
+        fadeTimer = setTimeout(refresh, 3050);
+        refresh();
+    }
+
+    function readSelection() {
         const tracks = Array.from(video.textTracks);
-        const userClosed = tracks.length > 0 && tracks.every(track => track.mode !== 'showing');
-        if (userClosed) selection = false;
-        else if (tracks.length > 0) selection = tracks.find(track => track.mode === 'showing').label;
+        if (tracks.length === 0) return;
+        const showing = tracks.find(t => t.mode === 'showing');
+        selection = showing ? showing.label : false;
+    }
+
+    function swapTracks(i) {
         video.querySelectorAll('track').forEach(track => track.remove());
-        const entries = subs[currentIndex] ?? [];
-        const selected = selection === false ? null :
-            (entries.find(entry => entry.l === selection) ?? entries.find(entry => entry.d));
+        const entries = subs[i] ?? [];
+        pendingSelected = (selection === false) ? null :
+            (entries.find(e => e.l === selection) ?? entries.find(e => e.d) ?? null);
+        applyPending = true;
         entries.forEach(entry => {
             const track = document.createElement('track');
             track.kind = 'subtitles';
             track.label = entry.l;
             track.src = entry.u;
-            if (entry === selected) track.default = true;
+            if (entry === pendingSelected) track.default = true;
             video.appendChild(track);
         });
-        video.addEventListener('loadedmetadata', () => {
-            Array.from(video.textTracks).forEach(track => {
-                track.mode = selected && track.label === selected.l ? 'showing' : 'disabled';
-            });
-        }, { once: true });
     }
 
-    video.addEventListener('ended', () => {
-        const nextIndex = currentIndex + 1;
-        if (nextIndex >= parts.length) return;  // 最後一段播完，停止
-        currentIndex = nextIndex;
-        if (subs) replaceTracks();
-        video.src = parts[currentIndex];
+    function setActive(i) {
+        buttons.forEach((btn, idx) => {
+            const active = idx === i;
+            btn.classList.toggle('is-active', active);
+            if (active) btn.setAttribute('aria-current', 'true');
+            else btn.removeAttribute('aria-current');
+        });
+        if (labelTemplate) {
+            container.setAttribute(
+                'aria-label',
+                labelTemplate
+                    .replace('{current}', String(i + 1))
+                    .replace('{total}', String(parts.length)),
+            );
+        }
+    }
+
+    function go(i) {
+        if (!Number.isInteger(i) || i < 0 || i >= parts.length) return;
+        if (i === currentIndex && !video.ended && !video.error) return;
+        if (subs && settled) readSelection();
+        currentIndex = i;
+        settled = false;
+        video.style.display = '';
+        hints.forEach(el => { if (el) el.style.display = 'none'; });
+        if (subs) swapTracks(i);
+        video.src = parts[i];
         video.load();
         const p = video.play();
         if (p && typeof p.catch === 'function') p.catch(() => {});
-        renderLabel();
+        setActive(i);
+        bump();
+    }
+
+    ['play', 'playing', 'pause', 'ended', 'error'].forEach(type => {
+        video.addEventListener(type, refresh);
     });
 
-    renderLabel();  // 初始「第 1／N 段」
+    video.addEventListener('ended', () => {
+        const next = currentIndex + 1;
+        if (next < parts.length) go(next);
+    });
+
+    video.addEventListener('loadedmetadata', () => {
+        settled = true;
+        if (!applyPending) return;
+        applyPending = false;
+        Array.from(video.textTracks).forEach(track => {
+            track.mode = (pendingSelected && track.label === pendingSelected.l) ? 'showing' : 'disabled';
+        });
+    });
+
+    document.addEventListener('pointerdown', () => {
+        suppressNextClick = container.classList.contains('is-faded');
+        bump();
+    }, true);
+    document.addEventListener('pointermove', bump, { capture: true, passive: true });
+    document.addEventListener('keydown', () => {
+        suppressNextClick = false;
+    }, true);
+    document.addEventListener('click', e => {
+        const eat = suppressNextClick;
+        suppressNextClick = false;
+        if (eat && e.target instanceof Element && e.target.closest('.oa-part')) {
+            e.stopPropagation();
+            e.preventDefault();
+        }
+    }, true);
+
+    buttons.forEach(btn => {
+        btn.addEventListener('pointerenter', e => {
+            if (e.pointerType !== 'mouse') return;
+            hoverBtn = btn;
+            refresh();
+        });
+        btn.addEventListener('pointerleave', () => {
+            if (hoverBtn === btn) hoverBtn = null;
+            bump();
+        });
+    });
+
+    container.addEventListener('focusin', e => {
+        if (e.target.matches(':focus-visible')) {
+            kbFocus = true;
+            refresh();
+        }
+    });
+    container.addEventListener('focusout', () => {
+        kbFocus = false;
+        refresh();
+    });
+    container.addEventListener('click', e => {
+        const b = e.target.closest('.oa-part');
+        if (b) go(Number(b.dataset.i));
+    });
+
+    bump();
 });

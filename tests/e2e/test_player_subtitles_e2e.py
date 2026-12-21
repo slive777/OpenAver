@@ -125,6 +125,69 @@ def advance(page, n):
     page.wait_for_function("n => {const v=document.querySelector('video'); return v.currentSrc.includes('cd'+n) && v.readyState >= 1}", arg=n, timeout=10000)
 
 
+def click_part(page, i):
+    assert page.evaluate("document.visibilityState") == 'visible'
+    page.bring_to_front()
+    box = page.locator('.oa-part').nth(i).bounding_box()
+    assert box is not None
+    x = box['x'] + box['width'] / 2
+    y = box['y'] + box['height'] / 2
+    page.mouse.move(x, y)
+    page.wait_for_function(
+        "([x, y, i]) => document.elementFromPoint(x, y) === document.querySelectorAll('.oa-part')[i]",
+        arg=[x, y, i],
+        timeout=3000,
+    )
+    page.mouse.click(x, y)
+
+
+def wait_part(page, n, timeout=10000):
+    page.wait_for_function(
+        "n => {const v=document.querySelector('video'); return v.currentSrc.includes('cd'+n) && v.readyState >= 1}",
+        arg=n,
+        timeout=timeout,
+    )
+
+
+def active_index(page):
+    assert page.locator('[aria-current]').count() == 1
+    return int(page.locator('[aria-current="true"]').get_attribute('data-i'))
+
+
+def advancing(page):
+    t1 = page.evaluate("document.querySelector('video').currentTime")
+    page.wait_for_timeout(500)
+    t2 = page.evaluate("document.querySelector('video').currentTime")
+    return t2 > t1
+
+
+def assert_initial_parts(page):
+    assert page.locator('.oa-part').count() == 5
+    assert page.locator('.oa-part').all_inner_texts() == ['cd1', 'cd2', 'cd3', 'cd4', 'cd5']
+    assert active_index(page) == 0
+
+
+def failed_ui(page):
+    assert page.evaluate("getComputedStyle(document.querySelector('video')).display") == 'none'
+    hint_displays = page.evaluate(
+        "['video-error-hint-network', 'video-error-hint-format'].map(id => getComputedStyle(document.getElementById(id)).display)"
+    )
+    assert sum(d != 'none' for d in hint_displays) == 1
+    page.wait_for_function(
+        "getComputedStyle(document.getElementById('oa-player-parts')).opacity === '1'",
+        timeout=10000,
+    )
+
+
+def recovered_ui(page):
+    assert page.evaluate("getComputedStyle(document.querySelector('video')).display") != 'none'
+    hint_displays = page.evaluate(
+        "['video-error-hint-network', 'video-error-hint-format'].map(id => getComputedStyle(document.getElementById(id)).display)"
+    )
+    assert all(d == 'none' for d in hint_displays)
+    assert advancing(page)
+
+
 def test_single_file_default_subtitle(page, server):
     open_video(page, server, 'SOLO-001.mp4')
     cue(page, 's-srt')
@@ -147,3 +210,141 @@ def test_multipart_subtitle_carry_over(page, server):
     advance(page, 5)
     assert page.evaluate("document.querySelector('video').textTracks.length") == 2
     assert page.evaluate("[...document.querySelector('video').textTracks].every(t => t.mode === 'disabled')")
+
+
+def test_multipart_part_buttons_jump_and_resume(page, server):
+    open_video(page, server, 'ABC-123-cd1.mp4')
+    page.bring_to_front()
+    assert_initial_parts(page)
+
+    click_part(page, 1)
+    wait_part(page, 2)
+    assert page.evaluate("document.querySelector('video').currentTime") < 1
+    assert active_index(page) == 1
+
+    page.wait_for_function("document.querySelector('video').currentTime >= 2", timeout=8000)
+    t0 = page.evaluate("document.querySelector('video').currentTime")
+    click_part(page, 1)
+    page.wait_for_timeout(500)
+    assert 'cd2' in page.evaluate("document.querySelector('video').currentSrc")
+    assert page.evaluate("document.querySelector('video').currentTime") >= t0
+    assert active_index(page) == 1
+
+    advance(page, 3)
+    assert active_index(page) == 2
+    assert advancing(page)
+
+    advance(page, 4)
+    advance(page, 5)
+    page.evaluate("v => { v.currentTime = v.duration - 0.3; }", page.locator('video').element_handle())
+    page.wait_for_function("document.querySelector('video').ended === true", timeout=5000)
+    page.wait_for_timeout(1500)
+    assert page.evaluate("document.querySelector('video').ended") is True
+    assert 'cd5' in page.evaluate("document.querySelector('video').currentSrc")
+    assert active_index(page) == 4
+
+    click_part(page, 4)
+    page.wait_for_function(
+        "() => { const v = document.querySelector('video'); return !v.ended && v.readyState >= 1; }",
+        timeout=10000,
+    )
+    assert page.evaluate("document.querySelector('video').currentTime") < 1
+    assert advancing(page)
+    assert active_index(page) == 4
+
+    click_part(page, 0)
+    wait_part(page, 1)
+    assert active_index(page) == 0
+
+
+def test_multipart_part_buttons_keep_subtitle_choice(page, server):
+    open_video(page, server, 'ABC-123-cd1.mp4')
+    page.bring_to_front()
+    assert_initial_parts(page)
+
+    cue(page, 'p1-srt')
+    select_caption(page, 529, "[...document.querySelector('video').textTracks].some(t => t.label === '.cht' && t.mode === 'showing')")
+
+    held = []
+    hold = {'on': True}
+
+    def handler(route):
+        if hold['on']:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(lambda url: '/api/gallery/video?' in url and 'cd2' in url, handler)
+    try:
+        click_part(page, 1)
+        page.wait_for_function(
+            "() => { const v = document.querySelector('video'); return v.currentSrc.includes('cd2') && v.readyState === 0; }",
+            timeout=10000,
+        )
+        click_part(page, 4)
+    finally:
+        hold['on'] = False
+        for r in held:
+            try:
+                r.abort()
+            except Exception:  # noqa: S110
+                pass
+
+    cue(page, 'p5-cht')
+    assert page.evaluate("document.querySelector('video').textTracks.length") == 2
+    assert page.evaluate("[...document.querySelector('video').textTracks].some(t => t.label === '.cht' && t.mode === 'showing')")
+    assert active_index(page) == 4
+
+    click_part(page, 1)
+    cue(page, 'p2-cht')
+    click_part(page, 2)
+    cue(page, 'p3-srt')
+    click_part(page, 1)
+    cue(page, 'p2-srt')
+
+    click_part(page, 2)
+    cue(page, 'p3-srt')
+    select_caption(page, None, "[...document.querySelector('video').textTracks].every(t => t.mode !== 'showing')")
+    click_part(page, 3)
+    wait_part(page, 4)
+    assert page.evaluate("document.querySelector('video').textTracks.length") == 0
+    click_part(page, 4)
+    wait_part(page, 5)
+    assert page.evaluate("document.querySelector('video').textTracks.length") == 2
+    assert page.evaluate("[...document.querySelector('video').textTracks].every(t => t.mode === 'disabled')")
+
+
+def test_multipart_part_buttons_recover_from_broken_part(page, server):
+    state = {'broken': True}
+
+    def handler(route):
+        if state['broken']:
+            route.fulfill(status=200, body=b'not-a-video', content_type='video/mp4')
+        else:
+            route.continue_()
+
+    page.route(lambda url: '/api/gallery/video?' in url and 'cd2' in url, handler)
+    open_video(page, server, 'ABC-123-cd1.mp4')
+    page.bring_to_front()
+    assert_initial_parts(page)
+
+    click_part(page, 1)
+    page.wait_for_function("document.querySelector('video').error !== null", timeout=10000)
+    failed_ui(page)
+    assert active_index(page) == 1
+
+    click_part(page, 2)
+    wait_part(page, 3)
+    recovered_ui(page)
+    assert active_index(page) == 2
+
+    click_part(page, 1)
+    page.wait_for_function("document.querySelector('video').error !== null", timeout=10000)
+    failed_ui(page)
+
+    state['broken'] = False
+    click_part(page, 1)
+    wait_part(page, 2)
+    recovered_ui(page)
+    assert 'cd2' in page.evaluate("document.querySelector('video').currentSrc")
+    assert active_index(page) == 1
