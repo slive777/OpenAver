@@ -391,5 +391,37 @@ class TestDeleteVideoSig:
         assert repo.get_by_path(cd2_uri) is None
         assert repo.get_by_path(bystander_uri) is not None
 
+    def test_resolve_failure_checks_sig_against_single(
+        self, client, multipart_delete_setup, mocker
+    ):
+        db_path = multipart_delete_setup["db_path"]
+        cd1_uri = multipart_delete_setup["cd1_uri"]
+        cd2_uri = multipart_delete_setup["cd2_uri"]
+        video_dir = multipart_delete_setup["cd1_fs"].parent
+        _patch_delete_sig_env(mocker, db_path, video_dir)
+        inv = mocker.spy(thumbnail_cache, "invalidate")
+        repo = VideoRepository(db_path)
+
+        got = client.get("/api/showcase/video", params={"path": cd1_uri})
+        assert got.status_code == 200
+        v = got.json()["video"]
+        assert v["part_tokens"] == ["cd1", "cd2"]
+        group_sig = v["member_sig"]
+
+        mocker.patch("web.routers.showcase.resolve_group", side_effect=RuntimeError("boom"))
+
+        resp_stale = client.delete("/api/showcase/video", params={"path": cd1_uri, "sig": group_sig})
+        assert resp_stale.status_code == 409
+        assert resp_stale.json() == {"deleted": 0, "stale": True}
+        assert repo.get_by_path(cd1_uri) is not None
+        assert repo.get_by_path(cd2_uri) is not None
+        assert inv.call_count == 0
+
+        resp_single = client.delete("/api/showcase/video", params={"path": cd1_uri, "sig": "single"})
+        assert resp_single.status_code == 200
+        assert resp_single.json() == {"deleted": 1}
+        assert repo.get_by_path(cd1_uri) is None
+        assert repo.get_by_path(cd2_uri) is not None
+
 
 

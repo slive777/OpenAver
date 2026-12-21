@@ -486,7 +486,7 @@ def delete_video(
     輸入是原樣回傳，那條路走的是「反解不到組 → 退回單筆」而非例外。）
 
     `def`（非 async）→ Starlette threadpool，body 內 DB / unlink 在 worker thread。
-    帶 `sig` 時比對當下分組指紋（`_member_sig`）；不符回 409 `{"deleted": 0, "stale": True}`、不寫 DB、不砍縮圖。
+    帶 `sig` 時比對當下分組指紋（`_member_sig`，`group is None` 時預期 `"single"`）；不符回 409 `{"deleted": 0, "stale": True}`、不寫 DB、不砍縮圖。
     不進 capabilities（D9）。
     """
     db_path = get_db_path()
@@ -505,7 +505,8 @@ def delete_video(
         logger.warning("delete_video: 分組反解失敗，退回單路徑刪除", exc_info=True)
         group = None
 
-    if sig and group is not None and sig != _member_sig(group):
+    expected = _member_sig(group) if group is not None else "single"
+    if sig and sig != expected:
         return JSONResponse({"deleted": 0, "stale": True}, status_code=409)
 
     if group is None:
