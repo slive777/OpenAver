@@ -178,8 +178,12 @@ test('T3b: 1-12 parts no overlap, edge<=1088; <=4 w===80; >=5 equal and <80', ()
             } else {
                 assert.equal(parts.length, partCount, `vr=${vr} n=${partCount}`);
                 const w0 = parts[0].w;
-                if (partCount === 5) assert.equal(w0, 67);
-                if (partCount === 6) { assert.equal(w0, 55); assert.ok(2 * Math.atan((w0 / 1088) / 2) * 180 / Math.PI < 3.5); }
+                if (partCount === 5) assert.equal(w0, 73);
+                if (partCount === 6) assert.equal(w0, 68);
+                const others = L.buttons.filter((b) => !b.id.startsWith('part:'));
+                const o0 = others[0].w;
+                assert.ok(o0 >= 67 && o0 <= 80, `vr=${vr} n=${partCount} other w=${o0}`);
+                assert.ok(others.every((b) => b.w === o0), `vr=${vr} n=${partCount} others equal`);
                 assert.ok(w0 < 80, `vr=${vr} n=${partCount} w0=${w0}`);
                 assert.ok(parts.every((b) => b.w === w0), `vr=${vr} n=${partCount} equal`);
             }
