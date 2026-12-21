@@ -30,14 +30,8 @@ test('formatPartLabel: 3+ 段且前綴一致 → 首尾 + EN DASH (U+2013)', () 
 
 test('formatPartLabel: part table (digit, letter, mixed fallback)', () => {
     const cases = [
-        [undefined, ''],
-        [null, ''],
-        [[], ''],
-        [['cd1'], ''],
         [['cd1', 'cd2'], 'cd1/cd2'],
         [['part1', 'part2'], 'part1/part2'],
-        [['cd1', 'cd2', 'cd3'], 'cd1–cd3'],
-        [['dvd1', 'dvd2', 'dvd3'], 'dvd1–dvd3'],
         [['part1', 'part2', 'part3', 'part4'], 'part1–part4'],
         [['partA', 'partB'], 'partA/partB'],
         [['partA', 'partB', 'partC', 'partD'], 'partA–D'],

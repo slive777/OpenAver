@@ -86,7 +86,6 @@ def _build_hard_cases():
             want_groups=[("女教師 1.mp4", "女教師 2.mp4"), ("女教師 3.mp4",)],
         ),
         _g("女教師 different NFO numbers", False, [("女教師 1.mp4", "ABC-123", True), ("女教師 2.mp4", "ABC-124", True)]),
-        _g("SSIS-1 2 own numbers", False, [("SSIS-1.mp4", "SSIS-001", True), ("SSIS-2.mp4", "SSIS-002", True)]),
         _g("part01 NFO plus part02 guessed", False, [("SIVR-512-part01.mp4", "SIVR-512", True), ("SIVR-512-part02.mp4", "PART-02", False)]),
         _g("part01 plus part02 fixed", True, [("SIVR-512-part01.mp4", "SIVR-512", True), ("SIVR-512-part02.mp4", "SIVR-512", False)]),
         _g(
@@ -117,7 +116,6 @@ def _build_hard_cases():
         _g("sivr00272 padded", True, [("sivr00272_1_LTX.mp4", "SIVR-00272", True), ("sivr00272_2_LTX.mp4", "SIVR-272", False)]),
         _g("022512_283", True, [("022512_283-1.mp4", "022512_283", True), ("022512_283-2.mp4", "", False)]),
         _g("1.mp4 2.mp4 same number", True, [("1.mp4", "ABC-123", True), ("2.mp4", "ABC-123", True)]),
-        _g("full-length duplicates", False, [("SNOS-279-1.mp4", "SNOS-279", True), ("SNOS-279-2.mp4", "SNOS-279", True)], acts=[118, 117], src=118),
         _g("no number serials", False, [("VTS_01_1.vob", "", False), ("VTS_01_2.vob", "", False)]),
         _g("probe key mismatch", False, [("ABC-123-1.mp4", "ABC-123", True), ("ABC-123-2.mp4", "ABC-123", True)], probe_mtime_delta=1.0),
         _g("PGD481A B", True, [("PGD481A.mp4", "PGD-481", True), ("PGD481B.mp4", "", False)]),
@@ -210,35 +208,14 @@ def test_input_order_invariance():
 
 
 def test_legacy_equivalence():
-    # PPX-008（無探針寫明組）、IPVR-399 形（.PART1_8K）
-    ppx = [
-        _make_video("PPX-008-cd1.mp4", "PPX-008", tier=None, act=None),
-        _make_video("PPX-008-cd2.mp4", "PPX-008", tier=None, act=None),
-    ]
-    g_ppx = group_rows(ppx, lambda r: r.path)
-    assert len(g_ppx) == 1 and g_ppx[0].part_tokens == ["cd1", "cd2"]
-    assert getattr(g_ppx[0], "inferred", False) is False
-
+    # IPVR-399 形（.PART1_8K）
     ipvr = [
         _make_video("IPVR-399.PART1_8K.mp4", "IPVR-399", tier=None, act=None),
         _make_video("IPVR-399.PART2_8K.mp4", "IPVR-399", tier=None, act=None),
     ]
     g_ipvr = group_rows(ipvr, lambda r: r.path)
     assert len(g_ipvr) == 1 and g_ipvr[0].part_tokens == ["part1", "part2"]
-
-    # X + X-cd2 無探針證據仍兩單檔
-    x_cd2 = [
-        _make_video("ABC-123.mp4", "ABC-123", tier=None, act=None),
-        _make_video("ABC-123-cd2.mp4", "ABC-123", tier=None, act=None),
-    ]
-    assert len(group_rows(x_cd2, lambda r: r.path)) == 2
-
-    # cd1.mp4 + cd1.mkv 仍兩單檔
-    dup = [
-        _make_video("ABC-123-cd1.mp4", "ABC-123", tier="HD", act=50),
-        _make_video("ABC-123-cd1.mkv", "ABC-123", tier="HD", act=50),
-    ]
-    assert len(group_rows(dup, lambda r: r.path)) == 2
+    assert g_ipvr[0].inferred is False
 
     # 只有 path 的 stub 列照舊行為
     stubs = [

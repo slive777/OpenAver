@@ -127,7 +127,7 @@ def test_every_reader_sees_the_same_works(client, tmp_path, monkeypatch, reader_
             assert m is not None, num
             assert len(json.loads(html.unescape(m.group(1)))) == len(tokens)
         single = client.get("/api/gallery/player", params={"path": entries["ZZX-105-1.mp4"]}).text
-        assert "data-parts=" not in single
+        assert "data-parts=" not in single  # [lint-guard: pytest-justified] server 回應契約
     elif reader_id == "R8":
         for num, (entry, _, tokens) in _EXPECTED.items():
             body = client.get("/api/gallery/video/parts", params={"path": entries[entry]}).json()
