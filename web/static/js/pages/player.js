@@ -36,12 +36,12 @@ document.addEventListener('DOMContentLoaded', () => {
     let activeUntil = 0;
     let fadeTimer = null;
     let hoverBtn = null;
-    let kbFocus = false;
     let suppressNextClick = false;
 
     function isVisible() {
         return video.paused || video.ended || !!video.error
-            || performance.now() < activeUntil || hoverBtn !== null || kbFocus;
+            || performance.now() < activeUntil || hoverBtn !== null
+            || container.querySelector('.oa-part:focus-visible') !== null;
     }
 
     function refresh() {
@@ -138,6 +138,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', () => {
         suppressNextClick = false;
     }, true);
+    document.addEventListener('keyup', refresh, true);
     document.addEventListener('click', e => {
         const eat = suppressNextClick;
         suppressNextClick = false;
@@ -159,16 +160,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    container.addEventListener('focusin', e => {
-        if (e.target.matches(':focus-visible')) {
-            kbFocus = true;
-            refresh();
-        }
-    });
-    container.addEventListener('focusout', () => {
-        kbFocus = false;
-        refresh();
-    });
+    container.addEventListener('focusin', refresh);
+    container.addEventListener('focusout', bump);
     container.addEventListener('click', e => {
         const b = e.target.closest('.oa-part');
         if (b) go(Number(b.dataset.i));

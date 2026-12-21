@@ -582,6 +582,7 @@ def _render_player_html(
     hint_text_network: str,
     hint_text_format: str,
     extra_style: str = '',
+    extra_head: str = '',
     video_open_attrs: str = '',
     video_data_attrs: str = '',
     video_inner: str = '',
@@ -600,7 +601,7 @@ def _render_player_html(
     return f"""<!DOCTYPE html>
 <html lang="{html_lang_safe}">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="UTF-8">{extra_head}
     <title>{filename} - OpenAver</title>
     <style>
         * {{ margin: 0; padding: 0; box-sizing: border-box; }}
@@ -672,6 +673,7 @@ def video_player(path: str = Query(..., description="影片路徑（file:/// URI
             src=first_src,
             hint_text_network=hint_text_network,
             hint_text_format=hint_text_format,
+            extra_head='<meta name="viewport" content="width=device-width, initial-scale=1">',
             extra_style=_PLAYER_PARTS_CSS,
             video_open_attrs='id="oa-player" ',
             video_data_attrs=(

@@ -311,6 +311,7 @@ def test_multipart_part_buttons_keep_subtitle_choice(page, server):
     click_part(page, 4)
     wait_part(page, 5)
     assert page.evaluate("document.querySelector('video').textTracks.length") == 2
+    assert advancing(page)
     assert page.evaluate("[...document.querySelector('video').textTracks].every(t => t.mode === 'disabled')")
 
 
