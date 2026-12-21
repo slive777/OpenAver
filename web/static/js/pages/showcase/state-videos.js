@@ -182,17 +182,36 @@ export function stateVideos() {
                     if (!sameWork(this.currentLightboxVideo, this.advEditTarget())) this.closeAdvEdit?.();
                 }
             };
+            const enterStandalone = (v) => {
+                // 被篩掉（或原本就是 standalone）→ 照 state-similar.js _mobileSilentSwitch tier 2 收尾形狀
+                // 不清 addingLbTag：早 return 分支可能正在打標籤，由後段 anchor 對位分支自行決定要不要清。
+                this.similarExitVideo = v;
+                this.currentLightboxVideo = v;
+                this.currentLightboxActress = null;
+            };
             // fetchVideos 的 await 期間使用者可能已切片或關燈箱：只在「燈箱仍開著、仍停在 anchor」時才做下面的對位
-            // （含找不到 → 關燈箱）；否則不碰燈箱狀態，只在使用者停在別片（in-grid）時用它現在的 path 重新對 lightboxIndex，
-            // 免得上一部／下一部因牆重排而錯位。
+            // （含找不到 → 關燈箱）；否則不關燈箱，只在 findVersion(now.path) 找到新物件時換上並對位
+            // （standalone 維持 standalone、in-grid 在篩選外則轉 standalone、in-grid 正常更新 lightboxIndex），
+            // 免得停在舊物件或上一部／下一部錯位。
             const now = this.lightboxOpen === true ? this.currentLightboxVideo : null;
             if (!(now && now.path === anchorPath)) {
-                if (now && now.path && !this.similarExitVideo) {
+                if (now && now.path) {
                     const moved = findVersion(now.path);
-                    const j = moved ? _filteredVideos.findIndex((v) => sameWork(v, moved)) : -1;
-                    if (j >= 0) {
-                        this.lightboxIndex = j;
-                        this.currentLightboxVideo = moved;
+                    if (moved) {
+                        if (this.similarExitVideo) {
+                            this.similarExitVideo = moved;
+                            this.currentLightboxVideo = moved;
+                        } else {
+                            const j = _filteredVideos.findIndex((v) => sameWork(v, moved));
+                            if (j >= 0) {
+                                this.lightboxIndex = j;
+                                this.currentLightboxVideo = moved;
+                            } else {
+                                enterStandalone(moved);
+                            }
+                        }
+                        this._refreshLbFullBlurUp();
+                        this._refreshLbActorAges();
                     }
                 }
                 closeStaleAdvEdit();
@@ -207,10 +226,7 @@ export function stateVideos() {
                 this.lightboxIndex = idx;
                 this.currentLightboxVideo = target;
             } else {
-                // 被篩掉（或原本就是 standalone）→ 照 state-similar.js _mobileSilentSwitch tier 2 收尾形狀
-                this.similarExitVideo = target;
-                this.currentLightboxVideo = target;
-                this.currentLightboxActress = null;
+                enterStandalone(target);
                 this.addingLbTag = false;
             }
             this._refreshLbFullBlurUp();

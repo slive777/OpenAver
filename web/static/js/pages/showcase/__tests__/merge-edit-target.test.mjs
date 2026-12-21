@@ -249,3 +249,71 @@ test('PM5: refreshVideoData 失敗（非 2xx / 例外）在進階編輯目標與
     await ok.refreshVideoData(ok.advEditTarget());
     assert.deepEqual([ok.advEditOpen, ok.currentLightboxVideo.path, ok.advEditTarget().path, ok.advEditDataDraft], [true, P1, P2, 'keep-merged']);
 });
+
+test('PM6: 重載期間使用者切到別片（standalone / in-grid 被篩掉 / in-grid 正常 / 找不到）', async () => {
+    // (a) standalone：切到 P2、重載後 P2 併入 P1 → 換新物件、仍 standalone、lightboxIndex 不動、不清 addingLbTag
+    setWall([{ ...one(OTHER), number: 'O-9' }, one(P1), one(P2)]);
+    const s = comp(OTHER);
+    s.similarExitVideo = at(OTHER);
+    s.lightboxIndex = -1;
+    s.addingLbTag = true;
+    const oldFetchVideos = () => {
+        s.currentLightboxVideo = at(P2);
+        s.similarExitVideo = at(P2);
+        B._allVideos.splice(0, B._allVideos.length, ...[merged(), { ...one(OTHER), number: 'O-9' }].map((i) => normalizeWorkItem(structuredClone(i))));
+        s._recomputeVisible();
+    };
+    s.fetchVideos = async () => { oldFetchVideos(); };
+    await s._reloadWallKeepLightbox(OTHER, {});
+    assert.equal(s.currentLightboxVideo.path, P1);
+    assert.deepEqual(s.currentLightboxVideo.part_tokens, ['1', '2']);
+    assert.equal(s.similarExitVideo, s.currentLightboxVideo);
+    assert.equal(s.lightboxIndex, -1);
+    assert.equal(s.addingLbTag, true);
+    assert.equal(s._closed, 0);
+
+    // (b) in-grid 被篩掉（j < 0）：換新物件並轉成 standalone、不清 addingLbTag
+    setWall([{ ...one(OTHER), number: 'O-9' }, one(P1), one(P2)]);
+    const f = comp(OTHER);
+    f.addingLbTag = true;
+    f.applyFilterAndSort = () => { B._setFilteredVideos(B._videos.filter((v) => v.path === OTHER)); };
+    f.fetchVideos = async () => {
+        f.currentLightboxVideo = at(P2);
+        B._allVideos.splice(0, B._allVideos.length, ...[merged(), { ...one(OTHER), number: 'O-9' }].map((i) => normalizeWorkItem(structuredClone(i))));
+        f._recomputeVisible();
+    };
+    await f._reloadWallKeepLightbox(OTHER, {});
+    assert.equal(f.currentLightboxVideo.path, P1);
+    assert.deepEqual(f.currentLightboxVideo.part_tokens, ['1', '2']);
+    assert.equal(f.similarExitVideo, f.currentLightboxVideo);
+    assert.equal(f.currentLightboxActress, null);
+    assert.equal(f.addingLbTag, true);
+    assert.equal(f._closed, 0);
+
+    // (c) in-grid 正常（j >= 0）：換新物件並更新 lightboxIndex
+    setWall([{ ...one(OTHER), number: 'O-9' }, one(P1), one(P2)]);
+    const g = comp(OTHER);
+    g.fetchVideos = async () => {
+        g.currentLightboxVideo = at(P2);
+        B._allVideos.splice(0, B._allVideos.length, ...[{ ...one(OTHER), number: 'O-9' }, merged()].map((i) => normalizeWorkItem(structuredClone(i))));
+        g._recomputeVisible();
+    };
+    await g._reloadWallKeepLightbox(OTHER, {});
+    assert.equal(g.currentLightboxVideo.path, P1);
+    assert.equal(g.lightboxIndex, 1);
+    assert.equal(g.similarExitVideo, null);
+    assert.equal(g._closed, 0);
+
+    // (d) 找不到（moved === null）：不動、不關燈箱
+    setWall([{ ...one(OTHER), number: 'O-9' }, one(P1), one(P2)]);
+    const m = comp(OTHER);
+    const prevP2 = at(P2);
+    m.fetchVideos = async () => {
+        m.currentLightboxVideo = prevP2;
+        B._allVideos.splice(0, B._allVideos.length, normalizeWorkItem(structuredClone({ ...one(OTHER), number: 'O-9' })));
+        m._recomputeVisible();
+    };
+    await m._reloadWallKeepLightbox(OTHER, {});
+    assert.equal(m.currentLightboxVideo, prevP2);
+    assert.equal(m._closed, 0);
+});
