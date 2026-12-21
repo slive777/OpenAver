@@ -201,3 +201,51 @@ test('PM4 不可誤關: 單檔改路徑／多版本改路徑／合併後重讀�
     await m.rereadAdvEditMedia();
     assert.deepEqual([m.advEditOpen, m.currentLightboxVideo.path, m.advEditTarget().path, m.advEditDataDraft], [true, P1, P2, 'draft-merged']);
 });
+
+test('PM5: refreshVideoData 失敗（非 2xx / 例外）在進階編輯目標與燈箱不同時關窗；單檔或成功仍開著', async () => {
+    const runFailMode = async (c, failMode) => {
+        const prev = globalThis.fetch;
+        globalThis.fetch = async (url) => {
+            if (url.includes('/showcase/video?')) {
+                if (failMode === 'http') return { ok: false, status: 500, json: async () => ({}) };
+                if (failMode === 'throw') throw new Error('network down');
+                if (failMode === 'bad_body') return res({ success: false });
+            }
+            return prev(url);
+        };
+        try {
+            await c.refreshVideoData(c.advEditTarget());
+        } finally {
+            globalThis.fetch = prev;
+        }
+    };
+
+    // 合併狀態（燈箱在 P1、視窗綁 P2）＋刷新失敗 → 視窗關閉
+    for (const mode of ['http', 'throw', 'bad_body']) {
+        const c = await openEditOnP2();
+        item = merged();
+        wall = [merged(), { ...one(OTHER), number: 'O-9' }];
+        await c.rereadAdvEditMedia();
+        assert.deepEqual([c.currentLightboxVideo.path, c.advEditTarget().path, c.advEditOpen], [P1, P2, true]);
+        await runFailMode(c, mode);
+        assert.deepEqual([c.advEditOpen, c._advEditVideo, c._closed], [false, null, 0], mode);
+    }
+
+    // 一般單檔＋刷新失敗 → 視窗仍開著、草稿還在
+    setWall([one(P1)]);
+    const s = comp(P1);
+    s.openAdvEdit();
+    await settle();
+    s.advEditDataDraft = 'keep-draft';
+    await runFailMode(s, 'http');
+    assert.deepEqual([s.advEditOpen, s.advEditDataDraft], [true, 'keep-draft']);
+
+    // 合併狀態＋刷新成功且仍同一部 → 視窗仍開著
+    const ok = await openEditOnP2();
+    item = merged();
+    wall = [merged(), { ...one(OTHER), number: 'O-9' }];
+    await ok.rereadAdvEditMedia();
+    ok.advEditDataDraft = 'keep-merged';
+    await ok.refreshVideoData(ok.advEditTarget());
+    assert.deepEqual([ok.advEditOpen, ok.currentLightboxVideo.path, ok.advEditTarget().path, ok.advEditDataDraft], [true, P1, P2, 'keep-merged']);
+});

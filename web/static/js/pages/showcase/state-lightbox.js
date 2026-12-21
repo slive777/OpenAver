@@ -1105,9 +1105,14 @@ export function stateLightbox() {
         // 版本集合沒變 → 'patch'：每個版本原物件只寫一次（身分不斷）；已渲染的卡／燈箱經 Proxy 寫才會重繪
         // （raw 先寫、Proxy 再寫同值是 no-op，FE-ALPINE-20）。集合變了 → 'reload'：整牆重載（見 _reloadWallKeepLightbox）。
         async refreshVideoData(video) {
+            const closeSplitAdvEdit = () => {
+                if (this.advEditOpen && this.advEditTarget && this.advEditTarget()?.path !== this.currentLightboxVideo?.path) {
+                    this.closeAdvEdit?.();
+                }
+            };
             try {
                 const resp = await fetch(`/api/showcase/video?path=${encodeURIComponent(video.path)}`);
-                if (!resp.ok) return;
+                if (!resp.ok) { closeSplitAdvEdit(); return; }
                 const data = await resp.json();
                 if (data.success && data.video) {
                     // BUGfix-lightbox-cover-stale: 共用同一個 timestamp，確保 grid 與 lightbox overlay 同步 bust。
@@ -1172,9 +1177,12 @@ export function stateLightbox() {
                         this._refreshLbFullBlurUp();
                         this._refreshLbActorAges();
                     }
+                } else {
+                    closeSplitAdvEdit();
                 }
             } catch (e) {
                 // refresh 失敗不顯示額外 toast
+                closeSplitAdvEdit();
             }
         },
 
