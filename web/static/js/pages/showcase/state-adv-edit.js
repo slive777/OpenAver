@@ -91,6 +91,7 @@ export function stateAdvEdit() {
                 if (notice.reload) {
                     await this.refreshVideoData(video);
                     if (gen !== this._advEditGen) return;
+                    this.onAdvEditSynced?.();
                     await this.loadAdvEditInfo();
                 }
             } catch (e) { console.error(e); } finally {

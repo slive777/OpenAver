@@ -116,6 +116,7 @@ def _build_hard_cases():
         _g("sivr00272 padded", True, [("sivr00272_1_LTX.mp4", "SIVR-00272", True), ("sivr00272_2_LTX.mp4", "SIVR-272", False)]),
         _g("022512_283", True, [("022512_283-1.mp4", "022512_283", True), ("022512_283-2.mp4", "", False)]),
         _g("1.mp4 2.mp4 same number", True, [("1.mp4", "ABC-123", True), ("2.mp4", "ABC-123", True)]),
+        _g("full-length duplicates", False, [("SNOS-279-1.mp4", "SNOS-279", True), ("SNOS-279-2.mp4", "SNOS-279", True)], acts=[118, 117], src=118),
         _g("no number serials", False, [("VTS_01_1.vob", "", False), ("VTS_01_2.vob", "", False)]),
         _g("probe key mismatch", False, [("ABC-123-1.mp4", "ABC-123", True), ("ABC-123-2.mp4", "ABC-123", True)], probe_mtime_delta=1.0),
         _g("PGD481A B", True, [("PGD481A.mp4", "PGD-481", True), ("PGD481B.mp4", "", False)]),
