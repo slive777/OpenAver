@@ -38,10 +38,15 @@ export function sameNumber(a, b) {
     return x !== '' && x === (b || '').trim().toUpperCase();
 }
 
-// path 比對：a 這部作品是否含有 b 這個版本。b 缺或沒有 path（5 欄 snapshot）→ false。
+// 這個版本是否由 path 這個檔組成：分段版本牆上只露出第 1 段的 path，其餘段看後端給的 member_paths（一個檔只屬於一個版本）。
+export function holdsFile(ver, path) {
+    return ver.path === path || ((ver.part_tokens || []).length >= 2 && (ver.member_paths || []).includes(path));
+}
+
+// path 比對：a 這部作品是否含有 b 這個檔（任一版本的任一段）。b 缺或沒有 path（5 欄 snapshot）→ false。
 export function sameWork(a, b) {
     if (!a || !b || !b.path) return false;
-    return versionsOf(a).some((x) => x.path === b.path);
+    return versionsOf(a).some((x) => holdsFile(x, b.path));
 }
 
 // 篩選：predicate 非函式 ＝ 沒有任何篩選條件 → 預設版本；否則依 _versions 順序第一個符合者，都不符 → null。

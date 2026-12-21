@@ -19,7 +19,7 @@ import { buildFreeTextMatcher } from '@/shared/free-text-match.js';
 import { RESOLUTION_TIERS, tierRank } from '@/shared/resolution-tier.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-198b-T6：一部作品多版本的純函式（CD-198b-8／9）。牆上每格是「作品」，不是檔案。
-import { normalizeWorkItem, versionsOf, sameWork, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
+import { normalizeWorkItem, versionsOf, sameWork, holdsFile, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
 // TASK-124a-T2：發售日 pill 浮層狀態機直接呼叫的 T1 六支純函式中的五支
 // （matchesReleasePill 屬 pill-filter.js 內部使用，state 層不直接呼叫）。
 import { parseReleaseKey, parseEndpoint, expandPill, composeEndpoint, videoYearRange } from '@/shared/release-window.js';
@@ -145,7 +145,8 @@ export function stateVideos() {
         // 資料流同 retry()（fetchVideos → 重算標章 → 重篩 → 還原頁碼 → 分頁），但不播 settle、不動 error。
         // anchorPath：重載前燈箱開著 → 燈箱當下那個版本的 path，否則被刷新的 path；opts.bustPaths／opts.t：
         // 重載後這些 path 的封面網址追加 &t=（同 refreshVideoData 的 cache-bust 理由）。
-        // opts.reanchorTo：改影片路徑後燈箱對位的新 path；不傳則停在 anchorPath。
+        // opts.reanchorTo：只給「改影片路徑」用的新 path；不傳則停在 anchorPath。
+        // 停在哪一版只看「使用者現在開著的那個檔屬於誰」（holdsFile）：併段後自然落到含它的那一版，呼叫端不必算要跳去哪。
         // fetchVideos 失敗時整牆被清空並設 error（既有語意，不另做保護）；此時 anchor 找不到 → 關燈箱。
         async _reloadWallKeepLightbox(anchorPath, opts) {
             const savedPage = this.page;
@@ -171,7 +172,7 @@ export function stateVideos() {
 
             const findVersion = (path) => {
                 for (const w of _videos) {
-                    const hit = versionsOf(w).find((ver) => ver.path === path);
+                    const hit = versionsOf(w).find((ver) => holdsFile(ver, path));
                     if (hit) return hit;
                 }
                 return null;

@@ -167,7 +167,7 @@ test('refreshVideoData reload reanchors lightbox on merge and respects user swit
     try {
         // Case A: 燈箱開在 p2，補資料後合併成 p1 → 燈箱維持開啟並重錨到 p1
         const old = normalizeWorkItem({ ...p2, versions: [{ ...p2 }, { ...p1 }] });
-        const merged = { ...p1, part_tokens: ['part1', 'part2'], member_sig: 'abcdef0123', versions: [] };
+        const merged = { ...p1, part_tokens: ['part1', 'part2'], member_sig: 'abcdef0123', member_paths: [p1.path, p2.path], versions: [] };
         B._allVideos.length = 0;
         B._videos.length = 0;
         B._allVideos.push(old);

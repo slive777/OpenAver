@@ -235,6 +235,7 @@ def _serialize_group(group, path_mappings: dict, enabled: bool = False, probe=No
         base['duration'] = _group_display_duration(group.members)
         base['media_duration_min'] = None
         base['member_sig'] = _member_sig(group)
+        base['member_paths'] = [m.path for m in group.members]
     base['part_tokens'] = group.part_tokens
     return base
 

@@ -913,6 +913,7 @@ _TOOLS: list[dict] = [
                         "string — 只有分段作品（`part_tokens` 非空）才有；這部作品全部成員檔的指紋，"
                         "供影片牆『移除』確認視窗比對用，助理不需要使用"
                     ),
+                    "member_paths": "array[string] — 只有分段作品才有；全部成員檔的 path（依段號升冪，[0] 就是 path）",
                     "needs_translate": "boolean — 標題含日文假名、已有 NFO（nfo_mtime>0），且 original_title 為空或與標題相同（比對時忽略前後空白與開頭番號）；可用來挑出尚未翻譯的片",
                     "resolution_tier": "string | null — 實際解析度等級（SD/HD/FHD/2K/4K/8K）；無有效探針時 null",
                     "media_width": "integer | null — 實際寬度（px）；無有效探針時 null",
@@ -957,7 +958,7 @@ _TOOLS: list[dict] = [
                 "（path/title/original_title/number/actresses[csv⚠️]/maker/release_date/tags[csv⚠️]/"
                 "size/cover_url/cover_full_url/mtime/director/duration/series/label/"
                 "sample_images[array]/user_tags[array]/user_rating[integer]/has_cover/has_nfo/auto_focal/crop_mode/"
-                "part_tokens[array]/member_sig[string，僅分段作品有]/needs_translate[boolean，標題含日文假名、已有 NFO，且 original_title 為空或與標題相同]/"
+                "part_tokens[array]/member_sig[string，僅分段作品有]/member_paths[array，僅分段作品有]/needs_translate[boolean，標題含日文假名、已有 NFO，且 original_title 為空或與標題相同]/"
                 "resolution_tier/media_width/media_height/media_codec/media_duration_min/source_duration/"
                 "versions[array]/borrowed_from）。"
                 "注意 actresses 和 tags"
