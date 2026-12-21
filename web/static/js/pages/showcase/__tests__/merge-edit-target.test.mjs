@@ -78,6 +78,7 @@ beforeEach(() => {
         if (url.includes('/edit-data')) return res({ success: true, state: 'ok', values: { title: 'T', maker: '' }, tags: [] });
         if (url.includes('/video/files')) return res({ success: true, readonly: false, state: 'ok', media: null });
         if (url.includes('/reprobe')) return res({ success: true, status: 'ok' });
+        if (url.includes('/video/refresh')) return res({ success: true });
         if (url.includes('/edit-field')) return res({ success: true, values: { title: 'NEW' }, tags: [] });
         if (url.includes('/repath')) return res({ success: true, path: body.new_path, name_changed: true });
         if (url.includes('/showcase/videos')) return res({ success: true, videos: structuredClone(wall) });
@@ -135,4 +136,68 @@ test('holdsFile: 單檔 part_tokens 為空時不看殘留的 member_paths', () =
     assert.equal(holdsFile(staleSingle, P2), false);
     const group = { path: P1, part_tokens: ['1', '2'], member_paths: [P1, P2] };
     assert.equal(holdsFile(group, P2), true);
+});
+
+test('PM4 會關: 合併後拆開（改路徑 / 更新）時關閉進階編輯視窗', async () => {
+    // (a) 合併後改第 2 段路徑，重載後兩段拆開
+    const c = await openEditOnP2();
+    item = merged();
+    wall = [merged(), { ...one(OTHER), number: 'O-9' }];
+    await c.rereadAdvEditMedia();
+    assert.deepEqual([c.currentLightboxVideo.path, c.advEditTarget().path, c.advEditOpen], [P1, P2, true]);
+
+    wall = [one(P1), { ...one(P2B), number: 'Z-9' }];
+    c.startAdvEditPath();
+    c.advEditPathDraft = P2B;
+    await c.submitAdvEditPath(true);
+    assert.deepEqual([c.advEditOpen, c._advEditVideo, c._closed], [false, null, 0]);
+
+    // (b) 合併後按「更新」（refreshVideoData 走 reload），重載後兩段拆開
+    const d = await openEditOnP2();
+    item = merged();
+    wall = [merged(), { ...one(OTHER), number: 'O-9' }];
+    await d.rereadAdvEditMedia();
+    assert.deepEqual([d.currentLightboxVideo.path, d.advEditTarget().path, d.advEditOpen], [P1, P2, true]);
+
+    item = { ...one(P2), number: 'Z-9' };
+    wall = [one(P1), { ...one(P2), number: 'Z-9' }];
+    await d.runAdvEditUpdate();
+    assert.deepEqual([d.advEditOpen, d._advEditVideo, d._closed], [false, null, 0]);
+});
+
+test('PM4 不可誤關: 單檔改路徑／多版本改路徑／合併後重讀仍同一部 → 視窗保持開啟', async () => {
+    // 單檔改路徑
+    const P1B = 'file:///m/X-1_1b.mp4';
+    setWall([one(P1)]);
+    const s = comp(P1);
+    s.openAdvEdit();
+    await settle();
+    s.advEditDataDraft = 'draft-single';
+    wall = [one(P1B)];
+    s.startAdvEditPath();
+    s.advEditPathDraft = P1B;
+    await s.submitAdvEditPath(true);
+    assert.deepEqual([s.advEditOpen, s.advEditTarget().path, s.advEditDataDraft], [true, P1B, 'draft-single']);
+
+    // 多版本（非分段）改路徑
+    const work = { ...one(P1), versions: [one(P1), one(P2)] };
+    setWall([work]);
+    const mv = comp(P2);
+    mv.openAdvEdit();
+    await settle();
+    mv.advEditDataDraft = 'draft-mv';
+    wall = [{ ...one(P1), versions: [one(P1), one(P2B)] }];
+    mv.startAdvEditPath();
+    mv.advEditPathDraft = P2B;
+    await mv.submitAdvEditPath(true);
+    assert.deepEqual([mv.advEditOpen, mv.advEditTarget().path, mv.advEditDataDraft], [true, P2B, 'draft-mv']);
+
+    // 合併後仍同一部（單純重讀）
+    const m = await openEditOnP2();
+    m.startAdvEditData('title');
+    m.advEditDataDraft = 'draft-merged';
+    item = merged();
+    wall = [merged(), { ...one(OTHER), number: 'O-9' }];
+    await m.rereadAdvEditMedia();
+    assert.deepEqual([m.advEditOpen, m.currentLightboxVideo.path, m.advEditTarget().path, m.advEditDataDraft], [true, P1, P2, 'draft-merged']);
 });

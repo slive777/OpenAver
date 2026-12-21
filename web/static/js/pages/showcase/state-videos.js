@@ -177,6 +177,11 @@ export function stateVideos() {
                 }
                 return null;
             };
+            const closeStaleAdvEdit = () => {
+                if (this.advEditOpen && this.lightboxOpen === true && this.advEditTarget) {
+                    if (!sameWork(this.currentLightboxVideo, this.advEditTarget())) this.closeAdvEdit?.();
+                }
+            };
             // fetchVideos 的 await 期間使用者可能已切片或關燈箱：只在「燈箱仍開著、仍停在 anchor」時才做下面的對位
             // （含找不到 → 關燈箱）；否則不碰燈箱狀態，只在使用者停在別片（in-grid）時用它現在的 path 重新對 lightboxIndex，
             // 免得上一部／下一部因牆重排而錯位。
@@ -190,6 +195,7 @@ export function stateVideos() {
                         this.currentLightboxVideo = moved;
                     }
                 }
+                closeStaleAdvEdit();
                 return;
             }
 
@@ -209,6 +215,7 @@ export function stateVideos() {
             }
             this._refreshLbFullBlurUp();
             this._refreshLbActorAges();
+            closeStaleAdvEdit();
         },
 
         // --- 互動邏輯 ---
