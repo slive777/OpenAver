@@ -126,3 +126,92 @@ test('enrichVideo reports whether anything was added', async () => {
         assert.equal(events.some((e) => e[0] === 'frame'), result.lookup === 'empty');
     }
 });
+
+test('refreshVideoData reload reanchors lightbox on merge and respects user switch during fetchVideos', async () => {
+    const prevFetch = globalThis.fetch;
+    const prevAlpine = globalThis.Alpine;
+    const prevDocument = globalThis.document;
+    globalThis.Alpine = prevAlpine || { store: () => ({}) };
+    globalThis.document = prevDocument || {
+        querySelector() { return null; },
+        body: { classList: { add() {}, remove() {}, contains() { return false; } } },
+    };
+    const { stateVideos } = await import('../state-videos.js');
+    const { normalizeWorkItem } = await import('../work-versions.js');
+    const B = await import('../state-base.js');
+
+    const p1 = { path: 'file:///m/SIVR-518_1_8K.mp4', number: 'SIVR-518' };
+    const p2 = { path: 'file:///m/SIVR-518_2_8K.mp4', number: 'SIVR-518' };
+    const other = { path: 'file:///m/OTHER-001.mp4', number: 'OTHER-001' };
+
+    const makeComp = (cur, onFetchVideos) => mergeState(stateLightbox(), stateVideos(), {
+        lightboxOpen: true,
+        currentLightboxVideo: cur,
+        page: 1,
+        paginatedVideos: [],
+        _recomputeVisible() {
+            B._setFilteredVideos(B._allVideos);
+            B._videos.splice(0, B._videos.length, ...B._allVideos);
+        },
+        applyFilterAndSort() {},
+        updatePagination() {},
+        _refreshLbFullBlurUp() {},
+        _refreshLbActorAges() {},
+        closeLightbox() { this._closed++; this.lightboxOpen = false; },
+        _closed: 0,
+        showToast() {},
+        _lbPlotRefreshAfterDataChange() {},
+        ...(onFetchVideos ? { fetchVideos: onFetchVideos } : {}),
+    });
+
+    try {
+        // Case A: 燈箱開在 p2，補資料後合併成 p1 → 燈箱維持開啟並重錨到 p1
+        const old = normalizeWorkItem({ ...p2, versions: [{ ...p2 }, { ...p1 }] });
+        const merged = { ...p1, part_tokens: ['part1', 'part2'], member_sig: 'abcdef0123', member_paths: [p1.path, p2.path], versions: [] };
+        B._allVideos.length = 0;
+        B._videos.length = 0;
+        B._allVideos.push(old);
+        globalThis.fetch = async (u) => ({
+            ok: true,
+            status: 200,
+            json: async () => u.includes('enrich-single')
+                ? { success: true, nfo_written: true }
+                : u.includes('/videos')
+                    ? { success: true, videos: [{ ...merged }] }
+                    : { success: true, video: { ...merged } },
+        });
+        const c1 = makeComp(old);
+        await c1.enrichVideo(old);
+        assert.equal(c1._closed, 0, '合併後不得關閉燈箱');
+        assert.equal(c1.lightboxOpen, true);
+        assert.equal(c1.currentLightboxVideo.path, p1.path);
+
+        // Case B: fetchVideos 等待期間使用者已切到 other → 不得拉回 merged
+        const old2 = normalizeWorkItem({ ...p2, versions: [{ ...p2 }, { ...p1 }] });
+        B._allVideos.length = 0;
+        B._videos.length = 0;
+        B._allVideos.push(old2, other);
+        let c2;
+        c2 = makeComp(old2, async () => {
+            c2.currentLightboxVideo = other;
+            B._allVideos.splice(0, B._allVideos.length, { ...merged }, other);
+        });
+        globalThis.fetch = async (u) => ({
+            ok: true,
+            status: 200,
+            json: async () => u.includes('enrich-single')
+                ? { success: true, nfo_written: true }
+                : { success: true, video: { ...merged } },
+        });
+        await c2.enrichVideo(old2);
+        assert.equal(c2._closed, 0);
+        assert.equal(c2.currentLightboxVideo.path, other.path, '使用者已切到別部，不得被拉回');
+    } finally {
+        globalThis.fetch = prevFetch;
+        globalThis.Alpine = prevAlpine;
+        globalThis.document = prevDocument;
+        B._allVideos.length = 0;
+        B._videos.length = 0;
+        B._setFilteredVideos([]);
+    }
+});

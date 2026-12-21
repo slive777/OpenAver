@@ -24,6 +24,8 @@ export function stateDelete() {
         // feature/122 T4 起，合併卡的「移除」刪的是整組 DB 列。破壞性彈窗是授權面，
         // 只說「這筆紀錄」等於沒有明示授權（prd「破壞性 modal 明示授權」）。
         _pendingDeleteParts: [],
+        // 226b-T3（CD-10）：開確認視窗當下的成員指紋；只看 part_tokens 長度（不看殘留欄位）。
+        _pendingDeleteSig: '',
         // 198b-T7b：多版本作品只移除目前這一版——彈窗要寫明是哪一版；others ＝ 同作品其餘版本的 path。
         _pendingDeleteVersionLabel: '',
         _pendingDeleteOthers: [],
@@ -35,6 +37,9 @@ export function stateDelete() {
             this._pendingDeletePath = this.currentLightboxVideo.path;
             this._pendingDeleteNumber = this.currentLightboxVideo.number || '';
             this._pendingDeleteParts = this.currentLightboxVideo.part_tokens || [];
+            this._pendingDeleteSig = this._pendingDeleteParts.length >= 2
+                ? (this.currentLightboxVideo.member_sig || '')
+                : 'single';
             const vs = versionsOf(this.currentLightboxVideo);
             this._pendingDeleteOthers = vs.filter((v) => v.path !== this._pendingDeletePath).map((v) => v.path);
             // 單版本不呼叫 lbVersionCapsules（既有測試單獨組分片，沒有 T7a 的方法）
@@ -50,6 +55,7 @@ export function stateDelete() {
             this._pendingDeletePath = null;
             this._pendingDeleteNumber = null;
             this._pendingDeleteParts = [];
+            this._pendingDeleteSig = '';
             this._pendingDeleteVersionLabel = '';
             this._pendingDeleteOthers = [];
         },
@@ -57,6 +63,7 @@ export function stateDelete() {
         async confirmDeleteVideo() {
             // 請求發起時鎖定 path（避免請求期間切換燈箱導致 splice 誤刪別片）
             const path = this._pendingDeletePath;
+            const sig = this._pendingDeleteSig;   // FE-TIMING-16：第一個 await 前取快照
             const others = this._pendingDeleteOthers.slice();   // FE-TIMING-16：第一個 await 前取快照
             if (!path) {
                 this.deleteVideoModalOpen = false;
@@ -65,7 +72,7 @@ export function stateDelete() {
             this._deleteLoading = true;
             try {
                 const resp = await fetch(
-                    '/api/showcase/video?path=' + encodeURIComponent(path),
+                    '/api/showcase/video?path=' + encodeURIComponent(path) + (sig ? '&sig=' + encodeURIComponent(sig) : ''),
                     { method: 'DELETE' }
                 );
                 const data = await resp.json();
@@ -140,6 +147,7 @@ export function stateDelete() {
                 this._pendingDeletePath = null;
                 this._pendingDeleteNumber = null;
                 this._pendingDeleteParts = [];
+                this._pendingDeleteSig = '';
                 this._pendingDeleteVersionLabel = '';
                 this._pendingDeleteOthers = [];
             }

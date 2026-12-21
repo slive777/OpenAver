@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from core.config import load_config
 from core.database import Video, VideoRepository, get_connection, get_db_path
 from core.logger import get_logger
-from core.version_group import reread_work_user_tags, representative_paths, resolve_work, resolve_works_bulk
+from core.version_group import member_paths, reread_work_user_tags, representative_paths, resolve_work, resolve_works_bulk
 from core.nfo_updater import update_nfo_user_tags
 from core.path_utils import CURRENT_ENV, reverse_path_mapping, to_file_uri, uri_to_fs_path
 from core.pick_tier import tier_value, value_tier
@@ -735,6 +735,24 @@ class UserTagsRequest(BaseModel):
     ai_tagged: bool = False       # True → 記「AI 跑過」；合併無變化時跳過 NFO（188b-T2a）
 
 
+def _plan_manual_tag_writes(work, file_path: str, add: List[str], remove: List[str]) -> List[tuple[str, List[str]]]:
+    """計算手動標籤寫入目標（CD-6 INV-TAGDEL）：回傳需實際呼叫 apply_user_tags 的 (path, add_p)。"""
+    if work is None:
+        return [(file_path, list(add))]
+    rep_set = set(representative_paths(work))
+    tags_by_path = {m.path: set(m.user_tags or []) for v in work.versions for m in v.members}
+    remove_set = set(remove)
+    targets = [file_path] + [p for p in member_paths(work) if p != file_path]
+    plan: List[tuple[str, List[str]]] = []
+    for p in targets:
+        add_p = list(add) if (p == file_path or p in rep_set) else []
+        add_eff = [t for t in add_p if t not in remove_set]
+        rem_eff = [t for t in remove if t in tags_by_path.get(p, set())]
+        if add_eff or rem_eff or (p == file_path and not add and not remove):
+            plan.append((p, add_p))
+    return plan
+
+
 @user_tags_router.post("/user-tags")
 def post_user_tags(request: UserTagsRequest) -> dict:
     """
@@ -745,9 +763,10 @@ def post_user_tags(request: UserTagsRequest) -> dict:
     1. get_by_path；不存在 → 自動建立 stub（Search 拖入未掃描）
     2. 請求檔先 apply_user_tags（鎖內：合併→DB→NFO→導出旗標；可選 ai_tagged）；
        失敗＝整個請求照今天回 {success: False, error}、不 fan-out
-    3. 手動加刪（ai_tagged 為假）才 fan-out：resolve_work → 對代表段中不等於請求檔的
-       每個 path 各呼叫一次 apply_user_tags(add, remove, ai_tagged=False)；
-       其他版本失敗只 logger.warning。ai_tagged 為真（外部 AI 回寫 AI 判斷）時只寫
+    3. 手動加刪（ai_tagged 為假）時，先 resolve_work，再對請求列與全部成員依
+       add（請求列或各版本代表段）與 remove（只寫目前持有該標籤者）篩出實際要寫的列；
+       皆空者跳過不呼叫 apply_user_tags，請求列被跳過時回目前 user_tags 與 nfo_updated=False；
+       其他列失敗只 logger.warning。ai_tagged 為真（外部 AI 回寫 AI 判斷）時只寫
        請求檔＋記 ai_tagged_at，不 fan-out（spec-198b §2.6、plan NC-2）
     4. 回傳 {success, user_tags, nfo_updated, readonly_no_output, nfo_write_blocked}
       （user_tags／nfo_updated 是請求那個檔自己的結果；readonly_no_output／
@@ -798,46 +817,71 @@ def post_user_tags(request: UserTagsRequest) -> dict:
         if video is None:
             return {"success": False, "error": "建立 DB 紀錄失敗"}
 
-    result = apply_user_tags(
-        repo, file_path, local_fs_path, config,
-        add=request.add, remove=request.remove,
-        ai_tagged=request.ai_tagged,
-        nfo_writer=update_nfo_user_tags,
-    )
-    if not result.ok:
-        return {"success": False, "error": result.error}
-
-    work = resolve_work(repo, file_path, path_mappings) if not request.ai_tagged else None
-    fan_out_paths = [p for p in representative_paths(work) if p != file_path] if work is not None else []
-    fan_out_readonly_no_output = False
-    fan_out_nfo_write_blocked = False
-    for rep in fan_out_paths:
-        _, rep_local = _resolve_user_tag_paths(rep, path_mappings)
-        try:
-            rep_result = apply_user_tags(
-                repo, rep, rep_local, config,
-                add=request.add, remove=request.remove,
+    if request.ai_tagged:
+        result = apply_user_tags(
+            repo, file_path, local_fs_path, config,
+            add=request.add, remove=request.remove,
+            ai_tagged=True,
+            nfo_writer=update_nfo_user_tags,
+        )
+        if not result.ok:
+            return {"success": False, "error": result.error}
+        req_user_tags = result.user_tags
+        req_nfo_updated = result.nfo_updated
+        readonly_no_output = result.readonly_no_output
+        nfo_write_blocked = result.nfo_write_blocked
+    else:
+        work = resolve_work(repo, file_path, path_mappings)
+        plan = _plan_manual_tag_writes(work, file_path, request.add, request.remove)
+        req_entry = next((entry for entry in plan if entry[0] == file_path), None)
+        if req_entry is not None:
+            result = apply_user_tags(
+                repo, file_path, local_fs_path, config,
+                add=req_entry[1], remove=request.remove,
                 ai_tagged=False,
                 nfo_writer=update_nfo_user_tags,
             )
-            if not rep_result.ok:
-                logger.warning("[user-tags] fan-out 寫入失敗 %s: %s", rep, rep_result.error)
-            else:
-                fan_out_readonly_no_output = fan_out_readonly_no_output or rep_result.readonly_no_output
-                fan_out_nfo_write_blocked = fan_out_nfo_write_blocked or rep_result.nfo_write_blocked
-        except Exception as e:
-            logger.warning("[user-tags] fan-out 寫入例外 %s: %s", rep, e)
+            if not result.ok:
+                return {"success": False, "error": result.error}
+            req_user_tags = result.user_tags
+            req_nfo_updated = result.nfo_updated
+            readonly_no_output = result.readonly_no_output
+            nfo_write_blocked = result.nfo_write_blocked
+        else:
+            req_user_tags = list(video.user_tags)
+            req_nfo_updated = False
+            readonly_no_output = False
+            nfo_write_blocked = False
+
+        for rep, add_p in plan:
+            if rep == file_path:
+                continue
+            _, rep_local = _resolve_user_tag_paths(rep, path_mappings)
+            try:
+                rep_result = apply_user_tags(
+                    repo, rep, rep_local, config,
+                    add=add_p, remove=request.remove,
+                    ai_tagged=False,
+                    nfo_writer=update_nfo_user_tags,
+                )
+                if not rep_result.ok:
+                    logger.warning("[user-tags] fan-out 寫入失敗 %s: %s", rep, rep_result.error)
+                else:
+                    readonly_no_output = readonly_no_output or rep_result.readonly_no_output
+                    nfo_write_blocked = nfo_write_blocked or rep_result.nfo_write_blocked
+            except Exception as e:
+                logger.warning("[user-tags] fan-out 寫入例外 %s: %s", rep, e)
     try:
         union = reread_work_user_tags(repo, file_path, path_mappings)
     except Exception as e:
         logger.warning("[user-tags] 重讀作品聯集失敗: %s", e)
-        union = list(result.user_tags)
+        union = list(req_user_tags)
     return {
         "success": True,
-        "user_tags": result.user_tags,
-        "nfo_updated": result.nfo_updated,
-        "readonly_no_output": result.readonly_no_output or fan_out_readonly_no_output,
-        "nfo_write_blocked": result.nfo_write_blocked or fan_out_nfo_write_blocked,
+        "user_tags": req_user_tags,
+        "nfo_updated": req_nfo_updated,
+        "readonly_no_output": readonly_no_output,
+        "nfo_write_blocked": nfo_write_blocked,
         "work_user_tags": union,
     }
 
@@ -891,11 +935,11 @@ def post_user_rating(request: UserRatingRequest) -> dict:
       函式體內驗證回 400，不靠 pydantic 自動 422。
     - 路徑先正規化（`_normalize_to_uri`），再過作品解析（`resolve_works_bulk`——
       批次版，同一資料夾只查一次 DB、只分組一次；語意與逐一 `resolve_work()` 相同），
-      寫入目標 = `representative_paths(work)`（各版本 `members[0]`，不寫 part-2 列）；
+      寫入目標 = `member_paths(work)`（全部版本、全部成員列）；
       查無一律回報 `not_found`，不建 stub 列（CD-123-8）。
-    - 單筆 `ok` ＝ 該作品全部代表段都寫入成功（`all`）；`changed` ＝ 命中的**作品數**
-      （同一作品的多個輸入只算 1，去重鍵用 `tuple(representative_paths(work))`）。
-    - 重複路徑：寫入端去重（set 過的代表段才進 `set_user_rating_bulk`），回報端不去重
+    - 單筆 `ok` ＝ 該作品全部成員列都寫入成功（`all`）；`changed` ＝ 命中的**作品數**
+      （同一作品的多個輸入只算 1，去重鍵用 `tuple(member_paths(work))`）。
+    - 重複路徑：寫入端去重（set 過的成員才進 `set_user_rating_bulk`），回報端不去重
       （`results` 與輸入 1:1）。
     - **不寫 NFO**（spec §4.6，跟 `post_user_tags()` 不同，刻意不同步）。
     """
@@ -943,7 +987,7 @@ def post_user_rating(request: UserRatingRequest) -> dict:
         #    47.6 ms/次 ⇒ 500 路徑 ≈ 24 秒。改用 resolve_groups_bulk()（同一資料夾只做
         #    一次、之後查表），語意逐位元相同。這是 §D 那條「迴圈內重複昂貴工作」的另一半。
         #    TASK-198b-T3：分集組解析換成作品解析（resolve_works_bulk），寫入目標為
-        #    該作品全部代表段（representative_paths）。
+        #    該作品全部成員（member_paths）。
         canonical_of: dict = {}   # raw_path -> canonical URI or None
         for raw in raw_paths:
             canonical_of[raw] = _normalize_to_uri(raw, path_mappings)
@@ -954,13 +998,13 @@ def post_user_rating(request: UserRatingRequest) -> dict:
             path_mappings,
         )
 
-        resolved: dict = {}  # raw_path -> representative paths or None
+        resolved: dict = {}  # raw_path -> member paths or None
         for raw in raw_paths:
             canonical = canonical_of[raw]
             work = works.get(canonical) if canonical else None
-            resolved[raw] = representative_paths(work) if work is not None else None
+            resolved[raw] = member_paths(work) if work is not None else None
 
-        # 4. 去重後批次寫入（只對成功解析的代表段）
+        # 4. 去重後批次寫入（只對成功解析的成員）
         unique_targets = sorted({p for paths in resolved.values() if paths is not None for p in paths})
         write_results = repo.set_user_rating_bulk(unique_targets, value) if unique_targets else {}
 

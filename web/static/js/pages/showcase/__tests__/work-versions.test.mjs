@@ -137,3 +137,17 @@ test('sameNumber: 番號大小寫／前後空白不同也算同一部、不同�
     const list = [{ number: 'XYZ-9' }, { number: 'abc-123', path: 'a' }, { number: 'ABC-123', path: 'b' }];
     assert.equal(list.find((v) => sameNumber(v.number, 'ABC-123')).path, 'a');
 });
+
+test('refreshRoute: 成員指紋（part_tokens>=2 才比對 member_sig）決定合併／拆開／換成員走 reload', () => {
+    const merged = (p, sig, tokens = ['part1', 'part2']) => ver(p, { part_tokens: tokens, member_sig: sig });
+    const cases = [
+        ['合併', work([ver('p1.mp4'), ver('p2.mp4')]), { ...merged('p1.mp4', 'sig1'), versions: [] }, 'reload'],
+        ['拆開', normalizeWorkItem({ ...merged('p1.mp4', 'sig1'), versions: [] }), { ...ver('p1.mp4', { part_tokens: [] }), versions: [] }, 'reload'],
+        ['同 path 換成員', normalizeWorkItem({ ...merged('p1.mp4', 'sig1'), versions: [] }), { ...merged('p1.mp4', 'sig2'), versions: [] }, 'reload'],
+        ['單檔殘留舊 member_sig', normalizeWorkItem({ ...ver('s.mp4', { part_tokens: [], member_sig: 'stale' }), versions: [] }), { ...ver('s.mp4', { part_tokens: [] }), versions: [] }, 'patch'],
+        ['完全沒變', normalizeWorkItem({ ...merged('p1.mp4', 'sig1'), versions: [] }), { ...merged('p1.mp4', 'sig1'), versions: [] }, 'patch'],
+    ];
+    for (const [label, oldWork, incoming, expected] of cases) {
+        assert.equal(refreshRoute(oldWork, incoming), expected, label);
+    }
+});

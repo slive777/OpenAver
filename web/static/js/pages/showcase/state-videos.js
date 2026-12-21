@@ -19,7 +19,7 @@ import { buildFreeTextMatcher } from '@/shared/free-text-match.js';
 import { RESOLUTION_TIERS, tierRank } from '@/shared/resolution-tier.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-198b-T6：一部作品多版本的純函式（CD-198b-8／9）。牆上每格是「作品」，不是檔案。
-import { normalizeWorkItem, versionsOf, sameWork, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
+import { normalizeWorkItem, versionsOf, sameWork, holdsFile, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
 // TASK-124a-T2：發售日 pill 浮層狀態機直接呼叫的 T1 六支純函式中的五支
 // （matchesReleasePill 屬 pill-filter.js 內部使用，state 層不直接呼叫）。
 import { parseReleaseKey, parseEndpoint, expandPill, composeEndpoint, videoYearRange } from '@/shared/release-window.js';
@@ -145,7 +145,8 @@ export function stateVideos() {
         // 資料流同 retry()（fetchVideos → 重算標章 → 重篩 → 還原頁碼 → 分頁），但不播 settle、不動 error。
         // anchorPath：重載前燈箱開著 → 燈箱當下那個版本的 path，否則被刷新的 path；opts.bustPaths／opts.t：
         // 重載後這些 path 的封面網址追加 &t=（同 refreshVideoData 的 cache-bust 理由）。
-        // opts.reanchorTo：改影片路徑後燈箱對位的新 path；不傳則停在 anchorPath。
+        // opts.reanchorTo：只給「改影片路徑」用的新 path；不傳則停在 anchorPath。
+        // 停在哪一版只看「使用者現在開著的那個檔屬於誰」（holdsFile）：併段後自然落到含它的那一版，呼叫端不必算要跳去哪。
         // fetchVideos 失敗時整牆被清空並設 error（既有語意，不另做保護）；此時 anchor 找不到 → 關燈箱。
         async _reloadWallKeepLightbox(anchorPath, opts) {
             const savedPage = this.page;
@@ -171,24 +172,49 @@ export function stateVideos() {
 
             const findVersion = (path) => {
                 for (const w of _videos) {
-                    const hit = versionsOf(w).find((ver) => ver.path === path);
+                    const hit = versionsOf(w).find((ver) => holdsFile(ver, path));
                     if (hit) return hit;
                 }
                 return null;
             };
+            const closeStaleAdvEdit = () => {
+                if (this.advEditOpen && this.lightboxOpen === true && this.advEditTarget) {
+                    if (!sameWork(this.currentLightboxVideo, this.advEditTarget())) this.closeAdvEdit?.();
+                }
+            };
+            const enterStandalone = (v) => {
+                // 被篩掉（或原本就是 standalone）→ 照 state-similar.js _mobileSilentSwitch tier 2 收尾形狀
+                // 不清 addingLbTag：早 return 分支可能正在打標籤，由後段 anchor 對位分支自行決定要不要清。
+                this.similarExitVideo = v;
+                this.currentLightboxVideo = v;
+                this.currentLightboxActress = null;
+            };
             // fetchVideos 的 await 期間使用者可能已切片或關燈箱：只在「燈箱仍開著、仍停在 anchor」時才做下面的對位
-            // （含找不到 → 關燈箱）；否則不碰燈箱狀態，只在使用者停在別片（in-grid）時用它現在的 path 重新對 lightboxIndex，
-            // 免得上一部／下一部因牆重排而錯位。
+            // （含找不到 → 關燈箱）；否則不關燈箱，只在 findVersion(now.path) 找到新物件時換上並對位
+            // （standalone 維持 standalone、in-grid 在篩選外則轉 standalone、in-grid 正常更新 lightboxIndex），
+            // 免得停在舊物件或上一部／下一部錯位。
             const now = this.lightboxOpen === true ? this.currentLightboxVideo : null;
             if (!(now && now.path === anchorPath)) {
-                if (now && now.path && !this.similarExitVideo) {
+                if (now && now.path) {
                     const moved = findVersion(now.path);
-                    const j = moved ? _filteredVideos.findIndex((v) => sameWork(v, moved)) : -1;
-                    if (j >= 0) {
-                        this.lightboxIndex = j;
-                        this.currentLightboxVideo = moved;
+                    if (moved) {
+                        if (this.similarExitVideo) {
+                            this.similarExitVideo = moved;
+                            this.currentLightboxVideo = moved;
+                        } else {
+                            const j = _filteredVideos.findIndex((v) => sameWork(v, moved));
+                            if (j >= 0) {
+                                this.lightboxIndex = j;
+                                this.currentLightboxVideo = moved;
+                            } else {
+                                enterStandalone(moved);
+                            }
+                        }
+                        this._refreshLbFullBlurUp();
+                        this._refreshLbActorAges();
                     }
                 }
+                closeStaleAdvEdit();
                 return;
             }
 
@@ -200,14 +226,12 @@ export function stateVideos() {
                 this.lightboxIndex = idx;
                 this.currentLightboxVideo = target;
             } else {
-                // 被篩掉（或原本就是 standalone）→ 照 state-similar.js _mobileSilentSwitch tier 2 收尾形狀
-                this.similarExitVideo = target;
-                this.currentLightboxVideo = target;
-                this.currentLightboxActress = null;
+                enterStandalone(target);
                 this.addingLbTag = false;
             }
             this._refreshLbFullBlurUp();
             this._refreshLbActorAges();
+            closeStaleAdvEdit();
         },
 
         // --- 互動邏輯 ---

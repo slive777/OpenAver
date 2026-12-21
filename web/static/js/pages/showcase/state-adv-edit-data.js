@@ -38,7 +38,7 @@ export function stateAdvEditData() {
         onAdvEditSynced() { this.loadAdvEditData(); },
         async loadAdvEditData() {
             if (!this.advEditOpen) return;
-            const path = this.currentLightboxVideo?.path;
+            const path = this.advEditTarget()?.path;
             if (!path) { this.advEditData = null; return; }
             const gen = ++this._advEditDataGen;
             this.advEditDataLoading = true;
@@ -82,7 +82,7 @@ export function stateAdvEditData() {
             if (!field) return;
             const code = field.validate(this.advEditDataDraft);
             if (code !== null) { this.advEditDataError = code; return; }
-            const video = this.currentLightboxVideo, path = video.path, cell = this._advEditCell;
+            const video = this.advEditTarget(), path = video.path, cell = this._advEditCell;
             const value = field.toValue(this.advEditDataDraft), gen = this._advEditDataGen;
             let reloadAfterFailure = false;
             this._advEditBusy = 'data';
@@ -126,7 +126,7 @@ export function stateAdvEditData() {
         advEditTagsEditing(kind) { return this._advEditCell === 'data:' + kind || this._advEditCell === 'data:' + kind + '+'; },
         advEditTagBase(kind) {
             if (kind === 'utags') return this.currentLightboxVideo?.user_tags || [];
-            return this.advEditData?.state === 'ok' ? this.advEditData.tags || [] : parseWorkTags(this.currentLightboxVideo);
+            return this.advEditData?.state === 'ok' ? this.advEditData.tags || [] : parseWorkTags(this.advEditTarget());
         },
         advEditTagsView(kind) {
             const draft = this.advEditDataTagDraft;
@@ -179,7 +179,7 @@ export function stateAdvEditData() {
             if (String(this._advEditCell).endsWith('+') && this.commitAdvEditTagInput(kind) === false) return;
             const payload = tagDraftPayload(this.advEditDataTagDraft);
             if (payload === null) { this.cancelAdvEditData(); return; }
-            const video = this.currentLightboxVideo, path = video.path, cell = this._advEditCell, gen = this._advEditDataGen;
+            const video = this.advEditTarget(), path = video.path, cell = this._advEditCell, gen = this._advEditDataGen;
             let reloadAfterFailure = false;
             this._advEditBusy = 'data';
             try {
@@ -228,7 +228,7 @@ export function stateAdvEditData() {
             if (!field) return '';
             if (this.advEditData?.state === 'ok') return field.read(this.advEditData.values);
             if (this.advEditData?.state === 'blocked') {
-                const value = this.currentLightboxVideo?.[key] ?? '';
+                const value = this.advEditTarget()?.[key] ?? '';
                 return key === 'actresses' ? String(value).replaceAll(',', '、') : value;
             }
             return '';

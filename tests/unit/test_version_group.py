@@ -5,6 +5,7 @@ import pytest
 from core.database import Video
 from core.path_utils import to_file_uri, uri_to_local_fs_path
 from core.version_group import (
+    group_number,
     group_works,
     representative_paths,
     resolve_work,
@@ -203,3 +204,27 @@ def test_resolve_works_bulk():
     idx = version_containing(work, rows[1].path)
     assert rows[1].path in [m.path for m in work.versions[idx].members]
     assert version_containing(work, targets[-1]) is None
+
+
+def test_group_number_prefers_nfo_member():
+    from core.multipart_group import VideoGroup
+
+    only_p2_nfo = VideoGroup(
+        members=[
+            _v("/media/a/ABC-1-part1.mp4", number="PART-01", nfo_mtime=0.0),
+            _v("/media/a/ABC-1-part2.mp4", number="ABC-001", nfo_mtime=10.0),
+        ],
+        part_tokens=["part1", "part2"],
+    )
+    assert group_number(only_p2_nfo) == "ABC-001"
+
+    no_nfo = VideoGroup(
+        members=[
+            _v("/media/a/ABC-2-part1.mp4", number="  ", nfo_mtime=0.0),
+            _v("/media/a/ABC-2-part2.mp4", number="ABC-002", nfo_mtime=0.0),
+        ],
+        part_tokens=["part1", "part2"],
+    )
+    assert group_number(no_nfo) == "ABC-002"
+    all_empty = VideoGroup(members=[_v("/media/a/X.mp4", number=None)], part_tokens=[])
+    assert group_number(all_empty) is None

@@ -313,3 +313,52 @@ def test_insights_and_tags_top_exclude_source_4k(client, tmp_path, mocker, sink)
         # 排序仍 count DESC, tag ASC：巨乳(3) > OL(2) > 女教師/痴女(1)
         assert tags[0] == "巨乳"
         assert items[0]["count"] == 3
+
+
+def test_multipart_duration_falls_back_to_probe_sum(client, tmp_path, mocker):
+    """TASK-226b-T2a：多段組 duration 優先取各段來源最大值；全空且各段皆已探針才加總，任一未探針回 None。"""
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    db_path = tmp_path / "dur_sum.db"
+    init_db(db_path)
+    repo = VideoRepository(db_path)
+    mtime, size = 1700000000.0, 1_000_000
+
+    # 全空來源 + 兩段皆探針 → 加總 40 + 50 = 90
+    s1, s2 = [to_file_uri(str(video_dir / f"SUM-100-cd{i}.mp4"), {}) for i in (1, 2)]
+    for uri, ms in ((s1, 2_400_000), (s2, 3_000_000)):
+        _seed_video(repo, path=uri, number="SUM-100", tags=[], duration=None, mtime=mtime, size_bytes=size)
+        assert repo.update_media_probe(uri, _ok_probe(duration_ms=ms), mtime, size) is True
+
+    # 全空來源 + 一段未探針 → None
+    u1, u2 = [to_file_uri(str(video_dir / f"SUM-200-cd{i}.mp4"), {}) for i in (1, 2)]
+    _seed_video(repo, path=u1, number="SUM-200", tags=[], duration=None, mtime=mtime, size_bytes=size)
+    _seed_video(repo, path=u2, number="SUM-200", tags=[], duration=None, mtime=mtime, size_bytes=size)
+    assert repo.update_media_probe(u1, _ok_probe(duration_ms=2_400_000), mtime, size) is True
+
+    # 有來源片長（cd1=80、cd2=120）→ 取最大值 120 優先於探針加總
+    m1, m2 = [to_file_uri(str(video_dir / f"SUM-300-cd{i}.mp4"), {}) for i in (1, 2)]
+    for uri, dur, ms in ((m1, 80, 2_400_000), (m2, 120, 3_000_000)):
+        _seed_video(repo, path=uri, number="SUM-300", tags=[], duration=dur, mtime=mtime, size_bytes=size)
+        assert repo.update_media_probe(uri, _ok_probe(duration_ms=ms), mtime, size) is True
+
+    config = _showcase_config(video_dir)
+    mocker.patch("web.routers.showcase.get_db_path", return_value=db_path)
+    mocker.patch("web.routers.showcase.load_config", return_value=config)
+
+    videos = client.get("/api/showcase/videos").json()["videos"]
+    v_sum = next(v for v in videos if v["path"] == s1)
+    v_unprobed = next(v for v in videos if v["path"] == u1)
+    v_max = next(v for v in videos if v["path"] == m1)
+
+    assert v_sum["part_tokens"] == ["cd1", "cd2"]
+    assert v_sum["duration"] == 90
+    assert v_sum["media_duration_min"] is None
+
+    assert v_unprobed["part_tokens"] == ["cd1", "cd2"]
+    assert v_unprobed["duration"] is None
+    assert v_unprobed["media_duration_min"] is None
+
+    assert v_max["part_tokens"] == ["cd1", "cd2"]
+    assert v_max["duration"] == 120
+    assert v_max["media_duration_min"] is None

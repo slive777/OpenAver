@@ -14,12 +14,20 @@ export function stateAdvEdit() {
         advEditPathDraft: '',
         advEditPathError: '',
         _advEditGen: 0,
+        _advEditVideo: null,   // 開窗當下的那個檔
+
+        // 檔案層的讀寫（NFO、路徑、圖、影片資訊）只對開窗那個檔做：重載後燈箱可能換到含它的第 1 段，編輯對象不跟著換。
+        // 作品層的「你的標籤」與標題仍看 currentLightboxVideo。
+        advEditTarget() {
+            const opened = this._advEditVideo, cur = this.currentLightboxVideo;
+            return (!opened || cur?.path === opened.path) ? cur : opened;
+        },
 
         async loadAdvEditInfo() {
             const gen = this._advEditGen;
             this.advEditLoading = true;
             try {
-                const resp = await fetch(`/api/showcase/video/files?path=${encodeURIComponent(this.currentLightboxVideo.path)}`);
+                const resp = await fetch(`/api/showcase/video/files?path=${encodeURIComponent(this.advEditTarget().path)}`);
                 const data = await resp.json();
                 if (gen !== this._advEditGen) return;   // 200b-T11a：晚到的檔案資訊（已關窗或重開）不寫畫面
                 if (resp.ok && data?.success === true) {
@@ -35,7 +43,7 @@ export function stateAdvEdit() {
         },
         async regenAdvEditThumb() {
             if (this._advEditBusy || !this.advEditOpen || !this.advEditFiles().canRegenThumb) return;
-            const gen = this._advEditGen, video = this.currentLightboxVideo;
+            const gen = this._advEditGen, video = this.advEditTarget();
             this._advEditBusy = 'thumb';
             try {
                 let data = null;
@@ -55,7 +63,7 @@ export function stateAdvEdit() {
         },
         async regenAdvEditPoster() {
             if (this._advEditBusy || !this.advEditOpen || !this.advEditFiles().canRegen) return;
-            const gen = this._advEditGen, video = this.currentLightboxVideo;
+            const gen = this._advEditGen, video = this.advEditTarget();
             this._advEditBusy = 'regen';
             try {
                 let data = null;
@@ -77,7 +85,7 @@ export function stateAdvEdit() {
         },
         async rereadAdvEditMedia() {
             if (this._advEditBusy || !this.advEditOpen || !this.advEditFiles().canReread) return;
-            const gen = this._advEditGen, video = this.currentLightboxVideo;
+            const gen = this._advEditGen, video = this.advEditTarget();
             this._advEditBusy = 'reprobe';
             try {
                 let data = null;
@@ -98,14 +106,14 @@ export function stateAdvEdit() {
             }
         },
         advEditFiles() {
-            return advEditFilesView(this.advEditInfo, { borrowed: !!this.currentLightboxVideo?.borrowed_from, imgFail: this.advEditImgFail });
+            return advEditFilesView(this.advEditInfo, { borrowed: !!this.advEditTarget()?.borrowed_from, imgFail: this.advEditImgFail });
         },
         advEditMediaText() {
             return mediaInfoText(this.advEditInfo?.media, { formatSize: (b) => this.formatSize(b), formatHms, t: window.t });
         },
 
         advEditPathDisplay() {
-            const path = this.currentLightboxVideo?.path || '';
+            const path = this.advEditTarget()?.path || '';
             return typeof window.pathToDisplay === 'function' ? window.pathToDisplay(path) : path;
         },
         advEditCanEditPath() { return !!this.advEditInfo && this.advEditInfo.readonly === false; },
@@ -119,7 +127,7 @@ export function stateAdvEdit() {
         },
         async submitAdvEditPath(confirmed = false) {
             if (this._advEditCell !== 'path' || this._advEditBusy) return;
-            const video = this.currentLightboxVideo;
+            const video = this.advEditTarget();
             if (!video?.path) return;
             const oldPath = video.path;
             let typed = String(this.advEditPathDraft || '').trim();
@@ -141,6 +149,7 @@ export function stateAdvEdit() {
                     data = await resp.json().catch(() => null);
                 } catch (e) { data = null; }
                 if (data && data.success === true && data.path) {
+                    if (gen === this._advEditGen) this._advEditVideo = { ...video, path: data.path };
                     await this._reloadWallKeepLightbox(oldPath, { reanchorTo: data.path, bustPaths: [data.path], t: Date.now() });
                     if (gen !== this._advEditGen) return;
                     this.cancelAdvEditCell();
@@ -164,7 +173,7 @@ export function stateAdvEdit() {
         },
         async runAdvEditUpdate() {
             if (!this.advEditOpen || this._advEditBusy) return;
-            const video = this.currentLightboxVideo;
+            const video = this.advEditTarget();
             if (!video?.path) return;
             const gen = this._advEditGen;
             this._advEditBusy = 'update';
@@ -204,6 +213,7 @@ export function stateAdvEdit() {
             this.advEditPathDraft = '';
             this.advEditPathError = '';
             this.advEditPathConfirm = false;
+            this._advEditVideo = this.currentLightboxVideo;
             this.advEditOpen = true;
             this.loadAdvEditInfo();
             this.onAdvEditOpen?.();
@@ -213,6 +223,7 @@ export function stateAdvEdit() {
             if (!this.advEditOpen) return;
             this._advEditGen++;
             this.advEditOpen = false;
+            this._advEditVideo = null;
             this.advEditInfo = null;
             this.advEditLoading = false;
             this.advEditLoadError = false;

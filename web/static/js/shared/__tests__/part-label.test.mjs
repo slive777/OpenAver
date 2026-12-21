@@ -28,3 +28,22 @@ test('formatPartLabel: 3+ 段且前綴一致 → 首尾 + EN DASH (U+2013)', () 
     assert.equal(formatPartLabel(['dvd1', 'dvd2', 'dvd3']), 'dvd1–dvd3');
 });
 
+test('formatPartLabel: part table (digit, letter, mixed fallback)', () => {
+    const cases = [
+        [['cd1', 'cd2'], 'cd1/cd2'],
+        [['part1', 'part2'], 'part1/part2'],
+        [['part1', 'part2', 'part3', 'part4'], 'part1–part4'],
+        [['partA', 'partB'], 'partA/partB'],
+        [['partA', 'partB', 'partC', 'partD'], 'partA–D'],
+        [['A', 'B'], 'A/B'],
+        [['A', 'B', 'C'], 'A–C'],
+        [['part1', 'cd2'], '2 段'],
+        [['partA', 'B'], '2 段'],
+        [['cd1', 'cdA'], '2 段'],
+        [['part1', 'part2', 'partB'], '3 段'],
+    ];
+    for (const [tokens, expected] of cases) {
+        assert.equal(formatPartLabel(tokens), expected, JSON.stringify(tokens));
+    }
+});
+

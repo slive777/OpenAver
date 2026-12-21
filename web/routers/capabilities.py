@@ -749,7 +749,7 @@ _TOOLS: list[dict] = [
         "output_schema": {
             "success": "boolean",
             "user_tags": "[string] — 請求那個檔自己的更新後完整 user_tags 清單",
-            "work_user_tags": "[string] — 寫完後整部作品各版本的標籤聯集",
+            "work_user_tags": "[string] — 寫完後整部作品所有檔案（含分段）的標籤聯集",
             "nfo_updated": "boolean — NFO 是否同步更新",
             "readonly_no_output": "boolean — 唯讀來源的片，這次沒有任何 NFO 被更新時為 true（標籤已存進 DB，但媒體伺服器讀到的 NFO 沒變：可能是還沒產出輸出夾、或那份 NFO 讀不到／壞掉）。一般片恆為 false",
         },
@@ -766,7 +766,7 @@ _TOOLS: list[dict] = [
             "金＞銀＞銅，等級只存在 OpenAver 資料庫、不寫 NFO、Jellyfin 看不到；"
             "⚠️ side effect：一次呼叫可改動多部影片的精選等級，批次改等級無一鍵復原。"
             "精選是獨立欄位（user_rating），不是 user_tags 裡的 ★ 標籤——兩者互不影響、不會互相覆蓋。"
-            "分集片（-cd1/-cd2 等）自動解析到代表段，效果套用到整組。"
+            "分集片（-cd1/-cd2 等）與多版本作品，精選會寫入該作品全部檔案（含每一段）。"
         ),
         "method": "POST",
         "path": "/api/user-rating",
@@ -852,7 +852,8 @@ _TOOLS: list[dict] = [
             "列出當前 Showcase 設定資料夾下「所有」影片，每筆含 33 欄位 enrich 過的完整 metadata。"
             " ⚠️ **分集片（`-cd1`/`-part2`…）一組只回一筆**（feature/122）：同資料夾同主幹的各段"
             "合併成單一 item，`path` 是**段號最小的那一段**（通常是 cd1，但不保證 cd1 存在）、"
-            "`size` 是各段加總、`part_tokens` 列出段別。"
+            "`size` 是各段加總、`part_tokens` 列出段別；同資料夾、同番號且至少一段有 NFO、"
+            "同解析度、只差連號的 `R1`／`_1`／`-A` 等推斷分段也會合成一筆（段別字面在 `part_tokens`）。"
             " 一部作品一筆（feature/198b）：同資料夾同番號的多個版本收成一筆（`versions` 非空），"
             "頂層是預設版本（中字優先、其次高等級），`versions` 列出全部版本。"
             "因此 `total` 是**作品數（＝牆上卡數），不是檔案數**，做全庫盤點時不要當成檔案總數。"
@@ -908,6 +909,11 @@ _TOOLS: list[dict] = [
                         "array[string] — 分集段別字面（例 ['cd1', 'cd2']，依段號升冪）；"
                         "單檔片為空陣列。非空即代表本筆是多個實體檔案的合併呈現。"
                     ),
+                    "member_sig": (
+                        "string — 只有分段作品（`part_tokens` 非空）才有；這部作品全部成員檔的指紋，"
+                        "供影片牆『移除』確認視窗比對用，助理不需要使用"
+                    ),
+                    "member_paths": "array[string] — 只有分段作品才有；全部成員檔的 path（依段號升冪，[0] 就是 path）",
                     "needs_translate": "boolean — 標題含日文假名、已有 NFO（nfo_mtime>0），且 original_title 為空或與標題相同（比對時忽略前後空白與開頭番號）；可用來挑出尚未翻譯的片",
                     "resolution_tier": "string | null — 實際解析度等級（SD/HD/FHD/2K/4K/8K）；無有效探針時 null",
                     "media_width": "integer | null — 實際寬度（px）；無有效探針時 null",
@@ -952,7 +958,7 @@ _TOOLS: list[dict] = [
                 "（path/title/original_title/number/actresses[csv⚠️]/maker/release_date/tags[csv⚠️]/"
                 "size/cover_url/cover_full_url/mtime/director/duration/series/label/"
                 "sample_images[array]/user_tags[array]/user_rating[integer]/has_cover/has_nfo/auto_focal/crop_mode/"
-                "part_tokens[array]/needs_translate[boolean，標題含日文假名、已有 NFO，且 original_title 為空或與標題相同]/"
+                "part_tokens[array]/member_sig[string，僅分段作品有]/member_paths[array，僅分段作品有]/needs_translate[boolean，標題含日文假名、已有 NFO，且 original_title 為空或與標題相同]/"
                 "resolution_tier/media_width/media_height/media_codec/media_duration_min/source_duration/"
                 "versions[array]/borrowed_from）。"
                 "注意 actresses 和 tags"
@@ -1994,7 +2000,7 @@ _TOOLS: list[dict] = [
         "name": "ai_tags_tag_video",
         "description": (
             "叫 OpenAver 替一部片做 AI 標籤：把這部片的海報送到使用者在設定頁選好的 AI 連線，依詞表判讀後把標籤寫進資料庫與 NFO（user tag）。"
-            "只判斷、只寫目前版本；成功回應另帶 work_user_tags（整部作品各版本的標籤聯集）。"
+            "只判斷、只寫目前版本；成功回應另帶 work_user_tags（整部作品所有檔案（含分段）的標籤聯集）。"
             "會花使用者的錢（每部約一次請求）。"
             "使用者沒在設定頁開啟 AI 標籤時拒絕（reason=disabled），助理不能繞過。"
             "失敗時 HTTP 仍是 200，body 為 success=false 並帶 reason。"
@@ -2015,7 +2021,7 @@ _TOOLS: list[dict] = [
             "added": "[string] — 這次新增的標籤",
             "refused": "boolean — 模型拒絕判讀這張海報時為 true（此時沒有新增標籤，但這部片仍記為跑過）",
             "user_tags": "[string] — 更新後的完整 user_tags 清單",
-            "work_user_tags": "[string] — 寫完後整部作品各版本的標籤聯集",
+            "work_user_tags": "[string] — 寫完後整部作品所有檔案（含分段）的標籤聯集",
             "nfo_updated": "boolean — NFO 是否同步更新",
             "readonly_no_output": "boolean — 唯讀來源且尚無輸出夾時為 true（標籤已存進 DB，但沒有 NFO 被更新）",
             "nfo_write_blocked": "boolean — NFO 寫入被擋下時為 true",

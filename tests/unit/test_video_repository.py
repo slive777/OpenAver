@@ -1094,3 +1094,46 @@ class TestUpdateNfoFields:
             assert [v.id for v in ranker2.rank(target2, top_k=1)] == [id_b]
             assert ranker2._score(target2, repo.get_by_id(id_b)) == pytest.approx(1.0, abs=1e-3)
             assert ranker2._score(target2, repo.get_by_id(id_c)) == pytest.approx(0.645, abs=1e-3)
+
+
+def test_get_library_title_rows_attaches_probe_and_duration(temp_db):
+    """TASK-226b-T1: get_library_title_rows 帶回 probe 與 duration，且 to_dict 不含 probe。"""
+    from types import SimpleNamespace
+
+    repo = VideoRepository(temp_db)
+    p_ok = to_file_uri("/lib_ok.mp4")
+    p_none = to_file_uri("/lib_none.mp4")
+    repo.upsert_batch([
+        Video(path=p_ok, number="ABC-001", duration=120, mtime=100.0, size_bytes=2048),
+        Video(path=p_none, number="ABC-002", duration=90, mtime=200.0, size_bytes=4096),
+    ])
+    probe_result = SimpleNamespace(
+        status="ok",
+        width=1280,
+        height=720,
+        video_format="h264",
+        duration_ms=3600000,
+        hdr_format=None,
+        frame_rate=29.97,
+        overall_bitrate=5000000,
+        container="mp4",
+        audio_langs=("jpn",),
+        subtitle_langs=(),
+        truncated=False,
+    )
+    assert repo.update_media_probe(p_ok, probe_result, 100.0, 2048) is True
+
+    by_path = {r.path: r for r in repo.get_library_title_rows()}
+    r_ok = by_path[p_ok]
+    assert r_ok.duration == 120
+    assert r_ok.probe is not None
+    assert r_ok.probe.is_ok_current is True
+    assert r_ok.probe.media_width == 1280
+    assert r_ok.probe.media_height == 720
+    assert r_ok.probe.media_duration_ms == 3600000
+    assert all(not k.startswith("_probe") and k != "probe" for k in r_ok.to_dict())
+
+    r_none = by_path[p_none]
+    assert r_none.duration == 90
+    assert r_none.probe is None
+

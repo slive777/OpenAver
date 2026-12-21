@@ -38,10 +38,15 @@ export function sameNumber(a, b) {
     return x !== '' && x === (b || '').trim().toUpperCase();
 }
 
-// path 比對：a 這部作品是否含有 b 這個版本。b 缺或沒有 path（5 欄 snapshot）→ false。
+// 這個版本是否由 path 這個檔組成：分段版本牆上只露出第 1 段的 path，其餘段看後端給的 member_paths（一個檔只屬於一個版本）。
+export function holdsFile(ver, path) {
+    return ver.path === path || ((ver.part_tokens || []).length >= 2 && (ver.member_paths || []).includes(path));
+}
+
+// path 比對：a 這部作品是否含有 b 這個檔（任一版本的任一段）。b 缺或沒有 path（5 欄 snapshot）→ false。
 export function sameWork(a, b) {
     if (!a || !b || !b.path) return false;
-    return versionsOf(a).some((x) => x.path === b.path);
+    return versionsOf(a).some((x) => holdsFile(x, b.path));
 }
 
 // 篩選：predicate 非函式 ＝ 沒有任何篩選條件 → 預設版本；否則依 _versions 順序第一個符合者，都不符 → null。
@@ -61,11 +66,16 @@ export function workMtime(v) {
     return versionsOf(v).reduce((m, x) => Math.max(m, x.mtime || 0), 0);
 }
 
-// 單筆刷新回應的版本集合與原作品的版本集合完全相同 → 'patch'；多／少／換 → 'reload'（整牆重載）。
+// 單筆刷新回應的版本集合與原作品的版本集合（含多段成員指紋）完全相同 → 'patch'；多／少／換／分組變動 → 'reload'（整牆重載）。
+function _versionRouteKey(v) {
+    const fp = (Array.isArray(v.part_tokens) && v.part_tokens.length >= 2) ? (v.member_sig || '') : '';
+    return v.path + '\u0000' + fp;
+}
+
 export function refreshRoute(video, newItem) {
-    const oldPaths = new Set(versionsOf(video).map((v) => v.path));
-    const newPaths = _incomingOf(newItem).map((v) => v.path);
-    return (newPaths.length === oldPaths.size && newPaths.every((p) => oldPaths.has(p))) ? 'patch' : 'reload';
+    const oldKeys = new Set(versionsOf(video).map(_versionRouteKey));
+    const newKeys = _incomingOf(newItem).map(_versionRouteKey);
+    return (newKeys.length === oldKeys.size && newKeys.every((k) => oldKeys.has(k))) ? 'patch' : 'reload';
 }
 
 // 整部作品替換：回應裡每個版本寫回原作品裡 path 相同的那個「原物件」（保留身分）。

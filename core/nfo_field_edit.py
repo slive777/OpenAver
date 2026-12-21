@@ -29,7 +29,7 @@ from core.nfo_stat import nfo_mtime_or_none
 from core.path_utils import is_path_under_dir, uri_to_local_fs_path
 from core.readonly_paths import resolve_owning_output_root
 from core.source_reachability import is_path_on_unreachable_source
-from core.version_group import resolve_work, version_containing
+from core.version_group import lead_member, resolve_work, version_containing
 from core.video_files_info import source_root_unreachable, stat_kind
 from core.video_nfo_locate import locate_readonly_nfo, locate_video_nfo, within_real_root
 from core.nfo_read import (
@@ -581,8 +581,10 @@ def _absent_reason(repo, video, config, mappings):
     if source_root_unreachable(video.path, config.get('gallery', {})):
         return 'unreachable'
     work = resolve_work(repo, video.path, mappings)
-    if work is not None and work.data_source is not None and work.data_source != version_containing(work, video.path):
-        return 'borrowed'
+    if work is not None and work.data_source is not None:
+        index = version_containing(work, video.path)
+        if work.data_source != index or (index is not None and lead_member(work.versions[index]).path != video.path):
+            return 'borrowed'
     return 'no_nfo'
 
 

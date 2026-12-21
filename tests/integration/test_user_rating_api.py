@@ -9,8 +9,8 @@ plan §3.2 / TASK-123-T2 的 5 個場景：
 2. 批次多路徑：3 個路徑一次送，results 長度與輸入一致、changed 正確計數
 3. 部分 not_found：其中一個路徑不在 DB，該路徑回 {"ok": false, "reason": "not_found"}，
    其餘路徑照常成功
-4. -cd2 路徑解析到代表段：送 ABC-123-cd2.mp4 的路徑，DB 裡實際被寫入 user_rating 的是
-   ABC-123-cd1.mp4（代表段）那一列，ABC-123-cd2.mp4 那列不變
+4. -cd2 路徑寫入全部成員列：送 ABC-123-cd2.mp4 的路徑，DB 裡 ABC-123-cd1.mp4 與
+   ABC-123-cd2.mp4 的 user_rating 都會寫入（取消時皆清回 0）
 5. 501 個路徑回 400：paths 長度 501 → JSONResponse(status_code=400, ...)，不落地任何寫入
 """
 
@@ -121,8 +121,8 @@ class TestScenario2BatchMultiPath:
 # ── 場景 4：-cd2 路徑解析到代表段 ────────────────────────────────────────────────────
 
 class TestScenario4MultipartRepresentative:
-    """送 ABC-123-cd2.mp4 的路徑，DB 裡實際被寫入 user_rating 的是 ABC-123-cd1.mp4
-    （代表段）那一列，ABC-123-cd2.mp4 那列不變（plan CD-123-6/7、本卡技術要點步驟 3）。
+    """送 ABC-123-cd2.mp4 的路徑，DB 裡 ABC-123-cd1.mp4 與 ABC-123-cd2.mp4 的
+    user_rating 都會被寫入，取消時皆清回 0（plan 226b CD-6 INV-STAR）。
     """
 
     @pytest.fixture
@@ -155,7 +155,7 @@ class TestScenario4MultipartRepresentative:
         from web.app import app
         return TestClient(app)
 
-    def test_cd2_writes_representative_cd1_row(self, multipart_client, multipart_db):
+    def test_cd2_request_writes_every_member_row(self, multipart_client, multipart_db):
         db_path, part1_uri, part2_uri = multipart_db
 
         resp = multipart_client.post("/api/user-rating", json={"file_path": part2_uri, "picked": True})
@@ -165,8 +165,15 @@ class TestScenario4MultipartRepresentative:
         assert data["changed"] == 1
         assert data["results"][0]["ok"] is True
 
-        # 代表段（cd1）被寫入，cd2 那列本身不變（維持 0）
+        # 全部成員列（cd1、cd2）都會被寫入
         assert _rating(db_path, part1_uri) > 0
+        assert _rating(db_path, part2_uri) > 0
+
+        # 取消精選後，cd1 與 cd2 都清回 0
+        off = multipart_client.post("/api/user-rating", json={"file_path": part2_uri, "picked": False})
+        assert off.status_code == 200
+        assert off.json()["success"] is True
+        assert _rating(db_path, part1_uri) == 0
         assert _rating(db_path, part2_uri) == 0
 
 

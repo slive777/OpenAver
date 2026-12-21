@@ -223,6 +223,9 @@ class TestAC18RepresentativePathIsPart1:
 
         result = _serialize_group(group, path_mappings={}, enabled=False)
 
+        assert result["member_paths"] == [m.path for m in group.members]
+        assert "member_paths" not in _serialize_group(VideoGroup(members=[part1], part_tokens=[]), path_mappings={}, enabled=False)
+
         assert result["path"] == part1.path
         assert result["path"] == group.members[0].path
         # 其餘欄位（含 title）逐字取 part-1，不做欄位級 merge（CD-122-4）
