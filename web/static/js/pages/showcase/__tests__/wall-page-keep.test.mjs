@@ -18,6 +18,7 @@ register(`data:text/javascript,${encodeURIComponent(loader)}`, import.meta.url);
 const base = await import('../state-base.js');
 const { stateVideos } = await import('../state-videos.js');
 const { stateHiddenSources } = await import('../state-hidden-sources.js');
+const { versionsOf } = await import('../work-versions.js');
 const videos = (n) => Array.from({ length: n }, (_, i) => ({ number: `ABC-${String(i).padStart(3, '0')}`, title: 'match', path: `/v/${i}.mp4`, src: i === 0 ? 0 : 1 }));
 function setup(n = 35) {
     const items = videos(n);
@@ -126,4 +127,39 @@ test('wall_load_failure_keeps_page', async () => {
         await c.retry();
         synced(c, url, 3);
     } finally { globalThis.fetch = oldFetch; }
+});
+
+test('T3-226a 非預設版本的封面記號跨整牆重載保留', async () => {
+    const { c } = setup(0);
+    const makeItem = () => ({
+        number: 'ABC-001',
+        title: 'default',
+        path: '/v/a-default.mp4',
+        cover_url: '/c?p=a-default',
+        versions: [
+            { number: 'ABC-001', title: 'default', path: '/v/a-default.mp4', cover_url: '/c?p=a-default' },
+            { number: 'ABC-001', title: 'alt', path: '/v/a-alt.mp4', cover_url: '/c?p=a-alt' },
+        ],
+    });
+    const oldFetch = globalThis.fetch;
+    globalThis.fetch = async () => response([makeItem()]);
+    try {
+        await c.fetchVideos();
+        const firstWork = base._allVideos[0];
+        const firstAlt = versionsOf(firstWork)[1];
+        firstAlt._coverRequested = true;
+        firstAlt._imgLoaded = true;
+
+        await c.fetchVideos();
+        const nextWork = base._allVideos[0];
+        assert.notEqual(nextWork, firstWork);
+        const nextAlt = versionsOf(nextWork)[1];
+        assert.equal(nextAlt._coverRequested, true);
+        assert.equal(nextAlt._imgLoaded, true);
+    } finally {
+        globalThis.fetch = oldFetch;
+        base._setAllVideos([]);
+        base._setVideos([]);
+        base._setFilteredVideos([]);
+    }
 });

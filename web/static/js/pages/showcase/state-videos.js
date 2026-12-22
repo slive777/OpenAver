@@ -98,7 +98,7 @@ export function stateVideos() {
                 // 195b-T4：全庫存 _allVideos；_videos ＝ 扣掉被「隱藏未連線硬碟」藏起來的片（同一物件 ref）。
                 // _recomputeVisible 不呼叫 applyFilterAndSort；下面 _setFilteredVideos 與其後 init/retry 的重篩接手。
                 _setHiddenTagKeys(data.hidden_tags || []);
-                carryViewFlags(_allVideos, vids, v => v.path, v => v.cover_url, ['_coverRequested', '_imgLoaded']);
+                carryViewFlags(_allVideos.flatMap(versionsOf), vids.flatMap(versionsOf), v => v.path, v => v.cover_url, ['_coverRequested', '_imgLoaded']);
                 _setAllVideos(vids);
                 _setVideosReady(true);   // 199b-T4b：成功路徑的女優片數刷新由 _recomputeVisible 負責
                 this._hsSources = Array.isArray(data.sources) ? data.sources : [];
@@ -1047,7 +1047,7 @@ export function stateVideos() {
             return _videos.map(function (w) { return pickDisplayVersion(w, matches); }).filter(Boolean);
         },
 
-        // opts.reorder 由 T2 消費。
+        // opts.reorder＝使用者主動重排（換條件／排序）；沒帶就沿用牆上順序（見下方 keepOrder）。
         applyFilterAndSort(skipPagination, opts = {}) {
             _setFilteredVideos(this._computeFilteredVideos());
             this.filteredCount = _filteredVideos.length;

@@ -596,7 +596,7 @@
                  x-cloak
                  @click="openHeroCardLightbox()">
               <div class="av-card-preview-img">
-                <!-- 67-A3: hero 三態（actress photo，獨立 _heroCardImageLoaded，CD-67-4）。首屏 eager+high -->
+                <!-- 67-A3: hero 三態（actress photo，獨立 _heroCardLoadedUrl，CD-67-4）。首屏 eager+high -->
                 <!-- TASK-138-T5（CD-E1/E2）：hero 卡焦點裁切接線。
                      applyCellFocal 用 2 引數（省略第三參數 ⇒ 預設 --poster-crop-ratio）——
                      CD-100b：hero 卡要跟同一列的影片卡對齊裁窗，不得抄女優卡 3 引數
@@ -607,17 +607,17 @@
                      :alt="_matchedActress?.name"
                      loading="eager"
                      fetchpriority="high"
-                     x-show="_matchedActress?.photo_url && !_heroCardImageError"
-                     :class="{ 'cover-loaded': _heroCardImageLoaded }"
-                     @load="_heroCardImageLoaded = true; applyCellFocal($el, _matchedActress)"
-                     @error="if (_matchedActress?.photo_url) _heroCardImageError = true"
+                     x-show="_matchedActress?.photo_url && _heroCardErrorUrl !== _heroPhotoUrl()"
+                     :class="{ 'cover-loaded': _heroCardLoadedUrl === _heroPhotoUrl() }"
+                     @load="_heroCardLoadedUrl = $el.getAttribute('src'); _heroCardErrorUrl = ''; applyCellFocal($el, _matchedActress)"
+                     @error="if (_matchedActress?.photo_url) _heroCardErrorUrl = $el.getAttribute('src')"
                      x-init="$watch('_matchedActress?.auto_focal', () => applyCellFocal($el, _matchedActress));
                              $watch('_matchedActress?.crop_mode', () => applyCellFocal($el, _matchedActress))">
                 <!-- 67-A3: skeleton overlay。gate 含 photo_url（空 photo 的 img src="" 不觸發 @load/@error → 不卡 shimmer，鏡射 grid cover_url gate）-->
                 <div class="skeleton-cover shimmer"
-                     x-show="_matchedActress?.photo_url && !_heroCardImageError && !_heroCardImageLoaded"></div>
+                     x-show="_matchedActress?.photo_url && _heroCardErrorUrl !== _heroPhotoUrl() && _heroCardLoadedUrl !== _heroPhotoUrl()"></div>
                 <!-- 67/Codex P2#2: 空 photo_url（src="" 不觸發 @error）或 404 error 皆顯破圖 icon；img x-show 同步 gate photo_url，不顯空白框（鏡射 grid no-cover）-->
-                <div x-show="_matchedActress && (!_matchedActress.photo_url || _heroCardImageError)"
+                <div x-show="_matchedActress && (!_matchedActress.photo_url || _heroCardErrorUrl === _heroPhotoUrl())"
                      class="av-card-no-cover">
                   <i class="bi bi-image"></i>
                   <span x-text="t('common.no_image')"></span>

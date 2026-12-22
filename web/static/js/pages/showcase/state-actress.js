@@ -210,8 +210,8 @@ export function stateActress() {
         _matchedActress: null,
         _preciseMatchSource: null,
         _favoriteHeartLoading: false,
-        _heroCardImageError: false,
-        _heroCardImageLoaded: false,   // 67-A3: hero actress photo 載入旗標（獨立於 video _imgLoaded，CD-67-4）
+        _heroCardErrorUrl: '',
+        _heroCardLoadedUrl: '',   // 67-A3: hero actress photo 載入網址記號（獨立於 video _imgLoaded，CD-67-4）
         _fetchSamplesLoading: false,
         _fetchSamplesFailed: {},
 
@@ -240,13 +240,15 @@ export function stateActress() {
         },
 
         // 44b: 精準匹配 helpers
+        _heroPhotoUrl() {
+            return this._matchedActress?.photo_thumb_url || this._matchedActress?.photo_url || '';
+        },
+
         _clearPreciseMatch() {
             this._isPreciseActressMatch = false;
             this._matchedActress = null;
             this._preciseMatchSource = null;
             this._favoriteHeartLoading = false;
-            this._heroCardImageError = false;
-            this._heroCardImageLoaded = false;   // 67-A3: 換命中對象要重現 skeleton
         },
 
         // TASK-115-T8：staleness guard 依「目前有效的判斷詞」來源分流。
@@ -277,8 +279,6 @@ export function stateActress() {
                 await this.loadActresses();
             }
             if (!this._isExpectedHeroCardTerm(capturedTerm, source)) return;
-            this._heroCardImageError = false;
-            this._heroCardImageLoaded = false;   // 67-A3: 換命中對象要重現 skeleton
             var normTerm = normalizePillValue(capturedTerm);
             var found = _actresses.find(function(a) {
                 return _buildAliasSet(a.name, _nameToGroup).has(normTerm);

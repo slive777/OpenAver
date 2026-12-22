@@ -57,6 +57,7 @@ register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.u
 
 const { stateVideos } = await import('../state-videos.js');
 const { stateActress } = await import('../state-actress.js');
+const { syncActressFields } = await import('../../../shared/actress-sync.js');
 // namespace import：_awaitHeroCardWithTimeout 在產品碼尚未 export 時，具名解構會讓整檔載入失敗；
 // 用 namespace 才能讓「產品碼還沒改」以斷言紅（而非 loader 炸）呈現。
 const stateBaseMod = await import('../state-base.js');
@@ -311,4 +312,31 @@ test('_awaitHeroCardWithTimeout：傳入會 reject 的 promise → 包裝仍 res
     } finally {
         process.off('unhandledRejection', onUnhandled);
     }
+});
+
+test('T3-226a 同一張女優照片重新命中不重設', async () => {
+    const actress = {
+        name: 'A',
+        photo_url: '/api/actresses/photo/A',
+        photo_thumb_url: '/api/actresses/thumb/A?v=1',
+        _photoLoaded: true,
+        _photoError: false,
+    };
+    syncActressFields([actress], 'A', { photo_url: '/api/actresses/photo/A?v=1' });
+    assert.equal(actress._photoLoaded, true);
+
+    _setActresses([{
+        name: 'A',
+        is_favorite: true,
+        photo_url: '/api/actresses/photo/A?v=1',
+        photo_thumb_url: '/api/actresses/thumb/A?v=1',
+    }]);
+    const c = makeComponent({
+        pills: [],
+        search: 'A',
+        _heroCardLoadedUrl: '/api/actresses/thumb/A?v=1',
+    });
+    c._clearPreciseMatch();
+    await c._checkPreciseActressMatch('A', 'manual');
+    assert.equal(c._heroCardLoadedUrl, c._heroPhotoUrl());
 });
