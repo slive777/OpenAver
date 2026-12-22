@@ -39,7 +39,7 @@ from core.multipart_tokens import (  # noqa: F401 — 舊 import 路徑轉手
     _strip_part_token,
     strip_vr_tokens,
 )
-from core.organize_parts import borrowed_dir, borrowed_title, plan_part, remember_part, suffix_keywords_for
+from core.organize_parts import borrowed_dir, borrowed_title, extra_label_bytes, plan_part, remember_part, suffix_keywords_for
 from core.path_utils import normalize_path, is_fs_path_under_dir
 from core.scrapers.utils import has_chinese, check_subtitle, strip_subtitle_markers, normalize_number_impl
 from core.ai_services.image_prep import read_exif_orientation, upright_focal_to_raw
@@ -1196,7 +1196,7 @@ def _assemble_filename_base(format_data: Dict[str, Any], filename_template: str,
     filename_base = filename_base + vr_tail
     filename_base = filename_base + version_tail + part_tail
     filename_base = truncate_to_chars(filename_base, max_chars)
-    byte_budget = 255 - len(original_ext.encode('utf-8'))
+    byte_budget = 255 - len(original_ext.encode('utf-8')) - extra_label_bytes(part)
     if not protect and part_tail:
         protect = part_tail
     elif not protect and suffix_has_part:

@@ -126,3 +126,12 @@ def strip_vr_tokens(stem: str) -> str:
         lambda m: '' if m.group().lower() in _VR_ALL_TOKENS else m.group(),
         stem,
     )
+
+
+def vr_token_set(stem: str) -> frozenset:
+    """回傳檔名 stem 中命中的 VR 投影標記集合（全小寫，不分大小寫）。"""
+    return frozenset(
+        m.group().lower()
+        for m in re.finditer(r'[^_.\-\s\[\]()]+', stem)
+        if m.group().lower() in _VR_ALL_TOKENS
+    )

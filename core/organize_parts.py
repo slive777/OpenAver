@@ -11,7 +11,7 @@ from typing import Optional, Tuple
 from core.logger import get_logger
 from core.media_probe import probe_file, resolution_tier
 from core.multipart_group import _claim_phase, _media_ok, _number_key, _squeeze
-from core.multipart_tokens import MULTIPART_TOKENS, _is_multipart_kw, strip_vr_tokens
+from core.multipart_tokens import MULTIPART_TOKENS, _is_multipart_kw, strip_vr_tokens, vr_token_set
 from core.scrapers.utils import extract_number
 from core.video_extensions import get_video_extensions, is_apple_double
 
@@ -340,26 +340,28 @@ def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, d
 
     if not peers:
         mine_vr = strip_vr_tokens(mine)
+        mine_vr_tokens = vr_token_set(mine)
         mine_sq = _squeeze(mine_vr)
         for info, stem, path, st in explicit:
             if info.part_no == own.part_no or len(by_stem[stem]) > 1:
+                continue
+            stem_vr_tokens = vr_token_set(stem)
+            if mine_vr_tokens and stem_vr_tokens and mine_vr_tokens != stem_vr_tokens:
                 continue
             stem_vr = strip_vr_tokens(stem)
             if (stem_vr != stem or mine_vr != mine) and _squeeze(stem_vr) == mine_sq:
                 peers.append(PartPeer(path=path, part_no=info.part_no, span=info.span, size=st.st_size, mtime=st.st_mtime))
 
-    if own.part_no != 1 and not any(p.part_no == 1 for p in peers):
-        for name, stem, path, st in plain:
-            if stem != mine:
-                continue
-            inferred = _infer_part(path, name, number, duration, config)
-            if (
-                inferred is not None
-                and inferred.part_no == 1
-                and inferred.span is None
-                and any(p.path == file_path for p in inferred.peers)
-            ):
-                peers.append(PartPeer(path=path, part_no=1, span=None, size=st.st_size, mtime=st.st_mtime))
+    for name, _stem, path, st in plain:
+        inferred = _infer_part(path, name, number, duration, config)
+        if (
+            inferred is not None
+            and inferred.part_no != own.part_no
+            and os.path.splitext(inferred.clean_name)[0] == mine
+            and any(p.path == file_path for p in inferred.peers)
+            and not any(p.part_no == inferred.part_no for p in peers)
+        ):
+            peers.append(PartPeer(path=path, part_no=inferred.part_no, span=inferred.span, size=st.st_size, mtime=st.st_mtime))
 
     peers.sort(key=lambda p: (p.part_no, p.path))
     return tuple(peers)
@@ -454,6 +456,14 @@ def remember_part(
         _write_tickets(part, source_path, target_path, target_dir, title, filename_base, number)
     except Exception as e:  # I7：發票失敗不得讓整理失敗
         logger.warning("organize_parts: write tickets failed for %s: %s", source_path, e)
+
+
+def extra_label_bytes(part: Optional[PartInfo]) -> int:
+    """第一段組檔名時，為同組較長段號預留的位元組差額；無 peers 或照票時回 0。"""
+    if part is None or part.borrow is not None or not part.peers:
+        return 0
+    own_len = len(part.label.encode('utf-8'))
+    return max(0, max(len(_peer_part(p).label.encode('utf-8')) for p in part.peers) - own_len)
 
 
 def borrowed_dir(part: Optional[PartInfo], target_dir: str, create_folder: bool) -> str:

@@ -217,6 +217,24 @@ def _clear_memory():
             },
             False,
         ),
+        # BR1-F2: 含糊寫法 + 寫明寫法 (-part 1 + -part2, duration 120) × 2 orders × 2 folders
+        *[
+            (
+                f"mixed-ambiguous-{fmt}-{idx}",
+                ["ABC-123-part 1.mp4", "ABC-123-part2.mp4"],
+                order,
+                "ABC-123",
+                120,
+                fmt,
+                {
+                    "ABC-123-part 1.mp4": "[ABC-123][maker] T1-part1.mp4",
+                    "ABC-123-part2.mp4": "[ABC-123][maker] T1-part2.mp4",
+                },
+                False,
+            )
+            for fmt in ("{actor}", "{num} {title}")
+            for idx, order in enumerate((["ABC-123-part 1.mp4", "ABC-123-part2.mp4"], ["ABC-123-part2.mp4", "ABC-123-part 1.mp4"]))
+        ],
         # ⑦ 整理 cd1 後刪掉，再 cd2 (T2)、cd3 (T3)，都在 ABC-123 T2/
         (
             "delete-first-segment",
@@ -268,6 +286,8 @@ def test_followers_join_first_segment(
         "write_tickets_error_ignored",
         "clear_tickets_no_overwrite",
         "collision_retry_keeps_ticket",
+        "versions_vr_two_sets",
+        "long_title_reserves_peer_label_bytes",
     ],
 )
 def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
@@ -381,3 +401,46 @@ def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
         assert r2["success"] is True, r2
         assert _rel(tmp_path, r2["new_filename"]) == "A/[ABC-123][maker] T1-cd2.mp4"
         assert _nfo_title(r2["nfo_path"]) == "[ABC-123]T1"
+
+    elif scenario == "versions_vr_two_sets":
+        # BR1-F1: 兩套 VR 版本不混票、不 duplicate（依檔名排序）
+        files = sorted([
+            "ABC-123-cd1_180_LR.mp4",
+            "ABC-123-cd2_180-LR.mp4",
+            "ABC-123-cd1_360_TB.mp4",
+            "ABC-123-cd2_360-TB.mp4",
+        ])
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1_180_LR.mp4", "V1", "A/[ABC-123][maker] V1-cd1_180_LR.mp4", "[ABC-123]V1"),
+            ("ABC-123-cd1_360_TB.mp4", "V2", "A/[ABC-123][maker] V2-cd1_360_TB.mp4", "[ABC-123]V2"),
+            ("ABC-123-cd2_180-LR.mp4", "V3", "A/[ABC-123][maker] V1-cd2_180_LR.mp4", "[ABC-123]V1"),
+            ("ABC-123-cd2_360-TB.mp4", "V4", "A/[ABC-123][maker] V2-cd2_360_TB.mp4", "[ABC-123]V2"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "long_title_reserves_peer_label_bytes":
+        # BR1-F3: 第一段預留較長段號位元組，後段去掉段號後主檔名完全相同
+        long_cfg = _make_config(folder_format="{actor}", filename_format="[{num}]{title}")
+        long_cfg["max_title_length"] = 100
+        long_cfg["max_filename_length"] = 120
+        title = "漢" * 100
+        cases = [
+            ("explicit", ["ABC-123-cd1.mp4", "ABC-123-part2.mp4"], "cd1", "part2", None),
+            ("unmarked", ["ABC-123-cd2.mp4", "ABC-123.mp4"], "cd2", "part1", 120),
+        ]
+        for tag, order, l1, l2, dur in cases:
+            sub = tmp_path / tag
+            sub.mkdir()
+            _write_files(sub, order)
+            r1 = organize_file(str(sub / order[0]), _make_metadata(title, duration=dur), long_cfg)
+            r2 = organize_file(str(sub / order[1]), _make_metadata(title + "X", duration=dur), long_cfg)
+            assert r1["success"] is True and r2["success"] is True, (r1, r2)
+            b1 = os.path.splitext(os.path.basename(r1["new_filename"]))[0]
+            b2 = os.path.splitext(os.path.basename(r2["new_filename"]))[0]
+            assert b1.endswith(f"-{l1}") and b2.endswith(f"-{l2}"), (b1, b2)
+            assert b1[: -len(l1) - 1] == b2[: -len(l2) - 1], (tag, b1, b2)
