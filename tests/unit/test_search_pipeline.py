@@ -350,6 +350,19 @@ def test_enrichment_respects_concurrency_and_delay_limits(monkeypatch, sleeps):
     assert all(s >= REQUEST_DELAY for s in sleeps)
 
 
+def test_enrich_delay_declared_by_provider(sleeps):
+    from core.search_providers.dmm import DMMProvider
+
+    class DmmLike(FakeProvider):
+        enrich_delay = DMMProvider.enrich_delay
+
+    prov = DmmLike()
+    res = run_window(prov, make_items(4))
+    assert len(res.cards) == 4
+    assert len(sleeps) >= 4
+    assert all(s == 0 for s in sleeps)
+
+
 # ---------------------------------------------------------------- 175a-T4：on_item_done 掛鉤
 def run_hooked(script, n=6, guard=False, ref=None, **kw):
     prov = FakeProvider(script)

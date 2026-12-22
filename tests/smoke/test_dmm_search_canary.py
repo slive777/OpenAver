@@ -78,8 +78,10 @@ def _gate_session_adapters(session):
 
     Layered on top, an outer wrapper around the WHOLE `session.request` only records exceptions (no counting, no pacing):
     requests reads the body AFTER adapter.send returned, so a body transfer error / read timeout would never reach
-    `_ERRORS`; DMM turns it into SourceUnreachable and `_detail_or_shallow` swallows it into a shallow card - the cell
-    would still pass.
+    `_ERRORS`. DMM turns it into SourceUnreachable, and layers above the transport can swallow that
+    (`pipeline._enrich_one` under verify_page catches Exception, so do DMMScraper's `_probe_*` helpers), so it has to be
+    recorded here for the cell guard to fail the cell. Today's DMM cells send nothing from those layers
+    (`list_contents` / `fetch_facts` / `fetch_details` raise straight out); this covers requests moving back under them.
     """
     from requests.utils import select_proxy
 
@@ -197,7 +199,7 @@ def _cell_guard(request):
     if _STATE["stopped"] and not was_stopped:
         pytest.fail(f"停手: 第一次被擋 {_STATE['stopped']}（其後不再送出任何請求；被擋不是未驗證）")
     if len(_ERRORS) > errors0:
-        # verify_page / _detail_or_shallow / the probes swallow per-request exceptions; a real error after the probe must still fail
+        # verify_page / the probes swallow per-request exceptions; a real error after the probe must still fail
         pytest.fail(f"探針後 adapter.send 拋例外（上層會吞掉，這裡補抓）: {_ERRORS[errors0:]}")
 
 
@@ -250,19 +252,27 @@ def test_d1_actor_resolves_to_known_id(actor_ref):
 
 
 def test_actor_list_first_page_passes_guard(provider, actor_ref):
-    """D2: the list by actress id parses and the membership guard accepts it (else DMM's entity list is skipped silently).
+    """D2: the list by actress id parses with batch details and the membership guard accepts it.
 
-    The guard takes only the window's first title: every DMM detail costs ~4-5 requests and `belongs` is computed from
-    the list facts, so one title is enough to prove the guard connects (and keeps the run inside the 20-request cap).
+    `list_entity` fetches details in one batch request, so enriching the entire page costs 0 extra requests.
     """
     _require_live()
     from core.search_providers import pipeline
     from core.search_providers.types import Window
 
     page = provider.list_entity(actor_ref, Window(0, _MIN_ITEMS))
+    calls_after_list = _STATE["calls"]
     assert len(page.items) >= _MIN_ITEMS, f"actor list parsed {len(page.items)} items, expected >= {_MIN_ITEMS}"
     verdict = pipeline.verify_page(provider, page.items[:1], actor_ref)
     assert verdict.passed is True, verdict
+    cards = [provider.enrich(item, actor_ref).card for item in page.items]
+    assert _STATE["calls"] == calls_after_list, (
+        f"enrich / verify_page sent extra requests: {calls_after_list} -> {_STATE['calls']}"
+    )
+    empty_details = [c.get("number") for c in cards if not c.get("date") and not c.get("duration") and not c.get("tags")]
+    assert not empty_details, f"以下卡片 date/duration/tags 三者全空: {empty_details}"
+    assert any(c.get("tags") for c in cards), "整頁沒有任何卡片含 tags"
+    assert any(c.get("sample_images") for c in cards), "整頁沒有任何卡片含 sample_images"
 
 
 def test_d3_maker_list_includes_unreleased_titles(provider):
@@ -360,3 +370,29 @@ def test_recent_or_list_first_page(provider, actor_ref):
     statuses = Counter(row.get("releaseStatus") for row in rec["rows"])
     print(f"\n[recent canary] rows={len(rec['rows'])} kept={len(page.items)} releaseStatus={dict(statuses)}")
     assert set(statuses) & _KNOWN_RELEASE_STATUS, f"releaseStatus 分佈={dict(statuses)}"
+
+
+def test_batch_details_drops_only_rejected_group(provider, monkeypatch):
+    """227a-T1: HTTP 422 on one optional fragment drops ONLY that group and retries once."""
+    _require_live()
+    scraper = provider._scraper
+    assert _LISTS and _LISTS[0]["rows"], "前置探針清單為空，無法取真 id"
+    real_ids = [
+        str(row["id"]) for row in _LISTS[0]["rows"]
+        if row.get("id") and row.get("releaseStatus") != "PRE_ORDER"
+    ]
+    assert real_ids, "探針清單中沒有非預購的真 id"
+    fake_id = "zzzz99999"
+    monkeypatch.setattr(scraper, "BATCH_SAMPLE_IMAGES_FRAGMENT", "sampleImages { sampleImages }")
+    log_start = len(_LOG)
+    result = scraper.fetch_details(real_ids + [fake_id])
+    statuses = [entry["status"] for entry in _LOG[log_start:]]
+    assert statuses == [422, 200], f"預期恰 [422, 200]，實際={statuses}"
+    assert fake_id not in result, f"假 id 不應出現在結果: {fake_id}"
+    missing = [cid for cid in real_ids if cid not in result]
+    assert not missing, f"真 id 缺失: {missing}"
+    videos = [video for _, video in result.values() if video is not None]
+    assert videos, "所有真 id 的 video 皆為 None"
+    assert all(v.sample_images == [] for v in videos), "被拿掉的劇照群組不應有 sample_images"
+    assert any(v.tags for v in videos), "至少一部應有 tags（genres 群組不應被拿掉）"
+    assert any(v.rating is not None for v in videos), "至少一部應有 rating（review 群組不應被拿掉）"

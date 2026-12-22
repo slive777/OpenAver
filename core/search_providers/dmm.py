@@ -1,12 +1,12 @@
-"""DMM 的 Provider：關鍵字與實體（女優／系列／導演／label／片商）列表、官方番號、守衛 belongs、逐部補詳情。
+"""DMM 的 Provider：關鍵字與實體（女優／系列／導演／label／片商）列表、官方番號、守衛 belongs、批次補詳情。
 
 - 175a-T5 把 scraper.py 的 DMM「列表＋逐部補詳情」包入；175c-T7 加名稱→實體 resolve；175c-T8 起宣告
   ACTOR／SERIES／DIRECTOR／LABEL／KEYWORD：名稱經 resolve 換成 DMM id，list_entity 用 filter 列出該實體的完整作品
   （含預購未發行），順序同站方（預購最前、新→舊，不重排）；175c-T9 起再宣告 MAKER（與 run_maker 同時就位）。
-- 關鍵字與實體共用同一個頁面組裝：一次 list_contents ＋ 恰一次 fetch_facts（先於回傳，也就先於 seed）；
+- 關鍵字與實體共用同一個頁面組裝：一次 list_contents ＋ 恰一次 fetch_details（先於回傳，也就先於 seed）；
   列表階段的番號用官方 makerContentId，缺值才退 cid 推導（精準搜尋與進階搜尋打 cid 不變）。
   傳輸失敗（被擋／連不上）原樣往外丟，由 relay 換下一家；contents 為空才是「查無」。
-- 守衛 belongs 全由列表階段已取得的事實算出（enrich 內除 _fetch_by_id 外零網路）；實體路徑自補 _source。
+- 守衛 belongs 與詳情卡全由列表階段已取得的事實算出（enrich 零網路）；實體路徑自補 _source。
 - run_maker（片商膠囊與打字片商）：比對候選＝label 與各拼法各自經對照表展開（正名＋別名）後去重保序 → _resolve_maker
   → list_entity 視窗 → run_window(guard=False)；膠囊只送片庫寫法（如 S1），DMM 站上的片商名靠展開才比得中。
   DMM 以片商 id 精查，不需要片庫樣本、不寫 JavBus 的片商對照表；呼叫端傳入的鍵與拼法、回傳值都不改寫。
@@ -228,14 +228,15 @@ def _row_actress_ids(row: dict) -> frozenset[str]:
     return frozenset(i for i in ids if i)
 
 
-def _row_item(scraper, row: dict, fact: Facts | None) -> WorkItem:
-    """列表一列（已確認有 id）→ WorkItem。ref＝(cid, shallow, facts 或 None, 該列女優 id 集合, 該列片商 id)，
+def _row_item(scraper, row: dict, fact: Facts | None, video: Video | None) -> WorkItem:
+    """列表一列（已確認有 id）→ WorkItem。ref＝(cid, 出卡的 Video, facts 或 None, 該列女優 id 集合, 該列片商 id)，
     守衛 belongs 與補詳情都只讀它，不再發請求。"""
     content_id = row["id"]
     number = _official_number(scraper, content_id, fact)
     shallow = _shallow_video(scraper, row, content_id, number)
+    card_video = shallow if video is None else video
     maker_id = _ident((row.get("maker") or {}).get("id"))
-    ref = (content_id, shallow, fact, _row_actress_ids(row), maker_id)
+    ref = (content_id, card_video, fact, _row_actress_ids(row), maker_id)
     return WorkItem(number, shallow.title, shallow.cover_url, shallow.date, None, SOURCE, ref=ref)
 
 
@@ -281,6 +282,7 @@ class DMMProvider:
     capabilities = frozenset({Kind.ACTOR, Kind.SERIES, Kind.DIRECTOR, Kind.LABEL, Kind.MAKER, Kind.KEYWORD})
     supports_discovery = False
     fallback_streaming = True  # 最終陣列不重排，串流順序＝最終順序
+    enrich_delay = 0
 
     def __init__(self, scraper=None):
         self._scraper_obj = scraper
@@ -316,11 +318,11 @@ class DMMProvider:
         return None
 
     def _page(self, result: ListResult) -> Page:
-        """列表一頁 → Page（關鍵字與實體共用）：丟掉缺 id 的列，對其餘列的 id 做恰一次 fetch_facts
-        （空視窗 0 次；先於回傳＝先於 seed），逐列組 WorkItem。fetch_facts 失敗原樣往外丟（與列表同主機同進退）。"""
+        """列表一頁 → Page（關鍵字與實體共用）：丟掉缺 id 的列，對其餘列的 id 做恰一次 fetch_details
+        （空視窗 0 次；先於回傳＝先於 seed），逐列組 WorkItem。fetch_details 失敗原樣往外丟（與列表同主機同進退）。"""
         rows = [r for r in result.rows if r.get("id")]
-        facts = self._scraper.fetch_facts(list(dict.fromkeys(r["id"] for r in rows))) if rows else {}
-        items = [_row_item(self._scraper, row, facts.get(row["id"])) for row in rows]
+        details = self._scraper.fetch_details(list(dict.fromkeys(r["id"] for r in rows))) if rows else {}
+        items = [_row_item(self._scraper, row, *details.get(row["id"], (None, None))) for row in rows]
         return Page(items, has_next=result.has_next, total=result.total)
 
     def search_keyword(self, q: str, w: Window) -> Page:
@@ -337,7 +339,7 @@ class DMMProvider:
         return self._page(self._scraper.list_contents(None, filter=flt, limit=w.limit, offset=w.offset))
 
     def list_actors_page(self, refs: list[EntityRef], w: Window, now: datetime, seen: set) -> ActorsPage:
-        """多位女優一次 OR 查詢的一頁，套「近 90 天＋預購、女優 ≤4 人」；kept 恰一次 fetch_facts。
+        """多位女優一次 OR 查詢的一頁，套「近 90 天＋預購、女優 ≤4 人」；kept 恰一次 fetch_details。
         seen 跨頁共用（去重）。列表失敗原樣往外拋。"""
         flt = {"actressIds": {"ids": [{"id": r.id} for r in refs], "op": "OR"}}
         result = self._scraper.list_contents(None, filter=flt, limit=w.limit, offset=w.offset)
@@ -346,22 +348,12 @@ class DMMProvider:
         page = self._page(result._replace(rows=[by_id[k.content_id] for k in kept]))
         return ActorsPage(page.items, len(result.rows), result.has_next, reached)
 
-    def _detail_or_shallow(self, content_id: str, shallow: Video) -> Video:
-        """詳情卡；失敗（例外或回 None）退 shallow（與今天相同）。"""
-        try:
-            video = self._scraper._fetch_by_id(content_id)
-        except Exception:
-            logger.error("DMM enrichment failed: %s", content_id)
-            return shallow
-        return shallow if video is None else video
-
     def enrich(self, item: WorkItem, ref=None) -> Enriched:
-        """ref＝實體參照（梯子／片商路徑）或 None（KEYWORD）。卡片沿用 _fetch_by_id；belongs 全由 item.ref 的
-        列表事實算出（零網路）；卡的 number 為空時補 item.number；只有實體路徑自補 _source（梯子沒有 run 的收尾補）。"""
+        """ref＝實體參照（梯子／片商路徑）或 None（KEYWORD）。詳情卡與 belongs 全由 item.ref 的
+        批次結果算出（零網路）；卡的 number 為空時補 item.number；只有實體路徑自補 _source（梯子沒有 run 的收尾補）。"""
         from core.scraper import internal_nfo_carriers
 
-        content_id, shallow, facts, actress_ids, maker_id = item.ref
-        video = self._detail_or_shallow(content_id, shallow)
+        _, video, facts, actress_ids, maker_id = item.ref
         card = video.to_legacy_dict()
         carriers = internal_nfo_carriers(video)
         if video.summary:

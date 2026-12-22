@@ -11,7 +11,7 @@
 
 | 來源 ID | 顯示名 | exact 番號 | keyword-fuzzy | prefix 範圍 | 可能需日本 IP | 桌面限定 CF | 封面浮水印 | 備註 |
 |---------|--------|-----------|---------------|------------|---------|------------|-----------|------|
-| `dmm` | DMM | ✅ | ✅ | ❌ | ⚠️ 依地區 | ❌ | ❌ | GraphQL API；部分地區需日本 IP（VPN/proxy）；數位 PPV 新片優先；封面高畫質；模糊搜尋（175c 起）：女優／系列／導演／label／片商以 DMM ID 精準列出（含未發行），**不宣告前綴／部分番號**（token 子字串會混入重製版，CD-175c-10）；模糊搜尋結果卡番號取列表階段批次查到的官方番號（`makerContentId`），精準搜尋仍走 `_parse_number` |
+| `dmm` | DMM | ✅ | ✅ | ❌ | ⚠️ 依地區 | ❌ | ❌ | GraphQL API；部分地區需日本 IP（VPN/proxy）；數位 PPV 新片優先；封面高畫質；模糊搜尋（175c 起）：女優／系列／導演／label／片商以 DMM ID 精準列出（含未發行），**不宣告前綴／部分番號**（token 子字串會混入重製版，CD-175c-10）；模糊搜尋結果卡番號取列表階段批次查到的官方番號（`makerContentId`），精準搜尋仍走 `_parse_number`；清單各片的完整詳情也由同一次 `DMMScraper.fetch_details` 批次帶回（每批最多 50 部），不再逐部呼叫 `_fetch_by_id` |
 | `javbus` | JavBus | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | 直打 detail URL；封面無浮水印但**僅右半裁切**；~~搜尋端點 `/search/` 已 404~~ → **2026-08-29 實測回 200、30 筆**（variant 探查於 spec-85 移除是產品決定，與端點死活無關，見 §2 與陷阱表）；模糊搜尋（175c 起）：女優／系列／導演／label 先把名稱解析成站方代號再列完整清單（`/ja/<代號>`），片商沿用 173 樣本投票；所有清單請求每次帶 `existmag=all`（含無磁鏈片）；無碼前綴（如 `HEYZO`）一般搜尋 404 時改問 `/uncensored/search/`；查詢字含空白改 `+`，403／429／503 一律 `SourceBlocked`（不當查無） |
 | `jav321` | Jav321 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | keyword 搜尋恆回空，故不註冊為 search provider |
 | `javdb` | JavDB | ✅ | ✅ | ✅ | ❌ | ⚠️ | 網頁有／API 無 | `search_by_keyword` 恆回 `[]`；**網頁路徑封面有 `javdb.com` 浮水印；資料介面路徑無浮水印**（見 §5）|
@@ -46,7 +46,7 @@ core/scrapers/utils.py
 
 | 來源 | 評分 | 簡介 | 取得方式（皆同請求免費，除註記） |
 |------|------|------|----------------------------------|
-| `dmm` | ✅ | ✅ | 簡介＝主 `DETAIL_QUERY` 的 `description`；評分＝**獨立 root probe** `reviewSummary(contentId:){average}`（三態 cache、禁擴 `DETAIL_QUERY`、失敗降級不影響主 metadata）|
+| `dmm` | ✅ | ✅ | 簡介＝主 `DETAIL_QUERY` 的 `description`；評分＝**獨立 root probe** `reviewSummary(contentId:){average}`（三態 cache、禁擴 `DETAIL_QUERY`、失敗降級不影響主 metadata）；以上是精確番號路徑，`DMMProvider` 的清單（模糊搜尋、載入更多、常收女優）改走 `BatchDetails` 批次查詢，`description` 與 `reviewSummary` alias 在同一請求帶回（回 HTTP 422 時拿掉被拒的選填欄位群組重送一次，評分屬選填群組，此時可能缺）|
 | `jav321` | ✅ | ✅ | 同頁文字 `平均評価: N.N`（0–5，勿 ÷10）+ 描述 div |
 | `fc2` | ✅ | ❌ | **官方站版**（0.13.12 起）：評分＝頂層 JSON-LD `Product.aggregateRating`（`reviewCount == 0` → `None`，**不走 `@graph`**）；**簡介硬定空字串**（官方商品頁無等價欄位，`fc2_official.py` 的 `summary=""`）。~~舊 javten 版的 `@graph` ＋ `div.col.des` 簡介~~ 已不在 dispatch 路徑上 |
 | `heyzo` | ✅ | ✅ | 日文影片頁（`www.heyzo.com/movie/{四位數番號}`）：評分＝頁面 5 星制（已是 0–5）、簡介＝`Movie_memo` 段；**無片長** |

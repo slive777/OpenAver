@@ -143,12 +143,6 @@ class TestSearchActressResultCallback:
     """測試 search_actress() 的 result_callback 行為"""
 
 
-    @staticmethod
-    def _dmm_video(number):
-        from core.scrapers.models import Video
-        return Video(number=number, title='T', source='dmm', date='2024-01-01')
-
-
     def test_fallback_source_gets_none_after_seed_sent(self, monkeypatch):
         """JavBus 已送出 seed、詳情全失敗 → DMM 拿到 None，不再送第二組骨架卡（R28，I-S3）"""
         from core.scraper import search_actress
@@ -162,8 +156,7 @@ class TestSearchActressResultCallback:
         with patch('core.scraper.JavBusScraper', return_value=mock_scraper), \
              patch('core.scraper.search_jav', return_value=None), \
              patch.object(DMMScraper, 'list_contents',
-                          return_value=ListResult([{'id': 'sone00100', 'title': 'T'}], None, False)) as mock_dmm, \
-             patch.object(DMMScraper, '_fetch_by_id', return_value=self._dmm_video('SONE-100')):
+                          return_value=ListResult([{'id': 'sone00100', 'title': 'T'}], None, False)) as mock_dmm:
             results = search_actress('三上悠亜', limit=20,
                                      result_callback=lambda s, d: callback_calls.append((s, d)))
 

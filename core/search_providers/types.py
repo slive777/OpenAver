@@ -117,9 +117,10 @@ class Provider(Protocol):
         """管線掛鉤：把 WorkItem 補成結果卡（legacy dict）＋成員資格事實。"""
         ...
 
-    # 可選方法與屬性（175d；Protocol 不強制，沒有就視為不支援，relay 以 getattr 探測；DMM 不實作）：
-    #   resolve_all(kind, name) -> list[EntityRef]   名字 → 全部對應實體（JavBus：同名女優的有碼／無碼代號，有碼在前）
-    #   list_chunk: int                              一次取頁的單位筆數（JavBus 30）
+    # 可選方法與屬性（175d／227a；Protocol 不強制，沒有就視為不支援／預設，以 getattr 探測）：
+    #   resolve_all(kind, name) -> list[EntityRef]   名字 → 全部對應實體（JavBus：同名女優的有碼／無碼代號，有碼在前；DMM 不實作）
+    #   list_chunk: int                              一次取頁的單位筆數（JavBus 30；DMM 不實作）
+    #   enrich_delay: float                          逐部補詳情後的等待秒數（DMM 0，沒宣告＝REQUEST_DELAY）
 
 
 class MakerSearchResult(NamedTuple):

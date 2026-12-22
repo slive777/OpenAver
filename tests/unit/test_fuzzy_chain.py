@@ -178,10 +178,8 @@ class TestSmartSearchPrefixSwitches:
 
     def test_prefix_with_only_dmm_on_still_reaches_actress_retreat(self):
         """只開 DMM：前綴鏈（CODE）無人可問，但 DMM 的 KEYWORD 要接得住 actress 退路。"""
-        video = _make_video("dmm", "MIDV-001")
         with patch.object(DMMScraper, "list_contents",
-                          lambda self, *a, **kw: ListResult([{"id": "midv00001", "title": "Test Title"}], None, False)), \
-             patch.object(DMMScraper, "_fetch_by_id", lambda self, cid: video):
+                          lambda self, *a, **kw: ListResult([{"id": "midv00001", "title": "Test Title"}], None, False)):
             results, jav321, javbus = _run_smart("MIDV", {"dmm"})
         assert len(results) == 1
         assert results[0]["_mode"] == "actress"
@@ -212,10 +210,8 @@ class TestFuzzyDmmSource:
                             lambda: ['dmm', 'javbus'])
 
         # DMM returns 1 result (no _source yet — DMMProvider.run must add it)
-        video = _make_video('dmm', 'STARS-001')
         monkeypatch.setattr(DMMScraper, 'list_contents',
                             lambda self, *a, **kw: ListResult([{'id': 'stars00001', 'title': 'Test Title'}], None, False))
-        monkeypatch.setattr(DMMScraper, '_fetch_by_id', lambda self, cid: video)
 
         # 膠囊開（autouse fixture）所以 DMM 閘放行
         results = search_actress("actress")

@@ -51,6 +51,8 @@ from core.ai_services import actress_faces, faces_state, similar_index, tags_sta
 from core.ai_services.tagging_aliases import seed_builtin_aliases
 from core.database import init_db
 from core.database import backfill_readonly_nfo_mtime_once
+from core.database import connection as _db_connection
+from core.source_settings import is_source_enabled, is_uncensored_mode_effective
 from core.metatube.state import metatube_state as _mt_startup_state
 from core.access_auth import ensure_schema, load_snapshot, snapshot, verify_ticket
 from core import media_probe, source_reachability
@@ -77,6 +79,30 @@ LIFESPAN_BOOTSTRAP_EXIT_CODE = 78
 _LIFESPAN_BOOTSTRAP_STDERR = (
     "OpenAver 啟動失敗：資料位置尚未就緒或已損毀，詳細原因請查看 debug.log。"
 )
+
+
+_DMM_REMINDER_KEY = "dmm_disabled_reminder"
+
+
+def _maybe_notify_dmm_disabled() -> None:
+    """DMM 未啟用（且非無碼模式）時，每個 DB 只在啟動時提醒一次。"""
+    try:
+        config = load_config()
+        should_notify = not is_source_enabled("dmm") and not is_uncensored_mode_effective(config)
+        conn = _db_connection.get_connection(_db_connection.get_db_path())
+        try:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO app_meta (key, value) VALUES (?, ?)",
+                (_DMM_REMINDER_KEY, VERSION),
+            )
+            conn.commit()
+            inserted = cur.rowcount == 1
+        finally:
+            conn.close()
+        if inserted and should_notify:
+            emit_notification("info", "notif.dmm_disabled", message="", url="/settings#sources")
+    except Exception:  # 提醒出任何錯都不擋啟動
+        logger.warning("lifespan: dmm disabled reminder failed", exc_info=True)
 
 
 def _maybe_notify_update(result: dict) -> None:
@@ -214,6 +240,7 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.warning("lifespan: media_probe.log_unavailable_once failed unexpectedly", exc_info=True)
     start_notification_persistence()
+    _maybe_notify_dmm_disabled()
 
     _pending = consume_pending_bootstrap_result()
     if _pending is not None:

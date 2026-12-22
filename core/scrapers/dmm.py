@@ -40,7 +40,49 @@ def _actress_main_name(name):
 _MAX_OFFSET = 10000  # 站方上限：offset > 10000 回 200＋validation error，本地擋下不發請求
 _MAX_LIMIT = 100     # 單頁上限
 _MAX_FACTS = 100     # fetch_facts 單次 alias 批次的 id 上限（呼叫端視窗上限即 _MAX_LIMIT）
+_MAX_DETAILS = 50
 _BLOCKED_STATUS = frozenset({403, 429, 503})
+_BATCH_CORE_FIELDS = (
+    "id title description packageImage { largeUrl } makerReleasedAt duration "
+    "actresses { name } directors { id name } series { id name } label { id name } "
+    "maker { name } makerContentId"
+)
+_BATCH_FIELD_GROUPS = {
+    'genres': 'genres',
+    'sampleImages': 'sample_images',
+    'imageUrl': 'sample_images',
+    'reviewSummary': 'review',
+    'average': 'review',
+}
+_ALL_BATCH_GROUPS = frozenset({'genres', 'sample_images', 'review'})
+
+
+def _batch_groups_to_drop(resp) -> frozenset[str]:
+    """讀 422 的 errors[].message，只取第一個雙引號內欄位名完全相等比對；任一條對不上就三組全拿掉。"""
+    try:
+        body = resp.json()
+    except ValueError:
+        return _ALL_BATCH_GROUPS
+    if not isinstance(body, dict):
+        return _ALL_BATCH_GROUPS
+    errors = body.get('errors')
+    if not isinstance(errors, list) or not errors:
+        return _ALL_BATCH_GROUPS
+    drop: set[str] = set()
+    for err in errors:
+        if not isinstance(err, dict):
+            return _ALL_BATCH_GROUPS
+        msg = err.get('message')
+        if not isinstance(msg, str):
+            return _ALL_BATCH_GROUPS
+        match = re.search(r'"([^"]+)"', msg)
+        if not match:
+            return _ALL_BATCH_GROUPS
+        group = _BATCH_FIELD_GROUPS.get(match.group(1))
+        if group is None:
+            return _ALL_BATCH_GROUPS
+        drop.add(group)
+    return frozenset(drop)
 
 
 class Named(NamedTuple):
@@ -185,6 +227,89 @@ class DMMScraper(BaseScraper):
     # GraphQL schema error patterns — 不同實作回傳的訊息格式不同
     SCHEMA_ERROR_PATTERNS = ('Unknown field', 'Cannot query field')
 
+    # fetch_details 選填群組片段（經 self. 讀取，實例可覆寫）
+    BATCH_GENRES_FRAGMENT = "genres { name }"
+    BATCH_SAMPLE_IMAGES_FRAGMENT = "sampleImages { imageUrl }"
+    BATCH_REVIEW_FRAGMENT = "{ average }"
+
+    @staticmethod
+    def _facts_from_item(item: dict) -> Facts:
+        maker_content_id = item.get('makerContentId')
+        directors = item.get('directors')
+        return Facts(
+            maker_content_id=maker_content_id if isinstance(maker_content_id, str) and maker_content_id else None,
+            series=_named(item.get('series')),
+            label=_named(item.get('label')),
+            directors=[n for n in map(_named, directors if isinstance(directors, list) else []) if n is not None],
+        )
+
+    @staticmethod
+    def _genre_names(raw) -> list[str]:
+        return [g['name'] for g in (raw or []) if g.get('name')]
+
+    @staticmethod
+    def _sample_urls(raw) -> list[str]:
+        return [re.sub(r'(?<!jp)-(\d+)\.jpg$', r'jp-\1.jpg', s['imageUrl']) for s in (raw or []) if s.get('imageUrl')]
+
+    @staticmethod
+    def _rating_value(summary) -> Optional[float]:
+        if summary is None:
+            return None
+        average = summary.get('average')
+        if average is None:
+            return None
+        return float(average)
+
+    def _video_from_item(self, content_id: str, item: dict, *, tags: list[str], label: str,
+                         sample_images: list[str], rating: Optional[float]) -> Video:
+        actresses = [
+            Actress(name=_actress_main_name(a['name']))
+            for a in item.get('actresses', [])
+        ]
+
+        release_date = item.get('makerReleasedAt') or ''
+        if release_date and 'T' in release_date:
+            release_date = release_date.split('T')[0]
+
+        # 新欄位提取
+        directors_list = item.get('directors') or []
+        director = directors_list[0]['name'] if directors_list else ''
+
+        raw_duration = item.get('duration')
+        duration = raw_duration // 60 if raw_duration is not None else None
+
+        series = (item.get('series') or {}).get('name', '')
+
+        # null 防護：amateur 等內容的 largeUrl/makerReleasedAt 可能為 null，
+        # 直接傳 None 給 pydantic str 欄位會 ValidationError（被 except 吞掉→整片失敗）。
+        # 統一 or '' 歸一為空串；title 不加防護（內容標識保險絲，為空寧可失敗）。
+        cover_url = (item.get('packageImage') or {}).get('largeUrl') or ''
+        # amateur 封面兜底：老式無前綴 cid（如 erk116）無 largeUrl，
+        # 但 DMM 封面有規律 {cid}jp.jpg（digital/amateur 目錄，1458×1458 方形）。
+        # 帶前綴新 cid（hpet/hoip/herk 等）走 digital/video 目錄、largeUrl 有值，不觸發。
+        if not cover_url and re.match(r'^[a-z]+\d+$', content_id):
+            cover_url = (f"https://awsimgsrc.dmm.co.jp/pics_dig/digital/amateur/"
+                         f"{content_id}/{content_id}jp.jpg")
+
+        return Video(
+            number=item.get('makerContentId', ''),
+            title=item.get('title', ''),
+            actresses=actresses,
+            date=release_date,
+            maker=item.get('maker', {}).get('name', ''),
+            cover_url=cover_url,
+            tags=tags,
+            source=self.source_name,
+            detail_url=f"https://www.dmm.co.jp/digital/videoa/-/detail/=/cid={content_id}/",
+            director=director,
+            duration=duration,
+            label=label,
+            series=series,
+            sample_images=sample_images,
+            summary=br_to_newline(item.get('description') or ''),
+            rating=rating,
+        )
+
     def __init__(self, config: Optional[ScraperConfig] = None):
         super().__init__(config)
         self._session = self._new_session()
@@ -254,8 +379,7 @@ class DMMScraper(BaseScraper):
 
             # 判定 3：正常回應 → schema 支援（即使此片 tags 為空）
             _genres_supported = True
-            genres = item.get('genres') or []
-            tags = [g['name'] for g in genres if g.get('name')]
+            tags = self._genre_names(item.get('genres'))
             label = (item.get('label') or {}).get('name', '')
             return tags, label
 
@@ -303,8 +427,7 @@ class DMMScraper(BaseScraper):
                 return []
 
             _sample_images_supported = True
-            raw_samples = item.get('sampleImages') or []
-            return [re.sub(r'(?<!jp)-(\d+)\.jpg$', r'jp-\1.jpg', s['imageUrl']) for s in raw_samples if s.get('imageUrl')]
+            return self._sample_urls(item.get('sampleImages'))
 
         except Exception:
             return []
@@ -357,13 +480,7 @@ class DMMScraper(BaseScraper):
             # content 一定存在（主 query 已成功），summary is None 代表此片無評分
             _review_supported = True
 
-            if summary is None:
-                return None
-
-            average = summary.get('average')
-            if average is None:
-                return None
-            return float(average)
+            return self._rating_value(summary)
 
         except Exception:
             # 網路錯誤、timeout → 暫時性失敗，維持 None（不設 False）
@@ -643,15 +760,6 @@ class DMMScraper(BaseScraper):
 
             item = data['data']['ppvContent']
 
-            actresses = [
-                Actress(name=_actress_main_name(a['name']))
-                for a in item.get('actresses', [])
-            ]
-
-            release_date = item.get('makerReleasedAt') or ''
-            if release_date and 'T' in release_date:
-                release_date = release_date.split('T')[0]
-
             # T5a: GraphQL probe → T5b: HTML fallback
             tags, label = self._probe_genres(content_id)
             if not tags:
@@ -661,46 +769,14 @@ class DMMScraper(BaseScraper):
 
             rating = self._probe_review(content_id)
 
-            # 新欄位提取
-            directors_list = item.get('directors') or []
-            director = directors_list[0]['name'] if directors_list else ''
-
-            raw_duration = item.get('duration')
-            duration = raw_duration // 60 if raw_duration is not None else None
-
-            series = (item.get('series') or {}).get('name', '')
-
-            # null 防護：amateur 等內容的 largeUrl/makerReleasedAt 可能為 null，
-            # 直接傳 None 給 pydantic str 欄位會 ValidationError（被 except 吞掉→整片失敗）。
-            # 統一 or '' 歸一為空串；title 不加防護（內容標識保險絲，為空寧可失敗）。
-            cover_url = (item.get('packageImage') or {}).get('largeUrl') or ''
-            # amateur 封面兜底：老式無前綴 cid（如 erk116）無 largeUrl，
-            # 但 DMM 封面有規律 {cid}jp.jpg（digital/amateur 目錄，1458×1458 方形）。
-            # 帶前綴新 cid（hpet/hoip/herk 等）走 digital/video 目錄、largeUrl 有值，不觸發。
-            if not cover_url and re.match(r'^[a-z]+\d+$', content_id):
-                cover_url = (f"https://awsimgsrc.dmm.co.jp/pics_dig/digital/amateur/"
-                             f"{content_id}/{content_id}jp.jpg")
-
-            video = Video(
-                number=item.get('makerContentId', ''),
-                title=item.get('title', ''),
-                actresses=actresses,
-                date=release_date,
-                maker=item.get('maker', {}).get('name', ''),
-                cover_url=cover_url,
+            return self._video_from_item(
+                content_id,
+                item,
                 tags=tags,
-                source=self.source_name,
-                detail_url=f"https://www.dmm.co.jp/digital/videoa/-/detail/=/cid={content_id}/",
-                director=director,
-                duration=duration,
                 label=label,
-                series=series,
                 sample_images=sample_images,
-                summary=br_to_newline(item.get('description') or ''),
                 rating=rating,
             )
-
-            return video
 
         except (SourceBlocked, SourceUnreachable):
             raise
@@ -874,15 +950,103 @@ class DMMScraper(BaseScraper):
             item = data.get(f"a{i}")
             if not isinstance(item, dict):
                 continue
-            maker_content_id = item.get('makerContentId')
-            directors = item.get('directors')
-            facts[cid] = Facts(
-                maker_content_id=maker_content_id if isinstance(maker_content_id, str) and maker_content_id else None,
-                series=_named(item.get('series')),
-                label=_named(item.get('label')),
-                directors=[n for n in map(_named, directors if isinstance(directors, list) else []) if n is not None],
-            )
+            facts[cid] = self._facts_from_item(item)
         return facts
+
+    def _build_batch_query(self, chunk: list[str], drop: frozenset[str]) -> str:
+        fields = [_BATCH_CORE_FIELDS]
+        if 'genres' not in drop:
+            fields.append(self.BATCH_GENRES_FRAGMENT)
+        if 'sample_images' not in drop:
+            fields.append(self.BATCH_SAMPLE_IMAGES_FRAGMENT)
+        item_fields = " ".join(fields)
+        include_review = 'review' not in drop
+        parts = []
+        for i, cid in enumerate(chunk):
+            cid_json = json.dumps(cid)
+            parts.append(f"a{i}: ppvContent(id: {cid_json}) {{ {item_fields} }}")
+            if include_review:
+                parts.append(f"r{i}: reviewSummary(contentId: {cid_json}) {self.BATCH_REVIEW_FRAGMENT}")
+        return f"query BatchDetails {{ {' '.join(parts)} }}"
+
+    def _post_batch_chunk(self, chunk: list[str]) -> tuple[dict, frozenset[str]]:
+        drop: frozenset[str] = frozenset()
+        for attempt in range(2):
+            payload = {'query': self._build_batch_query(chunk, drop)}
+            try:
+                resp = self._session.post(self.API_URL, json=payload, timeout=self.config.timeout)
+            except requests.RequestException as e:
+                raise SourceUnreachable(f"DMM: {type(e).__name__}") from e
+            if resp.status_code == 422 and attempt == 0:
+                drop = _batch_groups_to_drop(resp)
+                logger.warning(
+                    "[DMM] BatchDetails HTTP 422，拿掉群組=%s 後重送一次",
+                    sorted(drop),
+                )
+                continue
+            if resp.status_code != 200:
+                raise _http_error(resp.status_code)
+            try:
+                body = resp.json()
+            except ValueError as e:
+                raise SourceUnreachable("DMM: non-JSON response") from e
+            if not isinstance(body, dict):
+                raise SourceUnreachable("DMM: unexpected response body")
+            data = body.get('data')
+            if not isinstance(data, dict):
+                raise SourceUnreachable("DMM: unexpected details response shape")
+            if body.get('errors'):
+                item_count = sum(1 for i in range(len(chunk)) if isinstance(data.get(f"a{i}"), dict))
+                if item_count == 0:
+                    raise SourceUnreachable("DMM: GraphQL errors")
+                logger.warning(
+                    "[DMM] BatchDetails 回應含部分 errors，保留已取得的 %d/%d 部",
+                    item_count, len(chunk),
+                )
+            return data, drop
+        raise SourceUnreachable("DMM: HTTP 422")
+
+    def _parse_batch_chunk(self, chunk: list[str], data: dict, drop: frozenset[str]) -> dict[str, tuple[Facts, Optional[Video]]]:
+        out: dict[str, tuple[Facts, Optional[Video]]] = {}
+        for i, cid in enumerate(chunk):
+            item = data.get(f"a{i}")
+            if not isinstance(item, dict):
+                continue
+            facts = self._facts_from_item(item)
+            try:
+                tags = [] if 'genres' in drop else self._genre_names(item.get('genres'))
+                label = (item.get('label') or {}).get('name', '')
+                sample_images = [] if 'sample_images' in drop else self._sample_urls(item.get('sampleImages'))
+                rating = None if 'review' in drop else self._rating_value(data.get(f"r{i}"))
+                video = self._video_from_item(
+                    cid,
+                    item,
+                    tags=tags,
+                    label=label,
+                    sample_images=sample_images,
+                    rating=rating,
+                )
+            except Exception as e:
+                logger.warning("[DMM] BatchDetails 單部解析失敗 cid=%s: %s", cid, e)
+                video = None
+            out[cid] = (facts, video)
+        return out
+
+    def fetch_details(self, content_ids) -> dict[str, tuple[Facts, Optional[Video]]]:
+        """以 alias 批次請求取回多部作品的 Facts 與完整 Video。
+
+        輸入保序去重；空輸入不發請求回 {}；超過 _MAX_DETAILS 時逐批依序送。
+        任一批失敗直接往外丟 SourceBlocked / SourceUnreachable。
+        """
+        ids = list(dict.fromkeys(content_ids))
+        if not ids:
+            return {}
+        results: dict[str, tuple[Facts, Optional[Video]]] = {}
+        for start in range(0, len(ids), _MAX_DETAILS):
+            chunk = ids[start:start + _MAX_DETAILS]
+            data, drop = self._post_batch_chunk(chunk)
+            results.update(self._parse_batch_chunk(chunk, data, drop))
+        return results
 
     def search_by_keyword(self, keyword: str, limit: int = 20, offset: int = 0) -> list[Video]:
         """關鍵字搜尋（女優名、片商名等日文關鍵字）"""

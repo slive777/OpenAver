@@ -68,9 +68,12 @@ def fetch_window(page_size, fetch_page, w: Window, *, max_page=None) -> Page:
 
 
 # ---------------------------------------------------------------- 單部補詳情
-def _resolve_delay(delay):
+def _resolve_delay(provider, delay):
     if delay is not None:
         return delay
+    declared = getattr(provider, "enrich_delay", None)
+    if declared is not None:
+        return declared
     from core.scraper import REQUEST_DELAY
 
     return REQUEST_DELAY
@@ -139,7 +142,7 @@ class GuardResult:
 def verify_page(provider, items, ref, *, delay=None) -> GuardResult:
     """視窗前 GUARD_SIZE 部（不足就用全部）各抓詳情，至少一個 belongs is True 才通過。
     沒有 True 且有任一部例外 ⇒ UNREACHABLE；否則 ⇒ NOT_ANSWERABLE（BE-PY-03）。守衛階段失敗不計入斷路器。"""
-    delay = _resolve_delay(delay)
+    delay = _resolve_delay(provider, delay)
     results: dict = {}
 
     def collect(slot, item, enriched, exc):
@@ -215,7 +218,7 @@ def run_window(
     """對一個已切好的視窗（list[WorkItem]）送 seed、逐部補詳情，回 WindowResult。
 
     on_fail：'degrade'（失敗的那張用列表資料出降級卡）／'drop'（失敗的不出卡）。
-    delay：None＝REQUEST_DELAY；JavBus 與 DMM 的詳情視窗目前傳 0。
+    delay：None＝provider 宣告的 enrich_delay，沒宣告則 REQUEST_DELAY；明傳（含 0）優先。
     guard：需 ref；啟用則先 verify_page，不通過就不 seed。breaker：連續被擋斷路。並行度固定 MAX_WORKERS。
     on_item_done(slot, ok)：視窗內每一部各呼叫一次（成功 True；失敗／被丟棄／斷路後未發起 False），
     在呼叫端執行緒、先於該部的 result-item callback；守衛不通過則完全不呼叫。掛鉤內不得 sleep。
@@ -226,7 +229,7 @@ def run_window(
         raise ValueError("guard requires ref")
     if not items:
         return WindowResult(Outcome.NOT_ANSWERABLE, [], seeded=False)
-    delay = _resolve_delay(delay)
+    delay = _resolve_delay(provider, delay)
     col = _Collector(items, result_callback, on_fail, breaker, on_item_done)
     verdict = verify_page(provider, items, ref, delay=delay) if guard else None
     if verdict is not None and verdict.outcome is Outcome.UNREACHABLE:
