@@ -1,7 +1,7 @@
 """core/multipart_group.py — 分集影片分組判斷的單一真理來源（feature/122，CD-122-2）。
 
-依賴 `core.organizer`（`MULTIPART_TOKENS` / `_detect_multipart_token` /
-`_strip_part_token`，**只 import，不重寫**——那三個原語是檔名組裝用途，本模組反過來
+依賴 `core.multipart_tokens`（`_detect_multipart_token` / `_strip_part_token` /
+`strip_vr_tokens`，**只 import，不重寫**——那三個原語是檔名組裝用途，本模組反過來
 用它們判斷「哪些 DB 列屬於同一組」，兩件事故意不合併，見 CD-122-2）＋ `os.path`
 （Zone 1 字串運算，同 `core/cover_layout.py` 先例：呼叫端已把 file:// URI 轉成 fs
 path 才傳進來，不在此模組碰 URI，不違反 `path_utils.py` 的跨 Zone 轉換禁止清單）。
@@ -37,7 +37,7 @@ import os
 import re
 
 from core.media_probe import resolution_tier
-from core.organizer import _detect_multipart_token, _strip_part_token, strip_vr_tokens
+from core.multipart_tokens import _detect_multipart_token, _strip_part_token, strip_vr_tokens
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path
 from core.scrapers.utils import extract_number, normalize_number_impl
 

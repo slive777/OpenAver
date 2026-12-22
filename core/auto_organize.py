@@ -15,6 +15,7 @@ from core.db_inflow import try_inflow_upsert
 from core.favorite_scan import detect_nfo, list_favorite_video_files, resolve_favorite_folder
 from core.logger import get_logger
 from core.media_probe_trigger import maybe_submit_media_probe
+from core.organize_parts import strip_explicit_part
 from core.organizer import organize_file, pick_filename_title
 from core.path_utils import coerce_to_file_uri, to_file_uri
 from core.plot_nfo import plot_norm
@@ -260,7 +261,7 @@ def run_one_round(
 
         metadata = dict(results[0])  # CD-144-5：原樣，不加不減（不覆蓋 number）
 
-        chinese_title = pick_filename_title(filename, number, metadata.get('actors'), metadata, scraper_config)
+        chinese_title = pick_filename_title(strip_explicit_part(filename), number, metadata.get('actors'), metadata, scraper_config)
         _maybe_translate_title(metadata, number, chinese_title, translate_service)
         # 簡介翻譯前再查一次停止：避免叫停後還等 LLM（最壞約 150 秒）才收；
         # 僅在翻譯開時多查（translate_service is not None），免動既有 abort 計數。

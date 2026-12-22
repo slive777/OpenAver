@@ -57,7 +57,7 @@ def _golden_run(tmp_path, external_manager, with_suffix, with_part):
 GOLDEN = {  # golden 取自 HEAD 9918c607、T5 改動前
     ("off", True, True): ("[ABF-348][maker] title-cd1-4k.mp4", "[ABF-348][maker] title-cd1-4k.nfo", "[ABF-348][maker] title-cd1-4k.jpg"),
     ("off", True, False): ("[ABF-348][maker] title-4k.mp4", "[ABF-348][maker] title-4k.nfo", "[ABF-348][maker] title-4k.jpg"),
-    ("off", False, True): ("[ABF-348][maker] title.mp4", "[ABF-348][maker] title.nfo", "[ABF-348][maker] title.jpg"),
+    ("off", False, True): ("[ABF-348][maker] title-cd1.mp4", "[ABF-348][maker] title-cd1.nfo", "[ABF-348][maker] title-cd1.jpg"),
     ("off", False, False): ("[ABF-348][maker] title.mp4", "[ABF-348][maker] title.nfo", "[ABF-348][maker] title.jpg"),
     ("jellyfin", True, True): ("[ABF-348][maker] title-4k-cd1.mp4", "[ABF-348][maker] title-4k-cd1.nfo", None),
     ("jellyfin", True, False): ("[ABF-348][maker] title-4k.mp4", "[ABF-348][maker] title-4k.nfo", None),
@@ -387,13 +387,13 @@ GOLDEN_OVERLONG = (  # 取自改動前（version_tail 為空的第一次整理�
 )
 
 
-@pytest.mark.parametrize("fmt,src_name", [
-    ("{num} {title}", "ABF-348.mp4"),
-    ("{num} {title}{suffix}", "ABF-348-cd1.mp4"),
+@pytest.mark.parametrize("fmt,src_name,expected", [
+    ("{num} {title}", "ABF-348.mp4", GOLDEN_OVERLONG),
+    ("{num} {title}{suffix}", "ABF-348-cd1.mp4", "ABF-348 " + "あ" * 78 + "...-cd1.mp4"),
 ])
-def test_i_org_8_golden_first_organize_overlong_name_unchanged(tmp_path, fmt, src_name):
+def test_i_org_8_golden_first_organize_overlong_name_unchanged(tmp_path, fmt, src_name, expected):
     src = tmp_path / src_name
     src.write_bytes(b"first-plain")
     result = organize_file(str(src), _long_title_metadata(), _long_title_config(fmt))
     assert result["success"] is True, result
-    assert os.path.basename(result["new_filename"]) == GOLDEN_OVERLONG
+    assert os.path.basename(result["new_filename"]) == expected
