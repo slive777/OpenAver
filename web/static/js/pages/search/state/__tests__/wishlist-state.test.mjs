@@ -674,3 +674,94 @@ test('P3-cover-state-cleared-as-a-group-on-successful-add', async () => {
     assert.ok(state._wishlistCoverRetry['RE-1'], 'token 一起 bump（讓 URL 真的變一次）');
 });
 
+// ─── TASK-226a-T5：書籤燈箱停在原部 ─────────────────────────────────────
+
+test('T5-226a 前面少一筆燈箱仍是同一部', async () => {
+    let nextData = [];
+    mockFetch((url) => {
+        if (url === '/api/wishlist') return jsonResponse(nextData);
+        throw new Error(`unexpected url: ${url}`);
+    });
+
+    const state = makeWishlistThis({
+        listMode: 'wishlist',
+        wishlistLoaded: true,
+        wishlistLightboxOpen: true,
+        wishlistItems: [{ number: 'A' }, { number: 'B' }, { number: 'C' }, { number: 'D' }],
+        wishlistCount: 4,
+        wishlistLightboxIndex: 2,
+    });
+
+    // 前面少一筆（開著 C，A 消失）
+    nextData = [{ number: 'B' }, { number: 'C' }, { number: 'D' }];
+    await state.loadWishlist();
+    assert.equal(state.wishlistLightboxOpen, true, '仍在清單內時燈箱不得關閉');
+    assert.equal(state.currentWishlistLightboxItem()?.number, 'C', '前面少一筆後燈箱仍應顯示 C');
+    assert.equal(state.wishlistLightboxIndex, 1, '索引應隨 C 前移至新位置');
+
+    // 清單完全沒變（全新物件參照，不可靠物件身分比對）
+    nextData = [{ number: 'B' }, { number: 'C' }, { number: 'D' }];
+    await state.loadWishlist();
+    assert.equal(state.wishlistLightboxOpen, true, '清單沒變時燈箱保持開啟');
+    assert.equal(state.currentWishlistLightboxItem()?.number, 'C', '清單沒變時仍應顯示 C');
+    assert.equal(state.wishlistLightboxIndex, 1, '清單沒變時索引不變');
+
+    // 開著最後一張，它前面少一筆（避免索引越界）
+    state.wishlistLightboxIndex = 2; // 'D'
+    nextData = [{ number: 'C' }, { number: 'D' }];
+    await state.loadWishlist();
+    assert.equal(state.wishlistLightboxOpen, true, '最後一張仍在清單內時燈箱保持開啟');
+    assert.equal(state.currentWishlistLightboxItem()?.number, 'D', '最後一張前面少一筆後仍應顯示 D');
+    assert.equal(state.wishlistLightboxIndex, 1, '最後一張索引應指回新位置');
+});
+
+test('T5-226a 開著的那部不在清單就關燈箱', async () => {
+    const cases = [
+        {
+            name: '中間',
+            initial: [{ number: 'A' }, { number: 'B' }, { number: 'C' }],
+            index: 1,
+            expected: 'B',
+            next: [{ number: 'A' }, { number: 'C' }],
+        },
+        {
+            name: '最後一張',
+            initial: [{ number: 'A' }, { number: 'B' }, { number: 'C' }],
+            index: 2,
+            expected: 'C',
+            next: [{ number: 'A' }, { number: 'B' }],
+        },
+        {
+            name: '清單變空',
+            initial: [{ number: 'A' }, { number: 'B' }],
+            index: 0,
+            expected: 'A',
+            next: [],
+        },
+    ];
+
+    for (const c of cases) {
+        mockFetch((url) => {
+            if (url === '/api/wishlist') return jsonResponse(c.next);
+            throw new Error(`unexpected url: ${url}`);
+        });
+
+        const state = makeWishlistThis({
+            listMode: 'wishlist',
+            wishlistLoaded: true,
+            wishlistLightboxOpen: true,
+            wishlistItems: c.initial,
+            wishlistCount: c.initial.length,
+            wishlistLightboxIndex: c.index,
+        });
+
+        await state.loadWishlist();
+        assert.equal(state.wishlistLightboxOpen, false, `${c.name}：開著的那部不在清單時燈箱必須關閉`);
+        assert.equal(
+            state.currentWishlistLightboxItem()?.number,
+            c.expected,
+            `${c.name}：淡出期間仍須顯示原番號 ${c.expected}`,
+        );
+    }
+});
+

@@ -238,7 +238,14 @@ export function searchStateWishlist() {
                     }
                 }
 
+                var shown = this.wishlistLightboxOpen ? this.currentWishlistLightboxItem() : undefined;
+                var keptIdx = shown ? data.findIndex(function (i) { return i.number === shown.number; }) : -1;
+                if (shown && keptIdx < 0) {
+                    this._wishlistLbLastRemoved = shown;
+                    this.closeWishlistLightbox();
+                }
                 this.wishlistItems = data;
+                if (keptIdx >= 0) this.wishlistLightboxIndex = keptIdx;
                 // 🔴 branch review P2（2026-09-02）：**清單與計數在這裡一起寫**。
                 // 141a 之前「已入手」是使用者按鈕觸發的，`cleanupOwnedWishlist()`
                 // 同時扮演「觸發」與「把本地計數拉回權威值」兩個角色；退場時只有
@@ -591,7 +598,7 @@ export function searchStateWishlist() {
         },
 
         currentWishlistLightboxItem() {
-            if (!this.wishlistItems.length && this.wishlistLightboxIndex >= 0 && this._wishlistLbLastRemoved) return this._wishlistLbLastRemoved;
+            if (this.wishlistLightboxIndex >= 0 && this._wishlistLbLastRemoved && (!this.wishlistItems.length || !this.wishlistLightboxOpen)) return this._wishlistLbLastRemoved;
             if (this.wishlistLightboxIndex < 0 || this.wishlistLightboxIndex >= this.wishlistItems.length) return undefined;
             return this.wishlistItems[this.wishlistLightboxIndex];
         },
@@ -661,6 +668,8 @@ export function searchStateWishlist() {
             }
             settleLightboxRoot(lbEl);
             this.lbxPopClose?.({ immediate: true });
+            var self = this;
+            var closingItem = this.currentWishlistLightboxItem();
             this.wishlistLightboxOpen = false;
 
             // ★ Fly-back（對照 grid-mode.js:198-206）。找不到目標卡就不呼叫——
@@ -669,6 +678,7 @@ export function searchStateWishlist() {
             if (closingIndex >= 0) {
                 flyBackToGrid(this, {
                     findCard: function () {
+                        if (self.wishlistItems[closingIndex]?.number !== closingItem?.number) return null;
                         var grid = safeQuery('.wishlist-grid');
                         return grid ? grid.querySelector('[data-slot="' + closingIndex + '"]') : null;
                     },
