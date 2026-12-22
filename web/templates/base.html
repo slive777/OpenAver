@@ -975,7 +975,14 @@
                         <div class="flex-1 min-w-0">
                             <div class="text-sm font-medium leading-tight"
                                  x-text="window.t ? window.t(item.title_key) : item.title_key"></div>
-                            <template x-if="item.message">
+                            <template x-if="item.url && item.url.startsWith('/') && !item.url.startsWith('//')">
+                                <div class="text-xs mt-0.5">
+                                    <a :href="item.url" class="link text-primary"
+                                       @click="closeDrawer(); if (location.pathname !== '/settings') handleNavClick($event, $el.href)"
+                                       x-text="window.t('notif.go_settings')"></a>
+                                </div>
+                            </template>
+                            <template x-if="item.message && !(item.url && item.url.startsWith('/') && !item.url.startsWith('//'))">
                                 <div class="text-xs text-base-content/60 mt-0.5">
                                     <template x-if="item.url">
                                         <a :href="item.url" target="_blank" rel="noopener"><span x-text="item.message"></span></a>

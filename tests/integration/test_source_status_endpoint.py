@@ -55,6 +55,7 @@ async def test_dod2_lifespan_yield_not_blocked(monkeypatch: pytest.MonkeyPatch) 
     # 通知歷史載回與它無關，照鄰居的形狀一起 mock 掉（順便避免把真實 DB I/O
     # 算進那個 < 0.1s 的斷言裡）。
     monkeypatch.setattr("web.app.start_notification_persistence", lambda *a, **kw: None)
+    monkeypatch.setattr("web.app._maybe_notify_dmm_disabled", lambda: None)
 
     async def slow_probe_all() -> None:
         await asyncio.sleep(10.0)

@@ -40,6 +40,7 @@ def _run_lifespan_with_bootstrap(monkeypatch, fake_bootstrap, emit: Mock):
     monkeypatch.setattr(webapp, "init_db", Mock())
     monkeypatch.setattr(webapp, "seed_builtin_aliases", Mock())
     monkeypatch.setattr(webapp, "start_notification_persistence", Mock())
+    monkeypatch.setattr(webapp, "_maybe_notify_dmm_disabled", Mock())
     monkeypatch.setattr(webapp, "stop_notification_persistence", Mock())
     monkeypatch.setattr(webapp, "ensure_schema", Mock())
     # patch _nfo_backfill_sync 而非內層函式：daemon thread 可能活過測試（還原後會解析到真函式）。

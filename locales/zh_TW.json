@@ -1488,7 +1488,9 @@
     "ai_tags_unreachable": "AI 標籤連不上，新片稍後再補",
     "ai_tags_backfill_stopped": "AI 標籤補完全庫停下來了，請回設定頁看原因",
     "data_root_finalized": "資料位置已定版，備份時請把這個資料夾一起保留",
-    "data_root_recovered": "既有片庫已保留，設定已重建為預設值：來源設定、跨機器路徑映射、外部服務設定與介面偏好都需要重新設定"
+    "data_root_recovered": "既有片庫已保留，設定已重建為預設值：來源設定、跨機器路徑映射、外部服務設定與介面偏好都需要重新設定",
+    "dmm_disabled": "DMM 沒有開啟。打開後，搜尋與整理會快很多；部分地區需要日本 IP",
+    "go_settings": "前往設定"
   },
   "similar_mode": {
     "button_aria_label": "探索相似影片",
