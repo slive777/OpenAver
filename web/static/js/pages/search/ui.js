@@ -208,10 +208,13 @@ async function switchSource(alpineContext, number) {
 
                 // 更新 Alpine state（Alpine template 自動反應）
                 if (shown && list[idx] === shown) {
+                    const onScreen = alpineContext.current() === shown;
                     list[idx] = variant;
-                    alpineContext._candidateReplaceSeq++;   // 訊號給 pendingEditWatchKey 偵測原地替換 → 觸發哨兵關 stale 編輯框（PR#116 P2）
-                    // U8 fix: cover 可能改變，重置 cover state（#20）
-                    alpineContext._resetCoverState();
+                    // 只有畫面上的候選被替換時，才需要結束編輯並重置封面。
+                    if (onScreen) {
+                        alpineContext._candidateReplaceSeq++;
+                        alpineContext._resetCoverState();
+                    }
                 }
 
                 // 跨來源時顯示 Toast
