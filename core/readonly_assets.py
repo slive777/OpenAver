@@ -96,6 +96,10 @@ def _apply_path_mapping(source_fs_path: str, mappings: dict) -> str:
 def _write_strm(base_stem: str, source_fs_path: str, config: dict, strm_mappings: dict = None) -> bool:
     """Write a single-line ``<base_stem>.strm`` pointing at the source video (best-effort).
 
+    When ``source_fs_path`` itself is a ``.strm`` file (case-insensitive), its
+    raw bytes are read into memory and copied verbatim to ``<base_stem>.strm``
+    without applying any path mappings.
+
     Content = _apply_path_mapping(source_fs_path, mappings) written as one UTF-8
     line, no BOM. The REMOTE side is written verbatim / never normalized; matching
     converges source+local_prefix to file:/// URI space (see _apply_path_mapping /
@@ -125,6 +129,10 @@ def _write_strm(base_stem: str, source_fs_path: str, config: dict, strm_mappings
     """
     strm_fs = base_stem + '.strm'
     try:
+        if source_fs_path.lower().endswith('.strm'):
+            payload = Path(source_fs_path).read_bytes()
+            Path(strm_fs).write_bytes(payload)
+            return True
         # mapping + write both inside try: raw config is NOT model_validated on the
         # read path (_load_config_unlocked returns raw dict), so a hand-edited
         # config.json with non-str mapping values could make _apply_path_mapping
