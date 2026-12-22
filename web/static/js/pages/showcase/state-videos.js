@@ -1,3 +1,4 @@
+import { arrangeWall, recordWall, linkRepath } from './wall-order.js';
 import { carryViewFlags } from '@/shared/carry-view-flags.js';
 import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
@@ -42,6 +43,7 @@ function _releaseFieldValue(rawText, isBad) {
 }
 
 export function stateVideos() {
+    let wallOrder = null;
     let tableScrollLeft = null;
     let tableRestorePending = false;
     return {
@@ -148,6 +150,7 @@ export function stateVideos() {
         // 停在哪一版只看「使用者現在開著的那個檔屬於誰」（holdsFile）：併段後自然落到含它的那一版，呼叫端不必算要跳去哪。
         // fetchVideos 失敗時整牆被清空並設 error（既有語意，不另做保護）；此時 anchor 找不到 → 關燈箱。
         async _reloadWallKeepLightbox(anchorPath, opts) {
+            if (opts && opts.changedFrom) linkRepath(wallOrder, opts.changedFrom, opts.changedPath);
             const lbCur = this.currentLightboxVideo;
             const keepLb = this.lightboxOpen === true && !!lbCur && !!anchorPath;
             const standalone = !!this.similarExitVideo;
@@ -163,7 +166,7 @@ export function stateVideos() {
                 });
             }
             _recomputeAllBadges();
-            this.applyFilterAndSort(true);
+            this.applyFilterAndSort(true, { changedPath: opts && opts.changedPath });
             this.updatePagination();
             if (_videosReady) this._syncPageState();
             if (!keepLb) return;
@@ -1050,7 +1053,7 @@ export function stateVideos() {
             this.filteredCount = _filteredVideos.length;
 
             // --- 排序 (M4b) ---
-            _filteredVideos.sort((a, b) => {
+            const compare = (a, b) => {
                 // 1. 女優卡置頂邏輯
                 const aIsHero = a.path && a.path.indexOf('actress:') === 0;
                 const bIsHero = b.path && b.path.indexOf('actress:') === 0;
@@ -1106,7 +1109,12 @@ export function stateVideos() {
                 if (va < vb) return this.order === 'asc' ? -1 : 1;
                 if (va > vb) return this.order === 'asc' ? 1 : -1;
                 return 0;
-            });
+            };
+            const keepOrder = !opts.reorder && !!wallOrder && wallOrder.length > 0;
+            if (keepOrder) _setFilteredVideos(arrangeWall(_filteredVideos, wallOrder, { changedPath: opts.changedPath, compare: this.sort === 'random' ? null : compare }));
+            else _filteredVideos.sort(compare);
+            if (_videosReady) wallOrder = recordWall(_filteredVideos, keepOrder ? wallOrder : null);
+            if (!_videosReady && opts.reorder) wallOrder = null;
 
             // --- 更新分頁 ---
             if (!skipPagination) {
