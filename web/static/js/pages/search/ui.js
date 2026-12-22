@@ -162,6 +162,12 @@ async function switchSource(alpineContext, number) {
     // 取得切換狀態
     const state = getSwitchState(number);
 
+    // 查詢期間可能切檔，寫回時須確認仍是按下當時的候選。
+    const file = alpineContext.listMode === 'file' ? alpineContext.fileList[alpineContext.currentFileIndex] : null;
+    const list = file ? (file.searchResults || []) : alpineContext.searchResults;
+    const idx = alpineContext.currentIndex;
+    const shown = list[idx];
+
     // 記錄起始位置（用於檢測循環回起點）
     const startPos = `${state.sourceIdx}`;
 
@@ -201,8 +207,8 @@ async function switchSource(alpineContext, number) {
                 const variant = variants[0];
 
                 // 更新 Alpine state（Alpine template 自動反應）
-                if (alpineContext.searchResults.length > 0) {
-                    alpineContext.searchResults[alpineContext.currentIndex] = variant;
+                if (shown && list[idx] === shown) {
+                    list[idx] = variant;
                     alpineContext._candidateReplaceSeq++;   // 訊號給 pendingEditWatchKey 偵測原地替換 → 觸發哨兵關 stale 編輯框（PR#116 P2）
                     // U8 fix: cover 可能改變，重置 cover state（#20）
                     alpineContext._resetCoverState();
