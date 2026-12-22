@@ -78,8 +78,7 @@ def _gate_session_adapters(session):
 
     Layered on top, an outer wrapper around the WHOLE `session.request` only records exceptions (no counting, no pacing):
     requests reads the body AFTER adapter.send returned, so a body transfer error / read timeout would never reach
-    `_ERRORS`; DMM turns it into SourceUnreachable and `_detail_or_shallow` swallows it into a shallow card - the cell
-    would still pass.
+    `_ERRORS`; DMM turns it into SourceUnreachable, so recording it here ensures the cell still fails.
     """
     from requests.utils import select_proxy
 
@@ -197,7 +196,7 @@ def _cell_guard(request):
     if _STATE["stopped"] and not was_stopped:
         pytest.fail(f"停手: 第一次被擋 {_STATE['stopped']}（其後不再送出任何請求；被擋不是未驗證）")
     if len(_ERRORS) > errors0:
-        # verify_page / _detail_or_shallow / the probes swallow per-request exceptions; a real error after the probe must still fail
+        # verify_page / the probes swallow per-request exceptions; a real error after the probe must still fail
         pytest.fail(f"探針後 adapter.send 拋例外（上層會吞掉，這裡補抓）: {_ERRORS[errors0:]}")
 
 
@@ -250,19 +249,27 @@ def test_d1_actor_resolves_to_known_id(actor_ref):
 
 
 def test_actor_list_first_page_passes_guard(provider, actor_ref):
-    """D2: the list by actress id parses and the membership guard accepts it (else DMM's entity list is skipped silently).
+    """D2: the list by actress id parses with batch details and the membership guard accepts it.
 
-    The guard takes only the window's first title: every DMM detail costs ~4-5 requests and `belongs` is computed from
-    the list facts, so one title is enough to prove the guard connects (and keeps the run inside the 20-request cap).
+    `list_entity` fetches details in one batch request, so enriching the entire page costs 0 extra requests.
     """
     _require_live()
     from core.search_providers import pipeline
     from core.search_providers.types import Window
 
     page = provider.list_entity(actor_ref, Window(0, _MIN_ITEMS))
+    calls_after_list = _STATE["calls"]
     assert len(page.items) >= _MIN_ITEMS, f"actor list parsed {len(page.items)} items, expected >= {_MIN_ITEMS}"
     verdict = pipeline.verify_page(provider, page.items[:1], actor_ref)
     assert verdict.passed is True, verdict
+    cards = [provider.enrich(item, actor_ref).card for item in page.items]
+    assert _STATE["calls"] == calls_after_list, (
+        f"enrich / verify_page sent extra requests: {calls_after_list} -> {_STATE['calls']}"
+    )
+    empty_details = [c.get("number") for c in cards if not c.get("date") and not c.get("duration") and not c.get("tags")]
+    assert not empty_details, f"以下卡片 date/duration/tags 三者全空: {empty_details}"
+    assert any(c.get("tags") for c in cards), "整頁沒有任何卡片含 tags"
+    assert any(c.get("sample_images") for c in cards), "整頁沒有任何卡片含 sample_images"
 
 
 def test_d3_maker_list_includes_unreleased_titles(provider):

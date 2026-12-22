@@ -8,7 +8,6 @@ import pytest
 from unittest.mock import patch
 
 from core.scrapers.dmm import DMMScraper, ListResult
-from core.scrapers.models import Video
 
 pytestmark = pytest.mark.usefixtures("no_entity_lookup", "no_dmm_facts")
 
@@ -38,13 +37,8 @@ class TestDMMProgressiveFacade:
 
         mock_rows = [{"id": "sone00205", "title": "Test Title"}, {"id": "sone00300", "title": "Test Title"}]
 
-        # _fetch_by_id returns enriched videos in predictable order
-        enriched1 = Video(number="SONE-205", title="Title 1", source="dmm")
-        enriched2 = Video(number="SONE-300", title="Title 2", source="dmm")
-
         with patch('core.scraper.get_all_source_ids_ordered', return_value=['dmm', 'javbus', 'jav321', 'javdb']), \
              patch.object(DMMScraper, 'list_contents', return_value=ListResult(mock_rows, None, False)), \
-             patch.object(DMMScraper, '_fetch_by_id', side_effect=[enriched1, enriched2]), \
              patch('core.scrapers.dmm.rate_limit'):
             results = search_actress(
                 "三上悠亜",
