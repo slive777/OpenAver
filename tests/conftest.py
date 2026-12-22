@@ -655,9 +655,9 @@ def _no_real_actor_aliases(request, monkeypatch):
 
 # ============ TASK-175c-T8：DMM 官方番號 facts 的隔離（R14 測試遷移）====
 #
-# DMM 列表（關鍵字與實體共用的頁面組裝）現在在回傳前多打一次 `fetch_facts`（227a-T2 起列表改走 `fetch_details`）。
-# 只 patch `list_contents` 的既有測試（假 rows、斷言推導番號）沒有替身可吃這次呼叫，真請求會被
-# `_outbound_guard` 擋成 `OutboundConnectionViolation`。這裡把它們換成回 `{}`＝官方番號全走
+# DMM 列表（關鍵字與實體共用的頁面組裝）在回傳前打一次 `fetch_details` 取官方番號與詳情；`fetch_facts` 只剩名稱解析在用。
+# 只 patch `list_contents` 的既有測試（假 rows、斷言推導番號）沒有替身可吃這些呼叫，真請求會被
+# `_outbound_guard` 擋成 `OutboundConnectionViolation`。這裡把兩支都換成回 `{}`＝官方番號全走
 # cid 推導的退路＝等於這些測試今天斷言的值。
 # 不做 autouse：受影響的檔案逐檔 pytestmark opt-in（站方回應不再於單元測試造假，要真 facts 的測試已刪，靠活站金絲雀）：
 #     pytestmark = pytest.mark.usefixtures("no_dmm_facts")

@@ -78,7 +78,10 @@ def _gate_session_adapters(session):
 
     Layered on top, an outer wrapper around the WHOLE `session.request` only records exceptions (no counting, no pacing):
     requests reads the body AFTER adapter.send returned, so a body transfer error / read timeout would never reach
-    `_ERRORS`; DMM turns it into SourceUnreachable, so recording it here ensures the cell still fails.
+    `_ERRORS`. DMM turns it into SourceUnreachable, and layers above the transport can swallow that
+    (`pipeline._enrich_one` under verify_page catches Exception, so do DMMScraper's `_probe_*` helpers), so it has to be
+    recorded here for the cell guard to fail the cell. Today's DMM cells send nothing from those layers
+    (`list_contents` / `fetch_facts` / `fetch_details` raise straight out); this covers requests moving back under them.
     """
     from requests.utils import select_proxy
 

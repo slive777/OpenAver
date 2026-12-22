@@ -10,7 +10,7 @@ from core.scrapers.models import Video
 from core.search_providers.dmm import DMMProvider
 from core.search_providers.types import EntityRef, Kind, Window, WorkItem
 
-# 175c-T8 / 227a-T2：DMM 列表多一次 fetch_facts / fetch_details；這些案只測部分行為，預設換成 {}＝官方番號走推導退路
+# DMM 列表在回傳前多打一次 fetch_details（官方番號與詳情）；這裡預設換成 {}＝官方番號走推導退路，要詳情的案自己再 patch
 pytestmark = pytest.mark.usefixtures("no_dmm_facts")
 
 
