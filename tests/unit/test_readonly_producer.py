@@ -1684,7 +1684,7 @@ class TestProduceSourcePrune:
         config = _make_config()
         files = this_run_files if this_run_files is not None else []
 
-        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None):
+        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             if on_skip is not None and on_skip_paths:
                 for p in on_skip_paths:
                     on_skip(p, OSError("unreadable"))
@@ -1787,7 +1787,7 @@ class TestProduceSourcePrune:
             _make_file_info(path="/src/videos/C-003.mp4"),
         ]
 
-        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None):
+        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             return files
 
         # should_abort is checked at the top of each iteration: let A through
