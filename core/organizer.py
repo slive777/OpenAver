@@ -39,7 +39,7 @@ from core.multipart_tokens import (  # noqa: F401 — 舊 import 路徑轉手
     _strip_part_token,
     strip_vr_tokens,
 )
-from core.organize_parts import plan_part, suffix_keywords_for
+from core.organize_parts import borrowed_dir, borrowed_title, plan_part, remember_part, suffix_keywords_for
 from core.path_utils import normalize_path, is_fs_path_under_dir
 from core.scrapers.utils import has_chinese, check_subtitle, strip_subtitle_markers, normalize_number_impl
 from core.ai_services.image_prep import read_exif_orientation, upright_focal_to_raw
@@ -1160,8 +1160,18 @@ def _reclaim_placeholder(file_path: str, target_path: str) -> None:
         pass
 
 
-def _assemble_filename_base(format_data: Dict[str, Any], filename_template: str, max_chars: int, original_ext: str, vr_tail: str, part_tail: str, version_tail: str = '', suffix_has_part: bool = False) -> str:
+def _borrowed_base(borrow, label: str, version_tail: str, original_ext: str) -> str:
+    """照票的檔名：head＋自己的段號＋tail；只套 255 bytes，保住段號。"""
+    sep = borrow.head[-1:] if borrow.head[-1:] in ('-', '_', '.', ' ') else ''
+    head = borrow.head[:len(borrow.head) - len(sep)]
+    protect = version_tail + sep + label + borrow.tail
+    return _fit_utf8_bytes(head, 255 - len(original_ext.encode('utf-8')) - len(protect.encode('utf-8'))) + protect
+
+
+def _assemble_filename_base(format_data: Dict[str, Any], filename_template: str, max_chars: int, original_ext: str, vr_tail: str, part_tail: str, version_tail: str = '', suffix_has_part: bool = False, part=None) -> str:
     """檔名組裝（含 vr／版本標記／part tail 與長度預算）。"""
+    if part is not None and part.borrow is not None:
+        return _borrowed_base(part.borrow, part.label, version_tail, original_ext)
     suffix = format_data.get('suffix', '')
     protect = ''  # 撞名重試補上的版本標記（連同其後的尾巴）：超長右截斷時不得被砍掉
     if suffix and '{suffix}' in filename_template:
@@ -1401,6 +1411,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     # → 迴圈剝盡可修復舊 bug 寫進磁碟/DB 的 [ABC-123][ABC-123]Title 雙重堆疊
     if title:
         title = _strip_num_prefixes(title, number)
+    title = borrowed_title(part, title)
 
     format_data = {
         'number': number,
@@ -1479,6 +1490,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         target_dir = os.path.join(original_dir, *path_parts) if path_parts else original_dir
     else:
         target_dir = original_dir
+    target_dir = borrowed_dir(part, target_dir, config.get('create_folder', True))
 
     # 計算新檔名（suffix 保護：先截斷 base，再接回 suffix）
     filename_template = config.get('filename_format', '{num} {title}')
@@ -1487,7 +1499,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     max_filename_chars = min(config.get('max_filename_length', 60), 120)
     max_chars = max_filename_chars - len(original_ext)
 
-    filename_base = _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, suffix_has_part=suffix_has_part)
+    filename_base = _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, suffix_has_part=suffix_has_part, part=part)
 
     new_filename = filename_base + original_ext
     target_path = os.path.join(target_dir, new_filename)
@@ -1515,7 +1527,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 return result
             state, filename_base, target_path = _claim_target(
                 file_path, target_dir, target_path, parse_name, original_ext,
-                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part))
+                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part))
             if state == 'duplicate':
                 result['success'] = False
                 result['duplicate'] = True
@@ -1534,6 +1546,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 _move_subtitles(subtitle_files, Path(file_path).stem, target_dir, filename_base)
 
         result['new_filename'] = target_path
+        remember_part(part, file_path, target_path, target_dir, title, filename_base, number)
 
         cover_path = _acquire_cover(
             os.path.join(target_dir, filename_base), ext_mode, metadata, uploaded_cover)

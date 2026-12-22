@@ -1,0 +1,383 @@
+"""TASK-227c-T2: 後整理的段照第一段發的票（unit）。
+
+測試策略：一律走公開的 ``organize_file``，不直接呼叫新函式。
+"""
+
+import itertools
+import os
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from core import organize_parts
+from core.media_probe import ProbeResult
+from core.organizer import organize_file
+
+DEFAULT_SUFFIX_KEYWORDS = ["-cd1", "-cd2", "-4k", "-uc"]
+
+
+def _ok_probe(width=1280, height=720, duration_min=60) -> ProbeResult:
+    return ProbeResult(
+        status="ok",
+        reason="",
+        width=width,
+        height=height,
+        video_format="AVC",
+        duration_ms=duration_min * 60_000,
+        hdr_format=None,
+        frame_rate=29.97,
+        overall_bitrate=None,
+        container="mp4",
+        audio_langs=(),
+        subtitle_langs=(),
+        truncated=False,
+    )
+
+
+def _install_probe_stub(monkeypatch, default=None):
+    default_result = default if default is not None else _ok_probe(1280, 720, 60)
+    monkeypatch.setattr("core.organize_parts.probe_file", lambda _p: default_result, raising=False)
+
+
+def _make_config(*, folder_format="{actor}", create_folder=True, filename_format=None):
+    return {
+        "create_folder": create_folder,
+        "folder_format": folder_format,
+        "filename_format": filename_format or "[{num}][{maker}] {title}{suffix}",
+        "download_cover": False,
+        "cover_filename": "poster.jpg",
+        "create_nfo": True,
+        "max_title_length": 50,
+        "max_filename_length": 60,
+        "suffix_keywords": list(DEFAULT_SUFFIX_KEYWORDS),
+        "external_manager": "off",
+    }
+
+
+def _make_metadata(title, number="ABC-123", duration=None, actors=("A",)):
+    md = {
+        "number": number,
+        "title": title,
+        "actors": list(actors),
+        "tags": [],
+        "maker": "maker",
+        "date": "",
+        "cover": "",
+        "url": "",
+    }
+    if duration is not None:
+        md["duration"] = duration
+    return md
+
+
+def _nfo_title(nfo_path):
+    root = ET.fromstring(open(nfo_path, "rb").read())
+    el = root.find("title")
+    return el.text if el is not None else None
+
+
+def _write_files(folder, names, tag="v1"):
+    for i, name in enumerate(names):
+        (folder / name).write_bytes(f"{tag}-content-{i}-{name}".encode("utf-8"))
+
+
+def _rel(base, path):
+    return os.path.relpath(path, base).replace(os.sep, "/")
+
+
+@pytest.fixture(autouse=True)
+def _clear_memory():
+    tickets = getattr(organize_parts, "_TICKETS", None)
+    if tickets is not None:
+        tickets.clear()
+    cached = getattr(organize_parts, "_probe_cached", None)
+    if cached is not None:
+        cached.cache_clear()
+
+
+@pytest.mark.parametrize(
+    "case_id,files,order,number,duration,folder_fmt,expected_map,delete_after_first",
+    [
+        # ① 寫明 -cd1,-cd2,-cd3 × 6 orders × 2 folders
+        *[
+            (
+                f"explicit-{fmt}-{''.join(str(i) for i in perm)}",
+                ["ABC-123-cd1.mp4", "ABC-123-cd2.mp4", "ABC-123-cd3.mp4"],
+                [f"ABC-123-cd{i}.mp4" for i in perm],
+                "ABC-123",
+                None,
+                fmt,
+                {f"ABC-123-cd{i}.mp4": f"[ABC-123][maker] T1-cd{i}.mp4" for i in (1, 2, 3)},
+                False,
+            )
+            for fmt in ("{actor}", "{num} {title}")
+            for perm in itertools.permutations((1, 2, 3))
+        ],
+        # ① 含糊 _1,_2,_3 × 6 orders × 2 folders
+        *[
+            (
+                f"inferred-{fmt}-{''.join(str(i) for i in perm)}",
+                ["ABC-123_1.mp4", "ABC-123_2.mp4", "ABC-123_3.mp4"],
+                [f"ABC-123_{i}.mp4" for i in perm],
+                "ABC-123",
+                None,
+                fmt,
+                {f"ABC-123_{i}.mp4": f"[ABC-123][maker] T1-part{i}.mp4" for i in (1, 2, 3)},
+                False,
+            )
+            for fmt in ("{actor}", "{num} {title}")
+            for perm in itertools.permutations((1, 2, 3))
+        ],
+        # ① 第 1 段沒標 ABC-123 + -2 (120) × 2 orders × 2 folders
+        *[
+            (
+                f"unmarked2-{fmt}-{idx}",
+                ["ABC-123.mp4", "ABC-123-2.mp4"],
+                order,
+                "ABC-123",
+                120,
+                fmt,
+                {"ABC-123.mp4": "[ABC-123][maker] T1-part1.mp4", "ABC-123-2.mp4": "[ABC-123][maker] T1-part2.mp4"},
+                False,
+            )
+            for fmt in ("{actor}", "{num} {title}")
+            for idx, order in enumerate((["ABC-123.mp4", "ABC-123-2.mp4"], ["ABC-123-2.mp4", "ABC-123.mp4"]))
+        ],
+        # ① 第 1 段沒標 ABC-123, -cd2, -cd3 (180) × 6 orders × 2 folders
+        *[
+            (
+                f"unmarked3-{fmt}-{''.join(str(i) for i in perm)}",
+                ["ABC-123.mp4", "ABC-123-cd2.mp4", "ABC-123-cd3.mp4"],
+                [("ABC-123.mp4", "ABC-123-cd2.mp4", "ABC-123-cd3.mp4")[i] for i in perm],
+                "ABC-123",
+                180,
+                fmt,
+                {
+                    "ABC-123.mp4": "[ABC-123][maker] T1-part1.mp4",
+                    "ABC-123-cd2.mp4": "[ABC-123][maker] T1-cd2.mp4",
+                    "ABC-123-cd3.mp4": "[ABC-123][maker] T1-cd3.mp4",
+                },
+                False,
+            )
+            for fmt in ("{actor}", "{num} {title}")
+            for perm in itertools.permutations((0, 1, 2))
+        ],
+        # ⑤ sivr00512_1,_2 (SIVR-512), 兩種順序
+        *[
+            (
+                f"sivr-zero-padded-{idx}",
+                ["sivr00512_1.mp4", "sivr00512_2.mp4"],
+                order,
+                "SIVR-512",
+                None,
+                "{actor}",
+                {"sivr00512_1.mp4": "[SIVR-512][maker] T1-part1.mp4", "sivr00512_2.mp4": "[SIVR-512][maker] T1-part2.mp4"},
+                False,
+            )
+            for idx, order in enumerate((["sivr00512_2.mp4", "sivr00512_1.mp4"], ["sivr00512_1.mp4", "sivr00512_2.mp4"]))
+        ],
+        # ⑤ _1_sbs + _2 (120), 兩種順序
+        *[
+            (
+                f"inferred-vr-sbs-{idx}",
+                ["SIVR-512_1_sbs.mp4", "SIVR-512_2.mp4"],
+                order,
+                "SIVR-512",
+                120,
+                "{actor}",
+                {"SIVR-512_1_sbs.mp4": "[SIVR-512][maker] T1-part1.mp4", "SIVR-512_2.mp4": "[SIVR-512][maker] T1-part2.mp4"},
+                False,
+            )
+            for idx, order in enumerate((["SIVR-512_1_sbs.mp4", "SIVR-512_2.mp4"], ["SIVR-512_2.mp4", "SIVR-512_1_sbs.mp4"]))
+        ],
+        # R14: -cd1_180_sbs + -cd2, 先 sbs / 先 cd2
+        (
+            "vr-first-sbs",
+            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"],
+            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"],
+            "ABC-123",
+            None,
+            "{actor}",
+            {
+                "ABC-123-cd1_180_sbs.mp4": "[ABC-123][maker] T1-cd1_180_sbs.mp4",
+                "ABC-123-cd2.mp4": "[ABC-123][maker] T1-cd2_180_sbs.mp4",
+            },
+            False,
+        ),
+        (
+            "vr-first-cd2",
+            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"],
+            ["ABC-123-cd2.mp4", "ABC-123-cd1_180_sbs.mp4"],
+            "ABC-123",
+            None,
+            "{actor}",
+            {
+                "ABC-123-cd1_180_sbs.mp4": "[ABC-123][maker] T1-cd1.mp4",
+                "ABC-123-cd2.mp4": "[ABC-123][maker] T1-cd2.mp4",
+            },
+            False,
+        ),
+        # ⑦ 整理 cd1 後刪掉，再 cd2 (T2)、cd3 (T3)，都在 ABC-123 T2/
+        (
+            "delete-first-segment",
+            ["ABC-123-cd1.mp4", "ABC-123-cd2.mp4", "ABC-123-cd3.mp4"],
+            ["ABC-123-cd1.mp4", "ABC-123-cd2.mp4", "ABC-123-cd3.mp4"],
+            "ABC-123",
+            None,
+            "{num} {title}",
+            {
+                "ABC-123-cd1.mp4": "ABC-123 T1/[ABC-123][maker] T1-cd1.mp4",
+                "ABC-123-cd2.mp4": "ABC-123 T2/[ABC-123][maker] T2-cd2.mp4",
+                "ABC-123-cd3.mp4": "ABC-123 T2/[ABC-123][maker] T2-cd3.mp4",
+            },
+            True,
+        ),
+    ],
+)
+def test_followers_join_first_segment(
+    tmp_path, monkeypatch, case_id, files, order, number, duration, folder_fmt, expected_map, delete_after_first,
+):
+    del case_id
+    _write_files(tmp_path, files)
+    _install_probe_stub(monkeypatch)
+    cfg = _make_config(folder_format=folder_fmt)
+
+    for idx, name in enumerate(order, 1):
+        res = organize_file(str(tmp_path / name), _make_metadata(f"T{idx}", number=number, duration=duration), cfg)
+        assert res["success"] is True, res
+        if delete_after_first:
+            exp_rel = expected_map[name]
+            exp_nfo = f"[{number}]T1" if idx == 1 else f"[{number}]T2"
+        else:
+            exp_folder = f"{number} T1" if folder_fmt == "{num} {title}" else "A"
+            exp_rel = f"{exp_folder}/{expected_map[name]}"
+            exp_nfo = f"[{number}]T1"
+        assert _rel(tmp_path, res["new_filename"]) == exp_rel
+        assert _nfo_title(res["nfo_path"]) == exp_nfo
+        if delete_after_first and idx == 1:
+            os.unlink(res["new_filename"])
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "reorganize_replaced_explicit",
+        "reorganize_replaced_inferred_after_first",
+        "versions_4k_1080p",
+        "versions_inferred_sbs",
+        "write_tickets_error_ignored",
+        "clear_tickets_no_overwrite",
+        "collision_retry_keeps_ticket",
+    ],
+)
+def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
+    _install_probe_stub(monkeypatch)
+    cfg = _make_config(folder_format="{actor}")
+
+    if scenario == "reorganize_replaced_explicit":
+        # ② 整套整理完（Old），同名換內容再整理（New、New2）→ New-cd1, New-cd2
+        _write_files(tmp_path, ["ABC-123-cd1.mp4", "ABC-123-cd2.mp4"], tag="old")
+        r1 = organize_file(str(tmp_path / "ABC-123-cd1.mp4"), _make_metadata("Old"), cfg)
+        r2 = organize_file(str(tmp_path / "ABC-123-cd2.mp4"), _make_metadata("Old2"), cfg)
+        assert r1["success"] and r2["success"]
+        (tmp_path / "ABC-123-cd1.mp4").write_bytes(b"new-cd1-longer-content-AAAA")
+        (tmp_path / "ABC-123-cd2.mp4").write_bytes(b"new-cd2-longer-content-BBBB")
+        n1 = organize_file(str(tmp_path / "ABC-123-cd1.mp4"), _make_metadata("New"), cfg)
+        n2 = organize_file(str(tmp_path / "ABC-123-cd2.mp4"), _make_metadata("New2"), cfg)
+        assert n1["success"] and n2["success"]
+        assert _rel(tmp_path, n1["new_filename"]) == "A/[ABC-123][maker] New-cd1.mp4"
+        assert _rel(tmp_path, n2["new_filename"]) == "A/[ABC-123][maker] New-cd2.mp4"
+        assert _nfo_title(n1["nfo_path"]) == "[ABC-123]New"
+        assert _nfo_title(n2["nfo_path"]) == "[ABC-123]New"
+
+    elif scenario == "reorganize_replaced_inferred_after_first":
+        # ③ 只整理 _1（Old），兩檔換掉（長度也不同），先 _2（New）再 _1（New2）
+        _write_files(tmp_path, ["ABC-123_1.mp4", "ABC-123_2.mp4"], tag="o")
+        r1 = organize_file(str(tmp_path / "ABC-123_1.mp4"), _make_metadata("Old"), cfg)
+        assert r1["success"]
+        (tmp_path / "ABC-123_1.mp4").write_bytes(b"replaced-part-1-much-longer-payload-111111")
+        (tmp_path / "ABC-123_2.mp4").write_bytes(b"replaced-part-2-much-longer-payload-222222")
+        n2 = organize_file(str(tmp_path / "ABC-123_2.mp4"), _make_metadata("New"), cfg)
+        n1 = organize_file(str(tmp_path / "ABC-123_1.mp4"), _make_metadata("New2"), cfg)
+        assert n2["success"] and n1["success"]
+        assert _rel(tmp_path, n2["new_filename"]) == "A/[ABC-123][maker] New-part2.mp4"
+        assert _rel(tmp_path, n1["new_filename"]) == "A/[ABC-123][maker] New-part1.mp4"
+        assert _nfo_title(n2["nfo_path"]) == "[ABC-123]New"
+        assert _nfo_title(n1["nfo_path"]) == "[ABC-123]New"
+
+    elif scenario == "versions_4k_1080p":
+        # ④ -cd1-4k, -cd1-1080p, -cd2-1080p, -cd2-4k 依序
+        files = ["ABC-123-cd1-4k.mp4", "ABC-123-cd1-1080p.mp4", "ABC-123-cd2-1080p.mp4", "ABC-123-cd2-4k.mp4"]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1-4k.mp4", "T1", "A/[ABC-123][maker] T1-cd1-4k.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd1-1080p.mp4", "T2", "A/[ABC-123][maker] T2-cd1.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd2-1080p.mp4", "T3", "A/[ABC-123][maker] T2-cd2.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd2-4k.mp4", "T4", "A/[ABC-123][maker] T1-cd2-4k.mp4", "[ABC-123]T1"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True, res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "versions_inferred_sbs":
+        # ④ _1, _2, _1_sbs, _2_sbs — 版本內同名、版本間不同名
+        files = ["ABC-123_1.mp4", "ABC-123_2.mp4", "ABC-123_1_sbs.mp4", "ABC-123_2_sbs.mp4"]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123_1.mp4", "T1", "A/[ABC-123][maker] T1-part1.mp4", "[ABC-123]T1"),
+            ("ABC-123_1_sbs.mp4", "T2", "A/[ABC-123][maker] T2-part1.mp4", "[ABC-123]T2"),
+            ("ABC-123_2_sbs.mp4", "T3", "A/[ABC-123][maker] T2-part2.mp4", "[ABC-123]T2"),
+            ("ABC-123_2.mp4", "T4", "A/[ABC-123][maker] T1-part2.mp4", "[ABC-123]T1"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title, duration=120), cfg)
+            assert res["success"] is True, res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "write_tickets_error_ignored":
+        # ⑥ _write_tickets 丟 RuntimeError → 整理仍成功且檔案在目標位置
+        _write_files(tmp_path, ["ABC-123-cd1.mp4", "ABC-123-cd2.mp4"])
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("ticket store boom")
+
+        monkeypatch.setattr("core.organize_parts._write_tickets", boom, raising=False)
+        res = organize_file(str(tmp_path / "ABC-123-cd1.mp4"), _make_metadata("T1"), cfg)
+        assert res["success"] is True, res
+        assert _rel(tmp_path, res["new_filename"]) == "A/[ABC-123][maker] T1-cd1.mp4"
+        assert os.path.exists(res["new_filename"])
+        assert _nfo_title(res["nfo_path"]) == "[ABC-123]T1"
+
+    elif scenario == "clear_tickets_no_overwrite":
+        # 清票後整理 _2（同片名）→ Same.mp4，不覆蓋 Same-part1.mp4
+        _write_files(tmp_path, ["ABC-123_1.mp4", "ABC-123_2.mp4"])
+        r1 = organize_file(str(tmp_path / "ABC-123_1.mp4"), _make_metadata("Same"), cfg)
+        assert r1["success"] is True
+        part1_path = r1["new_filename"]
+        part1_bytes = open(part1_path, "rb").read()
+        tickets = getattr(organize_parts, "_TICKETS", None)
+        if tickets is not None:
+            tickets.clear()
+        r2 = organize_file(str(tmp_path / "ABC-123_2.mp4"), _make_metadata("Same"), cfg)
+        assert r2["success"] is True, r2
+        assert _rel(tmp_path, r2["new_filename"]) == "A/[ABC-123][maker] Same.mp4"
+        assert open(part1_path, "rb").read() == part1_bytes
+
+    elif scenario == "collision_retry_keeps_ticket":
+        # cd2 目標被占用 → 先 duplicate T1-cd2，移走再整理 → 成功 T1-cd2
+        _write_files(tmp_path, ["ABC-123-cd1.mp4", "ABC-123-cd2.mp4"])
+        r1 = organize_file(str(tmp_path / "ABC-123-cd1.mp4"), _make_metadata("T1"), cfg)
+        assert r1["success"] is True
+        occupied = tmp_path / "A" / "[ABC-123][maker] T1-cd2.mp4"
+        occupied.write_bytes(b"occupied-by-someone-else")
+        dup = organize_file(str(tmp_path / "ABC-123-cd2.mp4"), _make_metadata("T2"), cfg)
+        assert dup["success"] is False and dup.get("duplicate") is True
+        assert dup.get("duplicate_target") == "[ABC-123][maker] T1-cd2.mp4"
+        os.unlink(occupied)
+        r2 = organize_file(str(tmp_path / "ABC-123-cd2.mp4"), _make_metadata("T2"), cfg)
+        assert r2["success"] is True, r2
+        assert _rel(tmp_path, r2["new_filename"]) == "A/[ABC-123][maker] T1-cd2.mp4"
+        assert _nfo_title(r2["nfo_path"]) == "[ABC-123]T1"

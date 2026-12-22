@@ -1,14 +1,16 @@
 """分段檔判斷與剝除：寫明段號（T1a）與含糊寫法／第 1 段沒標（T1b，CD-227c-2/4/5/6/10）。"""
 
-from dataclasses import dataclass
+from collections import OrderedDict, defaultdict
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import os
 import re
+import threading
 from typing import Optional, Tuple
 
 from core.logger import get_logger
 from core.media_probe import probe_file, resolution_tier
-from core.multipart_group import _claim_phase, _media_ok, _number_key
+from core.multipart_group import _claim_phase, _media_ok, _number_key, _squeeze
 from core.multipart_tokens import MULTIPART_TOKENS, _is_multipart_kw, strip_vr_tokens
 from core.scrapers.utils import extract_number
 from core.video_extensions import get_video_extensions, is_apple_double
@@ -39,6 +41,23 @@ class PartPeer:
 
 
 @dataclass(frozen=True)
+class PartBorrow:
+    target_dir: str
+    title: str
+    head: str
+    tail: str
+
+
+@dataclass
+class _PartGroup:
+    target_dir: str
+    title: str
+    head: str
+    tail: str
+    prev_path: str
+
+
+@dataclass(frozen=True)
 class PartInfo:
     label: str                          # 'cd1' / 'part2'，不含分隔符
     part_no: int                        # 第幾段 1–9
@@ -49,6 +68,33 @@ class PartInfo:
     peers: Tuple[PartPeer, ...] = ()    # 依段號排，不含自己
     first_unmarked: bool = False
     vr_pass: bool = False
+    group: Optional[object] = None
+    borrow: Optional[PartBorrow] = None
+
+
+@dataclass(frozen=True)
+class _Ticket:
+    size: int
+    mtime: float
+    number: str
+    part: PartInfo
+    group: _PartGroup
+
+
+_TICKET_MAX = 2000
+_TICKETS: OrderedDict = OrderedDict()
+_TICKET_LOCK = threading.Lock()
+
+
+def _ticket_key(path: str) -> str:
+    return os.path.normcase(os.path.normpath(path))
+
+
+def _split_at_label(filename_base: str, label: str) -> Optional[Tuple[str, str]]:
+    i = filename_base.rfind(label)
+    if i < 0:
+        return None
+    return (filename_base[:i], filename_base[i + len(label):])
 
 
 class _ProbeUnavailable(Exception):
@@ -140,9 +186,7 @@ def _find_self_candidate(claimed, self_row):
     return None, -1
 
 
-def _infer_part(file_path: str, basename: str, number: str, duration, config: dict) -> Optional[PartInfo]:
-    if not number or not re.search(r'\d', number) or not _number_key(number):
-        return None
+def _neighbours(file_path: str, basename: str, number: str, config: dict):
     letter_m = re.search(r'[A-Za-z]+', number)
     letter_prefix = letter_m.group(0).lower() if letter_m else None
     last_num_re = re.compile(rf'(?<!\d)0*{int(re.findall(r"\d+", number)[-1])}(?!\d)')
@@ -150,11 +194,7 @@ def _infer_part(file_path: str, basename: str, number: str, duration, config: di
     my_ext = os.path.splitext(basename)[1].lower()
     exts = get_video_extensions({'scraper': config}) | {my_ext}
     folder = os.path.dirname(file_path) or '.'
-    my_stat = os.stat(file_path)
-    dur = duration if isinstance(duration, int) and not isinstance(duration, bool) and duration > 0 else None
-    self_row = _InferRow(file_path, my_stat.st_size, my_stat.st_mtime, dur)
-    items = [(self_row, file_path, os.path.splitext(basename)[0])]
-
+    out = []
     with os.scandir(folder) as entries:
         for entry in entries:
             name = entry.name
@@ -166,13 +206,24 @@ def _infer_part(file_path: str, basename: str, number: str, duration, config: di
                 continue
             if last_num_re.search(name) is None:
                 continue
-            if not _same_number(number, extract_number(name)):
+            if not _same_number(number, extract_number(strip_explicit_part(name))):
                 continue
             if not entry.is_file():
                 continue
-            st = entry.stat()
-            row = _InferRow(entry.path, st.st_size, st.st_mtime, dur)
-            items.append((row, entry.path, os.path.splitext(name)[0]))
+            out.append((name, entry.path, entry.stat()))
+    return out
+
+
+def _infer_part(file_path: str, basename: str, number: str, duration, config: dict) -> Optional[PartInfo]:
+    if not number or not re.search(r'\d', number) or not _number_key(number):
+        return None
+    my_stat = os.stat(file_path)
+    dur = duration if isinstance(duration, int) and not isinstance(duration, bool) and duration > 0 else None
+    self_row = _InferRow(file_path, my_stat.st_size, my_stat.st_mtime, dur)
+    items = [(self_row, file_path, os.path.splitext(basename)[0])]
+    for name, path, st in _neighbours(file_path, basename, number, config):
+        row = _InferRow(path, st.st_size, st.st_mtime, dur)
+        items.append((row, path, os.path.splitext(name)[0]))
 
     if len(items) < 2:
         return None
@@ -238,17 +289,7 @@ def strip_explicit_part(filename: str) -> str:
     return strip_span(filename, match.span())
 
 
-def plan_part(file_path: str, number: str, duration, config: dict) -> Optional[PartInfo]:
-    """判斷寫明段號，否則推斷含糊寫法與第 1 段沒標。None＝非分段。"""
-    basename = os.path.basename(file_path)
-    match = _match_explicit_part(basename)
-    if match is None:
-        try:
-            return _infer_part(file_path, basename, number, duration, config)
-        except Exception as e:
-            logger.warning("organize_parts: infer failed for %s: %s", file_path, e)
-            return None
-
+def _part_from_name(basename: str, match) -> PartInfo:
     span = match.span()
     if match.group(1) is not None:
         prefix = match.group(1).lower()
@@ -270,6 +311,189 @@ def plan_part(file_path: str, number: str, duration, config: dict) -> Optional[P
         clean_name=clean_name,
         suffix_name=basename,
     )
+
+
+def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, duration, config: dict) -> Tuple[PartPeer, ...]:
+    if not number or not re.search(r'\d', number) or not _number_key(number):
+        return ()
+    mine = os.path.splitext(own.clean_name)[0]
+    explicit = []
+    plain = []
+    by_stem = defaultdict(set)
+    by_stem[mine].add(own.part_no)
+
+    for name, path, st in _neighbours(file_path, basename, number, config):
+        match = _match_explicit_part(name)
+        if match is not None:
+            info = _part_from_name(name, match)
+            stem = os.path.splitext(info.clean_name)[0]
+            by_stem[stem].add(info.part_no)
+            explicit.append((info, stem, path, st))
+        else:
+            plain.append((name, os.path.splitext(name)[0], path, st))
+
+    peers = [
+        PartPeer(path=path, part_no=info.part_no, span=info.span, size=st.st_size, mtime=st.st_mtime)
+        for info, stem, path, st in explicit
+        if stem == mine and info.part_no != own.part_no
+    ]
+
+    if not peers:
+        mine_vr = strip_vr_tokens(mine)
+        mine_sq = _squeeze(mine_vr)
+        for info, stem, path, st in explicit:
+            if info.part_no == own.part_no or len(by_stem[stem]) > 1:
+                continue
+            stem_vr = strip_vr_tokens(stem)
+            if (stem_vr != stem or mine_vr != mine) and _squeeze(stem_vr) == mine_sq:
+                peers.append(PartPeer(path=path, part_no=info.part_no, span=info.span, size=st.st_size, mtime=st.st_mtime))
+
+    if own.part_no != 1 and not any(p.part_no == 1 for p in peers):
+        for name, stem, path, st in plain:
+            if stem != mine:
+                continue
+            inferred = _infer_part(path, name, number, duration, config)
+            if (
+                inferred is not None
+                and inferred.part_no == 1
+                and inferred.span is None
+                and any(p.path == file_path for p in inferred.peers)
+            ):
+                peers.append(PartPeer(path=path, part_no=1, span=None, size=st.st_size, mtime=st.st_mtime))
+
+    peers.sort(key=lambda p: (p.part_no, p.path))
+    return tuple(peers)
+
+
+def _lookup_ticket(file_path: str, number: str) -> Optional[PartInfo]:
+    key = _ticket_key(file_path)
+    with _TICKET_LOCK:
+        ticket = _TICKETS.get(key)
+    if ticket is None:
+        return None
+    st = os.stat(file_path)
+    if (st.st_size, st.st_mtime) != (ticket.size, ticket.mtime):
+        return None
+    if not _same_number(ticket.number, number):
+        return None
+    with _TICKET_LOCK:
+        group = ticket.group
+        snap = (group.target_dir, group.title, group.head, group.tail)
+        prev_path = group.prev_path
+    borrow = PartBorrow(*snap) if os.path.exists(prev_path) else None
+    return replace(ticket.part, group=ticket.group, borrow=borrow)
+
+
+def _peer_part(peer: PartPeer) -> PartInfo:
+    basename = os.path.basename(peer.path)
+    match = _match_explicit_part(basename)
+    if match is not None:
+        return _part_from_name(basename, match)
+    clean_name = basename if peer.span is None else strip_span(basename, peer.span)
+    return PartInfo(
+        label=f'part{peer.part_no}',
+        part_no=peer.part_no,
+        span=peer.span,
+        verbatim=False,
+        clean_name=clean_name,
+        suffix_name=clean_name,
+    )
+
+
+def _write_tickets(
+    part: Optional[PartInfo],
+    source_path: str,
+    target_path: str,
+    target_dir: str,
+    title: str,
+    filename_base: str,
+    number: str,
+) -> None:
+    with _TICKET_LOCK:
+        _TICKETS.pop(_ticket_key(source_path), None)
+        if part is None:
+            return
+        split = _split_at_label(filename_base, part.label)
+        group = part.group
+        if group is not None:
+            if part.borrow is None:
+                if split is None:
+                    return
+                group.target_dir, group.title, group.head, group.tail = target_dir, title, *split
+            group.prev_path = target_path
+            return
+        if split is None or not part.peers:
+            return
+        new_group = _PartGroup(target_dir=target_dir, title=title, head=split[0], tail=split[1], prev_path=target_path)
+        for peer in part.peers:
+            if peer.part_no == part.part_no:
+                continue
+            key = _ticket_key(peer.path)
+            _TICKETS.pop(key, None)
+            _TICKETS[key] = _Ticket(
+                size=peer.size,
+                mtime=peer.mtime,
+                number=number,
+                part=_peer_part(peer),
+                group=new_group,
+            )
+        while len(_TICKETS) > _TICKET_MAX:
+            _TICKETS.popitem(last=False)
+
+
+def remember_part(
+    part: Optional[PartInfo],
+    source_path: str,
+    target_path: str,
+    target_dir: str,
+    title: str,
+    filename_base: str,
+    number: str,
+) -> None:
+    try:
+        _write_tickets(part, source_path, target_path, target_dir, title, filename_base, number)
+    except Exception as e:  # I7：發票失敗不得讓整理失敗
+        logger.warning("organize_parts: write tickets failed for %s: %s", source_path, e)
+
+
+def borrowed_dir(part: Optional[PartInfo], target_dir: str, create_folder: bool) -> str:
+    if create_folder and part is not None and part.borrow is not None:
+        return part.borrow.target_dir
+    return target_dir
+
+
+def borrowed_title(part: Optional[PartInfo], title: str) -> str:
+    if part is not None and part.borrow is not None:
+        return part.borrow.title
+    return title
+
+
+def plan_part(file_path: str, number: str, duration, config: dict) -> Optional[PartInfo]:
+    """判斷寫明段號，否則推斷含糊寫法與第 1 段沒標。None＝非分段。"""
+    try:
+        hit = _lookup_ticket(file_path, number)
+    except Exception as e:
+        logger.warning("organize_parts: ticket lookup failed for %s: %s", file_path, e)
+        hit = None
+    if hit is not None:
+        return hit
+
+    basename = os.path.basename(file_path)
+    match = _match_explicit_part(basename)
+    if match is None:
+        try:
+            return _infer_part(file_path, basename, number, duration, config)
+        except Exception as e:
+            logger.warning("organize_parts: infer failed for %s: %s", file_path, e)
+            return None
+
+    own = _part_from_name(basename, match)
+    try:
+        peers = _explicit_peers(file_path, basename, own, number, duration, config)
+    except Exception as e:
+        logger.warning("organize_parts: explicit peers failed for %s: %s", file_path, e)
+        return own
+    return replace(own, peers=peers)
 
 
 def suffix_keywords_for(part: Optional[PartInfo], keywords: list, ext_mode: str) -> list:
