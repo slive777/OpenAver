@@ -249,7 +249,7 @@ body.similar-mobile-active [data-picker-ghost] {
     position: absolute;
     bottom: calc(100% + 8px);
     left: 50%;
-    transform: translateX(-50%);
+    transform: translateX(-50%) scale(0);
     white-space: nowrap;
     padding: 0.25rem 0.625rem;
     background: rgba(0,0,0,0.75);
@@ -264,6 +264,13 @@ body.similar-mobile-active [data-picker-ghost] {
 .lb-action-btn[data-tooltip]:hover::after,
 .lb-action-btn[data-tooltip]:focus-visible::after {
     opacity: 1;
+    transform: translateX(-50%) scale(1);
+}
+
+@media (hover: none) {
+    .lb-action-btn[data-tooltip]::after {
+        display: none;
+    }
 }
 
 /* Navigation Arrows */

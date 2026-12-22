@@ -107,6 +107,13 @@
     gap: .75rem;
 }
 
+/* 很矮的橫放手機：封面欄比按鈕列窄，縮間距才不會把燈箱撐出橫向捲動 */
+@media (max-height: 359px) {
+    .lbx-actions {
+        gap: .25rem;
+    }
+}
+
 /* 200a-T3：編輯條提示（✓／✗ 下方）。淡度走 color alpha，不用元素 opacity（FE-CSS-18）；
    pointer-events:none 讓 hit-test 穿透到亮窗拖曳。 */
 .lbx-focal-hint {
@@ -1422,7 +1429,7 @@ a.lbx-utag-link:focus-visible {
         content: "";
         position: absolute;
         /* 兩排中心距 28px，上下外擴 5px，留 1px 容差；右側不進入相鄰的「＋」或標籤，左側 3px 不蓋文字。 */
-        inset: -.3125rem -.5625rem -.3125rem -.1875rem;
+        inset: -.3125rem -.3125rem -.3125rem -.1875rem;
     }
 }
 

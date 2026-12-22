@@ -228,7 +228,7 @@ def test_tag_row_expanded(browser, server_url):
         context.close()
 
 def test_mobile_card_stays_put(browser, server_url):
-    for width, height, touch in [(390, 844, True), (360, 640, True), (769, 900, False)]:
+    for width, height, touch in [(844, 390, True), (390, 844, True), (360, 640, True), (769, 900, False)]:
         context, page, errors = make_page(browser, server_url, width, height, touch)
         try:
             positions = []
