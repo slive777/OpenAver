@@ -47,6 +47,7 @@ export function syncActressFields(paginatedActresses, name, data, opts) {
         return undefined;
         }
     function writeOne(target) {
+        const shownBefore = target.photo_thumb_url || target.photo_url;
         for (const key of ACTRESS_TEXT_FIELDS) if (key in data) target[key] = data[key];
         if ('photo_url' in data) target.photo_url = data.photo_url;
         // 換照片時舊特寫小圖就是舊照片的臉，一併清掉
@@ -62,7 +63,7 @@ export function syncActressFields(paginatedActresses, name, data, opts) {
                 target.photo_thumb_url = null;
                 }
             }
-        if ('photo_url' in data) {
+        if ('photo_url' in data && (target.photo_thumb_url || target.photo_url) !== shownBefore) {
             if ('_photoError' in target) target._photoError = false;
             if ('_photoLoaded' in target) target._photoLoaded = false;
             }

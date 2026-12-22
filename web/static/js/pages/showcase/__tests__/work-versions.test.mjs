@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    normalizeWorkItem, versionsOf, pickDisplayVersion, sortSource, workMtime, refreshRoute, applyWorkUpdate, versionCapsules, sameNumber,
+    normalizeWorkItem, versionsOf, pickDisplayVersion, sortSource, workMtime, refreshRoute, applyWorkUpdate, applyVersionRemoval, versionCapsules, sameNumber,
 } from '../work-versions.js';
 
 const ver = (path, o) => ({ path, title: 'T-' + path, mtime: 0, resolution_tier: 'FHD', cover_url: '/c?p=' + path, ...o });
@@ -150,4 +150,22 @@ test('refreshRoute: 成員指紋（part_tokens>=2 才比對 member_sig）決定�
     for (const [label, oldWork, incoming, expected] of cases) {
         assert.equal(refreshRoute(oldWork, incoming), expected, label);
     }
+});
+
+test('T3-226a 網址沒變的版本刷新後仍是已載入', () => {
+    const W = work([
+        ver('A-1.mkv', { cover_url: '/c?p=A-1.mkv', _imgLoaded: true }),
+        ver('A-2.mkv', { cover_url: '/c?p=A-2.mkv', _imgLoaded: true }),
+        ver('A-3.mkv', { cover_url: '/c?p=A-3.mkv', _imgLoaded: true }),
+    ]);
+    const reply = {
+        ...ver('A-1.mkv', { cover_url: '/c?p=A-1.mkv' }),
+        versions: [
+            ver('A-1.mkv', { cover_url: '/c?p=A-1.mkv' }),
+            ver('A-2.mkv', { cover_url: '/c?p=A-2.mkv&t=1' }),
+        ],
+    };
+    const { byPath } = applyVersionRemoval(W, 'A-3.mkv', reply);
+    assert.equal(byPath['A-1.mkv']._imgLoaded, true);
+    assert.equal(byPath['A-2.mkv']._imgLoaded, false);
 });

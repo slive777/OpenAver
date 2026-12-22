@@ -1138,7 +1138,7 @@ export function stateLightbox() {
                         const cur = this.currentLightboxVideo;
                         const anchor = (this.lightboxOpen === true && cur && cur.path) ? cur.path : video.path;
                         const bustPaths = incoming.map((nv) => nv.path).concat(versionsOf(work).map((v) => v.path));
-                        await this._reloadWallKeepLightbox(anchor, { bustPaths, t: _t });
+                        await this._reloadWallKeepLightbox(anchor, { bustPaths, t: _t, changedPath: video.path });
                         // 整牆重載換入新物件但 path／has_plot 值不變、$watch 不 fire：燈箱仍開在這部作品時簡介也要失效重讀
                         // （與 patch 分支共用 _lbPlotRefreshAfterDataChange；refreshVideoData 成功且燈箱仍開著的出口只有這兩處）
                         if (this.lightboxOpen === true && bustPaths.includes(anchor) && this.currentLightboxVideo?.path === anchor) {

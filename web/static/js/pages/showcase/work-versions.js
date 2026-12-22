@@ -95,7 +95,7 @@ export function applyWorkUpdate(oldDict, newItem, write = Object.assign) {
     const byPath = {};
     incoming.forEach((nv, i) => {
         const target = targets[i];
-        write(target, _patchOf(nv, nextVersions));
+        write(target, _patchOf(nv, nextVersions, target.cover_url));
         byPath[nv.path] = target;
     });
     return { defaultDict: targets[0], byPath };
@@ -111,10 +111,10 @@ function _defineVersions(dict, list) {
     Object.defineProperty(dict, '_versions', { value: list, enumerable: false, writable: true, configurable: true });
 }
 
-function _patchOf(nv, nextVersions) {
+function _patchOf(nv, nextVersions, currentUrl) {
     const patch = Object.assign({}, nv);
     delete patch.versions;
-    if (nv.cover_url) patch._imgLoaded = false;
+    if (nv.cover_url && nv.cover_url !== currentUrl) patch._imgLoaded = false;
     patch._versions = nextVersions;
     return patch;
 }
@@ -168,7 +168,7 @@ export function applyVersionRemoval(oldDict, removedPath, newItem, write = Objec
     // 每個版本恰寫一次、寫之前不先改原物件（經 Proxy 寫才會觸發重繪）；沒有回應資料的只更新版本清單。
     nextVersions.forEach((t) => {
         const hit = hits.find((h) => h.target === t);
-        write(t, hit ? _patchOf(hit.nv, nextVersions) : { _versions: nextVersions });
+        write(t, hit ? _patchOf(hit.nv, nextVersions, t.cover_url) : { _versions: nextVersions });
     });
     const byPath = {};
     nextVersions.forEach((t) => { byPath[t.path] = t; });

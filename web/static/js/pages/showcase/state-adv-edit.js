@@ -150,7 +150,7 @@ export function stateAdvEdit() {
                 } catch (e) { data = null; }
                 if (data && data.success === true && data.path) {
                     if (gen === this._advEditGen) this._advEditVideo = { ...video, path: data.path };
-                    await this._reloadWallKeepLightbox(oldPath, { reanchorTo: data.path, bustPaths: [data.path], t: Date.now() });
+                    await this._reloadWallKeepLightbox(oldPath, { reanchorTo: data.path, bustPaths: [data.path], t: Date.now(), changedFrom: oldPath, changedPath: data.path });
                     if (gen !== this._advEditGen) return;
                     this.cancelAdvEditCell();
                     this.onAdvEditSynced?.();

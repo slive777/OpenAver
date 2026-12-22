@@ -55,15 +55,18 @@ export function stateHiddenSources() {
             this._refreshActressDerived?.();
         },
 
-        // 隱藏集合沒變就整段 no-op（applyFilterAndSort 會把頁碼重置為 1）；有變才重篩並收斂燈箱。
-        _hsRefresh() {
+        // 隱藏集合沒變就整段 no-op；有變才重篩並收斂燈箱。
+        _hsRefresh(opts = {}) {
             const before = this.hiddenSrcIdx;
             this._recomputeVisible();
             if (_sameSet(before, this.hiddenSrcIdx)) return;
             // init 窗口內（_heroCardReconcilePending）init() 自己緊接著會 applyFilterAndSort(true)，這裡不先畫一次；
             // 被略過的燈箱收斂由 init() 在最終 apply 後補做（state-base.js）。
-            if (this._heroCardReconcilePending === true) return;
-            this.applyFilterAndSort();
+            if (this._heroCardReconcilePending === true) {
+                if (opts.resetPage) this.page = 1;
+                return;
+            }
+            this.applyFilterAndSort(false, opts);
             this._hsConvergeLightbox();
         },
 
@@ -133,7 +136,7 @@ export function stateHiddenSources() {
             if (typeof next !== 'boolean' || next === this.hideUnreachable) return;
             const prev = this.hideUnreachable;
             this.hideUnreachable = next;
-            this._hsRefresh();
+            this._hsRefresh({ resetPage: true, reorder: true });
             let saved = false;
             try {
                 const resp = await fetch('/api/config/gallery/hide-unreachable-sources', {

@@ -155,6 +155,7 @@ test('refreshVideoData reload reanchors lightbox on merge and respects user swit
         },
         applyFilterAndSort() {},
         updatePagination() {},
+        _syncPageState() {},
         _refreshLbFullBlurUp() {},
         _refreshLbActorAges() {},
         closeLightbox() { this._closed++; this.lightboxOpen = false; },
