@@ -360,3 +360,29 @@ def test_recent_or_list_first_page(provider, actor_ref):
     statuses = Counter(row.get("releaseStatus") for row in rec["rows"])
     print(f"\n[recent canary] rows={len(rec['rows'])} kept={len(page.items)} releaseStatus={dict(statuses)}")
     assert set(statuses) & _KNOWN_RELEASE_STATUS, f"releaseStatus 分佈={dict(statuses)}"
+
+
+def test_batch_details_drops_only_rejected_group(provider, monkeypatch):
+    """227a-T1: HTTP 422 on one optional fragment drops ONLY that group and retries once."""
+    _require_live()
+    scraper = provider._scraper
+    assert _LISTS and _LISTS[0]["rows"], "前置探針清單為空，無法取真 id"
+    real_ids = [
+        str(row["id"]) for row in _LISTS[0]["rows"]
+        if row.get("id") and row.get("releaseStatus") != "PRE_ORDER"
+    ]
+    assert real_ids, "探針清單中沒有非預購的真 id"
+    fake_id = "zzzz99999"
+    monkeypatch.setattr(scraper, "BATCH_SAMPLE_IMAGES_FRAGMENT", "sampleImages { sampleImages }")
+    log_start = len(_LOG)
+    result = scraper.fetch_details(real_ids + [fake_id])
+    statuses = [entry["status"] for entry in _LOG[log_start:]]
+    assert statuses == [422, 200], f"預期恰 [422, 200]，實際={statuses}"
+    assert fake_id not in result, f"假 id 不應出現在結果: {fake_id}"
+    missing = [cid for cid in real_ids if cid not in result]
+    assert not missing, f"真 id 缺失: {missing}"
+    videos = [video for _, video in result.values() if video is not None]
+    assert videos, "所有真 id 的 video 皆為 None"
+    assert all(v.sample_images == [] for v in videos), "被拿掉的劇照群組不應有 sample_images"
+    assert any(v.tags for v in videos), "至少一部應有 tags（genres 群組不應被拿掉）"
+    assert any(v.rating is not None for v in videos), "至少一部應有 rating（review 群組不應被拿掉）"
