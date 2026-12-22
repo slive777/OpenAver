@@ -51,6 +51,7 @@ function comp(path) {
         _recomputeVisible() { B._videos.splice(0, B._videos.length, ...B._allVideos); },
         applyFilterAndSort() { B._setFilteredVideos(B._videos); },
         updatePagination() {},
+        _syncPageState() {},
         closeLightbox() { this._closed++; this.lightboxOpen = false; this.closeAdvEdit(); },
         showToast(m) { this.toasts.push(m); },
     });

@@ -399,7 +399,6 @@ export function stateBase() {
                 this.actressError = '';
                 this.loadActresses();   // [T5-parallel-start]
             }
-            const savedPage = this.page;
 
             // 195b-T4（CD-195-9）：來源可達性（原 TASK-142-T4 的 fire-and-forget）移入分片 _hsInit，
             // 與 fetchVideos() 並行；開關為開時 await 最多 3 秒（逾時降級、晚到仍套用），為關時是已 resolved 的 promise。
@@ -452,8 +451,8 @@ export function stateBase() {
 
             this.applyFilterAndSort(true);  // M4a: 套用搜尋篩選（跳過 pagination，下面統一處理）
             // 129-T3 的回頁重算已提前到 restoreState 之後平行啟動（見上），此處不再呼叫
-            this.page = savedPage;          // 恢復儲存的頁碼
             this.updatePagination();        // 單次分頁（會 clamp 超出範圍的頁碼）
+            if (_videosReady) this._syncPageState();
             // 195b-T4：init 窗口內（_heroCardReconcilePending）status 到達時 _hsRefresh 略過了燈箱收斂，這裡補做一次
             // （需在 applyFilterAndSort 之後：收斂讀的是 _filteredVideos）。燈箱沒開時為 no-op。
             if (this.hideUnreachable === true) this._hsConvergeLightbox();
@@ -655,6 +654,19 @@ export function stateBase() {
             this.cardShape = state.cardShape === 'poster' ? 'poster' : 'cover';
             // TASK-124b-T1: 嚴格 === true（鏡射 showFavoriteActresses 慣例，FE-JS-01：不可 || fallback）
             this.infoVisible = state.infoVisible === true;
+        },
+
+        // 非使用者操作只同步頁碼，保留其他已儲存欄位與網址參數。
+        _syncPageState() {
+            if ((this.page !== 1 || this._persistedShowcase.page != null) && this._persistedShowcase.page !== this.page) {
+                this._persistedShowcase.page = this.page;
+            }
+            const params = new URLSearchParams(window.location.search || '');
+            if (this.page === 1) params.delete('page');
+            else params.set('page', this.page);
+            const query = params.toString();
+            const url = window.location.pathname + (query ? '?' + query : '') + (window.location.hash || '');
+            window.history.replaceState({}, '', url);
         },
 
         // --- 狀態持久化 (M2c) ---

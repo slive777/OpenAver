@@ -8,7 +8,7 @@ import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
  * 從 state-base.js import 共用大陣列（F1：移出 Alpine reactive scope）。
  */
 
-import { _videos, _allVideos, _filteredVideos, _nameToGroup, _tagToGroup, _setVideos, _setAllVideos, _setFilteredVideos, _setVideosReady, _recomputeAllBadges, _recomputeCardActorAges, _setHiddenTagKeys } from '@/showcase/state-base.js';
+import { _videos, _allVideos, _filteredVideos, _nameToGroup, _tagToGroup, _setVideos, _setAllVideos, _setFilteredVideos, _setVideosReady, _videosReady, _recomputeAllBadges, _recomputeCardActorAges, _setHiddenTagKeys } from '@/showcase/state-base.js';
 import { workTagsOf as _workTagsOf } from '@/shared/tag-display.js';
 import { applyCellFocal } from '@/shared/focal-cell.js';
 import { openLocal } from '@/shared/open-local.js';
@@ -123,12 +123,11 @@ export function stateVideos() {
         // --- 重試（async 安全） ---
         async retry() {
             this.error = '';
-            const savedPage = this.page;
             await this.fetchVideos();
             _recomputeAllBadges();
             this.applyFilterAndSort(true);  // 跳過 pagination，下面統一處理
-            this.page = savedPage;
             this.updatePagination();
+            if (_videosReady) this._syncPageState();
             // Settle: retry 也用 settle（不碰 opacity → 不閃）
             if (this.mode === 'grid' && !this.error) {
                 var gen = ++this._animGeneration;
@@ -142,14 +141,13 @@ export function stateVideos() {
 
         // 198b-T6（CD-198b-8 (e)）：單筆刷新回應的版本集合與原作品不同（重刮改番號使檔離開／併入別的作品）
         // → 整批重載，不原地改（否則同一個檔會同時出現兩張卡，或原作品憑空少一張）。
-        // 資料流同 retry()（fetchVideos → 重算標章 → 重篩 → 還原頁碼 → 分頁），但不播 settle、不動 error。
+        // 資料流同 retry()（fetchVideos → 重算標章 → 重篩 → 分頁），但不播 settle、不動 error。
         // anchorPath：重載前燈箱開著 → 燈箱當下那個版本的 path，否則被刷新的 path；opts.bustPaths／opts.t：
         // 重載後這些 path 的封面網址追加 &t=（同 refreshVideoData 的 cache-bust 理由）。
         // opts.reanchorTo：只給「改影片路徑」用的新 path；不傳則停在 anchorPath。
         // 停在哪一版只看「使用者現在開著的那個檔屬於誰」（holdsFile）：併段後自然落到含它的那一版，呼叫端不必算要跳去哪。
         // fetchVideos 失敗時整牆被清空並設 error（既有語意，不另做保護）；此時 anchor 找不到 → 關燈箱。
         async _reloadWallKeepLightbox(anchorPath, opts) {
-            const savedPage = this.page;
             const lbCur = this.currentLightboxVideo;
             const keepLb = this.lightboxOpen === true && !!lbCur && !!anchorPath;
             const standalone = !!this.similarExitVideo;
@@ -166,8 +164,8 @@ export function stateVideos() {
             }
             _recomputeAllBadges();
             this.applyFilterAndSort(true);
-            this.page = savedPage;
             this.updatePagination();
+            if (_videosReady) this._syncPageState();
             if (!keepLb) return;
 
             const findVersion = (path) => {
@@ -716,14 +714,14 @@ export function stateVideos() {
 
         onSortChange() {
             this._sortWithFlip(() => {
-                this.applyFilterAndSort();
+                this.applyFilterAndSort(false, { reorder: true });
             });
         },
 
         toggleOrder() {
             this._sortWithFlip(() => {
                 this.order = this.order === 'asc' ? 'desc' : 'asc';
-                this.applyFilterAndSort();
+                this.applyFilterAndSort(false, { reorder: true });
             });
         },
 
@@ -809,7 +807,7 @@ export function stateVideos() {
             }
 
             // Step 1: data change
-            this.applyFilterAndSort();
+            this.applyFilterAndSort(false, { resetPage: true, reorder: true });
             this.saveState();
 
             // Step 2: animate
@@ -985,12 +983,14 @@ export function stateVideos() {
         },
 
         prevPage() {
+            if (!_videosReady) return;
             if (this.page > 1) {
                 this._animatePageChange('prev');
             }
         },
 
         nextPage() {
+            if (!_videosReady) return;
             if (this.page < this.totalPages) {
                 this._animatePageChange('next');
             }
@@ -998,6 +998,7 @@ export function stateVideos() {
 
         // Status bar 頁面跳轉 (M3g)
         goToPage(p) {
+            if (!_videosReady) return;
             const num = parseInt(p);
             if (Number.isNaN(num) || num < 1 || num > this.totalPages) return;
             if (num === this.page) return;
@@ -1043,7 +1044,8 @@ export function stateVideos() {
             return _videos.map(function (w) { return pickDisplayVersion(w, matches); }).filter(Boolean);
         },
 
-        applyFilterAndSort(skipPagination) {
+        // opts.reorder 由 T2 消費。
+        applyFilterAndSort(skipPagination, opts = {}) {
             _setFilteredVideos(this._computeFilteredVideos());
             this.filteredCount = _filteredVideos.length;
 
@@ -1106,10 +1108,11 @@ export function stateVideos() {
                 return 0;
             });
 
-            // --- 重置頁碼並更新分頁 ---
+            // --- 更新分頁 ---
             if (!skipPagination) {
-                this.page = 1;
+                if (opts.resetPage) this.page = 1;
                 this.updatePagination();
+                if (_videosReady) this._syncPageState();
             }
         },
 
@@ -1123,11 +1126,11 @@ export function stateVideos() {
             if (perPage === 0) {
                 slice = _filteredVideos.slice();
                 this.totalPages = 1;
-                this.page = 1;
+                if (_videosReady) this.page = 1;
             } else {
                 this.totalPages = Math.max(1, Math.ceil(_filteredVideos.length / perPage));
-                if (this.page > this.totalPages) this.page = this.totalPages;
-                if (this.page < 1) this.page = 1;
+                if (_videosReady && this.page > this.totalPages) this.page = this.totalPages;
+                if (_videosReady && this.page < 1) this.page = 1;
                 const start = (this.page - 1) * perPage;
                 slice = _filteredVideos.slice(start, start + perPage);
             }

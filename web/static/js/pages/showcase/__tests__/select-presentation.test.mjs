@@ -48,7 +48,7 @@ export async function resolve(specifier, context, nextResolve) {
 register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.url);
 
 const { stateVideos } = await import('../state-videos.js');
-const { _setFilteredVideos } = await import('../state-base.js');
+const { _setFilteredVideos, _setVideosReady } = await import('../state-base.js');
 
 // ===== helpers =====
 
@@ -101,6 +101,7 @@ test('§0.2 行5（v1 P2-2 的洞）：table 點「直式海報」→ 同時斷�
 });
 
 test('§0.2 行6（v2 P2 的洞）：table ＋ perPage=0 點「直式海報」→ perPage 降級 120、updatePagination 真跑、page clamp', () => {
+    _setVideosReady(true);
     _setFilteredVideos(Array.from({ length: 500 }, (_, i) => ({ path: 'v' + i })));
     try {
         const c = makeComponent({ mode: 'table', cardShape: 'cover', perPage: 0, page: 50, totalPages: 1 });
@@ -116,6 +117,7 @@ test('§0.2 行6（v2 P2 的洞）：table ＋ perPage=0 點「直式海報」�
         assert.equal(c.page, c.totalPages, 'page 必須被 clamp 到有效範圍內');
     } finally {
         _setFilteredVideos([]);
+        _setVideosReady(false);
     }
 });
 

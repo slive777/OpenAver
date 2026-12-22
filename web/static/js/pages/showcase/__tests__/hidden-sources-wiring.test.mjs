@@ -10,6 +10,8 @@ import path from 'node:path';
 
 globalThis.window = globalThis;
 globalThis.window.t = (key) => key;
+globalThis.window.location = { pathname: '/showcase' };
+globalThis.window.history = { replaceState() {} };
 globalThis.Alpine = globalThis.Alpine || { store: () => ({ toolbarOpen: false, showcaseHasSearch: false }) };
 globalThis.document = {
     querySelector() { return null; },
