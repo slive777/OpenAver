@@ -19,6 +19,9 @@
 ### `query_intent.py`
 - 查詢分類 `classify_query`：判斷輸入是女優名、關鍵字、番號前綴、部分番號或完整番號。
 
+### `dmm_prefetched.py`
+- 整批問到的 DMM 結果只綁在這一次請求裡（contextvar），`DMMScraper.search()` 先看它；沒綁定時行為不變。
+
 ### `maker_names.py`
 - 片商鍵 `maker_key_of` 與片商清單；與前端 `makerKey()` 共用同一份向量檔。
 
@@ -87,6 +90,9 @@ scrapers/
 
 ### `multipart_tokens.py`
 **段號與 VR 標記的純字串原語**：`organizer`、`organize_parts`、`multipart_group` 共用；依賴方向 `organizer → organize_parts → multipart_group → multipart_tokens`。
+
+### `cover_prefetch.py`
+- 批次整理時在背景先抓下幾部的封面原圖、暫存在記憶體；`organizer` 取用，取不到就照常下載（依賴方向 `organizer → cover_prefetch`）。
 
 ### `database.py`
 **SQLite 資料層**
