@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import shutil
+import tempfile
 import threading
 import time
 import requests
@@ -25,6 +26,7 @@ from core.nfo_read import nfo_merged_tags
 from core.nfo_utils import sanitize_nfo_bytes, strip_illegal_xml_chars
 from core.plot_nfo import resolve_plot_pair
 from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS
+from core import cover_prefetch
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.image_codec import decode_image_payload, looks_like_image
 from core.image_host_policy import codec_for_host
@@ -722,7 +724,8 @@ def _land_image(save_path, payload):
 
 
 def _attempt_download_image(
-    url: str, save_path: str, referer: str = "", *, short_connect: bool = False
+    url: str, save_path: str, referer: str = "", *, short_connect: bool = False,
+    record_failure: bool = True,
 ) -> bool:
     """Try one URL. Record host only on connect-stage failures.
 
@@ -766,11 +769,26 @@ def _attempt_download_image(
         raise
     except requests.exceptions.ConnectionError as e:
         # ConnectTimeout is a ConnectionError subclass; ReadTimeout is not.
-        _record_host_failure(_host_key(url))
+        if record_failure:
+            _record_host_failure(_host_key(url))
         logger.warning(f"[!] 下載圖片失敗: {e}")
     except Exception as e:
         logger.warning(f"[!] 下載圖片失敗: {e}")
     return False
+
+
+def fetch_cover_for_prefetch(url: str, fallback_url: str = "") -> Optional[bytes]:
+    if fallback_url and _host_recently_failed(_host_key(url)):
+        return None
+    with tempfile.TemporaryDirectory(prefix="oa-cover-", ignore_cleanup_errors=True) as tmp_dir:
+        tmp_path = os.path.join(tmp_dir, "cover")
+        # 預抓失敗不寫共用失敗記憶，否則同圖床下一部會跳過原圖改拿代理重編碼圖
+        if _attempt_download_image(
+            url, tmp_path, short_connect=bool(fallback_url), record_failure=False
+        ):
+            with open(tmp_path, "rb") as f:
+                return f.read()
+    return None
 
 
 def download_image(
@@ -1308,6 +1326,15 @@ def _acquire_cover(base_stem: str, ext_mode: str, metadata: Dict[str, Any],
     if not img_url:
         return None
     cover_path = resolve_cover_target(base_stem, ext_mode)
+    data = cover_prefetch.take(img_url, REQUEST_TIMEOUT)
+    if data is not None:
+        try:
+            _land_image(cover_path, data)
+            logger.info("[cover-prefetch] hit")
+            return cover_path
+        except OSError as e:
+            # 影片已搬走，寫入失敗要往下走現場下載，避免整理失敗且沒有 NFO
+            logger.warning("[!] 預抓封面寫入失敗，改走現場下載: %s", e)
     # CD-126-3（owner 2026-08-23 裁決納入）：原址優先，取不到才退 metatube 代理。
     # 後端重刮與前端整理（`buildOrganizeMetadata()`）**兩條都有值**——Codex PR
     # review P2-1 之後前端不再剝除 preview 欄位。113c-T3b 的不變式是「代理網址

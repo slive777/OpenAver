@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Any, Dict, List, Literal, Optional
 
-from core import cover_upload, dmm_prefetched
+from core import cover_prefetch, cover_upload, dmm_prefetched
 from core.actress_photo import CONTENT_TYPE_MAP
 from core.database import VideoRepository, organize_failures
 from core.db_inflow import try_inflow_upsert
@@ -28,7 +28,7 @@ from core.focal_trigger import maybe_submit_video_focal
 from core.media_probe_trigger import maybe_submit_media_probe
 from core.enricher import enrich_single, fetch_samples_only, resolve_nfo_cover_paths
 from core.enrich_contract import did_enrich_something, enrich_success, should_preserve_cover
-from core.organizer import organize_file
+from core.organizer import fetch_cover_for_prefetch, organize_file
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
 from core.scraper import (
     search_jav, search_jav_single_source, access_error_info, search_jav_first_with,
@@ -127,6 +127,8 @@ class ScrapeRequest(BaseModel):
     metadata: Optional[dict] = None
     # 183-T5a：空白卡上傳封面後拿到的暫存 token（見 POST /api/scrape-cover/upload）
     cover_upload_token: Optional[str] = None
+    # 227b-T6：批次整理時順便預抓下幾部封面
+    prefetch_covers: Optional[list] = None
 
 
 # 唯讀來源 guard 的錯誤訊息（單一真理來源；sync helper 與 batch async loop 共用）。
@@ -330,6 +332,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
     logger.debug(f"[scraper] cover URL: {metadata.get('cover', 'NO COVER')}")
 
     # 執行整理（scraper_config 已包含 suffix_keywords，organize_file 自行偵測）
+    cover_prefetch.submit(request.prefetch_covers, fetch_cover_for_prefetch)
     result = organize_file(file_path, metadata, scraper_config, uploaded_cover=uploaded_cover)
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)

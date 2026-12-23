@@ -8,6 +8,19 @@ import { organizeState, skipAutoTranslate, shouldAutoTranslateSummary } from '..
 import { sameAfterNormalize } from '../../showcase/lb-plot-logic.js';
 
 const DMM_BATCH_SIZE = 50;
+const PREFETCH_AHEAD = 4;
+
+function collectPrefetchCovers(files) {
+    const items = [];
+    for (const f of files) {
+        if (organizeState(f) !== 'ready' || f.scraped) continue;
+        const m = buildOrganizeMetadata(f);
+        if (!/^https?:\/\//i.test(m.cover || '')) continue;
+        items.push({ cover: m.cover, preview_cover_url: m.preview_cover_url || '' });
+        if (items.length >= PREFETCH_AHEAD) break;
+    }
+    return items;
+}
 
 // T4: 追蹤正在批次翻譯的片索引（從 core.js 搬移）
 const batchTranslatingIndices = new Set();
@@ -541,7 +554,7 @@ export function searchStateBatch() {
         let failCount = 0;
         let duplicateCount = 0;
 
-        for (const file of scrapableFiles) {
+        for (const [pos, file] of scrapableFiles.entries()) {
             // 批次進行中使用者可能清掉後面某張空白卡的標題／番號：輪到時再判一次，不再可整理就不送出
             if (organizeState(file) !== 'ready') {
                 this.scrapeProgress.processed++;
@@ -574,7 +587,8 @@ export function searchStateBatch() {
                 }
 
                 await this._autoTranslateSummary(metadata);
-                const result = await window.SearchFile.scrapeFile(file, metadata);
+                const prefetchCovers = collectPrefetchCovers(scrapableFiles.slice(pos + 1));
+                const result = await window.SearchFile.scrapeFile(file, metadata, prefetchCovers);
                 if (result.duplicate) {
                     file.scrapeStatus = 'duplicate';
                     file.duplicateTarget = result.duplicate_target || '';
