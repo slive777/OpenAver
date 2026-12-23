@@ -527,6 +527,22 @@ def _no_real_avbase(request, monkeypatch):
     yield
 
 
+# ============ TASK-227b-T2：漏 mock 的全域防線（DMM batch）====
+@pytest.fixture(autouse=True)
+def _no_real_dmm_batch(request, monkeypatch):
+    if (request.node.get_closest_marker("smoke") or request.node.get_closest_marker("e2e")
+            or request.node.get_closest_marker("real_dmm_batch")):
+        yield
+        return
+    try:
+        from core.scrapers.dmm import DMMScraper
+    except ImportError:
+        yield
+        return
+    monkeypatch.setattr(DMMScraper, "search_many", lambda self, numbers: {})
+    yield
+
+
 # 背景執行緒可能讀取其他測試的 DB 或啟動 Pigo；包含 lifespan 的整合測試也需隔離。
 # 主動 import 以涵蓋晚載入的模組；個別測試的 spy 可覆蓋，T5b 測試取回 _REAL_KICK。
 @pytest.fixture(autouse=True)
