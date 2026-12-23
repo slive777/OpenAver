@@ -9,11 +9,12 @@
 - GET  /api/search/favorite-files    — 取得我的最愛資料夾的影片檔案列表
 - POST /api/search/filter-files      — 過濾檔案列表（移除非影片或過小檔案）
 - GET  /api/search/local-status      — 批次查詢番號在本地庫的存在狀態
+- POST /api/search/dmm-batch         — 批次向 DMM 預查番號（最多 50 筆）
 """
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response, StreamingResponse, JSONResponse
-from typing import Annotated, Optional, List, Dict
+from typing import Annotated, Literal, Optional, List, Dict
 import calendar
 import datetime
 import re
@@ -26,7 +27,7 @@ from queue import Queue
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core.logger import get_logger
 from core.video_extensions import ZERO_SIZE_EXTENSIONS, get_video_extensions, is_apple_double
@@ -57,10 +58,13 @@ from core.favorite_scan import resolve_favorite_folder
 from core.proxy_policy import proxy_kwargs
 from web import auto_organize_scheduler
 
+from core import dmm_prefetched
 from core.scraper import (
     search_jav, smart_search, search_partial, search_actress,
     search_maker_latest, MakerSearchResult,
+    dmm_prefetch_key, prefetch_dmm,
 )
+from core.scrapers.errors import SourceUnreachable
 from core.scrapers.utils import SOURCE_NAMES
 from core.query_intent import classify_query
 from core.maker_names import known_makers
@@ -804,6 +808,45 @@ def batch_search(body: BatchSearchRequest) -> dict:
     }
 
 
+class DmmBatchRequest(BaseModel):
+    numbers: List[str] = Field(..., max_length=50)
+
+
+@router.post("/search/dmm-batch", summary="批次 DMM 預查")
+def search_dmm_batch(body: DmmBatchRequest) -> dict:
+    """批次向 DMM 預查番號，命中直接回與單部搜尋相同的卡片。"""
+    mark_manual_activity()
+    prefetch = prefetch_dmm(body.numbers)
+    results = {}
+    with dmm_prefetched.bound(prefetch.outcomes):
+        for raw, key in prefetch.keys.items():
+            outcome = prefetch.outcomes[key]
+            if outcome is None:
+                results[raw] = {"status": "miss"}
+            elif isinstance(outcome, type):
+                results[raw] = {"status": "unreachable"}
+            else:
+                try:
+                    cards = smart_search(raw)
+                except Exception:
+                    logger.warning("search_dmm_batch: smart_search failed for %s", raw, exc_info=True)
+                    continue
+                if not cards:
+                    logger.warning("search_dmm_batch: smart_search returned empty for %s", raw)
+                    continue
+                results[raw] = {"status": "hit", "data": cards[0]}
+    return {"results": results}
+
+
+def _dmm_param_outcomes(q: str, dmm: Optional[str]) -> dict:
+    if dmm is None:
+        return {}
+    key = dmm_prefetch_key(q)
+    if dmm == "miss":
+        return {key: None}
+    return {key: SourceUnreachable}
+
+
 @router.get("/search/stream")
 async def search_stream(
     q: Optional[str] = Query(None, description="番號、局部番號、或女優名"),
@@ -814,6 +857,7 @@ async def search_stream(
     spellings: Annotated[Optional[List[str]], Query(description="片商的片庫寫法（可重複）")] = None,
     cursor: CursorParam = None,
     manual: ManualParam = False,
+    dmm: Annotated[Optional[Literal["miss", "unreachable"]], Query(include_in_schema=False)] = None,
 ):
     """
     串流搜尋 API（SSE）- 即時回報搜尋狀態
@@ -868,7 +912,8 @@ async def search_stream(
             if is_maker:
                 maker_out.append(_run_maker_search(maker_key, maker, spellings, offset, status_callback, result_callback, cursor, meta))
                 return maker_out[0].results
-            return call_with_login_scope(manual, smart_search, q, limit=limit, offset=offset, status_callback=status_callback, uncensored_mode=uncensored_mode, result_callback=result_callback, resolve_makers=True, meta=meta, cursor=cursor)
+            with dmm_prefetched.bound(_dmm_param_outcomes(q, dmm)):
+                return call_with_login_scope(manual, smart_search, q, limit=limit, offset=offset, status_callback=status_callback, uncensored_mode=uncensored_mode, result_callback=result_callback, resolve_makers=True, meta=meta, cursor=cursor)
 
     async def event_generator():
         nonlocal sent_seed

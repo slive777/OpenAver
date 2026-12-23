@@ -233,20 +233,27 @@ export function searchStateFileList() {
         });
     },
 
+    _applyFileSearchHit(file, results, hasMore) {
+        file.searchResults = results;
+        file.hasMoreResults = hasMore || false;
+        file.searched = true;
+    },
+
     /**
      * 背景搜尋單一檔案（不影響 UI 共享狀態）
      * 只寫入 file.searchResults / file.hasMoreResults / file.searched
      * @param {Object} file - 檔案物件（必須有 file.number）
+     * @param {string} [dmm] - 預查狀態（'miss' | 'unreachable' | undefined）
      * @returns {Promise<void>} 保證 resolve（不 reject）
      */
-    async _searchFileBackground(file) {
+    async _searchFileBackground(file, dmm) {
         if (file.searched) return;
 
         return new Promise((resolve) => {
             let settled = false;
             const settle = () => { if (!settled) { settled = true; resolve(); } };
 
-            const eventSource = this._trackConnection(new EventSource(`/api/search/stream?q=${encodeURIComponent(file.number)}`));
+            const eventSource = this._trackConnection(new EventSource(`/api/search/stream?q=${encodeURIComponent(file.number)}${dmm ? `&dmm=${dmm}` : ''}`));
 
             // Close-wrapper: 覆寫 close()，確保 _closeAllConnections() forced-close 時 Promise 也能 settle
             const originalClose = eventSource.close.bind(eventSource);
@@ -261,9 +268,7 @@ export function searchStateFileList() {
                         eventSource.close();
 
                         if (data.success && data.data && data.data.length > 0) {
-                            file.searchResults = data.data;
-                            file.hasMoreResults = data.has_more || false;
-                            file.searched = true;
+                            this._applyFileSearchHit(file, data.data, data.has_more);
                         } else {
                             file.searched = true;
                             file.searchResults = [];
@@ -527,6 +532,7 @@ export function searchStateFileList() {
             batch.failed = 0;
             batch.activePaths = [];
             batch.runId++;  // 讓還在跑的舊 searchAll 迴圈退場（不得再搜舊清單）
+            this._abortControllers?.dmmBatch?.abort();
 
             if (this.fileList.length > 0) {
                 if (this.fileList[0].number) {

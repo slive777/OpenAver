@@ -103,6 +103,7 @@ export function searchStateSearchFlow() {
         // 182: 清空清單時讓進行中的批次搜尋停下（runId++ 讓舊迴圈退場；欄位對齊 setFileList 的重置段）
         Object.assign(this.batchState, { isProcessing: false, isPaused: false, total: 0, processed: 0, success: 0, failed: 0, activePaths: [] });
         this.batchState.runId++;
+        this._abortControllers?.dmmBatch?.abort();
         this.fileList = [];
         this.currentFileIndex = 0;
         this.listMode = null;
@@ -175,6 +176,7 @@ export function searchStateSearchFlow() {
         // 182: 清空清單時讓進行中的批次搜尋停下（runId++ 讓舊迴圈退場；欄位對齊 setFileList 的重置段）
         Object.assign(this.batchState, { isProcessing: false, isPaused: false, total: 0, processed: 0, success: 0, failed: 0, activePaths: [] });
         this.batchState.runId++;
+        this._abortControllers?.dmmBatch?.abort();
         this.fileList = [];
         this.currentFileIndex = 0;
         this.listMode = null;

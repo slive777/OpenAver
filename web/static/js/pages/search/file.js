@@ -216,12 +216,15 @@ function detectSuffixes(filename, keywords) {
 /**
  * scrapeFile - Pure API call helper (used by Alpine methods)
  */
-async function scrapeFile(file, metadata) {
+async function scrapeFile(file, metadata, prefetchCovers) {
     const body = {
         file_path: file.path,
         number: metadata.number,
         metadata: metadata
     };
+    if (prefetchCovers?.length) {
+        body.prefetch_covers = prefetchCovers;
+    }
     // 封面上傳 token 只隨「採用的空白卡」送出；有結果的卡一律不帶（避免舊上傳圖蓋掉站方封面）
     if (metadata?.manual_entry === true && file.blankCard?._coverUploadToken) {
         body.cover_upload_token = file.blankCard._coverUploadToken;

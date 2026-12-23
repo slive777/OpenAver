@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Any, Dict, List, Literal, Optional
 
-from core import cover_upload
+from core import cover_prefetch, cover_upload, dmm_prefetched
 from core.actress_photo import CONTENT_TYPE_MAP
 from core.database import VideoRepository, organize_failures
 from core.db_inflow import try_inflow_upsert
@@ -28,12 +28,12 @@ from core.focal_trigger import maybe_submit_video_focal
 from core.media_probe_trigger import maybe_submit_media_probe
 from core.enricher import enrich_single, fetch_samples_only, resolve_nfo_cover_paths
 from core.enrich_contract import did_enrich_something, enrich_success, should_preserve_cover
-from core.organizer import organize_file
+from core.organizer import fetch_cover_for_prefetch, organize_file
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
 from core.scraper import (
     search_jav, search_jav_single_source, access_error_info, search_jav_first_with,
     search_javlib_versions, fetch_javlib_by_detail_url, internal_nfo_carriers,
-    smart_search, is_number_format,
+    smart_search, is_number_format, prefetch_dmm,
 )
 from core.scrapers.errors import SourceBlocked, SourceUnreachable
 from ._manual_action import ManualParam, call_with_login_scope
@@ -127,6 +127,8 @@ class ScrapeRequest(BaseModel):
     metadata: Optional[dict] = None
     # 183-T5a：空白卡上傳封面後拿到的暫存 token（見 POST /api/scrape-cover/upload）
     cover_upload_token: Optional[str] = None
+    # 227b-T6：批次整理時順便預抓下幾部封面
+    prefetch_covers: Optional[list] = None
 
 
 # 唯讀來源 guard 的錯誤訊息（單一真理來源；sync helper 與 batch async loop 共用）。
@@ -330,6 +332,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
     logger.debug(f"[scraper] cover URL: {metadata.get('cover', 'NO COVER')}")
 
     # 執行整理（scraper_config 已包含 suffix_keywords，organize_file 自行偵測）
+    cover_prefetch.submit(request.prefetch_covers, fetch_cover_for_prefetch)
     result = organize_file(file_path, metadata, scraper_config, uploaded_cover=uploaded_cover)
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)
@@ -1094,6 +1097,31 @@ def _emit_batch_enrich_done(success_count, failed_count, errors):
                     message=f"補完 {success_count} 部", task_type="batch_enrich")
 
 
+def _batch_item_source(requested: str) -> str:
+    if requested.startswith('custom:') or requested == "auto" or validate_source_id(requested):
+        return requested
+    return "auto"
+
+
+def _batch_dmm_numbers(items, request, path_mappings, ro_prefixes, wr_prefixes) -> List[str]:
+    if request.mode == 'db_to_sidecar':
+        return []
+    numbers: List[str] = []
+    for item in items:
+        if _batch_item_source(item.source or request.source or "auto") != "auto":
+            continue
+        # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
+        if item.category == 'cover' and is_path_readonly(coerce_to_file_uri(item.file_path, path_mappings), ro_prefixes, wr_prefixes):
+            continue
+        numbers.append(item.number)
+    return numbers
+
+
+def _context_with_dmm(outcomes) -> contextvars.Context:
+    with dmm_prefetched.bound(outcomes):
+        return contextvars.copy_context()
+
+
 @router.post("/batch-enrich")
 async def batch_enrich_endpoint(request: BatchEnrichRequest):
     """批次 enrich — SSE streaming，最多 20 筆，按 file_path 去重"""
@@ -1136,16 +1164,13 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
         scraper_cache: dict = {}
 
         try:
+            dmm = await asyncio.get_running_loop().run_in_executor(None, contextvars.copy_context().run, prefetch_dmm, _batch_dmm_numbers(deduped_items, request, _ro_mappings, _ro_prefixes, _ro_writable))
             for idx, item in enumerate(deduped_items, start=1):
-                effective_source = item.source or request.source or "auto"
+                requested_source = item.source or request.source or "auto"
+                effective_source = _batch_item_source(requested_source)
                 _custom_refused = effective_source.startswith('custom:')
-                # 未知 / 非法 source guard：不靜默轉成無效 cache_key，退回 'auto'（最小驚訝）。
-                if not _custom_refused and effective_source != "auto" and not validate_source_id(effective_source):
-                    logger.warning(
-                        "batch_enrich: 未知 source %r（number=%s），退回 'auto'",
-                        effective_source, item.number,
-                    )
-                    effective_source = "auto"
+                if effective_source != requested_source:
+                    logger.warning("batch_enrich: 未知 source %r（number=%s），退回 'auto'", requested_source, item.number)
                 effective_lang = item.javbus_lang or request.javbus_lang
 
                 # progress 事件
@@ -1228,7 +1253,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
 
                     try:
                         loop = asyncio.get_running_loop()
-                        _ro_ctx = contextvars.copy_context()
+                        _ro_ctx = _context_with_dmm(dmm.outcomes)
                         status, payload = await loop.run_in_executor(None, _ro_ctx.run, _do_readonly)
                         if status == 'ok':
                             # CD-147b-5／147b-T4：與可寫同形——fill_missing 才套四項判準；
@@ -1309,7 +1334,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                     if request.mode == "refresh_full":
                         cache_key = (item.number.upper(), effective_source, effective_lang)
                         if cache_key not in scraper_cache:
-                            _pf_ctx = contextvars.copy_context()
+                            _pf_ctx = _context_with_dmm(dmm.outcomes)
                             _prefetch = functools.partial(
                                 search_jav, item.number, source=effective_source, javbus_lang=effective_lang, first_hit=True,
                             )
@@ -1320,7 +1345,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                             scraper_cache[cache_key] = fetched if fetched else {}
                         cached_data = scraper_cache[cache_key]
 
-                    _en_ctx = contextvars.copy_context()
+                    _en_ctx = _context_with_dmm(dmm.outcomes)
                     _enrich = functools.partial(
                         enrich_single,
                         file_path=item.file_path,

@@ -143,7 +143,7 @@ const RULES = [
   { file: 'web/templates/search.html', kind: 'required-string', pattern: 'manual: true',
     note: '[lint-guard:215b-T3-template] 手動選檔沒帶標記，使用者按了也用不到登入來源' },
   ...[
-    ['web/static/js/pages/search/state/file-list.js', /async _searchFileBackground\(file\) \{/, 'background'],
+    ['web/static/js/pages/search/state/file-list.js', /async _searchFileBackground\(file(, \w+)?\) \{/, 'background'],
     ['web/static/js/pages/search/state/file-list.js', /async setFileList\(paths\) \{/, 'set-list'],
     ['web/static/js/pages/search/state/file-list.js', /removeFile\(index\) \{/, 'remove'],
     ['web/static/js/pages/search/state/search-flow.js', /async fallbackSearch\(query, savedRequestId\) \{/, 'fallback'],

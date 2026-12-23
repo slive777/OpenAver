@@ -87,6 +87,10 @@ def post_html(url: str, data: Optional[dict[str, object]] = None, timeout: int =
 # 都不受這條影響（位置 0 或前一字元本來就是非英數）。
 FC2_TOKEN_PATTERN = r'(?<![A-Za-z0-9])FC2[ \t　_-]*(?:PPV[ \t　_-]*)?(?P<fc2digits>\d+)'
 
+# 一般番號一定要有橫線（放寬會讓 hhd800.com@T28-103 認錯）；段號只認 0?[1-9]（放寬會吃掉 R18-123）。
+_ORDINARY_NUMBER_RE = r'(?<![A-Za-z])[A-Za-z]{1,7}-\d{3,5}(?!\d)'
+_PART_LABEL_RE = r'(?:cd|dvd|part|pt|disc|disk|r)0?[1-9]-'
+
 
 def extract_number(filename: str) -> Optional[str]:
     """
@@ -128,6 +132,14 @@ def extract_number(filename: str) -> Optional[str]:
     ]
 
     for i, pattern in enumerate(patterns):
+        if i == 3:
+            for match in re.finditer(pattern, basename, re.IGNORECASE):
+                if re.search(_ORDINARY_NUMBER_RE, basename[:match.start()], re.IGNORECASE):
+                    continue
+                if re.match(_PART_LABEL_RE, match.group(1), re.IGNORECASE):
+                    continue
+                return match.group(1).upper()
+            continue
         match = re.search(pattern, basename, re.IGNORECASE)
         if match:
             if i == 0:

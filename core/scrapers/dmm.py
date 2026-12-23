@@ -3,10 +3,11 @@ import json
 import re
 import requests
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import Iterable, NamedTuple, Optional
 
 from core.logger import get_logger
 from core.name_match import split_paren_name
+from core import dmm_prefetched
 
 logger = get_logger(__name__)
 from .base import BaseScraper
@@ -675,6 +676,29 @@ class DMMScraper(BaseScraper):
             return f"{alpha}-{stripped}"
         return content_id
 
+    @staticmethod
+    def _search_query_word(prefix: str, num: str) -> str:
+        return f"{prefix.upper()} {num}"
+
+    @staticmethod
+    def _pick_content_id(contents: list, prefix: str) -> Optional[str]:
+        # 找系列段精確匹配番號前綴的結果（防誤學：搜 ERK-116 不應命中 gerk116，
+        # 搜 ID-xxx 不應命中 midv 系）。結構 {dmm_prefix}{series}{num}，series 段
+        # 必須 == prefix；找不到精確匹配 → 返回 None（不盲取第一個，避免誤刮）。
+        for content in contents:
+            if not isinstance(content, dict):
+                continue
+            cid = content.get('id')
+            if not isinstance(cid, str):
+                continue
+            m = re.match(
+                r'^((?:h_\d+)|(?:\d+))?([a-z]+)(\d+)$',
+                cid.lower()
+            )
+            if m and m.group(2) == prefix:
+                return cid
+        return None
+
     def _search_content_id(self, number: str) -> Optional[str]:
         """
         用搜索 API 查找正確的 content_id（MDCX 方法）
@@ -684,7 +708,7 @@ class DMMScraper(BaseScraper):
         if not prefix:
             return None
 
-        query_word = f"{prefix.upper()} {num}"
+        query_word = self._search_query_word(prefix, num)
 
         try:
             payload = {
@@ -708,21 +732,7 @@ class DMMScraper(BaseScraper):
             if not contents:
                 return None
 
-            # 找系列段精確匹配番號前綴的結果（防誤學：搜 ERK-116 不應命中 gerk116，
-            # 搜 ID-xxx 不應命中 midv 系）。結構 {dmm_prefix}{series}{num}，series 段
-            # 必須 == prefix；找不到精確匹配 → 返回 None（不盲取第一個，避免誤刮）。
-            for content in contents:
-                cid = content['id']
-                m = re.match(
-                    r'^((?:h_\d+)|(?:\d+))?([a-z]+)(\d+)$',
-                    cid.lower()
-                )
-                if m and m.group(2) == prefix:
-                    return cid
-
-            # 沒找到精確匹配 → 返回 None（原邏輯 return contents[0]['id'] 會誤刮
-            # 子串相近的其他系列，例如 ERK-116 → gerk116）
-            return None
+            return self._pick_content_id(contents, prefix)
 
         except (SourceBlocked, SourceUnreachable):
             raise
@@ -814,6 +824,12 @@ class DMMScraper(BaseScraper):
         if 'FC2' in number_upper:
             return None
 
+        found, prefetched = dmm_prefetched.lookup(number_upper)
+        if found:
+            if isinstance(prefetched, type) and issubclass(prefetched, (SourceBlocked, SourceUnreachable)):
+                raise prefetched("DMM: batch lookup failed")
+            return prefetched
+
         site_gate.wait_turn(self.source_name, self.config.delay)
         # 1. 用前綴映射轉換（快）
         converted_cid = self._convert_with_hints(number)
@@ -867,6 +883,124 @@ class DMMScraper(BaseScraper):
 
         # 4. 完全失敗
         return None
+
+    def _batch_round(self, cids: dict[str, str], strict: bool) -> dict[str, Video]:
+        if not cids:
+            return {}
+        site_gate.wait_turn(self.source_name, self.config.delay)
+        try:
+            details = self.fetch_details(list(dict.fromkeys(cids.values())))
+        finally:
+            site_gate.mark_done(self.source_name)
+        hits: dict[str, Video] = {}
+        for key, cid in cids.items():
+            entry = details.get(cid)
+            video = entry[1] if entry is not None else None
+            if video is None:
+                continue
+            ok = self._number_matches(video.number, key) if strict else not self._number_conflicts(video.number, key)
+            if ok:
+                hits[key] = video
+        return hits
+
+    def _search_content_ids(self, keys: list[str]) -> dict[str, Optional[str]]:
+        if not keys:
+            return {}
+        parts = []
+        valid_entries: list[tuple[str, str, str]] = []
+        for i, key in enumerate(keys):
+            prefix, num = self._parse_number(key)
+            if not prefix or not num:
+                continue
+            alias = f"a{i}"
+            query_word = json.dumps(self._search_query_word(prefix, num))
+            parts.append(
+                f"{alias}: legacySearchPPV(limit: 5, sort: RELEASE_DATE, queryWord: {query_word}) "
+                f"{{ result {{ contents {{ id }} }} }}"
+            )
+            valid_entries.append((alias, key, prefix))
+        if not parts:
+            return {}
+        site_gate.wait_turn(self.source_name, self.config.delay)
+        try:
+            data = self._graphql({'query': f"query BatchSearch {{ {' '.join(parts)} }}"}).get('data')
+        finally:
+            site_gate.mark_done(self.source_name)
+        if not isinstance(data, dict):
+            raise SourceUnreachable("DMM: unexpected batch search response shape")
+        out: dict[str, Optional[str]] = {}
+        for alias, key, prefix in valid_entries:
+            search = data.get(alias)
+            result = search.get('result') if isinstance(search, dict) else None
+            contents = result.get('contents') if isinstance(result, dict) else None
+            if isinstance(contents, list):
+                out[key] = self._pick_content_id(contents, prefix)
+        return out
+
+    def search_many(self, numbers: Iterable[str]) -> dict[str, object]:
+        keys: list[str] = []
+        seen: set[str] = set()
+        for raw in numbers:
+            key = self.normalize_number(raw.strip()).upper()
+            if 'FC2' in key or not self._parse_number(key)[0] or key in seen:
+                continue
+            seen.add(key)
+            keys.append(key)
+
+        results: dict[str, object] = {}
+        unregistered: set[str] = set()
+        for start in range(0, len(keys), _MAX_DETAILS):
+            chunk = keys[start:start + _MAX_DETAILS]
+            try:
+                padded: dict[str, str] = {}
+                for key in chunk:
+                    cid = self._convert_with_hints(key)
+                    if cid:
+                        padded[key] = cid
+                if padded:
+                    hits = self._batch_round(padded, strict=False)
+                    results.update(hits)
+
+                unpadded: dict[str, str] = {}
+                for key in chunk:
+                    if key in results:
+                        continue
+                    cid = self._convert_with_hints(key, zfill=False)
+                    if cid and cid != padded.get(key):
+                        unpadded[key] = cid
+                if unpadded:
+                    results.update(self._batch_round(unpadded, strict=True))
+
+                missing = [key for key in chunk if key not in results]
+                if not missing:
+                    continue
+                searched = self._search_content_ids(missing)
+                discovered: dict[str, str] = {}
+                for key in missing:
+                    if key not in searched:
+                        unregistered.add(key)
+                        continue
+                    cid = searched[key]
+                    if cid is None:
+                        results[key] = None
+                    else:
+                        discovered[key] = cid
+
+                if discovered:
+                    hits = self._batch_round(discovered, strict=True)
+                    results.update(hits)
+                    for key in discovered:
+                        if key not in results:
+                            results[key] = None
+            except (SourceBlocked, SourceUnreachable) as exc:
+                for key in keys[start:]:
+                    if key not in results and key not in unregistered:
+                        results[key] = type(exc)
+                break
+            except Exception as exc:
+                logger.warning("[DMM] search_many 失敗: %s", exc)
+                break
+        return results
 
     def _graphql(self, payload: dict) -> dict:
         """POST 一次 GraphQL 並解析 body；失敗必須長得像失敗（BE-PY-03），不吞例外。

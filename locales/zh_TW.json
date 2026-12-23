@@ -429,6 +429,9 @@
       "instruction": "請到 <strong>設定 → 整理與命名 → 版本標記</strong>，新增關鍵字並確認檔案命名格式包含 <code class=\"badge badge-sm\">{suffix}</code> 變數。",
       "acknowledge": "了解",
       "go_settings": "前往設定"
+    },
+    "leave_warning": {
+      "organizing": "整理還在進行，離開會停在這裡。"
     }
   },
   "settings": {
@@ -2310,7 +2313,7 @@
       "h6_badge": "版本標記保留",
       "add_folder": "<strong>拖入資料夾</strong>：只讀這一層的影片，不往子資料夾找；整座片庫請到「片庫管理」頁的「掃描資料夾」加入",
       "add_filter": "<strong>自動過濾</strong>：排除非影片檔與小於設定大小的檔案",
-      "add_batch": "<strong>批次搜尋</strong>：一次搜完全部，並發 2 個請求",
+      "add_batch": "<strong>批次搜尋</strong>：按一次，搜完清單裡還沒搜的片",
       "add_progress": "<strong>進度顯示</strong>：即時顯示搜尋進度（如：處理 15/100）",
       "fav_settings": "在<strong>設定頁</strong>設定常用資料夾路徑，可從片庫管理已追蹤資料夾下拉選擇，inline 即時顯示連動狀態（✓ 已連動片庫管理 / ⚠ 不在追蹤範圍）",
       "fav_load": "點擊「待整理」按鈕一鍵載入",

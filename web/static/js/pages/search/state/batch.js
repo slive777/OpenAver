@@ -7,6 +7,21 @@ import { isDetailEmpty, shouldAutoJump } from '../batch-search-rules.js';
 import { organizeState, skipAutoTranslate, shouldAutoTranslateSummary } from '../blank-card-rules.js';
 import { sameAfterNormalize } from '../../showcase/lb-plot-logic.js';
 
+const DMM_BATCH_SIZE = 50;
+const PREFETCH_AHEAD = 4;
+
+function collectPrefetchCovers(files) {
+    const items = [];
+    for (const f of files) {
+        if (organizeState(f) !== 'ready' || f.scraped) continue;
+        const m = buildOrganizeMetadata(f);
+        if (!/^https?:\/\//i.test(m.cover || '')) continue;
+        items.push({ cover: m.cover, preview_cover_url: m.preview_cover_url || '' });
+        if (items.length >= PREFETCH_AHEAD) break;
+    }
+    return items;
+}
+
 // T4: 追蹤正在批次翻譯的片索引（從 core.js 搬移）
 const batchTranslatingIndices = new Set();
 
@@ -199,6 +214,24 @@ export function searchStateBatch() {
     },
 
 
+    async _prefetchDmm(numbers) {
+        let signal;
+        try {
+            signal = this._getAbortSignal('dmmBatch');
+            const resp = await fetch('/api/search/dmm-batch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ numbers }),
+                signal
+            });
+            if (!resp.ok) return {};
+            return (await resp.json()).results || {};
+        } catch (e) { return {}; }
+        finally {
+            if (signal) this._clearAbort('dmmBatch', signal);
+        }
+    },
+
     async searchAll() {
         const batch = this.batchState;
 
@@ -247,66 +280,120 @@ export function searchStateBatch() {
         let followArmed = isDetailEmpty(startFile);
         const anchorPath = startFile?.path;
 
-        // 並行處理，一次 2 個
+        const waitIfPaused = async () => {
+            if (!batch.isPaused) return;
+            await new Promise(resolve => {
+                this._batchCheckInterval = setInterval(() => {
+                    if (!batch.isPaused) {
+                        clearInterval(this._batchCheckInterval);
+                        this._batchCheckInterval = null;
+                        resolve();
+                    }
+                }, 100);
+            });
+        };
+
+        const tryJump = async () => {
+            if (!followArmed) return;
+            let target = null;
+            for (const f of currentBatch) {
+                if (this.fileList.indexOf(f) < 0) continue;
+                if (!f.searched) return;
+                if (f.searchResults?.length > 0) {
+                    target = f;
+                    break;
+                }
+            }
+            if (target && shouldAutoJump({ armed: followArmed, anchorPath, currentPath: this.fileList[this.currentFileIndex]?.path })) {
+                followArmed = false;
+                await this.switchToFile(this.fileList.indexOf(target), 'first', false);
+            }
+        };
+
+        // 並行處理：每段最多 50 部先批次預查 DMM，未命中的再一次 2 個逐部查
         const concurrency = 2;
         let aborted = false;
-        for (let i = 0; i < currentBatch.length; i += concurrency) {
-            // 支援暫停
-            if (batch.isPaused) {
-                await new Promise(resolve => {
-                    this._batchCheckInterval = setInterval(() => {
-                        if (!batch.isPaused) {
-                            clearInterval(this._batchCheckInterval);
-                            this._batchCheckInterval = null;
-                            resolve();
-                        }
-                    }, 100);
-                });
-            }
-            // 被新批次／清單重置取代 → 不再發新工作，也不碰共享的 batchState
+        segmentLoop:
+        for (let segStart = 0; segStart < currentBatch.length; segStart += DMM_BATCH_SIZE) {
+            await waitIfPaused();
             if (superseded()) return;
-            // cleanup 已設 isProcessing=false → 中斷 loop，不繼續發新工作
-            if (!batch.isProcessing) { aborted = true; break; }
+            if (!batch.isProcessing) { aborted = true; break segmentLoop; }
 
-            const chunk = currentBatch.slice(i, Math.min(i + concurrency, currentBatch.length));
+            const segment = currentBatch.slice(segStart, Math.min(segStart + DMM_BATCH_SIZE, currentBatch.length));
+            const entries = segment.map(file => ({ file, number: file.number, sent: !file.searched }));
+            const numbers = [...new Set(entries.filter(e => e.sent).map(e => e.number))];
 
-            // U10b fix: 當前顯示的 file 在 chunk 中 → 預清理 cover state
-            // 防止 _searchFileBackground 寫入 file.searchResults 觸發 Alpine 被動更新時 cover 狀態不一致
-            if (this.listMode === 'file') {
-                const currentFile = this.fileList[this.currentFileIndex];
-                if (currentFile && chunk.includes(currentFile) && !currentFile.searched) {
-                    this._resetCoverState();
-                }
-            }
+            const results = numbers.length > 0 ? await this._prefetchDmm(numbers) : {};
+            if (superseded()) return;
+            if (!batch.isProcessing) { aborted = true; break segmentLoop; }
 
-            // U10b: 背景搜尋（不碰共享 UI 狀態）
-            await Promise.all(chunk.map(async (file) => {
-                try {
-                    batch.activePaths.push(file.path);
-                    await this._searchFileBackground(file);
-                } finally {
-                    if (!superseded()) batch.activePaths = batch.activePaths.filter(p => p !== file.path);
-                }
-
-                if (superseded()) return;
-
-                if (file.searched && file.searchResults && file.searchResults.length > 0) {
+            const rest = [];
+            for (const entry of entries) {
+                const { file, number, sent } = entry;
+                const r = sent ? results[number] : undefined;
+                if (r?.status === 'hit' && r.data && !file.searched && file.number === number) {
+                    if (this.listMode === 'file' && this.fileList[this.currentFileIndex]?.path === file.path) {
+                        this._resetCoverState();
+                    }
+                    this._applyFileSearchHit(file, [JSON.parse(JSON.stringify(r.data))], false);
                     batch.success++;
+                    batch.processed++;
                 } else {
-                    batch.failed++;
+                    rest.push({ file, number, r });
                 }
-                batch.processed++;
-            }));
+            }
 
-            // cleanup 在 chunk 執行中發生 → SSE 被關掉，Promise.all resolve 後檢查
+            await tryJump();
             if (superseded()) return;
-            if (!batch.isProcessing) { aborted = true; break; }
 
-            // 182-T4: 只在一開始詳細區空白時跳一次（本 chunk 列表順序最前、有結果的片）；之後不再自動切片
-            const jumpTarget = chunk.find(f => f.searchResults?.length > 0);
-            if (jumpTarget && shouldAutoJump({ armed: followArmed, anchorPath, currentPath: this.fileList[this.currentFileIndex]?.path })) {
-                followArmed = false;
-                await this.switchToFile(this.fileList.indexOf(jumpTarget), 'first', false);
+            for (let i = 0; i < rest.length; i += concurrency) {
+                // 支援暫停
+                await waitIfPaused();
+                // 被新批次／清單重置取代 → 不再發新工作，也不碰共享的 batchState
+                if (superseded()) return;
+                // cleanup 已設 isProcessing=false → 中斷 loop，不繼續發新工作
+                if (!batch.isProcessing) { aborted = true; break segmentLoop; }
+
+                const chunkEntries = rest.slice(i, Math.min(i + concurrency, rest.length));
+                const chunk = chunkEntries.map(e => e.file);
+
+                // U10b fix: 當前顯示的 file 在 chunk 中 → 預清理 cover state
+                // 防止 _searchFileBackground 寫入 file.searchResults 觸發 Alpine 被動更新時 cover 狀態不一致
+                if (this.listMode === 'file') {
+                    const currentFile = this.fileList[this.currentFileIndex];
+                    if (currentFile && chunk.includes(currentFile) && !currentFile.searched) {
+                        this._resetCoverState();
+                    }
+                }
+
+                // U10b: 背景搜尋（不碰共享 UI 狀態）
+                await Promise.all(chunk.map(async (file) => {
+                    const entry = chunkEntries.find(e => e.file === file);
+                    const dmm = (entry && file.number === entry.number && (entry.r?.status === 'miss' || entry.r?.status === 'unreachable')) ? entry.r.status : undefined;
+                    try {
+                        batch.activePaths.push(file.path);
+                        await this._searchFileBackground(file, dmm);
+                    } finally {
+                        if (!superseded()) batch.activePaths = batch.activePaths.filter(p => p !== file.path);
+                    }
+
+                    if (superseded()) return;
+
+                    if (file.searched && file.searchResults && file.searchResults.length > 0) {
+                        batch.success++;
+                    } else {
+                        batch.failed++;
+                    }
+                    batch.processed++;
+                }));
+
+                // cleanup 在 chunk 執行中發生 → SSE 被關掉，Promise.all resolve 後檢查
+                if (superseded()) return;
+                if (!batch.isProcessing) { aborted = true; break segmentLoop; }
+
+                // 182-T4: 只在一開始詳細區空白時跳一次（照 currentBatch 順序第一個有結果的片）；之後不再自動切片
+                await tryJump();
+                if (superseded()) return;
             }
         }
 
@@ -467,7 +554,7 @@ export function searchStateBatch() {
         let failCount = 0;
         let duplicateCount = 0;
 
-        for (const file of scrapableFiles) {
+        for (const [pos, file] of scrapableFiles.entries()) {
             // 批次進行中使用者可能清掉後面某張空白卡的標題／番號：輪到時再判一次，不再可整理就不送出
             if (organizeState(file) !== 'ready') {
                 this.scrapeProgress.processed++;
@@ -500,7 +587,8 @@ export function searchStateBatch() {
                 }
 
                 await this._autoTranslateSummary(metadata);
-                const result = await window.SearchFile.scrapeFile(file, metadata);
+                const prefetchCovers = collectPrefetchCovers(scrapableFiles.slice(pos + 1));
+                const result = await window.SearchFile.scrapeFile(file, metadata, prefetchCovers);
                 if (result.duplicate) {
                     file.scrapeStatus = 'duplicate';
                     file.duplicateTarget = result.duplicate_target || '';

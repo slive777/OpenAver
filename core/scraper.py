@@ -13,7 +13,7 @@ from core.config import load_config
 
 logger = get_logger(__name__)
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional, List, Dict, Any, Callable
+from typing import Optional, List, Dict, Any, Callable, Iterable, NamedTuple
 
 # 引入新版爬蟲模組
 from core.scrapers import (
@@ -691,6 +691,34 @@ def _first_hit_order(query: str, uncensored_mode: bool):
     return normalize_number(target), get_enabled_source_ids(
         availability_map=metatube_state.routing_availability_map()
     )
+
+
+class DmmPrefetch(NamedTuple):
+    keys: Dict[str, str]
+    outcomes: Dict[str, object]
+
+
+def dmm_prefetch_key(number: str) -> str:
+    return normalize_number(resolve_route_target(number.strip()))
+
+
+def prefetch_dmm(numbers: Iterable[str]) -> DmmPrefetch:
+    try:
+        uncensored_mode = is_uncensored_mode_effective(load_config())
+        raw_to_key: Dict[str, str] = {}
+        for raw in numbers:
+            q = raw.strip()
+            target = resolve_route_target(q)
+            if is_number_format(target) and _first_hit_order(q, uncensored_mode)[1][:1] == ['dmm']:
+                raw_to_key[raw] = dmm_prefetch_key(q)
+        if not raw_to_key:
+            return DmmPrefetch({}, {})
+        outcomes = DMMScraper().search_many(raw_to_key.values())
+        keys = {raw: key for raw, key in raw_to_key.items() if key in outcomes}
+        return DmmPrefetch(keys, outcomes)
+    except Exception as exc:
+        logger.warning("[DMM] prefetch_dmm 失敗: %s", exc)
+        return DmmPrefetch({}, {})
 
 
 def search_jav_first_with(number: str, accept: Callable, *, javbus_lang: Optional[str] = None):
