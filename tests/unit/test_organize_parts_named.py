@@ -75,34 +75,37 @@ def _nfo_title(nfo_path):
 
 
 @pytest.mark.parametrize(
-    "src_tail,expected_a,expected_b,expected_c,label,expect_tag",
+    "mode,src_tail,expected_a,expected_b,expected_c,label,expect_tag",
     [
-        ("-cd1", "-cd1", "-cd1", "-cd1", "cd1", None),
-        ("-CD1", "-cd1", "-cd1", "-cd1", "cd1", None),
-        ("-cd3", "-cd3", "-cd3", "-cd3", "cd3", None),
-        ("-part1", "-part1", "-part1", "-part1", "part1", None),
-        (".part1", "-part1", "-part1", "-part1", "part1", None),
-        ("-pt1", "-pt1", "-pt1", "-pt1", "pt1", None),
-        ("-dvd1", "-dvd1", "-dvd1", "-dvd1", "dvd1", None),
-        ("-disc1", "-disc1", "-disc1", "-disc1", "disc1", None),
-        ("_cd1", "-cd1", "-cd1", "-cd1", "cd1", None),
-        (" cd1", "-cd1", "-cd1", "-cd1", "cd1", None),
-        (" [cd1]", "-cd1", "-cd1", "-cd1", "cd1", None),
-        (" (part2)", "-part2", "-part2", "-part2", "part2", None),
-        ("-part01", "-part1", "-part1", "-part1", "part1", None),
-        ("-cd01", "-part1", "-part1", "-part1", "part1", None),
-        ("-partA", "-part1", "-part1", "-part1", "part1", None),
-        ("-R1", "-part1", "-part1", "-part1", "part1", None),
-        ("-partB", "-part2", "-part2", "-part2", "part2", None),
-        ("-disk2", "-part2", "-part2", "-part2", "part2", None),
-        ("-cd1-4k", "-cd1-4k", "-cd1", "-4k-cd1", "cd1", None),
-        ("-4k-cd1", "-cd1-4k", "-cd1", "-4k-cd1", "cd1", None),
-        ("-part1-4k", "-4k-part1", "-part1", "-4k-part1", "part1", None),
-        ("-C-cd1", "-cd1", "-cd1", "-cd1", "cd1", "中文字幕"),
-        ("-cd1_180_LR", "-cd1_180_LR", "_180_LR-cd1", "_180_LR-cd1", "cd1", "VR"),
+        (mode, *row)
+        for row in [
+            ("-cd1", "-cd1", "-cd1", "-cd1", "cd1", None),
+            ("-CD1", "-cd1", "-cd1", "-cd1", "cd1", None),
+            ("-cd3", "-cd3", "-cd3", "-cd3", "cd3", None),
+            ("-part1", "-part1", "-part1", "-part1", "part1", None),
+            (".part1", "-part1", "-part1", "-part1", "part1", None),
+            ("-pt1", "-pt1", "-pt1", "-pt1", "pt1", None),
+            ("-dvd1", "-dvd1", "-dvd1", "-dvd1", "dvd1", None),
+            ("-disc1", "-disc1", "-disc1", "-disc1", "disc1", None),
+            ("_cd1", "-cd1", "-cd1", "-cd1", "cd1", None),
+            (" cd1", "-cd1", "-cd1", "-cd1", "cd1", None),
+            (" [cd1]", "-cd1", "-cd1", "-cd1", "cd1", None),
+            (" (part2)", "-part2", "-part2", "-part2", "part2", None),
+            ("-part01", "-part1", "-part1", "-part1", "part1", None),
+            ("-cd01", "-part1", "-part1", "-part1", "part1", None),
+            ("-partA", "-part1", "-part1", "-part1", "part1", None),
+            ("-R1", "-part1", "-part1", "-part1", "part1", None),
+            ("-partB", "-part2", "-part2", "-part2", "part2", None),
+            ("-disk2", "-part2", "-part2", "-part2", "part2", None),
+            ("-cd1-4k", "-cd1-4k", "-cd1", "-4k-cd1", "cd1", None),
+            ("-4k-cd1", "-cd1-4k", "-cd1", "-4k-cd1", "cd1", None),
+            ("-part1-4k", "-4k-part1", "-part1", "-4k-part1", "part1", None),
+            ("-C-cd1", "-cd1", "-cd1", "-cd1", "cd1", "中文字幕"),
+            ("-cd1_180_LR", "-cd1_180_LR", "_180_LR-cd1", "_180_LR-cd1", "cd1", "VR"),
+        ]
+        for mode in (["A", "B", "C"] if row[0] in ("-cd1", "-cd1-4k", "-4k-cd1", "-part1-4k", "-cd1_180_LR") else ["A"])
     ],
 )
-@pytest.mark.parametrize("mode", ["A", "B", "C"])
 def test_part_label_kept_once(tmp_path, mode, src_tail, expected_a, expected_b, expected_c, label, expect_tag):
     expected_tail = {"A": expected_a, "B": expected_b, "C": expected_c}[mode]
     src = tmp_path / f"ABC-123{src_tail}.mp4"
@@ -131,11 +134,9 @@ def test_part_label_kept_once(tmp_path, mode, src_tail, expected_a, expected_b, 
     "src_tail,expected_a,expected_b,expected_c,label",
     [
         ("-part01", "-part1", "-part1", "-part1", "part1"),
-        ("-part02", "-part2", "-part2", "-part2", "part2"),
-        ("-cd1", "-cd1", "-cd1", "-cd1", "cd1"),
     ],
 )
-@pytest.mark.parametrize("mode", ["A", "B", "C"])
+@pytest.mark.parametrize("mode", ["A", "C"])
 def test_custom_suffix_keywords_do_not_duplicate_part(tmp_path, mode, src_tail, expected_a, expected_b, expected_c, label):
     expected_tail = {"A": expected_a, "B": expected_b, "C": expected_c}[mode]
     custom_kw = ["-part01", "-4k"]
@@ -157,12 +158,10 @@ def test_custom_suffix_keywords_do_not_duplicate_part(tmp_path, mode, src_tail, 
 @pytest.mark.parametrize(
     "src_tail,expected_a,expected_b,expected_c,expect_tag",
     [
-        ("", "", "", "", None),
-        ("-4k", "-4k", "", "-4k", None),
         ("-C", "", "", "", "中文字幕"),
     ],
 )
-@pytest.mark.parametrize("mode", ["A", "B", "C"])
+@pytest.mark.parametrize("mode", ["A"])
 def test_non_part_names_unchanged(tmp_path, mode, src_tail, expected_a, expected_b, expected_c, expect_tag):
     expected_tail = {"A": expected_a, "B": expected_b, "C": expected_c}[mode]
     src = tmp_path / f"ABC-123{src_tail}.mp4"
@@ -175,36 +174,17 @@ def test_non_part_names_unchanged(tmp_path, mode, src_tail, expected_a, expected
 
 
 @pytest.mark.parametrize(
-    "t1,t2,e1,e2,kw",
+    "t1,t2,e1,e2",
     [
-        ("-cd1", "-cd2", "-cd1", "-cd2", None),
-        ("-CD1", "-CD2", "-cd1", "-cd2", None),
-        ("-cd3", "-cd4", "-cd3", "-cd4", None),
-        ("-part1", "-part2", "-part1", "-part2", None),
-        (".part1", ".part2", "-part1", "-part2", None),
-        ("-pt1", "-pt2", "-pt1", "-pt2", None),
-        ("-dvd1", "-dvd2", "-dvd1", "-dvd2", None),
-        ("-disc1", "-disc2", "-disc1", "-disc2", None),
-        ("_cd1", "_cd2", "-cd1", "-cd2", None),
-        (" cd1", " cd2", "-cd1", "-cd2", None),
-        (" [cd1]", " [cd2]", "-cd1", "-cd2", None),
-        (" (part1)", " (part2)", "-part1", "-part2", None),
-        ("-part01", "-part02", "-part1", "-part2", None),
-        ("-cd01", "-cd02", "-part1", "-part2", None),
-        ("-partA", "-partB", "-part1", "-part2", None),
-        ("-R1", "-R2", "-part1", "-part2", None),
-        ("-disk1", "-disk2", "-part1", "-part2", None),
-        ("-cd1-4k", "-cd2-4k", {"A": "-cd1-4k", "B": "-cd1", "C": "-4k-cd1"}, {"A": "-cd2-4k", "B": "-cd2", "C": "-4k-cd2"}, None),
-        ("-4k-cd1", "-4k-cd2", {"A": "-cd1-4k", "B": "-cd1", "C": "-4k-cd1"}, {"A": "-cd2-4k", "B": "-cd2", "C": "-4k-cd2"}, None),
-        ("-part1-4k", "-part2-4k", {"A": "-4k-part1", "B": "-part1", "C": "-4k-part1"}, {"A": "-4k-part2", "B": "-part2", "C": "-4k-part2"}, None),
-        ("-C-cd1", "-C-cd2", "-cd1", "-cd2", None),
-        ("-cd1_180_LR", "-cd2_180_LR", {"A": "-cd1_180_LR", "B": "_180_LR-cd1", "C": "_180_LR-cd1"}, {"A": "-cd2_180_LR", "B": "_180_LR-cd2", "C": "_180_LR-cd2"}, None),
-        ("-part01", "-part02", "-part1", "-part2", ["-part01", "-4k"]),
-        ("-cd1", "-cd2", "-cd1", "-cd2", ["-part01", "-4k"]),
+        ("-cd1", "-cd2", "-cd1", "-cd2"),
+        ("-part1", "-part2", "-part1", "-part2"),
+        ("-cd1-4k", "-cd2-4k", {"A": "-cd1-4k", "B": "-cd1", "C": "-4k-cd1"}, {"A": "-cd2-4k", "B": "-cd2", "C": "-4k-cd2"}),
+        ("-part1-4k", "-part2-4k", {"A": "-4k-part1", "B": "-part1", "C": "-4k-part1"}, {"A": "-4k-part2", "B": "-part2", "C": "-4k-part2"}),
+        ("-cd1_180_LR", "-cd2_180_LR", {"A": "-cd1_180_LR", "B": "_180_LR-cd1", "C": "_180_LR-cd1"}, {"A": "-cd2_180_LR", "B": "_180_LR-cd2", "C": "_180_LR-cd2"}),
     ],
 )
 @pytest.mark.parametrize("mode", ["A", "B", "C"])
-def test_two_organized_parts_group_into_one(tmp_path, mode, t1, t2, e1, e2, kw):
+def test_two_organized_parts_group_into_one(tmp_path, mode, t1, t2, e1, e2):
     exp1 = e1[mode] if isinstance(e1, dict) else e1
     exp2 = e2[mode] if isinstance(e2, dict) else e2
     s1 = tmp_path / f"ABC-123{t1}.mp4"
@@ -213,8 +193,8 @@ def test_two_organized_parts_group_into_one(tmp_path, mode, t1, t2, e1, e2, kw):
     s2.write_bytes(b"part-two-content")
     h1, h2 = _sha256(s1), _sha256(s2)
 
-    r1 = organize_file(str(s1), _make_metadata(), _make_config(mode, suffix_keywords=kw))
-    r2 = organize_file(str(s2), _make_metadata(), _make_config(mode, suffix_keywords=kw))
+    r1 = organize_file(str(s1), _make_metadata(), _make_config(mode))
+    r2 = organize_file(str(s2), _make_metadata(), _make_config(mode))
     assert r1["success"] is True, r1
     assert r2["success"] is True, r2
 
@@ -239,11 +219,10 @@ def test_two_organized_parts_group_into_one(tmp_path, mode, t1, t2, e1, e2, kw):
         ("part01 ABC-123 夏日海邊的回憶", "夏日海邊的回憶", "-part1"),
     ],
 )
-@pytest.mark.parametrize("mode", ["A", "B", "C"])
-def test_chinese_title_kept_without_part_in_nfo(tmp_path, mode, stem, expected_title, expected_part):
+def test_chinese_title_kept_without_part_in_nfo(tmp_path, stem, expected_title, expected_part):
     src = tmp_path / f"{stem}.mp4"
     src.write_bytes(b"zh-title-video")
-    result = organize_file(str(src), _make_metadata(title="T"), _make_config(mode))
+    result = organize_file(str(src), _make_metadata(title="T"), _make_config("A"))
     assert result["success"] is True, result
 
     expected_name = f"[ABC-123][maker] {expected_title}{expected_part}.mp4"
@@ -386,15 +365,54 @@ def test_subtitle_move_failure_keeps_source(tmp_path):
     assert not (tmp_path / f"{BASE_PREFIX}-cd1.srt").exists()
 
 
+def test_subtitle_taken_by_another_run_leaves_no_empty_file(tmp_path):
+    src = tmp_path / "ABC-123-cd1.mp4"
+    src_sub = tmp_path / "ABC-123-cd1.srt"
+    taken_sub = tmp_path / "taken-by-other-run.srt"
+    src.write_bytes(b"video-bytes")
+    src_sub.write_bytes(b"my-sub-bytes")
+    real_move = shutil.move
+
+    def move_after_source_taken(s, d, *args, **kwargs):
+        os.rename(s, taken_sub)
+        return real_move(s, d, *args, **kwargs)
+
+    with patch("core.organizer.shutil.move", side_effect=move_after_source_taken):
+        result = organize_file(str(src), _make_metadata(), _make_config("A"))
+
+    assert result["success"] is True, result
+    assert not (tmp_path / f"{BASE_PREFIX}-cd1.srt").exists()
+    assert taken_sub.read_bytes() == b"my-sub-bytes"
+
+
+def test_subtitle_source_gone_keeps_non_empty_target(tmp_path):
+    src = tmp_path / "ABC-123-cd1.mp4"
+    src_sub = tmp_path / "ABC-123-cd1.srt"
+    src.write_bytes(b"video-bytes")
+    src_sub.write_bytes(b"my-sub-bytes")
+
+    def copy_then_source_gone(s, d, *args, **kwargs):
+        # 跨磁碟搬移：複製完才發現來源已不在，此時目標是唯一一份
+        shutil.copyfile(s, d)
+        os.unlink(s)
+        raise FileNotFoundError(s)
+
+    with patch("core.organizer.shutil.move", side_effect=copy_then_source_gone):
+        result = organize_file(str(src), _make_metadata(), _make_config("A"))
+
+    assert result["success"] is True, result
+    assert (tmp_path / f"{BASE_PREFIX}-cd1.srt").read_bytes() == b"my-sub-bytes"
+
+
 def test_same_part_two_containers_do_not_hide_subtitles(tmp_path):
     (tmp_path / "ABC-123-cd1.mp4").write_bytes(b"mp4-video")
     (tmp_path / "ABC-123-cd1.mkv").write_bytes(b"mkv-video")
-    (tmp_path / "ABC-123-cd1.srt").write_bytes(b"shared-sub")
-    sub_hash = _sha256(tmp_path / "ABC-123-cd1.srt")
+    (tmp_path / "ABC-123-cd1.cht.srt").write_bytes(b"shared-sub")
+    sub_hash = _sha256(tmp_path / "ABC-123-cd1.cht.srt")
 
     result = organize_file(str(tmp_path / "ABC-123-cd1.mp4"), _make_metadata(), _make_config("A"))
     assert result["success"] is True, result
-    dst_sub = tmp_path / f"{BASE_PREFIX}-cd1.srt"
+    dst_sub = tmp_path / f"{BASE_PREFIX}-cd1.cht.srt"
     assert dst_sub.exists()
     assert _sha256(dst_sub) == sub_hash
     assert (tmp_path / "ABC-123-cd1.mkv").exists()

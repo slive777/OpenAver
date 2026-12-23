@@ -29,15 +29,10 @@ from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.image_codec import decode_image_payload, looks_like_image
 from core.image_host_policy import codec_for_host
 from core.multipart_tokens import (  # noqa: F401 — 舊 import 路徑轉手
-    MULTIPART_TOKENS,
-    _MULTIPART_RE,
-    _VR_ALL_TOKENS,
     _VR_AMBIGUOUS,
     _VR_UNIQUE,
     _detect_multipart_token,
-    _is_multipart_kw,
     _strip_part_token,
-    strip_vr_tokens,
 )
 from core.organize_parts import borrowed_dir, borrowed_title, extra_label_bytes, plan_part, remember_part, suffix_keywords_for
 from core.path_utils import normalize_path, is_fs_path_under_dir
@@ -1111,6 +1106,12 @@ def _move_subtitles(subtitle_paths: List[str], video_stem: str, target_dir: str,
         except Exception as e:
             if claimed:
                 _reclaim_placeholder(sub_path, sub_target)
+                # 來源已被同時進行的另一次整理搬走時上面不會收回；空佔位檔留著會擋住之後的字幕
+                try:
+                    if not os.path.exists(sub_path) and os.path.getsize(sub_target) == 0:
+                        os.unlink(sub_target)
+                except OSError:
+                    pass
             logger.warning(f"字幕搬移失敗 {sub_path}: {e}")
 
 
@@ -1377,7 +1378,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     # 外部管理器模式（單一來源，早偵測層；CD-72b-T5）
     ext_mode = config.get('external_manager', 'off')
 
-    # 寫明段號判斷（CD-227c-2/3/5）：置於 VR cluster 偵測之前
+    # 分段判斷（寫明段號、含糊寫法、第 1 段沒標，或照前段發的票）：要在 VR cluster 偵測之前，之後都用剝掉段號的 parse_name
     part = plan_part(file_path, number, metadata.get('duration'), config)
     parse_name = part.clean_name if part else original_filename
 

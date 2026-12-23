@@ -1,4 +1,6 @@
-"""分段檔判斷與剝除：寫明段號（T1a）與含糊寫法／第 1 段沒標（T1b，CD-227c-2/4/5/6/10）。"""
+"""分段檔判斷與剝除：寫明段號、含糊寫法與第 1 段沒標的推斷，以及先整理的段發給同組其他段的「票」
+（後整理的段沿用第一段的資料夾、片名與主檔名；CD-227c-2/4/5/6/10）。
+"""
 
 from collections import OrderedDict
 from dataclasses import dataclass, replace
@@ -66,7 +68,6 @@ class PartInfo:
     clean_name: str                     # 拿掉段號後的檔名（含副檔名）
     suffix_name: str                    # 後綴偵測的輸入；寫明段號＝原檔名
     peers: Tuple[PartPeer, ...] = ()    # 依段號排，不含自己
-    first_unmarked: bool = False
     vr_pass: bool = False
     group: Optional[object] = None
     borrow: Optional[PartBorrow] = None
@@ -210,7 +211,8 @@ def _neighbours(file_path: str, basename: str, number: str, config: dict):
                 continue
             if not entry.is_file():
                 continue
-            out.append((name, entry.path, entry.stat()))
+            # Windows 列目錄回的大小／修改時間可能過期，拿去發票會對不上，要照路徑重新 stat
+            out.append((name, entry.path, os.stat(entry.path)))
     return out
 
 
@@ -255,7 +257,6 @@ def _infer_part(file_path: str, basename: str, number: str, duration, config: di
         clean_name=clean_name,
         suffix_name=clean_name,
         peers=peers,
-        first_unmarked=cand.first_unmarked,
         vr_pass=vr_pass,
     )
 
@@ -327,7 +328,7 @@ def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, d
             info = _part_from_name(name, match)
             explicit.append((info, os.path.splitext(info.clean_name)[0], path, st))
         else:
-            plain.append((name, os.path.splitext(name)[0], path, st))
+            plain.append((name, path, st))
 
     peers = [
         PartPeer(path=path, part_no=info.part_no, span=info.span, size=st.st_size, mtime=st.st_mtime)
@@ -335,7 +336,7 @@ def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, d
         if _squeeze(stem) == mine_sq and info.part_no != own.part_no
     ]
 
-    for name, _stem, path, st in plain:
+    for name, path, st in plain:
         inferred = _infer_part(path, name, number, duration, config)
         if (
             inferred is not None
