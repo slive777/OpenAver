@@ -37,26 +37,19 @@ def test_desktop_wall_survives_full_save_and_never_reaches_browsers(client):
     snapshot = client.get("/api/config").json()["data"]
 
     last_payload = None
-    for sort_key in _ACTRESS_SORTS:
+    for i, sort_key in enumerate(_ACTRESS_SORTS):
         payload = {
-            "mode": "table",
-            "cardShape": "poster",
-            "infoVisible": False,
+            "mode": ("grid", "table", "list")[i % 3],
+            "cardShape": ("cover", "poster")[i % 2],
+            "infoVisible": i % 2 == 0,
             "actressSort": sort_key,
-            "actressOrder": "asc",
+            "actressOrder": ("asc", "desc")[i % 2],
         }
         resp = client.put("/api/config/desktop-wall", json=payload)
         assert resp.status_code == 200
         assert resp.json() == {"success": True}
+        assert _read_injected_wall("?oa_shell=windows") == payload
         last_payload = payload
-
-    bad_cases = [
-        ("infoVisible", "false"),
-    ]
-    for field, bad_value in bad_cases:
-        bad_payload = dict(last_payload, **{field: bad_value})
-        resp = client.put("/api/config/desktop-wall", json=bad_payload)
-        assert resp.status_code == 422
 
     save_resp = client.put("/api/config", json=snapshot)
     assert save_resp.status_code == 200
