@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     SHOWCASE_PLACE_KEY,
+    SEARCH_PLACE_KEY,
     readPlace,
     writePlace,
     usableShowcasePlace,
     saveShowcasePlace,
+    usableSearchPlace,
+    saveSearchPlace,
 } from '../place-memory.js';
 
 function installMemorySessionStorage() {
@@ -93,4 +96,23 @@ test('place_kept_until_wall_ready', () => {
 
     saveShowcasePlace({ armed: true, actressWall: false, random: false, search: '', page: 1, paths: [], rects: [] });
     assert.equal(readPlace(SHOWCASE_PLACE_KEY), null);
+});
+
+test('search_place_not_applied_to_other_query', () => {
+    installMemorySessionStorage();
+    saveSearchPlace({
+        armed: true,
+        query: 'q:SSIS',
+        rects: [{ top: -300, height: 200 }, { top: -37, height: 200 }],
+    });
+    const rec = readPlace(SEARCH_PLACE_KEY);
+    assert.deepEqual(rec, { query: 'q:SSIS', index: 1, top: -37 });
+    const now = {
+        query: 'q:SSIS',
+        navType: 'navigate',
+        referrer: 'http://127.0.0.1:8000/showcase',
+        href: 'http://127.0.0.1:8000/search',
+    };
+    assert.equal(usableSearchPlace(rec, now), true);
+    assert.equal(usableSearchPlace(rec, { ...now, query: 'q:IPX' }), false);
 });

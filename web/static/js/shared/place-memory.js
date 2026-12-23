@@ -74,3 +74,22 @@ export function seededRank(seed, key) {
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
     return (h ^ (h >>> 16)) >>> 0;
 }
+
+// 227d-T2：搜尋結果格牆。rec = { query, index, top }；query 空字串＝分不出是哪一批結果
+export const SEARCH_PLACE_KEY = 'openaver:place:search';
+
+// now = { query, navType, referrer, href }
+export function usableSearchPlace(rec, now) {
+    if (!rec || !now.query) return false;
+    if (isSamePageNavigate(now.navType, now.referrer, now.href)) return false;
+    return rec.query === now.query;
+}
+
+// snap = { armed, query, rects }；不在結果格牆時呼叫端給 query: ''
+export function saveSearchPlace(snap) {
+    if (!snap.armed) return;
+    const rects = snap.rects;
+    if (!snap.query || !rects.length) { clearPlace(SEARCH_PLACE_KEY); return; }
+    const i = anchorIndex(rects);
+    writePlace(SEARCH_PLACE_KEY, { query: snap.query, index: i, top: rects[i].top });
+}
