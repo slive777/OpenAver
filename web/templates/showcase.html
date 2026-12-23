@@ -2721,6 +2721,7 @@
 <!-- M2c: 傳遞 config 給 JS -->
 <script>
 window.__SHOWCASE_CONFIG__ = {{ (config.gallery or {}) | tojson | safe }};
+window.__SHOWCASE_DESKTOP_WALL__ = {{ ((config.desktop_wall if config.desktop_wall is mapping else {}) if is_desktop else none) | tojson | safe }};
 window.__SHOWCASE_TRANSLATE__ = {{ {'enabled': ((config.translate or {}).get('enabled', False) is true)} | tojson | safe }};
 window.__SHOWCASE_AI_TAGS__ = {{ {'enabled': ((((config.ai_services or {}).get('tags') or {}).get('enabled', False) is true) and ((((config.ai_services or {}).get('tags') or {}).get('provider') or '') != '')), 'provider': (((((config.ai_services or {}).get('tags') or {}).get('provider') or '') if ((((config.ai_services or {}).get('tags') or {}).get('enabled', False) is true) and ((((config.ai_services or {}).get('tags') or {}).get('provider') or '') != '')) else ''))} | tojson | safe }};
 </script>

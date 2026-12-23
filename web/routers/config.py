@@ -11,6 +11,7 @@
 - PUT    /api/config/general/{field}    — 更新 general 區塊單一欄位（sidebar_collapsed/theme/font_size）
 - PUT    /api/config/focal-device/disabled — 更新人臉自動對焦使用者開關（StrictBool）
 - PUT    /api/config/gallery/hide-unreachable-sources — 更新「隱藏未連線硬碟」開關（StrictBool）
+- PUT    /api/config/desktop-wall       — 記住桌面 App 的片庫顯示偏好（顯示方式／卡型／資訊列／女優排序）
 - GET    /api/version                   — 取得應用程式版本資訊
 - GET    /api/config/format-variables   — 取得刮削路徑/檔名格式可用變數
 - GET    /api/ollama/models             — 取得 Ollama 可用模型列表
@@ -475,6 +476,30 @@ def update_hide_unreachable_sources(request: HideUnreachableSourcesRequest) -> d
         return {"success": True}
     except Exception as e:
         logger.error("更新 gallery.hide_unreachable_sources 失敗: %s", e)
+        return {"success": False, "error": "操作失敗"}
+
+
+class DesktopWallRequest(BaseModel):
+    # 227d-T3（CD-8）：桌面 App 的片庫顯示偏好。刻意不進 AppConfig——整份 PUT /api/config 不會動到它。
+    mode: Literal["grid", "table", "list"]
+    cardShape: Literal["cover", "poster"]
+    infoVisible: StrictBool
+    actressSort: Literal["recent", "video_count", "name", "added_at", "age", "height", "cup", "random"]
+    actressOrder: Literal["asc", "desc"]
+
+
+@router.put("/config/desktop-wall")
+def update_desktop_wall(request: DesktopWallRequest) -> dict:
+    """記住桌面 App 的片庫顯示偏好（片庫頁值一變就送）。不列 capabilities。
+
+    註：保持同步 def —— mutate_config 走檔案 I/O，依 async-offload 守衛
+    須在 Starlette threadpool 執行，不可改 async def 卡 event loop。
+    """
+    try:
+        mutate_config(lambda cfg: cfg.update({"desktop_wall": request.model_dump()}))
+        return {"success": True}
+    except Exception as e:
+        logger.error("更新 desktop_wall 失敗: %s", type(e).__name__)
         return {"success": False, "error": "操作失敗"}
 
 
