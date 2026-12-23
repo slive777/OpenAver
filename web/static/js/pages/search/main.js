@@ -28,6 +28,7 @@ import { stateLightboxApFit } from '@/showcase/state-lightbox-apfit.js';
 import { mergeState }              from '@/shared/merge-state.js';
 import { dragKindOf }              from '@/search/image-search-rules.js';
 import { recentSearchState }       from '@/shared/state-recent-search.js';
+import { SEARCH_PLACE_KEY, readPlace, navigationType, usableSearchPlace, saveSearchPlace } from '@/shared/place-memory.js';
 
 let _dragTimeoutHandle = null;
 
@@ -126,6 +127,56 @@ export function searchPage() {
                 });
             },
 
+            // ===== 227d：結果格牆回到原位 =====
+            _placeArmed: false,     // 放回做完（或沒東西要放）才可寫紀錄
+
+            // 目前結果格牆是哪一批；不在格牆、或分不出（以圖搜番號）回 ''
+            _placeWallQuery() {
+                const onWall = this.pageState === 'result' && this.listMode === 'search' && this.displayMode === 'grid';
+                if (!onWall) return '';
+                const maker = this.activeMaker()?.key;
+                if (maker) return `maker:${maker}`;
+                return this.currentQuery ? `q:${this.currentQuery}` : '';
+            },
+
+            _placeCards() {
+                return document.querySelectorAll('.search-grid > .av-card-preview[data-slot]');
+            },
+
+            // 只有停在記得住的結果格牆才由本頁接管捲動；其他畫面還給瀏覽器的原生還原
+            _placeTakeScroll() {
+                if (window.history) window.history.scrollRestoration = this._placeWallQuery() ? 'manual' : 'auto';
+            },
+
+            // 呼叫點：restoreState() 之後、init 的下一個 await 之前
+            _placeInit() {
+                window.addEventListener?.('pagehide', () => this._placeSave());
+                this._placeTakeScroll();
+                const rec = readPlace(SEARCH_PLACE_KEY);
+                const usable = usableSearchPlace(rec, {
+                    query: this._placeWallQuery(),
+                    navType: navigationType(),
+                    referrer: globalThis.document?.referrer || '',
+                    href: window.location?.href || '',
+                });
+                if (!usable) { this._placeArmed = true; return; }
+                afterAlpinePatch(() => requestAnimationFrame(() => {
+                    const card = this._placeCards()[rec.index];
+                    if (card) window.scrollTo({ top: window.scrollY + card.getBoundingClientRect().top - rec.top, behavior: 'instant' });
+                    this._placeArmed = true;
+                }));
+            },
+
+            _placeSave() {
+                this._placeTakeScroll();
+                const query = this._placeWallQuery();
+                saveSearchPlace({
+                    armed: this._placeArmed === true,
+                    query: query,
+                    rects: query ? Array.from(this._placeCards()).map((c) => c.getBoundingClientRect()) : [],
+                });
+            },
+
             // ===== Lifecycle =====
             async init() {
                 // 1. 載入應用設定
@@ -138,6 +189,7 @@ export function searchPage() {
 
                 // 3. 還原 sessionStorage 狀態
                 this.restoreState();
+                this._placeInit();          // 227d：結果牆放回（要排在下面任何 await 之前）
                 this.loadMakerCapsules();   // 不 await：吞錯在方法內，膠囊晚到不擋 init
                 this.loadRecentActressCapsule();   // 同上（184）
 

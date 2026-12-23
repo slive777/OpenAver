@@ -69,6 +69,7 @@ import {
 } from './charts.js';
 import { applyCellFocal } from '../../shared/focal-cell.js';
 import { applyHandoff, normalizeExtraPill } from '../../shared/showcase-handoff.js';
+import { clearPlace, SHOWCASE_PLACE_KEY } from '../../shared/place-memory.js';
 import { toastState } from '../../shared/state-toast.js';
 import { classifyFavoriteResponse, buildFavoriteEntry, mergeFavorite } from './favorite-sync.js';
 
@@ -88,6 +89,7 @@ function writeHandoffAndNavigate(sel, extra) {
         console.warn('goBrowse: 無法寫入 showcase_state，不導航', e);
         return;
     }
+    clearPlace(SHOWCASE_PLACE_KEY);
     window.location.assign('/showcase');
 }
 

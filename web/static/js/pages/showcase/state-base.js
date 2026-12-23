@@ -66,6 +66,8 @@ export function _setFilteredActresses(v) {
     _filteredActresses.length = 0;
     for (const item of (v || [])) _filteredActresses.push(item);
 }
+// 227d-T3：桌面偏好可接受的女優排序值（與 web/routers/config.py 的 DesktopWallRequest 同一張表）
+const DESKTOP_ACTRESS_SORTS = ['recent', 'video_count', 'name', 'added_at', 'age', 'height', 'cup', 'random'];
 export var _nameToGroup = {};  // { "舊名": ["新名", "舊名"], "新名": [...] } 雙向 alias map
 export var _aliasMapLoaded = false;
 
@@ -364,6 +366,7 @@ export function stateBase() {
         totalPages: 1,
         _animGeneration: 0,  // B13: 防止 stale deferred callback
         _heroCardReconcilePending: false,  // TASK-138-T1（CD-C5）：init first-frame 窗口；非 $persist
+        _desktopWallSent: null,   // 227d-T3：上次送給伺服器的桌面偏好；null ＝ 不是桌面殼，永遠不送
 
         // --- 生命週期 ---
         async init() {
@@ -392,12 +395,14 @@ export function stateBase() {
             }
 
             this.restoreState();        // M2c: 先恢復狀態
+            this._placeInit?.();        // 227d：讀紀錄（網址改寫之前）
             var actressInitStarted = false;
+            var actressLoad;            // 227d：放回要等這一次
             if (this.showFavoriteActresses) {
                 actressInitStarted = true;
                 this.actressLoading = true;
                 this.actressError = '';
-                this.loadActresses();   // [T5-parallel-start]
+                actressLoad = this.loadActresses();   // [T5-parallel-start]
             }
 
             // 195b-T4（CD-195-9）：來源可達性（原 TASK-142-T4 的 fire-and-forget）移入分片 _hsInit，
@@ -450,6 +455,7 @@ export function stateBase() {
             this._heroCardReconcilePending = false;   // CD-C5：first-frame 窗口結束
 
             this.applyFilterAndSort(true);  // M4a: 套用搜尋篩選（跳過 pagination，下面統一處理）
+            this._placeApply?.(actressLoad);   // 227d：改頁碼、排定放回
             // 129-T3 的回頁重算已提前到 restoreState 之後平行啟動（見上），此處不再呼叫
             this.updatePagination();        // 單次分頁（會 clamp 超出範圍的頁碼）
             if (_videosReady) this._syncPageState();
@@ -595,6 +601,19 @@ export function stateBase() {
             return this.search !== '' || this.pills.length > 0;
         },
 
+        // 227d-T3（CD-8）：桌面殼由伺服器注入偏好（{} ＝ 從沒存過）；瀏覽器是 null、node 測試是 undefined。
+        // 注入裡有的欄位蓋過瀏覽器紀錄（以欄位是否存在判斷，false 有效）；女優兩欄在 restoreState 裡另外蓋。
+        _withDesktopWall(persisted) {
+            const injected = window.__SHOWCASE_DESKTOP_WALL__;
+            const wall = injected !== null && typeof injected === 'object' ? injected : null;
+            this._desktopWallSent = wall === null ? null : { ...wall };
+            const view = { ...persisted };
+            for (const key of ['mode', 'cardShape', 'infoVisible']) {
+                if (wall !== null && key in wall) view[key] = wall[key];
+            }
+            return view;
+        },
+
         // --- 狀態恢復 (M2c) ---
         restoreState() {
             // 1. 從 config 取得預設值
@@ -610,7 +629,7 @@ export function stateBase() {
 
             // 2. 從 _persistedShowcase（$persist 自動讀的 localStorage 'showcase_state'）取
             //    53a-T2: 取代手寫 localStorage.getItem + JSON.parse，格式向後相容
-            const state = this._persistedShowcase || {};
+            const state = this._withDesktopWall(this._persistedShowcase || {});
 
             // 3. 從 URL params 恢復（最高優先）
             const urlParams = new URLSearchParams(window.location.search);
@@ -640,6 +659,10 @@ export function stateBase() {
             const migrated = (state.actressSortVersion || 0) >= 1;
             this.actressSort = migrated ? (state.actressSort || 'recent') : 'recent';
             this.actressOrder = migrated ? (state.actressOrder || 'desc') : 'desc';
+            // 227d-T3：桌面偏好蓋在一次性遷移之後、寫回之前（桌面每次重開都是全新紀錄，先蓋會被遷移改回 recent）
+            const wall = this._desktopWallSent;   // null ＝ 不是桌面殼
+            if (DESKTOP_ACTRESS_SORTS.includes(wall?.actressSort)) this.actressSort = wall.actressSort;
+            if (wall?.actressOrder === 'asc' || wall?.actressOrder === 'desc') this.actressOrder = wall.actressOrder;
             // 同步段立刻寫回，不等使用者動作（FE-TIMING-12）；旗標只在此與 saveState 寫、只寫 1
             this._persistedShowcase.actressSort = this.actressSort;
             this._persistedShowcase.actressOrder = this.actressOrder;
@@ -671,6 +694,7 @@ export function stateBase() {
 
         // --- 狀態持久化 (M2c) ---
         saveState() {
+            this._placeCancel?.();
             // 53a-T2: 寫入 reactive _persistedShowcase，$persist 自動同步 localStorage 'showcase_state'
             // T3.2 (CD-52-3): perPage 不寫入（每次 init 重讀 cfg.items_per_page）
             this._persistedShowcase.sort = this.sort;
@@ -701,6 +725,28 @@ export function stateBase() {
                 ? `${window.location.pathname}?${params}`
                 : window.location.pathname;
             window.history.replaceState({}, '', newUrl);
+            this._syncDesktopWall?.();
+        },
+
+        // 227d-T3（CD-8）：五個值和上次送出的不同就立刻送；不 debounce、不等關閉（桌面關閉不跑任何收尾）
+        _syncDesktopWall() {
+            const sent = this._desktopWallSent;
+            if (!sent) return;
+            const now = {
+                mode: this.mode,
+                cardShape: this.cardShape,
+                infoVisible: this.infoVisible,
+                actressSort: this.actressSort,
+                actressOrder: this.actressOrder,
+            };
+            if (Object.keys(now).every((key) => sent[key] === now[key])) return;
+            this._desktopWallSent = now;   // 送出當下就記，不等回應
+            fetch('/api/config/desktop-wall', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(now),
+                keepalive: true,
+            }).catch(() => {});
         },
 
         // Card Info 切換 (M3i) — 原型 B：先寫眼睛 → capture 舊位 → 同步 .info-open → x/y 位移
@@ -708,6 +754,7 @@ export function stateBase() {
             var toVisible = !this.infoVisible;
             this.infoVisible = toVisible;                      // ★ 第一行就寫，眼睛立刻回饋
             this._persistedShowcase.infoVisible = toVisible;
+            this._syncDesktopWall?.();
             var grid = this._getActiveGrid?.();
             var captured = window.ShowcaseAnimations?.captureInfoState?.(grid) || null;
             grid?.classList?.toggle('info-open', toVisible);   // ★ 同步改版面

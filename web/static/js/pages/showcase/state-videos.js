@@ -21,6 +21,7 @@ import { RESOLUTION_TIERS, tierRank } from '@/shared/resolution-tier.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-198b-T6：一部作品多版本的純函式（CD-198b-8／9）。牆上每格是「作品」，不是檔案。
 import { normalizeWorkItem, versionsOf, sameWork, holdsFile, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
+import { seededRank } from '@/shared/place-memory.js';
 // TASK-124a-T2：發售日 pill 浮層狀態機直接呼叫的 T1 六支純函式中的五支
 // （matchesReleasePill 屬 pill-filter.js 內部使用，state 層不直接呼叫）。
 import { parseReleaseKey, parseEndpoint, expandPill, composeEndpoint, videoYearRange } from '@/shared/release-window.js';
@@ -47,6 +48,7 @@ export function stateVideos() {
     let tableScrollLeft = null;
     let tableRestorePending = false;
     return {
+        _randomSeed: null,     // 227d：影片隨機排序的種子
 
         // --- 99a-T2: 揭露 applyCellFocal 供 F1 grid template @load / $watch 呼叫（load-gated，
         // aspect-aware object-position；取代舊 focalStyle 的 reactive :style binding，見 98b-T6 姊妹
@@ -128,6 +130,7 @@ export function stateVideos() {
             await this.fetchVideos();
             _recomputeAllBadges();
             this.applyFilterAndSort(true);  // 跳過 pagination，下面統一處理
+            this._placeApply?.();       // 227d：首次載入失敗時的放回
             this.updatePagination();
             if (_videosReady) this._syncPageState();
             // Settle: retry 也用 settle（不碰 opacity → 不閃）
@@ -1053,6 +1056,11 @@ export function stateVideos() {
             this.filteredCount = _filteredVideos.length;
 
             // --- 排序 (M4b) ---
+            // 227d：隨機＝種子＋預設版本 path 的穩定亂數；每次排序每部只算一次
+            if (this.sort === 'random' && (opts.reorder || this._randomSeed == null)) this._randomSeed = Math.floor(Math.random() * 0x100000000);
+            const ranks = this.sort === 'random'
+                ? new Map(_filteredVideos.map((w) => [w, seededRank(this._randomSeed, sortSource(w).path)]))
+                : null;
             const compare = (a, b) => {
                 // 1. 女優卡置頂邏輯
                 const aIsHero = a.path && a.path.indexOf('actress:') === 0;
@@ -1062,7 +1070,7 @@ export function stateVideos() {
 
                 // 2. Random 排序
                 if (this.sort === 'random') {
-                    return Math.random() - 0.5;
+                    return ranks.get(a) - ranks.get(b);
                 }
 
                 // 3. 其他排序：取得比較值

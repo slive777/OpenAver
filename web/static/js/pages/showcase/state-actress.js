@@ -33,6 +33,10 @@ function _reshuffleActressRandomRank() {
     _actressRandomRank = new Map(shuffled.map((actress, rank) => [actress.name, rank]));
 }
 
+// 227d：離頁存隨機順序、回來在第一次 loadActresses() 之前灌回
+export function actressRandomOrder() { return [..._actressRandomRank.keys()]; }
+export function restoreActressRandomOrder(names) { _actressRandomRank = new Map(names.map((name, rank) => [name, rank])); }
+
 /**
  * TASK-149b-T3：loadActresses() 三個失敗出口（!resp.ok／!data.success／catch）共用的清理邏輯，
  * 抽成 helper 避免三份複製貼上漂移（directive §8 已標記為實作細節自由，非卡片契約）。
@@ -88,10 +92,12 @@ async function _fetchActressesAndApply() {
         this._refreshLbActorAges?.();
         // 卡片進場動畫
         var self = this;
+        var skipEntry = this._placeHold === true;   // 227d：要放回時不播進場（位移 20px 會讓放回量錯）
         var gen = ++self._animGeneration;
         self.$nextTick(function () { requestAnimationFrame(function () {
             if (self._animGeneration !== gen) return;
             if (!self.showFavoriteActresses) return;  // CD-C4：playEntry 只在女優模式播，影片模式的觸發是誤傷
+            if (skipEntry) return;
             var grid = self._getActiveGrid();
             window.ShowcaseAnimations?.playEntry?.(grid);
         }); });
