@@ -288,6 +288,11 @@ def test_followers_join_first_segment(
         "collision_retry_keeps_ticket",
         "versions_vr_two_sets",
         "long_title_reserves_peer_label_bytes",
+        "vr_mixed_unmarked_first",
+        "vr_mixed_360_first",
+        "vr_ticket_not_overwritten_by_unmarked",
+        "vr_same_part_two_stems_blocked",
+        "vr_two_token_sets_blocked",
     ],
 )
 def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
@@ -444,3 +449,89 @@ def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
             b2 = os.path.splitext(os.path.basename(r2["new_filename"]))[0]
             assert b1.endswith(f"-{l1}") and b2.endswith(f"-{l2}"), (b1, b2)
             assert b1[: -len(l1) - 1] == b2[: -len(l2) - 1], (tag, b1, b2)
+
+    elif scenario == "vr_mixed_unmarked_first":
+        # BR2 (a): cd1, cd2_180_LR, cd1_360_TB, cd2_360-TB; 先 cd1, cd2_360-TB, 其餘兩檔
+        files = [
+            "ABC-123-cd1.mp4",
+            "ABC-123-cd2_180_LR.mp4",
+            "ABC-123-cd1_360_TB.mp4",
+            "ABC-123-cd2_360-TB.mp4",
+        ]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1.mp4", "T1", "A/[ABC-123][maker] T1-cd1.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd2_360-TB.mp4", "T2", "A/[ABC-123][maker] T2-cd2_360-TB.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd1_360_TB.mp4", "T3", "A/[ABC-123][maker] T2-cd1_360-TB.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd2_180_LR.mp4", "T4", "A/[ABC-123][maker] T4-cd2_180_LR.mp4", "[ABC-123]T4"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "vr_mixed_360_first":
+        # BR2 (b): cd1, cd2_180_LR, cd1_360_TB, cd2_360_TB; 順序 cd1_360_TB, cd1, cd2_360_TB, cd2_180_LR
+        files = [
+            "ABC-123-cd1.mp4",
+            "ABC-123-cd2_180_LR.mp4",
+            "ABC-123-cd1_360_TB.mp4",
+            "ABC-123-cd2_360_TB.mp4",
+        ]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1_360_TB.mp4", "T1", "A/[ABC-123][maker] T1-cd1_360_TB.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd1.mp4", "T2", "A/[ABC-123][maker] T2-cd1.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd2_360_TB.mp4", "T3", "A/[ABC-123][maker] T1-cd2_360_TB.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd2_180_LR.mp4", "T4", "A/[ABC-123][maker] T4-cd2_180_LR.mp4", "[ABC-123]T4"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "vr_ticket_not_overwritten_by_unmarked":
+        # BR2 (d): 只有 cd1, cd1_360_TB, cd2_360_TB; 順序 cd1_360_TB, cd1, cd2_360_TB
+        files = ["ABC-123-cd1.mp4", "ABC-123-cd1_360_TB.mp4", "ABC-123-cd2_360_TB.mp4"]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1_360_TB.mp4", "T1", "A/[ABC-123][maker] T1-cd1_360_TB.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd1.mp4", "T2", "A/[ABC-123][maker] T2-cd1.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd2_360_TB.mp4", "T3", "A/[ABC-123][maker] T1-cd2_360_TB.mp4", "[ABC-123]T1"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "vr_same_part_two_stems_blocked":
+        # BR2 (e): cd1, cd2_180_LR, cd2_180-LR; 先 cd1 再兩個 cd2，兩個 cd2 都不拿 cd1 的票
+        files = ["ABC-123-cd1.mp4", "ABC-123-cd2_180_LR.mp4", "ABC-123-cd2_180-LR.mp4"]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1.mp4", "T1", "A/[ABC-123][maker] T1-cd1.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd2_180_LR.mp4", "T2", "A/[ABC-123][maker] T2-cd2_180_LR.mp4", "[ABC-123]T2"),
+            ("ABC-123-cd2_180-LR.mp4", "T3", "A/[ABC-123][maker] T3-cd2_180-LR.mp4", "[ABC-123]T3"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario == "vr_two_token_sets_blocked":
+        # BR2 (f): cd1_180_LR, cd2_360_TB; 不配對，各用自己的片名
+        files = ["ABC-123-cd1_180_LR.mp4", "ABC-123-cd2_360_TB.mp4"]
+        _write_files(tmp_path, files)
+        expected = [
+            ("ABC-123-cd1_180_LR.mp4", "T1", "A/[ABC-123][maker] T1-cd1_180_LR.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd2_360_TB.mp4", "T2", "A/[ABC-123][maker] T2-cd2_360_TB.mp4", "[ABC-123]T2"),
+        ]
+        for fname, title, exp_rel, exp_nfo in expected:
+            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == exp_nfo
