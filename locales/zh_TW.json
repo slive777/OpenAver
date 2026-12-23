@@ -429,6 +429,9 @@
       "instruction": "請到 <strong>設定 → 整理與命名 → 版本標記</strong>，新增關鍵字並確認檔案命名格式包含 <code class=\"badge badge-sm\">{suffix}</code> 變數。",
       "acknowledge": "了解",
       "go_settings": "前往設定"
+    },
+    "leave_warning": {
+      "organizing": "整理還在進行，離開會停在這裡。"
     }
   },
   "settings": {

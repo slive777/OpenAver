@@ -154,12 +154,15 @@ export function searchPage() {
                 if (window.__registerPage) {
                     window.__registerPage({
                         beforeLeave: () => {
+                            // 227b CD-11：只有批次整理中才問（離開後整理迴圈就停了）；批次搜尋中不問
+                            // eslint-disable-next-line no-alert -- organize page-leave confirm, same pattern as scanner, reviewed 2026-12-23
+                            if (this.isScrapeAllProcessing && !confirm(window.t('scanner.leave_warning.confirm', { message: window.t('search.leave_warning.organizing') }))) return false;
                             this.saveState();
-                            return true;  // search 不阻止導航，只做保存
+                            return true;
                         },
                         onBeforeUnload: () => {
                             this.saveState();
-                            return null;  // search 不觸發原生提示
+                            return this.isScrapeAllProcessing ? window.t('search.leave_warning.organizing') : null;
                         },
                         cleanup: () => {
                             this.cleanupForNavigation();  // 關 SSE + abort fallback + requestId++

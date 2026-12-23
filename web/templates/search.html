@@ -716,9 +716,9 @@
                     </div>
                     <!-- T7: Sample Images 縮圖列 -->
                     <div class="sample-strip"
-                         x-show="displayMode === 'detail' && (current().sample_images || []).length > 0"
+                         x-show="displayMode === 'detail' && !isScrapeAllProcessing && (current().sample_images || []).length > 0"
                          x-cloak>
-                        <template x-for="(url, idx) in (current().sample_images || [])" :key="url">
+                        <template x-for="(url, idx) in (isScrapeAllProcessing ? [] : (current().sample_images || []))" :key="url">
                             <!-- FE-JS-01: preview || raw 的 || 刻意；''＝這格無代理，必須落回原址，不准改 ?? -->
                             <button class="sample-thumb-btn"
                                     @click="openSampleGallery((current().sample_images || []).map((u, i) => '/api/proxy-image?url=' + encodeURIComponent(current().preview_sample_images?.[i] || u)), idx)"
