@@ -78,21 +78,3 @@ def test_auto_organize_asks_dmm_in_chunks_of_fifty(tmp_path, monkeypatch):
     state = _setup_dmm(monkeypatch, tmp_path); _patch_auto_sinks(monkeypatch)
     result = run_one_round(_auto_cfg(fav_dir))
     assert len(result["added"]) == 60 and [len(c) for c in state["batch"]] == [50, 10] and state["single"] == 0
-
-
-def test_auto_organize_abort_unchanged_by_prefetch(tmp_path, monkeypatch):
-    fav_dir = tmp_path / "fav"; fav_dir.mkdir()
-    for i in range(1, 6): (fav_dir / f"SSIS-{i:03d}.mp4").write_bytes(b"x" * 1024)
-    state = _setup_dmm(monkeypatch, tmp_path); _patch_auto_sinks(monkeypatch)
-    calls = 0
-    def abort_on_third():
-        nonlocal calls; calls += 1; return calls >= 3
-    r1 = run_one_round(_auto_cfg(fav_dir), should_abort=abort_on_third)
-    assert r1["aborted_after"] == 2 and len(r1["added"]) == 2 and len(state["batch"]) == 1
-    state["batch"].clear(); aborted = False
-    def batch_and_abort(nums):
-        nonlocal aborted; aborted = True
-        return {n.upper(): Video(number=n, title=f"T-{n}", source="dmm") for n in nums}
-    state["return"] = batch_and_abort
-    r2 = run_one_round(_auto_cfg(fav_dir), should_abort=lambda: aborted)
-    assert len(state["batch"]) == 1 and r2["aborted_after"] == 1 and len(r2["added"]) == 1

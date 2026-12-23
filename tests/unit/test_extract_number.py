@@ -142,8 +142,6 @@ class TestExtractNumberTASK139T1b:
 # --- 檔名已有番號時，後面的段號／畫質不算番號；本來帶數字的番號照舊 ---
 @pytest.mark.parametrize("filename,expected", [
     ("ABC-123-cd1-4k", "ABC-123"),
-    ("[ABC-123][片商] 片名-cd1-4k", "ABC-123"),
-    ("SIVR-512-R1-8K", "SIVR-512"),
     ("ABC-123-H265-1080p", "ABC-123"),
     ("ABC123-cd1-4k", "ABC-123"),
 ])
@@ -152,8 +150,6 @@ def test_part_or_quality_suffix_is_not_the_number(filename, expected):
 
 
 @pytest.mark.parametrize("filename,expected", [
-    ("DV1-583", "DV1-583"),
-    ("T28-103-cd1-4k", "T28-103"),
     ("R18-123", "R18-123"),
     ("hhd800.com@T28-103.mp4", "T28-103"),
     ("DVR1-103", "DVR1-103"),

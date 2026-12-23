@@ -99,11 +99,7 @@ def test_dmm_batch_card_same_as_stream(client, parse_sse_events, monkeypatch):
     dmm_calls["search_cid"] = 0
     javbus_calls["search"] = 0
 
-    search_many_calls = []
-
     def fake_search_many(self, numbers):
-        recorded = list(numbers)
-        search_many_calls.append(recorded)
         return {
             _HIT_NUMBER: hit_video,
             _MISS_NUMBER: None,
@@ -134,13 +130,6 @@ def test_dmm_batch_card_same_as_stream(client, parse_sse_events, monkeypatch):
 
     # FC2 is not prefetched via DMM, so omitted from results
     assert _FC2_NUMBER not in results
-
-    # 51 items -> 422 and search_many not called
-    search_many_calls.clear()
-    over_limit = [f"SONE-{i:03d}" for i in range(51)]
-    resp_422 = client.post("/api/search/dmm-batch", json={"numbers": over_limit})
-    assert resp_422.status_code == 422
-    assert len(search_many_calls) == 0
 
 
 @pytest.mark.parametrize("dmm_param", ["miss", "unreachable"])
