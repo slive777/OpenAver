@@ -5,12 +5,14 @@
 
 import itertools
 import os
+from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 import pytest
 
 from core import organize_parts
 from core.media_probe import ProbeResult
+from core.multipart_group import group_rows
 from core.organizer import organize_file
 
 DEFAULT_SUFFIX_KEYWORDS = ["-cd1", "-cd2", "-4k", "-uc"]
@@ -83,6 +85,53 @@ def _write_files(folder, names, tag="v1"):
 
 def _rel(base, path):
     return os.path.relpath(path, base).replace(os.sep, "/")
+
+
+def _run_expected(tmp_path, cfg, expected, duration=None):
+    for fname, title, exp_rel, exp_nfo in expected:
+        res = organize_file(str(tmp_path / fname), _make_metadata(title, duration=duration), cfg)
+        assert res["success"] is True and not res.get("duplicate"), res
+        assert _rel(tmp_path, res["new_filename"]) == exp_rel
+        assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+
+def _run_interleave(tmp_path, monkeypatch, cfg, scenario):
+    is_explicit = scenario.startswith("interleave_explicit_")
+    vr_first = scenario.endswith("_vr_first")
+    if is_explicit:
+        files = ["ABC-123-cd1.mp4", "ABC-123-cd1_360_TB.mp4", "ABC-123-cd2_360_TB.mp4"]
+        f_vr1, f_plain, f_vr2 = "ABC-123-cd1_360_TB.mp4", "ABC-123-cd1.mp4", "ABC-123-cd2_360_TB.mp4"
+        dur = None
+        exp_vr2 = "A/[ABC-123][maker] T1-cd2_360_TB.mp4"
+    else:
+        files = ["ABC-123_1.mp4", "ABC-123_1_360_TB.mp4", "ABC-123_2_360_TB.mp4"]
+        f_vr1, f_plain, f_vr2 = "ABC-123_1_360_TB.mp4", "ABC-123_1.mp4", "ABC-123_2_360_TB.mp4"
+        dur = 120
+        exp_vr2 = "A/[ABC-123][maker] T1_360_TB-part2.mp4"
+    _write_files(tmp_path, files)
+    real_remember = organize_parts.remember_part
+    held = []
+
+    def hold_first(*args, **kwargs):
+        held.append((args, kwargs))
+
+    monkeypatch.setattr("core.organizer.remember_part", hold_first)
+    r1 = organize_file(str(tmp_path / f_vr1), _make_metadata("T1", duration=dur), cfg)
+    assert r1["success"] is True and len(held) == 1
+
+    monkeypatch.setattr("core.organizer.remember_part", real_remember)
+    if vr_first:
+        real_remember(*held[0][0], **held[0][1])
+        r_plain = organize_file(str(tmp_path / f_plain), _make_metadata("T2", duration=dur), cfg)
+    else:
+        r_plain = organize_file(str(tmp_path / f_plain), _make_metadata("T2", duration=dur), cfg)
+        real_remember(*held[0][0], **held[0][1])
+    assert r_plain["success"] is True
+
+    r2 = organize_file(str(tmp_path / f_vr2), _make_metadata("T3", duration=dur), cfg)
+    assert r2["success"] is True and not r2.get("duplicate"), r2
+    assert _rel(tmp_path, r2["new_filename"]) == exp_vr2
+    assert _nfo_title(r2["nfo_path"]) == "[ABC-123]T1"
 
 
 @pytest.fixture(autouse=True)
@@ -190,33 +239,6 @@ def _clear_memory():
             )
             for idx, order in enumerate((["SIVR-512_1_sbs.mp4", "SIVR-512_2.mp4"], ["SIVR-512_2.mp4", "SIVR-512_1_sbs.mp4"]))
         ],
-        # R14: -cd1_180_sbs + -cd2, 先 sbs / 先 cd2
-        (
-            "vr-first-sbs",
-            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"],
-            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"],
-            "ABC-123",
-            None,
-            "{actor}",
-            {
-                "ABC-123-cd1_180_sbs.mp4": "[ABC-123][maker] T1-cd1_180_sbs.mp4",
-                "ABC-123-cd2.mp4": "[ABC-123][maker] T1-cd2_180_sbs.mp4",
-            },
-            False,
-        ),
-        (
-            "vr-first-cd2",
-            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"],
-            ["ABC-123-cd2.mp4", "ABC-123-cd1_180_sbs.mp4"],
-            "ABC-123",
-            None,
-            "{actor}",
-            {
-                "ABC-123-cd1_180_sbs.mp4": "[ABC-123][maker] T1-cd1.mp4",
-                "ABC-123-cd2.mp4": "[ABC-123][maker] T1-cd2.mp4",
-            },
-            False,
-        ),
         # BR1-F2: 含糊寫法 + 寫明寫法 (-part 1 + -part2, duration 120) × 2 orders × 2 folders
         *[
             (
@@ -290,9 +312,19 @@ def test_followers_join_first_segment(
         "long_title_reserves_peer_label_bytes",
         "vr_mixed_unmarked_first",
         "vr_mixed_360_first",
-        "vr_ticket_not_overwritten_by_unmarked",
         "vr_same_part_two_stems_blocked",
         "vr_two_token_sets_blocked",
+        "vr_one_side_cd_sbs_first",
+        "vr_one_side_cd_plain_first",
+        "vr_one_side_part_8k_sbs_first",
+        "vr_one_side_part_8k_plain_first",
+        "vr_one_side_same_title_groups",
+        "vr_one_side_part_8k_same_title_groups",
+        "vr_five_files_with_unmarked_cd3",
+        "interleave_explicit_vr_first",
+        "interleave_explicit_plain_first",
+        "interleave_inferred_vr_first",
+        "interleave_inferred_plain_first",
     ],
 )
 def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
@@ -492,21 +524,6 @@ def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
             assert _rel(tmp_path, res["new_filename"]) == exp_rel
             assert _nfo_title(res["nfo_path"]) == exp_nfo
 
-    elif scenario == "vr_ticket_not_overwritten_by_unmarked":
-        # BR2 (d): 只有 cd1, cd1_360_TB, cd2_360_TB; 順序 cd1_360_TB, cd1, cd2_360_TB
-        files = ["ABC-123-cd1.mp4", "ABC-123-cd1_360_TB.mp4", "ABC-123-cd2_360_TB.mp4"]
-        _write_files(tmp_path, files)
-        expected = [
-            ("ABC-123-cd1_360_TB.mp4", "T1", "A/[ABC-123][maker] T1-cd1_360_TB.mp4", "[ABC-123]T1"),
-            ("ABC-123-cd1.mp4", "T2", "A/[ABC-123][maker] T2-cd1.mp4", "[ABC-123]T2"),
-            ("ABC-123-cd2_360_TB.mp4", "T3", "A/[ABC-123][maker] T1-cd2_360_TB.mp4", "[ABC-123]T1"),
-        ]
-        for fname, title, exp_rel, exp_nfo in expected:
-            res = organize_file(str(tmp_path / fname), _make_metadata(title), cfg)
-            assert res["success"] is True and not res.get("duplicate"), res
-            assert _rel(tmp_path, res["new_filename"]) == exp_rel
-            assert _nfo_title(res["nfo_path"]) == exp_nfo
-
     elif scenario == "vr_same_part_two_stems_blocked":
         # BR2 (e): cd1, cd2_180_LR, cd2_180-LR; 先 cd1 再兩個 cd2，兩個 cd2 都不拿 cd1 的票
         files = ["ABC-123-cd1.mp4", "ABC-123-cd2_180_LR.mp4", "ABC-123-cd2_180-LR.mp4"]
@@ -535,3 +552,77 @@ def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
             assert res["success"] is True and not res.get("duplicate"), res
             assert _rel(tmp_path, res["new_filename"]) == exp_rel
             assert _nfo_title(res["nfo_path"]) == exp_nfo
+
+    elif scenario in ("vr_one_side_cd_sbs_first", "vr_one_side_cd_plain_first"):
+        # BR3 A: 寫明段只有一邊帶 VR 標記，譯名不同 → 各用自己的片名與 VR 尾
+        order = (
+            ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"]
+            if scenario == "vr_one_side_cd_sbs_first"
+            else ["ABC-123-cd2.mp4", "ABC-123-cd1_180_sbs.mp4"]
+        )
+        _write_files(tmp_path, order)
+        for idx, fname in enumerate(order, 1):
+            t_in = f"T{idx}"
+            res = organize_file(str(tmp_path / fname), _make_metadata(t_in), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            exp_rel = (
+                f"A/[ABC-123][maker] {t_in}-cd1_180_sbs.mp4"
+                if fname == "ABC-123-cd1_180_sbs.mp4"
+                else f"A/[ABC-123][maker] {t_in}-cd2.mp4"
+            )
+            assert _rel(tmp_path, res["new_filename"]) == exp_rel
+            assert _nfo_title(res["nfo_path"]) == f"[ABC-123]{t_in}"
+
+    elif scenario in ("vr_one_side_part_8k_sbs_first", "vr_one_side_part_8k_plain_first"):
+        # BR3 A: part1_8K_sbs + part2_8K，兩種順序各用自己的片名
+        order = (
+            ["ABC-123.part1_8K_sbs.mp4", "ABC-123.part2_8K.mp4"]
+            if scenario == "vr_one_side_part_8k_sbs_first"
+            else ["ABC-123.part2_8K.mp4", "ABC-123.part1_8K_sbs.mp4"]
+        )
+        _write_files(tmp_path, order)
+        for idx, fname in enumerate(order, 1):
+            t_in = f"T{idx}"
+            res = organize_file(str(tmp_path / fname), _make_metadata(t_in), cfg)
+            assert res["success"] is True and not res.get("duplicate"), res
+            label = "part1" if "part1" in fname else "part2"
+            assert _rel(tmp_path, res["new_filename"]) == f"A/[ABC-123][maker] {t_in}-{label}.mp4"
+            assert _nfo_title(res["nfo_path"]) == f"[ABC-123]{t_in}"
+
+    elif scenario in ("vr_one_side_same_title_groups", "vr_one_side_part_8k_same_title_groups"):
+        # BR3 A: 譯名相同時，帶 NFO 番號與 probe 的列丟 group_rows 應收成 1 張卡、2 個成員
+        if scenario == "vr_one_side_same_title_groups":
+            files = ["ABC-123-cd1_180_sbs.mp4", "ABC-123-cd2.mp4"]
+            exp1, exp2 = "A/[ABC-123][maker] Same-cd1_180_sbs.mp4", "A/[ABC-123][maker] Same-cd2.mp4"
+        else:
+            files = ["ABC-123.part1_8K_sbs.mp4", "ABC-123.part2_8K.mp4"]
+            exp1, exp2 = "A/[ABC-123][maker] Same-part1.mp4", "A/[ABC-123][maker] Same-part2.mp4"
+        _write_files(tmp_path, files)
+        r1 = organize_file(str(tmp_path / files[0]), _make_metadata("Same", duration=120), cfg)
+        r2 = organize_file(str(tmp_path / files[1]), _make_metadata("Same", duration=120), cfg)
+        assert r1["success"] is True and r2["success"] is True
+        assert _rel(tmp_path, r1["new_filename"]) == exp1
+        assert _rel(tmp_path, r2["new_filename"]) == exp2
+        assert os.path.exists(r1["nfo_path"]) and os.path.exists(r2["nfo_path"])
+        probe = SimpleNamespace(is_ok_current=True, media_width=1280, media_height=720, media_duration_ms=3600000)
+        rows = [
+            SimpleNamespace(path=r["new_filename"], number="ABC-123", nfo_mtime=1, duration=120, probe=probe)
+            for r in (r1, r2)
+        ]
+        groups = group_rows(rows, lambda row: row.path)
+        assert len(groups) == 1 and len(groups[0].members) == 2
+
+    elif scenario == "vr_five_files_with_unmarked_cd3":
+        # BR3 C: cd1_180_LR, cd2_180_LR, cd3, cd1_360_TB, cd2_360_TB
+        _write_files(tmp_path, ["ABC-123-cd1_180_LR.mp4", "ABC-123-cd2_180_LR.mp4", "ABC-123-cd3.mp4", "ABC-123-cd1_360_TB.mp4", "ABC-123-cd2_360_TB.mp4"])
+        _run_expected(tmp_path, cfg, [
+            ("ABC-123-cd1_180_LR.mp4", "T1", "A/[ABC-123][maker] T1-cd1_180_LR.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd2_180_LR.mp4", "T2", "A/[ABC-123][maker] T1-cd2_180_LR.mp4", "[ABC-123]T1"),
+            ("ABC-123-cd3.mp4", "T3", "A/[ABC-123][maker] T3-cd3.mp4", "[ABC-123]T3"),
+            ("ABC-123-cd1_360_TB.mp4", "T4", "A/[ABC-123][maker] T4-cd1_360_TB.mp4", "[ABC-123]T4"),
+            ("ABC-123-cd2_360_TB.mp4", "T5", "A/[ABC-123][maker] T4-cd2_360_TB.mp4", "[ABC-123]T4"),
+        ])
+
+    elif scenario.startswith("interleave_"):
+        # BR3 D: 固定交錯控制誰先發票（寫明段與含糊寫法各兩種時點）
+        _run_interleave(tmp_path, monkeypatch, cfg, scenario)

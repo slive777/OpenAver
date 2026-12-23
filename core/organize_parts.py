@@ -1,6 +1,6 @@
 """分段檔判斷與剝除：寫明段號（T1a）與含糊寫法／第 1 段沒標（T1b，CD-227c-2/4/5/6/10）。"""
 
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import os
@@ -11,7 +11,7 @@ from typing import Optional, Tuple
 from core.logger import get_logger
 from core.media_probe import probe_file, resolution_tier
 from core.multipart_group import _claim_phase, _media_ok, _number_key, _squeeze
-from core.multipart_tokens import MULTIPART_TOKENS, _is_multipart_kw, strip_vr_tokens, vr_token_set
+from core.multipart_tokens import MULTIPART_TOKENS, _is_multipart_kw, strip_vr_tokens
 from core.scrapers.utils import extract_number
 from core.video_extensions import get_video_extensions, is_apple_double
 
@@ -313,33 +313,11 @@ def _part_from_name(basename: str, match) -> PartInfo:
     )
 
 
-def _match_explicit_peers(own: PartInfo, mine: str, explicit) -> list:
-    for key_fn in (lambda s: s, _squeeze, lambda s: _squeeze(strip_vr_tokens(s))):
-        mine_key = key_fn(mine)
-        matched = [(info, stem, path, st) for info, stem, path, st in explicit if key_fn(stem) == mine_key]
-        if not any(info.part_no != own.part_no for info, _stem, _path, _st in matched):
-            continue
-        stems_by_part = defaultdict(set)
-        stems_by_part[own.part_no].add(mine)
-        for info, stem, _path, _st in matched:
-            stems_by_part[info.part_no].add(stem)
-        if any(len(stems) > 1 for stems in stems_by_part.values()):
-            return []
-        vr_sets = {v for v in (vr_token_set(s) for s in (mine, *(stem for _, stem, _, _ in matched))) if v}
-        if len(vr_sets) > 1:
-            return []
-        return [
-            PartPeer(path=path, part_no=info.part_no, span=info.span, size=st.st_size, mtime=st.st_mtime)
-            for info, _stem, path, st in matched
-            if info.part_no != own.part_no
-        ]
-    return []
-
-
 def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, duration, config: dict) -> Tuple[PartPeer, ...]:
     if not number or not re.search(r'\d', number) or not _number_key(number):
         return ()
     mine = os.path.splitext(own.clean_name)[0]
+    mine_sq = _squeeze(mine)
     explicit = []
     plain = []
 
@@ -351,7 +329,11 @@ def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, d
         else:
             plain.append((name, os.path.splitext(name)[0], path, st))
 
-    peers = _match_explicit_peers(own, mine, explicit)
+    peers = [
+        PartPeer(path=path, part_no=info.part_no, span=info.span, size=st.st_size, mtime=st.st_mtime)
+        for info, stem, path, st in explicit
+        if _squeeze(stem) == mine_sq and info.part_no != own.part_no
+    ]
 
     for name, _stem, path, st in plain:
         inferred = _infer_part(path, name, number, duration, config)
@@ -427,27 +409,13 @@ def _write_tickets(
             return
         if split is None or not part.peers:
             return
-        candidates = []
+        new_group = _PartGroup(target_dir=target_dir, title=title, head=split[0], tail=split[1], prev_path=target_path)
         for peer in part.peers:
             if peer.part_no == part.part_no:
                 continue
             key = _ticket_key(peer.path)
             existing = _TICKETS.get(key)
-            prev_path = None
-            if existing is not None and (existing.size, existing.mtime) == (peer.size, peer.mtime):
-                prev_path = existing.group.prev_path
-            candidates.append((peer, key, existing, prev_path))
-
-    keep_keys = {
-        key
-        for _peer, key, existing, prev_path in candidates
-        if existing is not None and prev_path is not None and os.path.exists(prev_path)
-    }
-
-    with _TICKET_LOCK:
-        new_group = _PartGroup(target_dir=target_dir, title=title, head=split[0], tail=split[1], prev_path=target_path)
-        for peer, key, existing, _prev_path in candidates:
-            if key in keep_keys and _TICKETS.get(key) is existing:
+            if part.vr_pass and existing is not None and (existing.size, existing.mtime) == (peer.size, peer.mtime):
                 continue
             _TICKETS.pop(key, None)
             _TICKETS[key] = _Ticket(
