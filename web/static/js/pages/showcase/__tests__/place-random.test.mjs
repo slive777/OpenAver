@@ -38,6 +38,7 @@ const base = await import('../state-base.js');
 const { stateVideos } = await import('../state-videos.js');
 const { stateActress } = await import('../state-actress.js');
 const { statePlace } = await import('../state-place.js');
+const { stateHiddenSources } = await import('../state-hidden-sources.js');
 
 const makeCard = (top) => ({ getBoundingClientRect: () => ({ top, height: 200 }) });
 const makeComp = (overrides = {}) => Object.assign(
@@ -173,4 +174,44 @@ test('place_actress_wall_restores_then_unhides', async () => {
     base._setVideosReady(false);
     c4._placeApply(Promise.resolve());
     assert.equal(c4._placeHold, false);
+});
+
+// $watch 替身：值一變就同步回呼（Alpine 是下一個 microtask，仍早於任何網路回應）
+function watch(key, cb) {
+    let value = this[key];
+    Object.defineProperty(this, key, { configurable: true, enumerable: true, get: () => value, set: (v) => { const changed = v !== value; value = v; if (changed) cb(v); } });
+}
+
+test('place_typing_or_hide_toggle_cancels_restore', async () => {
+    store.clear();
+    document.referrer = 'http://127.0.0.1/search';
+    window.scrollY = 0;
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ success: true }) });
+    const videos = Array.from({ length: 6 }, (_, i) => ({ number: `V-${i}`, path: `/v/${i}.mp4`, src: i === 5 ? 1 : 0 }));
+    base._setAllVideos(videos);
+    base._setVideos(videos);
+    base._setVideosReady(true);
+    base._setActressesLoaded(false);
+    const make = () => Object.assign(makeComp({ sort: 'num', order: 'asc', showFavoriteActresses: false, perPage: 2 }),
+        stateHiddenSources(), { $watch: watch, _hsSources: ['d1', 'd2'], _hsOfflineKeys: ['d2'], _heroCardReconcilePending: true, perPage: 2, sort: 'num', order: 'asc' });
+
+    cards = [makeCard(-150), makeCard(-40)];
+    const c1 = make();
+    c1.applyFilterAndSort(true);
+    c1.page = 2;
+    c1.updatePagination();
+    c1._placeArmed = true;
+    c1._placeSave();
+
+    for (const userDoes of [(c) => c.hsSetHide(true), (c) => { c.search = 'V-'; }]) {
+        const c = make();
+        c._placeInit();
+        c.applyFilterAndSort(true);
+        scrolled = [];
+        await userDoes(c);
+        c._placeApply();
+        await flush();
+        assert.equal(c.page, 1);
+        assert.deepEqual(scrolled, []);
+    }
 });

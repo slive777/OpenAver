@@ -39,6 +39,8 @@ export function statePlace() {
             });
             this._placePending = usable ? rec : null;
             if (!usable) return;
+            // 這幾個值改了不會馬上經過 saveState()（打字有 300ms 延遲、隱藏硬碟走自己的 API）
+            for (const key of ['search', 'actressSearch', 'hideUnreachable']) this.$watch?.(key, () => this._placeCancel());
             if (!actressWall) { this._randomSeed = rec.seed; return; }
             // 以下要在第一次 loadActresses() 之前：隨機順序與頁碼
             if (Array.isArray(rec.names)) restoreActressRandomOrder(rec.names);
@@ -77,7 +79,7 @@ export function statePlace() {
             if (idx < 0) { this.page = rec.page || 1; this._placeArmed = true; return; }
             this.page = perPage > 0 ? Math.floor(idx / perPage) + 1 : 1;
             afterAlpinePatch(() => requestAnimationFrame(() => {
-                if (!this._placeCancelled) this._placeScroll(anchor, rec.top);
+                this._placeScroll(anchor, rec.top);
                 this._placeArmed = true;
             }));
         },
