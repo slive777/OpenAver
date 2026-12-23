@@ -128,6 +128,7 @@ export function stateVideos() {
             await this.fetchVideos();
             _recomputeAllBadges();
             this.applyFilterAndSort(true);  // 跳過 pagination，下面統一處理
+            this._placeApply?.();       // 227d：首次載入失敗時的放回
             this.updatePagination();
             if (_videosReady) this._syncPageState();
             // Settle: retry 也用 settle（不碰 opacity → 不閃）

@@ -392,6 +392,7 @@ export function stateBase() {
             }
 
             this.restoreState();        // M2c: 先恢復狀態
+            this._placeInit?.();        // 227d：讀紀錄（網址改寫之前）
             var actressInitStarted = false;
             if (this.showFavoriteActresses) {
                 actressInitStarted = true;
@@ -450,6 +451,7 @@ export function stateBase() {
             this._heroCardReconcilePending = false;   // CD-C5：first-frame 窗口結束
 
             this.applyFilterAndSort(true);  // M4a: 套用搜尋篩選（跳過 pagination，下面統一處理）
+            this._placeApply?.();       // 227d：改頁碼、排定放回
             // 129-T3 的回頁重算已提前到 restoreState 之後平行啟動（見上），此處不再呼叫
             this.updatePagination();        // 單次分頁（會 clamp 超出範圍的頁碼）
             if (_videosReady) this._syncPageState();
