@@ -6,9 +6,11 @@ on_file_start 兩個 Callable 參數，本模組對它們的實作一無所知�
 core 層，禁止 import 任何 web.* 符號（BE-LINT-01）。
 """
 import asyncio
+import contextlib
 import os
 from typing import Callable, Optional
 
+from core import dmm_prefetched
 from core.ai_services import post_ingest
 from core.database import organize_failures
 from core.db_inflow import try_inflow_upsert
@@ -20,7 +22,7 @@ from core.organizer import organize_file, pick_filename_title
 from core.path_utils import coerce_to_file_uri, to_file_uri
 from core.plot_nfo import plot_norm
 from core.readonly_source import is_path_readonly, readonly_source_prefixes, writable_source_prefixes
-from core.scraper import smart_search, search_jav, is_number_format
+from core.scraper import smart_search, search_jav, is_number_format, prefetch_dmm
 from core.scrapers.utils import extract_number, has_japanese
 from core.source_settings import is_uncensored_mode_effective
 from core.translate_service import create_translate_service
@@ -137,6 +139,57 @@ def _media_probe_after_organize(sync_status, target_file, path_mappings, ro_pref
         logger.warning("[auto_organize] 入庫後 media probe 排程失敗（不影響本輪）", exc_info=True)
 
 
+_DMM_LOOKAHEAD = 50
+
+
+class _DmmLookahead:
+    """本輪 DMM 預查快取：往後湊最多 50 個番號一起預查，不碰任何中止／計數。"""
+
+    def __init__(self, files, nfo_map, path_mappings):
+        self._files = files
+        self._index = {p: i for i, p in enumerate(files)}
+        self._nfo_map = nfo_map
+        self._path_mappings = path_mappings
+        self._asked: set[str] = set()
+        self._outcomes: dict[str, object] = {}
+
+    def _collect(self, path: str, number: str, memory_ok: bool) -> list[str]:
+        batch = [number]
+        seen = {number.upper()}
+        mem_ok = memory_ok
+        start = self._index.get(path, -1) + 1
+        for next_path in self._files[start:]:
+            if len(batch) >= _DMM_LOOKAHEAD:
+                break
+            if self._nfo_map.get(next_path, False):
+                continue
+            cand = extract_number(os.path.basename(next_path))
+            if not cand:
+                continue
+            upper = cand.upper()
+            if upper in self._asked or upper in seen:
+                continue
+            if mem_ok:
+                dup_key = organize_failures.duplicate_key(next_path, self._path_mappings)
+                hit = _memory_says_skip(upper, dup_key)
+                if hit is None:
+                    mem_ok = False
+                elif hit:
+                    continue
+            seen.add(upper)
+            batch.append(cand)
+        return batch
+
+    @contextlib.contextmanager
+    def bound(self, path: str, number: str, memory_ok: bool):
+        if number.upper() not in self._asked:
+            batch = self._collect(path, number, memory_ok)
+            self._asked.update(n.upper() for n in batch)
+            self._outcomes.update(prefetch_dmm(batch).outcomes)
+        with dmm_prefetched.bound(self._outcomes):
+            yield
+
+
 def run_one_round(
     config: dict,
     should_abort: Optional[Callable[[], bool]] = None,
@@ -216,6 +269,7 @@ def run_one_round(
             translate_service = None
 
     post_ingest.begin_round()
+    dmm = _DmmLookahead(files, nfo_map, path_mappings)
     completed = 0
     for path in files:
         # ① should_abort → ② extract_number → ③ on_file_start，順序不可顛倒（DoD-5）
@@ -247,11 +301,12 @@ def run_one_round(
                 completed += 1
                 continue
 
-        if is_number_format(number) or uncensored_mode:
-            results = smart_search(number, uncensored_mode=uncensored_mode)  # CD-144-4：逐字同手動批次
-        else:
-            _r = search_jav(number)
-            results = [_r] if _r else []
+        with dmm.bound(path, number, memory_ok):
+            if is_number_format(number) or uncensored_mode:
+                results = smart_search(number, uncensored_mode=uncensored_mode)  # CD-144-4：逐字同手動批次
+            else:
+                _r = search_jav(number)
+                results = [_r] if _r else []
         if not results:
             if _remember_failure('not_found', upper_number, number):
                 newly_recorded += 1
