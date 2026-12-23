@@ -3,6 +3,7 @@
 測試策略：一律走公開的 ``organize_file``，不直接呼叫新函式。
 """
 
+import itertools
 import os
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
@@ -477,3 +478,24 @@ def test_tickets_never_capture_or_break(tmp_path, monkeypatch, scenario):
     elif scenario.startswith("interleave_"):
         # 固定交錯控制誰先發票（含糊寫法，兩種時點）
         _run_interleave(tmp_path, monkeypatch, cfg, scenario)
+
+
+def test_two_containers_stay_two_sets(tmp_path, monkeypatch):
+    """同一夾 mp4、mkv 各一套、每個檔查到的片名都不同：不論整理順序，兩套各自同資料夾同片名。"""
+    _install_probe_stub(monkeypatch)
+    cfg = _make_config(folder_format="{num} {title}")
+    files = ["ABC-123-cd1.mp4", "ABC-123-cd2.MP4", "ABC-123-cd1.mkv", "ABC-123-cd2.mkv"]
+
+    for n, order in enumerate(itertools.permutations(files)):
+        base = tmp_path / str(n)
+        base.mkdir()
+        _write_files(base, files)
+        first_title = {}
+        for idx, name in enumerate(order, 1):
+            stem, ext = os.path.splitext(name)
+            title = first_title.setdefault(ext.lower(), f"T{idx}")
+            res = organize_file(str(base / name), _make_metadata(f"T{idx}"), cfg)
+            assert res["success"] is True and not res.get("duplicate"), (order, res)
+            rel = _rel(base, res["new_filename"])
+            assert rel.lower() == f"ABC-123 {title}/[ABC-123][maker] {title}{stem[-4:]}{ext}".lower(), order
+            assert _nfo_title(res["nfo_path"]) == f"[ABC-123]{title}", order

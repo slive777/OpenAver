@@ -319,10 +319,14 @@ def _explicit_peers(file_path: str, basename: str, own: PartInfo, number: str, d
         return ()
     mine = os.path.splitext(own.clean_name)[0]
     mine_sq = _squeeze(mine)
+    ext = os.path.splitext(basename)[1].lower()
     explicit = []
     plain = []
 
     for name, path, st in _neighbours(file_path, basename, number, config):
+        # 同一夾可能放著 mp4、mkv 兩套，副檔名不同就不當同一套
+        if os.path.splitext(name)[1].lower() != ext:
+            continue
         match = _match_explicit_part(name)
         if match is not None:
             info = _part_from_name(name, match)
