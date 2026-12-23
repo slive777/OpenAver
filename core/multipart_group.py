@@ -1,7 +1,7 @@
 """core/multipart_group.py — 分集影片分組判斷的單一真理來源（feature/122，CD-122-2）。
 
-依賴 `core.organizer`（`MULTIPART_TOKENS` / `_detect_multipart_token` /
-`_strip_part_token`，**只 import，不重寫**——那三個原語是檔名組裝用途，本模組反過來
+依賴 `core.multipart_tokens`（`_detect_multipart_token` / `_strip_part_token` /
+`strip_vr_tokens`，**只 import，不重寫**——那三個原語是檔名組裝用途，本模組反過來
 用它們判斷「哪些 DB 列屬於同一組」，兩件事故意不合併，見 CD-122-2）＋ `os.path`
 （Zone 1 字串運算，同 `core/cover_layout.py` 先例：呼叫端已把 file:// URI 轉成 fs
 path 才傳進來，不在此模組碰 URI，不違反 `path_utils.py` 的跨 Zone 轉換禁止清單）。
@@ -37,7 +37,7 @@ import os
 import re
 
 from core.media_probe import resolution_tier
-from core.organizer import _detect_multipart_token, _strip_part_token, strip_vr_tokens
+from core.multipart_tokens import _detect_multipart_token, _strip_part_token, strip_vr_tokens
 from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path
 from core.scrapers.utils import extract_number, normalize_number_impl
 
@@ -120,6 +120,8 @@ class _Candidate:
     prefixed: bool
     evidence: bool
     key: str
+    first_unmarked: bool = False
+    spans: tuple = ()
 
 
 def _squeeze(text: str) -> str:
@@ -178,6 +180,17 @@ def _slots(stem: str):
         yield ('letter', ord(v.upper()) - 64, m.span(), pre.lower() if pre else '')
 
 
+def _original_span(stem: str, stem_of, span):
+    """stem_of(stem) 裡的 span → 原 stem 裡的 span（stem_of 只會整詞刪除）。"""
+    removed = set()
+    for m in re.finditer(r'[^_.\-\s\[\]()]+', stem):
+        if stem_of(m.group()) == '':
+            removed.update(range(m.start(), m.end()))
+    kept = [i for i in range(len(stem)) if i not in removed]
+    a, b = span
+    return (kept[a], kept[b - 1] + 1)
+
+
 def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) -> List[_Candidate]:
     """從同堆剩餘單檔 items=[(row, fs_path, stem)] 產生候選（CD-3）。"""
     table = defaultdict(lambda: defaultdict(list))
@@ -187,11 +200,12 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
         plain[_squeeze(s)].append(item)
         for kind, v, (a, b), pre in _slots(s):
             key = _squeeze(s[:a] + s[b:])
-            table[(kind, pre, key)][v].append((item, pre))
+            table[(kind, pre, key)][v].append((item, pre, (a, b)))
 
     out: List[_Candidate] = []
     for (kind, pre, key), by in table.items():
         ev = need_changed
+        first_unmarked = False
         if 1 not in by:
             if not key:
                 continue
@@ -199,8 +213,9 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
             if len(p) != 1:
                 continue
             by = dict(by)
-            by[1] = [(p[0], pre)]
+            by[1] = [(p[0], pre, None)]
             ev = True
+            first_unmarked = True
         n = max(by)
         if n < 2 or sorted(by) != list(range(1, n + 1)) or any(len(x) != 1 for x in by.values()):
             continue
@@ -209,6 +224,10 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
             continue
         if need_changed and all(stem_of(m[0][2]) == m[0][2] for m in ms):
             continue
+        spans = tuple(
+            None if m[2] is None else _original_span(m[0][2], stem_of, m[2])
+            for m in ms
+        )
         out.append(_Candidate(
             members=[m[0][0] for m in ms],
             fs_paths=[m[0][1] for m in ms],
@@ -217,6 +236,8 @@ def _build_candidates(items, stem_of: Callable[[str], str], need_changed: bool) 
             prefixed=bool(pre),
             evidence=ev,
             key=key,
+            first_unmarked=first_unmarked,
+            spans=spans,
         ))
     return out
 
@@ -265,8 +286,8 @@ def _format_inferred_tokens(cand: _Candidate) -> List[str]:
     return [f'{prefix}{chr(64 + i)}' for i in range(1, n + 1)]
 
 
-def _claim_phase(items, stem_of: Callable[[str], str], need_changed: bool):
-    accepted = [c for c in _build_candidates(items, stem_of, need_changed) if _candidate_ok(c)]
+def _claim_phase(items, stem_of: Callable[[str], str], need_changed: bool, accept: Optional[Callable] = None):
+    accepted = [c for c in _build_candidates(items, stem_of, need_changed) if (accept or _candidate_ok)(c)]
     accepted.sort(key=lambda c: (
         not c.prefixed,
         c.kind == 'letter',

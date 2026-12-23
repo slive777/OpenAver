@@ -24,7 +24,7 @@ from core.logger import get_logger
 from core.path_utils import is_fs_path_under_dir, coerce_to_file_uri
 from core.secret_fields import inject_secrets, secret_paths
 from core.source_config import SourceConfig, get_builtin_sources, get_manual_only_sources
-from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS
+from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS, normalize_extensions
 
 logger = get_logger(__name__)
 
@@ -81,6 +81,7 @@ class ScraperConfig(BaseModel):
     max_title_length: int = 50
     max_filename_length: int = 60
     video_extensions: List[str] = list(DEFAULT_VIDEO_EXTENSIONS)
+    video_extensions_upgraded: bool = True
     suffix_keywords: List[str] = ["-cd1", "-cd2", "-4k", "-uc"]
     jellyfin_mode: bool = False
     external_manager: Literal["off", "jellyfin", "emby", "kodi"] = "off"
@@ -405,6 +406,26 @@ def _ensure_ai_services(raw_config: dict) -> bool:
     return changed
 
 
+_LEGACY_VIDEO_EXTENSIONS = frozenset({'.mp4', '.avi', '.mkv', '.wmv', '.rmvb', '.flv', '.mov', '.m4v', '.ts'})
+_ADDED_VIDEO_EXTENSIONS = ('.strm', '.iso', '.mpg', '.mpeg', '.webm', '.asf', '.divx', '.rm')
+
+
+def _ensure_scraper_media_fields(raw_config: dict) -> bool:
+    """補 scraper.actor_avatars；沒改過的舊 9 種副檔名清單補一次新格式。"""
+    s = raw_config.get('scraper', {})
+    changed = False
+    if 'actor_avatars' not in s:
+        s['actor_avatars'] = False
+        changed = True
+    if 'video_extensions_upgraded' not in s:
+        exts = s.get('video_extensions')
+        if isinstance(exts, list) and all(isinstance(e, str) for e in exts) and normalize_extensions(exts) == _LEGACY_VIDEO_EXTENSIONS:
+            s['video_extensions'] = exts + list(_ADDED_VIDEO_EXTENSIONS)
+        s['video_extensions_upgraded'] = True
+        changed = True
+    return changed
+
+
 def _leaf_parent(config: dict, parts: list) -> tuple:
     node = config
     for part in parts[:-1]:
@@ -660,11 +681,7 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
             s['download_sample_images'] = False
             need_save = True
 
-        # 確保 scraper.actor_avatars 存在（TASK-209c-T1：Emby/Kodi 演員頭像開關）
-        s = raw_config.get('scraper', {})
-        if 'actor_avatars' not in s:
-            s['actor_avatars'] = False
-            need_save = True
+        need_save = _ensure_scraper_media_fields(raw_config) or need_save
 
         # 確保 scraper.strm_path_mappings 存在（TASK-90a-T2：strm 路徑映射表）
         s = raw_config.get('scraper', {})

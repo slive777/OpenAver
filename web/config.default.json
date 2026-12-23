@@ -19,8 +19,17 @@
       ".flv",
       ".mov",
       ".m4v",
-      ".ts"
+      ".ts",
+      ".strm",
+      ".iso",
+      ".mpg",
+      ".mpeg",
+      ".webm",
+      ".asf",
+      ".divx",
+      ".rm"
     ],
+    "video_extensions_upgraded": true,
     "jellyfin_mode": false,
     "external_manager": "off",
     "download_sample_images": false,

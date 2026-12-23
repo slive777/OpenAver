@@ -132,6 +132,7 @@ def fast_scan_directory(
     extensions: set,
     min_size_bytes: int = 0,
     on_skip: Optional[Callable[[str, Exception], None]] = None,
+    on_unlisted: Optional[Callable[[str], None]] = None,
 ) -> List[dict]:
     """快速掃描目錄，一次取得所有檔案資訊
 
@@ -147,6 +148,8 @@ def fast_scan_directory(
             用於讓呼叫端捕捉「因長路徑/權限而無法存取」的檔案，因為這類 entry
             根本不會進入回傳 results，僅透過 callback 讓呼叫端知道它們存在。
             callback 本身拋的例外會被吞掉，不影響掃描進度。
+        on_unlisted: 可選 callback，簽名 (path) -> None。
+            每當檔案屬於預設影片格式但不在 extensions 且通過大小門檻時呼叫。
     """
     logger.debug(f"[FastScan] 掃描目錄: {directory}")
     results = []
@@ -222,6 +225,12 @@ def fast_scan_directory(
                                         'size': stat.st_size,
                                         'stem': stem
                                     })
+                            elif on_unlisted is not None and ext in DEFAULT_VIDEO_EXTENSIONS and not is_apple_double(entry.name):
+                                try:
+                                    if is_scannable_video(ext, entry.stat().st_size, DEFAULT_VIDEO_EXTENSIONS, min_size_bytes):
+                                        on_unlisted(entry.path)
+                                except OSError:
+                                    continue  # 不可走 on_skip：一走整個來源就停掉刪除偵測
                     except (OSError, PermissionError) as e:
                         # entry.path 是 os.DirEntry 的純拼接屬性，通常不會拋
                         _safe_on_skip(entry.path, e)

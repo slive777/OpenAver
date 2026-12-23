@@ -28,6 +28,13 @@ from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.image_codec import decode_image_payload, looks_like_image
 from core.image_host_policy import codec_for_host
+from core.multipart_tokens import (  # noqa: F401 — 舊 import 路徑轉手
+    _VR_AMBIGUOUS,
+    _VR_UNIQUE,
+    _detect_multipart_token,
+    _strip_part_token,
+)
+from core.organize_parts import borrowed_dir, borrowed_title, extra_label_bytes, plan_part, remember_part, suffix_keywords_for
 from core.path_utils import normalize_path, is_fs_path_under_dir
 from core.scrapers.utils import has_chinese, check_subtitle, strip_subtitle_markers, normalize_number_impl
 from core.ai_services.image_prep import read_exif_orientation, upright_focal_to_raw
@@ -328,126 +335,6 @@ def _strip_num_prefixes(s: str, number: str) -> str:
             break
         s = nxt
     return s
-
-
-# ---------------------------------------------------------------------------
-# 多段（multi-part）token 偵測與剝除（CD-8 / plan-72b §1.4）
-# ---------------------------------------------------------------------------
-
-#: 支援的多段 token 前綴集合（全小寫）
-MULTIPART_TOKENS: frozenset = frozenset({'cd', 'dvd', 'part', 'pt', 'disc'})
-
-# 共用編譯正則：前後邊界皆檢查，數字限 1-9 且後不可再接數字
-# - 前緣 (?<![A-Za-z0-9])：避免 apartment1 誤命中 part1
-# - 後緣 (?=[-_.\s\[\]()]|$)：token 後須為分隔符 / bracket / 字串終點
-_MULTIPART_RE = re.compile(
-    r'(?<![A-Za-z0-9])(cd|dvd|part|pt|disc)([1-9])(?![0-9])(?=[-_.\s\[\]()]|$)',
-    re.IGNORECASE,
-)
-
-
-def _detect_multipart_token(filename: str) -> Optional[Tuple[str, int]]:
-    """
-    偵測原始檔名中的多段 token（cd/dvd/part/pt/disc 後接 1-9）。
-
-    Args:
-        filename: 原始檔名（含副檔名，如 ``MIRD-151-cd1.mkv``）。
-
-    Returns:
-        ``(raw_token_lower, part_number)`` — 如 ``("cd1", 1)``；無匹配回 ``None``。
-        多個匹配時取 stem 中位置最靠後者（避免標題中段巧合字串蓋過尾端 token）。
-    """
-    if not filename:
-        return None
-    stem = os.path.splitext(filename)[0]
-    lower_stem = stem.lower()
-    matches = list(_MULTIPART_RE.finditer(lower_stem))
-    if not matches:
-        return None
-    # 取最靠後（span 最大 start）的匹配
-    last = matches[-1]
-    prefix = last.group(1).lower()
-    digit = int(last.group(2))
-    return (f'{prefix}{digit}', digit)
-
-
-def _strip_part_token(stem: str) -> str:
-    """
-    從已去副檔名的 stem 剝除最靠後的多段 token（含其前導分隔符）。
-
-    與 ``_detect_multipart_token`` 共用同一套邊界正則，確保契約一致。
-
-    Args:
-        stem: 已去副檔名的字串（如 ``MIRD-151-cd1``）。
-
-    Returns:
-        剝除多段 token 及其前導分隔符後的 stem；無 token 時原樣回傳（no-op）。
-        保留 base 段原始大小寫。
-    """
-    if not stem:
-        return stem
-    lower_stem = stem.lower()
-    matches = list(_MULTIPART_RE.finditer(lower_stem))
-    if not matches:
-        return stem
-    last = matches[-1]
-    token_start = last.start()  # token 本體在 lower_stem 的起始位置
-    token_end = last.end()      # 不含後緣 lookahead（lookahead 不消耗）
-    # 若 token 前有分隔符，一併剝除（[-_.\s\[(]）
-    if token_start > 0 and stem[token_start - 1] in '-_. \t([':
-        strip_from = token_start - 1
-    else:
-        strip_from = token_start
-    return stem[:strip_from] + stem[token_end:]
-
-
-def _is_multipart_kw(kw: str) -> bool:
-    """
-    判斷一個 suffix keyword 是否為多段 token（cd/dvd/part/pt/disc 後接 1-9）。
-
-    外部模式下用來濾掉 suffix_keywords 中的多段 token，避免與 part_tail 雙寫。
-    複用 `_MULTIPART_RE` 與 `MULTIPART_TOKENS`，確保契約與 `_detect_multipart_token` 一致。
-
-    Args:
-        kw: suffix keyword，如 ``'-cd1'``、``'_uc'``、``'-4k'``。
-
-    Returns:
-        True 若 keyword 是多段 token（strip 前導分隔符後 fullmatch）；否則 False。
-        ``'-cd1'`` / ``'-dvd1'`` / ``'part2'`` → True；``'-4k'`` / ``'_uc'`` → False。
-    """
-    if not kw:
-        return False
-    # strip 前導分隔符（keyword 慣例帶 -/_/.，也允許無前綴如 'cd1'）
-    stripped = kw.lstrip('-_. ')
-    if not stripped:
-        return False
-    # fullmatch：整個 stripped 字串必須是 (prefix)(1-9)，且後不再接數字
-    # 與 _MULTIPART_RE 用同一 MULTIPART_TOKENS 集合、同一數字規則（1-9，不含 cd10+）
-    m = re.fullmatch(r'(cd|dvd|part|pt|disc)([1-9])', stripped, re.IGNORECASE)
-    return m is not None
-
-
-_VR_UNIQUE: frozenset = frozenset({
-    'mkx200', 'mkx220', 'vrca220', 'rf52', 'fisheye190', 'fisheye',
-    'f180', '180f', '180x180', 'eac360', '360eac', 'mono180', '180mono',
-    'mono360', '360mono', '3dh', '3dv', 'lrf', 'sbsf', 'fsbs', 'hsbs',
-    'tbf', 'ftab', 'htab',
-})
-
-_VR_AMBIGUOUS: frozenset = frozenset({
-    '180', '360', 'sbs', 'lr', 'rl', 'tb', 'bt', 'ou',
-})
-
-_VR_ALL_TOKENS: frozenset = _VR_UNIQUE | _VR_AMBIGUOUS
-
-
-def strip_vr_tokens(stem: str) -> str:
-    """移除檔名 stem 中的 VR 投影標記（不要求共現），供分段推斷 Phase B2 比對用（CD-226b-13）。"""
-    return re.sub(
-        r'[^_.\-\s\[\]()]+',
-        lambda m: '' if m.group().lower() in _VR_ALL_TOKENS else m.group(),
-        stem,
-    )
 
 
 def _detect_vr_cluster(filename: str) -> Optional[str]:
@@ -1175,6 +1062,16 @@ def find_subtitle_files(video_path: str) -> List[str]:
         return []
 
     stem = p.stem
+    stem_dot = stem.casefold() + '.'
+    other_prefixes = []
+    try:
+        for entry in os.scandir(p.parent):
+            other_stem, other_ext = os.path.splitext(entry.name)
+            if other_ext.lower() in DEFAULT_VIDEO_EXTENSIONS and other_stem.casefold().startswith(stem_dot):
+                other_prefixes.append(other_stem.casefold() + '.')
+    except OSError:
+        other_prefixes = []
+
     # escape glob 特殊字元（如 [ ] ? *），防止檔名被誤解讀
     from glob import escape as glob_escape
     stem_esc = glob_escape(stem)
@@ -1185,8 +1082,37 @@ def find_subtitle_files(video_path: str) -> List[str]:
             results.append(str(match))
         # 帶語言後綴：aaa.*.srt（.cht.srt, .chs.srt 等）
         for match in p.parent.glob(f"{stem_esc}.*.{ext}"):
+            if other_prefixes and match.name.casefold().startswith(tuple(other_prefixes)):
+                continue
             results.append(str(match))
     return results
+
+
+def _move_subtitles(subtitle_paths: List[str], video_stem: str, target_dir: str, filename_base: str) -> None:
+    """逐個搬移字幕檔；目標已存在（含搶建）一律不覆蓋，失敗留原處並記 warning。"""
+    for sub_path in subtitle_paths:
+        sub_target = ''
+        claimed = False
+        try:
+            sub_name = os.path.basename(sub_path)
+            sub_suffix = sub_name[len(video_stem):]  # e.g. ".cht.srt" or ".srt"
+            sub_target = os.path.join(target_dir, filename_base + sub_suffix)
+            fd = os.open(sub_target, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(fd)
+            claimed = True
+            shutil.move(sub_path, sub_target)
+        except FileExistsError:
+            logger.warning(f"字幕目標已存在，保留原處 {sub_path} -> {sub_target}")
+        except Exception as e:
+            if claimed:
+                _reclaim_placeholder(sub_path, sub_target)
+                # 來源已被同時進行的另一次整理搬走時上面不會收回；空佔位檔留著會擋住之後的字幕
+                try:
+                    if not os.path.exists(sub_path) and os.path.getsize(sub_target) == 0:
+                        os.unlink(sub_target)
+                except OSError:
+                    pass
+            logger.warning(f"字幕搬移失敗 {sub_path}: {e}")
 
 
 def _permission_error_message() -> str:
@@ -1235,8 +1161,18 @@ def _reclaim_placeholder(file_path: str, target_path: str) -> None:
         pass
 
 
-def _assemble_filename_base(format_data: Dict[str, Any], filename_template: str, max_chars: int, original_ext: str, vr_tail: str, part_tail: str, version_tail: str = '') -> str:
+def _borrowed_base(borrow, label: str, version_tail: str, original_ext: str) -> str:
+    """照票的檔名：head＋自己的段號＋tail；只套 255 bytes，保住段號。"""
+    sep = borrow.head[-1:] if borrow.head[-1:] in ('-', '_', '.', ' ') else ''
+    head = borrow.head[:len(borrow.head) - len(sep)]
+    protect = version_tail + sep + label + borrow.tail
+    return _fit_utf8_bytes(head, 255 - len(original_ext.encode('utf-8')) - len(protect.encode('utf-8'))) + protect
+
+
+def _assemble_filename_base(format_data: Dict[str, Any], filename_template: str, max_chars: int, original_ext: str, vr_tail: str, part_tail: str, version_tail: str = '', suffix_has_part: bool = False, part=None) -> str:
     """檔名組裝（含 vr／版本標記／part tail 與長度預算）。"""
+    if part is not None and part.borrow is not None:
+        return _borrowed_base(part.borrow, part.label, version_tail, original_ext)
     suffix = format_data.get('suffix', '')
     protect = ''  # 撞名重試補上的版本標記（連同其後的尾巴）：超長右截斷時不得被砍掉
     if suffix and '{suffix}' in filename_template:
@@ -1259,11 +1195,13 @@ def _assemble_filename_base(format_data: Dict[str, Any], filename_template: str,
         filename_base = format_string(filename_template, format_data)
         filename_base = truncate_to_chars(filename_base, max(0, max_chars - reserve))
     filename_base = filename_base + vr_tail
-    if part_tail:
-        filename_base = _strip_part_token(filename_base)
     filename_base = filename_base + version_tail + part_tail
     filename_base = truncate_to_chars(filename_base, max_chars)
-    byte_budget = 255 - len(original_ext.encode('utf-8'))
+    byte_budget = 255 - len(original_ext.encode('utf-8')) - extra_label_bytes(part)
+    if not protect and part_tail:
+        protect = part_tail
+    elif not protect and suffix_has_part:
+        protect = suffix + vr_tail
     protect_bytes = len(protect.encode('utf-8'))
     if protect and protect_bytes < byte_budget and filename_base.endswith(protect):
         head = _fit_utf8_bytes(filename_base[:-len(protect)], byte_budget - protect_bytes)
@@ -1440,13 +1378,13 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     # 外部管理器模式（單一來源，早偵測層；CD-72b-T5）
     ext_mode = config.get('external_manager', 'off')
 
-    # 偵測 VR cluster：供檔名組裝段與 NFO 呼叫使用，標題三段規則見 pick_filename_title
-    vr_cluster = _detect_vr_cluster(original_filename)
-    vr_tail = f'_{vr_cluster}' if vr_cluster else ''
+    # 分段判斷（寫明段號、含糊寫法、第 1 段沒標，或照前段發的票）：要在 VR cluster 偵測之前，之後都用剝掉段號的 parse_name
+    part = plan_part(file_path, number, metadata.get('duration'), config)
+    parse_name = part.clean_name if part else original_filename
 
-    # 多段（multipart）token 早偵測（CD-72b-T5）；off 模式恆不啟用（part_tail=''）
-    part_match = _detect_multipart_token(original_filename) if ext_mode != 'off' else None
-    part_tail = f'-{part_match[0]}' if part_match else ''   # e.g. '-cd1'；off 模式恆 ''
+    # 偵測 VR cluster：供檔名組裝段與 NFO 呼叫使用，標題三段規則見 pick_filename_title
+    vr_cluster = _detect_vr_cluster(parse_name)
+    vr_tail = f'_{vr_cluster}' if vr_cluster else ''
 
     # 準備格式化資料
     actors = metadata.get('actors', [])
@@ -1454,7 +1392,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     # 標題優先順序：翻譯 > 檔名提取 > 日文原始
     original_title = metadata.get('title', '')  # 日文原始標題
     translated_title = metadata.get('translated_title', '')  # LLM 翻譯/優化的標題
-    extracted_title = None if metadata.get('manual_entry') else pick_filename_title(original_filename, number, actors, metadata, config)
+    extracted_title = None if metadata.get('manual_entry') else pick_filename_title(parse_name, number, actors, metadata, config)
 
     # 決定最終使用的標題
     if translated_title:
@@ -1474,6 +1412,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     # → 迴圈剝盡可修復舊 bug 寫進磁碟/DB 的 [ABC-123][ABC-123]Title 雙重堆疊
     if title:
         title = _strip_num_prefixes(title, number)
+    title = borrowed_title(part, title)
 
     format_data = {
         'number': number,
@@ -1483,14 +1422,10 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         'date': metadata.get('date', ''),
     }
 
-    # 偵測版本後綴；外部模式過濾掉多段 token 避免 {suffix}+part_tail 雙寫（CD-72b-T5）
-    # 注意：絕不 mutate config['suffix_keywords']，只過濾傳入 _detect_suffixes 的區域變數
+    # 偵測版本後綴；絕不 mutate config['suffix_keywords']
     suffix_keywords = config.get('suffix_keywords', [])
-    if ext_mode != 'off':
-        detect_keywords = [kw for kw in suffix_keywords if not _is_multipart_kw(kw)]
-    else:
-        detect_keywords = suffix_keywords   # off 模式：原始未過濾 list，byte-identical
-    suffix = _detect_suffixes(original_filename, detect_keywords)
+    detect_keywords = suffix_keywords_for(part, suffix_keywords, ext_mode)
+    suffix = _detect_suffixes(part.suffix_name if part else original_filename, detect_keywords)
     format_data['suffix'] = suffix
 
     # 記錄哪些欄位實際用了 fallback（僅資料夾層級會觸發 fallback）
@@ -1523,7 +1458,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
     has_subtitle = metadata.get('has_subtitle')
     subtitle_files = find_subtitle_files(file_path)
     if has_subtitle is None:
-        has_subtitle = check_subtitle(original_filename) or bool(subtitle_files)
+        has_subtitle = check_subtitle(parse_name) or bool(subtitle_files)
     elif subtitle_files:
         has_subtitle = True  # sidecar 字幕存在 → 覆寫上游 False
 
@@ -1532,7 +1467,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         _base_tags.append('中文字幕')
     if vr_cluster is not None:
         _base_tags.append('VR')
-    metadata['tags'] = effective_tags(original_filename, _base_tags)
+    metadata['tags'] = effective_tags(parse_name, _base_tags)
 
     # 計算目標路徑
     if config.get('create_folder', True):
@@ -1549,20 +1484,23 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         path_parts = []
         for layer in layers[:3]:  # 限制最多 3 層
             if layer:
-                part = _strip_windows_trailing(_fit_utf8_bytes(truncate_to_chars(format_string(layer, format_data, use_fallback=True), max_folder_chars), 255))
-                if part:
-                    path_parts.append(part)
+                folder_part = _strip_windows_trailing(_fit_utf8_bytes(truncate_to_chars(format_string(layer, format_data, use_fallback=True), max_folder_chars), 255))
+                if folder_part:
+                    path_parts.append(folder_part)
 
         target_dir = os.path.join(original_dir, *path_parts) if path_parts else original_dir
     else:
         target_dir = original_dir
+    target_dir = borrowed_dir(part, target_dir, config.get('create_folder', True))
 
     # 計算新檔名（suffix 保護：先截斷 base，再接回 suffix）
     filename_template = config.get('filename_format', '{num} {title}')
+    suffix_has_part = part is not None and '{suffix}' in filename_template and part.label in suffix
+    part_tail = f'-{part.label}' if part and not suffix_has_part else ''
     max_filename_chars = min(config.get('max_filename_length', 60), 120)
     max_chars = max_filename_chars - len(original_ext)
 
-    filename_base = _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail)
+    filename_base = _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, suffix_has_part=suffix_has_part, part=part)
 
     new_filename = filename_base + original_ext
     target_path = os.path.join(target_dir, new_filename)
@@ -1589,8 +1527,8 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 result['error'] = containment_error
                 return result
             state, filename_base, target_path = _claim_target(
-                file_path, target_dir, target_path, original_filename, original_ext,
-                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail))
+                file_path, target_dir, target_path, parse_name, original_ext,
+                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part))
             if state == 'duplicate':
                 result['success'] = False
                 result['duplicate'] = True
@@ -1606,18 +1544,10 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
 
             # 搬移字幕檔（影片有搬移時才執行）
             if moved_video:
-                subs_to_move = subtitle_files
-                video_stem = Path(file_path).stem
-                for sub_path in subs_to_move:
-                    try:
-                        sub_name = os.path.basename(sub_path)
-                        sub_suffix = sub_name[len(video_stem):]  # e.g. ".cht.srt" or ".srt"
-                        sub_target = os.path.join(target_dir, filename_base + sub_suffix)
-                        shutil.move(sub_path, sub_target)
-                    except Exception as e:
-                        logger.warning(f"字幕搬移失敗 {sub_path}: {e}")
+                _move_subtitles(subtitle_files, Path(file_path).stem, target_dir, filename_base)
 
         result['new_filename'] = target_path
+        remember_part(part, file_path, target_path, target_dir, title, filename_base, number)
 
         cover_path = _acquire_cover(
             os.path.join(target_dir, filename_base), ext_mode, metadata, uploaded_cover)

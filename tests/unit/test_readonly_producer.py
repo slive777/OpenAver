@@ -1684,7 +1684,7 @@ class TestProduceSourcePrune:
         config = _make_config()
         files = this_run_files if this_run_files is not None else []
 
-        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None):
+        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             if on_skip is not None and on_skip_paths:
                 for p in on_skip_paths:
                     on_skip(p, OSError("unreadable"))
@@ -1787,7 +1787,7 @@ class TestProduceSourcePrune:
             _make_file_info(path="/src/videos/C-003.mp4"),
         ]
 
-        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None):
+        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             return files
 
         # should_abort is checked at the top of each iteration: let A through
@@ -1891,6 +1891,43 @@ class TestWriteStrm:
             ok = _write_strm(base_stem, 'Z:\\115\\x.mp4', {})
         assert ok is False
         assert not Path(base_stem + '.strm').exists()
+
+    def test_strm_source_is_copied_byte_for_byte(self, tmp_path):
+        """Uppercase .STRM source with BOM+CRLF is copied verbatim, ignoring mappings."""
+        from core.readonly_assets import _write_strm
+        src_dir = tmp_path / 'src'
+        out_dir = tmp_path / 'out'
+        src_dir.mkdir()
+        out_dir.mkdir()
+        src_file = src_dir / 'TEST-001.STRM'
+        raw = b'\xef\xbb\xbfhttps://example.invalid/stream/movie.mp4\r\n'
+        src_file.write_bytes(raw)
+        base_stem = str(out_dir / 'TEST-001')
+        out_strm = Path(base_stem + '.strm')
+        config = {'strm_path_mappings': {str(tmp_path): '/volume1/movie'}}
+
+        ok1 = _write_strm(base_stem, str(src_file), config)
+        assert ok1 is True
+        assert out_strm.read_bytes() == raw
+
+        ok2 = _write_strm(base_stem, str(src_file), config, strm_mappings={str(tmp_path): '/volume2/other'})
+        assert ok2 is True
+        assert out_strm.read_bytes() == raw
+
+    def test_unreadable_strm_source_keeps_existing_output(self, tmp_path):
+        """Missing/unreadable .strm source returns False and leaves existing output untouched."""
+        from core.readonly_assets import _write_strm
+        out_dir = tmp_path / 'out'
+        out_dir.mkdir()
+        base_stem = str(out_dir / 'TEST-002')
+        out_strm = Path(base_stem + '.strm')
+        existing = b'https://example.invalid/existing.mp4\r\n'
+        out_strm.write_bytes(existing)
+        missing_src = tmp_path / 'src' / 'TEST-002.strm'
+
+        ok = _write_strm(base_stem, str(missing_src), {})
+        assert ok is False
+        assert out_strm.read_bytes() == existing
 
 
 

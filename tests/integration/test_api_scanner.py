@@ -159,7 +159,7 @@ class TestScannerAPI:
 
         # A different root error retains the generic warning. This also locks
         # the reason check instead of merely checking that a path was skipped.
-        def other_error(directory, extensions, min_size_bytes, on_skip=None):
+        def other_error(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             on_skip(str(scan_dir), OSError(206, "long path"))
             return []
 
@@ -944,7 +944,7 @@ class TestScannerGenerateLongPathsField:
         long_skip_path = "C:\\" + "a" * 280  # len > 260
         short_skip_path = "C:\\short-denied.mp4"  # len < 260（權限拒絕，不是長路徑）
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             if on_skip is not None:
                 on_skip(long_skip_path, OSError(206, "too long"))
                 on_skip(short_skip_path, PermissionError(13, "denied"))
@@ -1017,7 +1017,7 @@ class TestScannerGenerateLongPathsField:
         assert existing_uri in pre_scan, "DB 預設記錄塞入失敗，測試前提不成立"
 
         # 3. Stub fast_scan_directory：回傳 [] + on_skip 回報一筆長路徑
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             if on_skip is not None:
                 long_path = str(scan_dir / ("x" * 280 + ".mp4"))  # > 260 chars
                 on_skip(long_path, OSError(206, "File name too long"))
@@ -1135,7 +1135,7 @@ class TestScanPruneThumbnailInvalidation:
         kept_fs = str(scan_dir / "kept_video.mp4")
         Path(kept_fs).write_bytes(b"x" * 1024)
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             return [{"path": kept_fs, "size": 1024, "mtime": 2000000.0}]
 
         monkeypatch.setattr("web.routers.scanner.fast_scan_directory", stub_fast_scan)
@@ -1408,7 +1408,7 @@ class TestGenerateReadonlyBridge:
                                   extra_config=None):
         """sources_scan_map: {src_dir_name: [{"path": fs_path, "size": n, "mtime": t}, ...]}"""
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             key = Path(directory).name
             return sources_scan_map.get(key, [])
 
@@ -1515,7 +1515,7 @@ class TestGenerateReadonlyBridge:
         monkeypatch.setattr("web.routers.scanner.load_config", lambda: cfg)
         monkeypatch.setattr("web.routers.scanner.get_db_path", lambda: db_path)
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
             # 回報一筆讀取失敗路徑 + 回傳空列表 → skipped_paths 非空
             if on_skip is not None:
                 on_skip(str(src_a / "unreadable_dir"), OSError("denied"))

@@ -54,10 +54,10 @@ def _golden_run(tmp_path, external_manager, with_suffix, with_part):
     return (new_name, nfo_name, cover_name)
 
 
-GOLDEN = {  # golden 取自 HEAD 9918c607、T5 改動前
+GOLDEN = {  # (external_manager, 範本帶 {suffix}, 來源帶 -cd1) → (影片, NFO, 封面) 檔名；寫明的段號一律保留 -cd1
     ("off", True, True): ("[ABF-348][maker] title-cd1-4k.mp4", "[ABF-348][maker] title-cd1-4k.nfo", "[ABF-348][maker] title-cd1-4k.jpg"),
     ("off", True, False): ("[ABF-348][maker] title-4k.mp4", "[ABF-348][maker] title-4k.nfo", "[ABF-348][maker] title-4k.jpg"),
-    ("off", False, True): ("[ABF-348][maker] title.mp4", "[ABF-348][maker] title.nfo", "[ABF-348][maker] title.jpg"),
+    ("off", False, True): ("[ABF-348][maker] title-cd1.mp4", "[ABF-348][maker] title-cd1.nfo", "[ABF-348][maker] title-cd1.jpg"),
     ("off", False, False): ("[ABF-348][maker] title.mp4", "[ABF-348][maker] title.nfo", "[ABF-348][maker] title.jpg"),
     ("jellyfin", True, True): ("[ABF-348][maker] title-4k-cd1.mp4", "[ABF-348][maker] title-4k-cd1.nfo", None),
     ("jellyfin", True, False): ("[ABF-348][maker] title-4k.mp4", "[ABF-348][maker] title-4k.nfo", None),
@@ -382,18 +382,19 @@ def test_i_org_8_long_name_keeps_appended_marker(tmp_path, first_name, src_name,
     assert (tmp_path / first_nfo).read_bytes() == before_nfo
 
 
-GOLDEN_OVERLONG = (  # 取自改動前（version_tail 為空的第一次整理）；與 GOLDEN 同樣不得變動
+GOLDEN_OVERLONG = (  # 超長片名第一次整理（沒有撞名、不補版本標記）截斷後的檔名
     "ABF-348 " + "あ" * 80 + "....mp4"
 )
 
 
-@pytest.mark.parametrize("fmt,src_name", [
-    ("{num} {title}", "ABF-348.mp4"),
-    ("{num} {title}{suffix}", "ABF-348-cd1.mp4"),
+@pytest.mark.parametrize("fmt,src_name,expected", [
+    ("{num} {title}", "ABF-348.mp4", GOLDEN_OVERLONG),
+    ("{num} {title}{suffix}", "ABF-348-cd1.mp4", "ABF-348 " + "あ" * 78 + "...-cd1.mp4"),
 ])
-def test_i_org_8_golden_first_organize_overlong_name_unchanged(tmp_path, fmt, src_name):
+def test_i_org_8_golden_first_organize_overlong_name_unchanged(tmp_path, fmt, src_name, expected):
+    """超長片名第一次整理只截片名；寫明的段號保留在檔名尾端。"""
     src = tmp_path / src_name
     src.write_bytes(b"first-plain")
     result = organize_file(str(src), _long_title_metadata(), _long_title_config(fmt))
     assert result["success"] is True, result
-    assert os.path.basename(result["new_filename"]) == GOLDEN_OVERLONG
+    assert os.path.basename(result["new_filename"]) == expected

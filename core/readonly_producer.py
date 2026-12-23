@@ -100,6 +100,7 @@ class ProduceResult:
     outcomes: list = field(default_factory=list)  # List[ProduceOutcome]
     skipped_paths: list = field(default_factory=list)  # TASK-89b-T5: paths dropped by fast_scan_directory on_skip
     pruned: int = 0  # TASK-89b-T6: DB rows deleted by the DB-row-only prune below
+    unlisted_paths: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -119,6 +120,7 @@ def extract_number(filename: str) -> Optional[str]:
 def _list_source_videos(
     source_path: str, extensions: set, min_size_bytes: int,
     on_skip: Optional[Callable[[str, Exception], None]] = None,
+    on_unlisted: Optional[Callable[[str], None]] = None,
 ) -> list[dict]:
     """List video files under source_path. Delegates to fast_scan_directory (CD-88b-1).
 
@@ -134,7 +136,7 @@ def _list_source_videos(
     (path, exception) for entries/subdirectories dropped due to OSError/PermissionError.
     """
     fs_dir = uri_to_fs_path(source_path)  # uri-no-reverse: native config path (DirectoryConfig.path), no DB-mapped namespace
-    return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip)
+    return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip, on_unlisted=on_unlisted)
 
 
 def _should_skip(source_uri: str, attempted_index: dict, force: bool = False) -> bool:
@@ -1251,6 +1253,7 @@ def produce_source(source, config, repo, *, on_progress=None, should_abort=None,
     files = _list_source_videos(
         source.path, get_video_extensions(config), _min_size_bytes(gallery),
         on_skip=lambda p, _e: result.skipped_paths.append(p),  # noqa: B023 — result consumed synchronously, same call stack
+        on_unlisted=result.unlisted_paths.append,
     )
 
     for fi in files:

@@ -109,7 +109,7 @@ def test_skipped_paths_block_continuation(tmp_path, monkeypatch):
     old_uri = to_file_uri(str(old))
     old_id = _id(db, old_uri)
     new_uri = to_file_uri(str(_replace(old)))
-    def partial(directory, extensions, minimum, on_skip=None):
+    def partial(directory, extensions, minimum, on_skip=None, on_unlisted=None):
         result = fast_scan_directory(directory, extensions, minimum)
         on_skip(str(directory), PermissionError('denied'))
         return result

@@ -26,6 +26,8 @@ def boot_env(monkeypatch):
     listener.wire.side_effect = lambda *a, **k: events.append("wire")
     monkeypatch.setitem(sys.modules, "web.app", SimpleNamespace(app=object()))
     monkeypatch.setitem(sys.modules, "web.lan_listener", SimpleNamespace(lan_listener=listener))
+    # 不換掉就會讀本機真實設定、真的去綁 VR 埠；埠已被 dev server 占住時多一則 warning，測試假紅
+    monkeypatch.setitem(sys.modules, "web.vr_listener", SimpleNamespace(vr_listener=MagicMock()))
     monkeypatch.setattr(standalone, "wait_for_server", lambda *a, **k: standalone.PROBE_OK)
     monkeypatch.setattr(standalone, "_notify_if_page_silent", MagicMock(), raising=False)
     monkeypatch.setattr(standalone, "_maybe_autostart_lan_listener", lambda *a: events.append("lan"))

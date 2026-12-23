@@ -78,6 +78,15 @@ scrapers/
 - 字幕偵測與中文檢測改從 `scrapers/utils.py` 導入。
 - `format_string()` fallback — 資料夾層級空值時自動降級。
 - `{suffix}` 格式變數 — UC/LEAK/4K 等版本標記支援。
+- 分段片（`cd1`／`_1`／`-A`…）的段號判斷在 `organize_parts.py`；搬字幕先佔位、不覆蓋同名檔。
+
+### `organize_parts.py`
+**整理時的分段判斷**
+- `plan_part()` 判斷一個檔是第幾段：寫明的看檔名，含糊寫法重用 `multipart_group.py`（影片牆同一套候選與影片條件）。
+- `remember_part()`：一段搬好後，替同組還在原地的檔各記一張票（行程內、不進 DB），後整理的段照票沿用資料夾、片名與主檔名；覆蓋防線仍只有 `organizer._claim_target`。
+
+### `multipart_tokens.py`
+**段號與 VR 標記的純字串原語**：`organizer`、`organize_parts`、`multipart_group` 共用；依賴方向 `organizer → organize_parts → multipart_group → multipart_tokens`。
 
 ### `database.py`
 **SQLite 資料層**

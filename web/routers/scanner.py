@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import requests
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
@@ -177,7 +178,13 @@ def _yield_source_summary(result) -> Generator[str, None, None]:
             })
 
 
-def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None) -> Generator[str, None, None]:
+def _unlisted_extension_counts(paths: list, path_mappings: dict) -> dict:
+    """同一檔只算一次；回 {'.vob': 2}，鍵依字母序。"""
+    uris = {to_file_uri(p, path_mappings) for p in paths}
+    return dict(sorted(Counter(os.path.splitext(u)[1].lower() for u in uris).items()))
+
+
+def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None, unlisted_paths: Optional[list] = None) -> Generator[str, None, None]:
     """在 daemon worker thread 跑 produce_source，drain 無界 queue 逐片 yield SSE。
 
     worker 例外（含 produce_source 迴圈前的 normalize/列檔/DB 拋錯，未被 producer
@@ -226,6 +233,8 @@ def _run_readonly_source(src, config, repo, summary, reachable: bool = True, sho
     result = box.get('result')
     if result is not None:
         _accumulate_readonly(summary, result)
+        if unlisted_paths is not None:
+            unlisted_paths.extend(result.unlisted_paths)
         yield from _yield_source_summary(result)
 
 
@@ -411,6 +420,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
         total_deleted = 0
         scan_error_count = 0
         long_paths: list[str] = []  # a5: Windows 長路徑收集（只在 win32 填充）
+        unlisted_paths: list[str] = []
 
         # TASK-88c-T2: readonly 來源生成摘要（跨來源累計，迴圈前初始化避免清零）
         readonly_summary = {
@@ -443,6 +453,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     src, config, repo, readonly_summary, reachable,
                     should_abort=should_abort,
                     strm_mappings_getter=lambda: load_config().get('scraper', {}).get('strm_path_mappings', {}),
+                    unlisted_paths=unlisted_paths,
                 )
                 continue
 
@@ -480,6 +491,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     video_extensions,
                     min_size_bytes,
                     on_skip=lambda p, e: skipped_paths.__setitem__(p, e),  # noqa: B023 — callback consumed synchronously within same iteration, not deferred
+                    on_unlisted=unlisted_paths.append,
                 )
 
                 if not all_files and not skipped_paths:
@@ -803,7 +815,8 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     "updated": total_updated,
                     "deleted": total_deleted
                 },
-                "readonly_stats": readonly_summary  # TASK-88c-T2: 加法式新欄位
+                "readonly_stats": readonly_summary,  # TASK-88c-T2: 加法式新欄位
+                "unlisted_extensions": _unlisted_extension_counts(unlisted_paths, path_mappings),
             })
 
     except Exception as e:

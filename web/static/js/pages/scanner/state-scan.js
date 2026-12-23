@@ -880,6 +880,11 @@ export function stateScan() {
                         // （web/routers/scanner.py），但 scanner 頁自己的完成 toast 沒同步 consult，
                         // 三者原本仍顯示 success，違反 spec §89b.3.3「警告並略過，不誤報成功」。
                         // pruned 是正常成功結果（非警告），不納入此判斷。
+                        const skipped = Object.entries(data.unlisted_extensions || {});
+                        const skippedText = skipped.length ? window.t('scanner.toast.skipped_formats', { count: skipped.reduce((n, [, c]) => n + c, 0), exts: skipped.map(([ext]) => ext).join('、') }) : '';
+                        const skippedSuffix = skippedText ? '；' + skippedText : '';
+                        const skippedMs = skippedText ? 6000 : undefined;
+                        if (skippedText) this.addLog('info', skippedText);
                         const srcErrors = (data.readonly_stats && data.readonly_stats.source_errors) || 0;
                         const failedCount = (data.readonly_stats && data.readonly_stats.failed) || 0;
                         const noOutput = (data.readonly_stats && data.readonly_stats.no_output) || 0;
@@ -893,11 +898,12 @@ export function stateScan() {
                             if (partial > 0) parts.push(window.t('scanner.toast.partial_count', { count: partial }));
                             if (noOutput > 0) parts.push(window.t('scanner.toast.no_output_count', { count: noOutput }));
                             this.showToast(
-                                window.t('scanner.toast.done_with_warnings', { count: data.video_count, parts: parts.join('、') }),
-                                'warn'
+                                window.t('scanner.toast.done_with_warnings', { count: data.video_count, parts: parts.join('、') }) + skippedSuffix,
+                                'warn',
+                                skippedMs
                             );
                         } else {
-                            this.showToast(window.t('scanner.toast.generate_success', { count: data.video_count }), 'success');
+                            this.showToast(window.t('scanner.toast.generate_success', { count: data.video_count }) + skippedSuffix, 'success', skippedMs);
                         }
 
                         // a5: Windows 長路徑警告

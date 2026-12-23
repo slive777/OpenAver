@@ -1155,6 +1155,7 @@
       "no_output_count": "{count} 個未設輸出夾",
       "done_with_warnings": "完成 {count} 部，但 {parts}，詳細見日誌",
       "generate_success": "片庫已更新：{count} 部",
+      "skipped_formats": "略過 {count} 個檔（{exts}），可到設定頁加入",
       "long_paths_warning": "本次掃描發現 {count} 個路徑超過 260 字元，可能無法讀取，詳細清單見 debug.log",
       "no_jellyfin_update_needed": "沒有需要補齊的影片",
       "jellyfin_update_done": "補齊完成！",
