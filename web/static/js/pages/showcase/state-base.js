@@ -394,11 +394,12 @@ export function stateBase() {
             this.restoreState();        // M2c: 先恢復狀態
             this._placeInit?.();        // 227d：讀紀錄（網址改寫之前）
             var actressInitStarted = false;
+            var actressLoad;            // 227d：放回要等這一次
             if (this.showFavoriteActresses) {
                 actressInitStarted = true;
                 this.actressLoading = true;
                 this.actressError = '';
-                this.loadActresses();   // [T5-parallel-start]
+                actressLoad = this.loadActresses();   // [T5-parallel-start]
             }
 
             // 195b-T4（CD-195-9）：來源可達性（原 TASK-142-T4 的 fire-and-forget）移入分片 _hsInit，
@@ -451,7 +452,7 @@ export function stateBase() {
             this._heroCardReconcilePending = false;   // CD-C5：first-frame 窗口結束
 
             this.applyFilterAndSort(true);  // M4a: 套用搜尋篩選（跳過 pagination，下面統一處理）
-            this._placeApply?.();       // 227d：改頁碼、排定放回
+            this._placeApply?.(actressLoad);   // 227d：改頁碼、排定放回
             // 129-T3 的回頁重算已提前到 restoreState 之後平行啟動（見上），此處不再呼叫
             this.updatePagination();        // 單次分頁（會 clamp 超出範圍的頁碼）
             if (_videosReady) this._syncPageState();

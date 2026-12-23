@@ -40,26 +40,37 @@ export function anchorIndex(rects) {
 export function usableShowcasePlace(rec, now) {
     if (!rec) return false;
     if (isSamePageNavigate(now.navType, now.referrer, now.href)) return false;
-    if (now.random) return false;
+    if (now.random && now.navType === 'reload') return false;
     if (rec.wall !== now.wall) return false;
     if (now.search && now.search !== rec.search) return false;
     return true;
 }
 
-// snap = { armed, actressWall, random, search, page, paths, rects }
+// snap = { armed, actressWall, search, page, paths, rects, seed, names }；paths＝本頁的影片 path 或女優名
 export function saveShowcasePlace(snap) {
-    if (snap.actressWall || snap.random) { clearPlace(SHOWCASE_PLACE_KEY); return; }
     if (!snap.armed) return;
     const rects = snap.rects;
     if (!rects.length) { clearPlace(SHOWCASE_PLACE_KEY); return; }
     const atTop = rects[0].top >= 0;
     const i = atTop ? -1 : anchorIndex(rects);
     writePlace(SHOWCASE_PLACE_KEY, {
-        wall: 'video',
+        wall: snap.actressWall ? 'actress' : 'video',
         search: snap.search,
         page: snap.page,
         atTop: atTop,
         anchor: atTop ? null : snap.paths[i],
         top: atTop ? 0 : rects[i].top,
+        seed: snap.seed ?? null,
+        names: snap.names ?? null,
     });
+}
+
+// 227d：隨機排序的穩定亂數（同 seed 同 key 同值）
+export function seededRank(seed, key) {
+    let h = (0x811c9dc5 ^ seed) >>> 0;
+    const s = String(key || '');
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
 }

@@ -39,6 +39,8 @@ test('place_records_top_or_anchor', () => {
         atTop: true,
         anchor: null,
         top: 0,
+        seed: null,
+        names: null,
     });
 
     saveShowcasePlace({
@@ -57,6 +59,8 @@ test('place_records_top_or_anchor', () => {
         atTop: false,
         anchor: 'file:///b.mp4',
         top: -37,
+        seed: null,
+        names: null,
     });
 });
 
@@ -73,18 +77,11 @@ test('place_not_restored_when_it_should_start_over', () => {
     };
     assert.equal(usableShowcasePlace(rec, base), true);
     assert.equal(usableShowcasePlace(rec, { ...base, referrer: 'http://127.0.0.1:8000/showcase' }), false);
-    assert.equal(usableShowcasePlace(rec, { ...base, random: true }), false);
+    assert.equal(usableShowcasePlace(rec, { ...base, random: true }), true);
+    assert.equal(usableShowcasePlace(rec, { ...base, random: true, navType: 'reload' }), false);
     assert.equal(usableShowcasePlace(rec, { ...base, wall: 'actress' }), false);
     assert.equal(usableShowcasePlace(rec, { ...base, search: '?page=3' }), false);
     assert.equal(usableShowcasePlace(rec, { ...base, navType: 'reload', referrer: 'http://127.0.0.1:8000/showcase' }), true);
-
-    writePlace(SHOWCASE_PLACE_KEY, rec);
-    saveShowcasePlace({ armed: false, actressWall: true, random: false, search: '', page: 1, paths: [], rects: [] });
-    assert.equal(readPlace(SHOWCASE_PLACE_KEY), null);
-
-    writePlace(SHOWCASE_PLACE_KEY, rec);
-    saveShowcasePlace({ armed: false, actressWall: false, random: true, search: '', page: 1, paths: [], rects: [] });
-    assert.equal(readPlace(SHOWCASE_PLACE_KEY), null);
 });
 
 test('place_kept_until_wall_ready', () => {

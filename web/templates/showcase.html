@@ -919,7 +919,7 @@
                 <p class="state-page-text" x-text="t('showcase.actress.searchEmpty')"></p>
             </div>
             <!-- Actress Grid -->
-            <div class="actress-grid" :class="{ 'info-open': infoVisible }" x-show="!actressLoading && filteredActressCount > 0">
+            <div class="actress-grid" :class="{ 'info-open': infoVisible, 'place-hold': _placeHold }" x-show="!actressLoading && filteredActressCount > 0">
                 <template x-for="(actress, index) in paginatedActresses" :key="actress.name">
                     <div class="actress-card"
                          :data-pick-tier="pickTierName(actress.user_rating)"

@@ -104,6 +104,9 @@
 .actress-grid.flip-guard .actress-card { transition: box-shadow var(--fluent-duration-fast) var(--fluent-ease-standard), border-color var(--fluent-duration-fast) var(--fluent-ease-standard) !important; }
 .actress-grid.flip-guard .actress-card:hover { transform: none !important; box-shadow: none !important; }
 
+/* 227d：女優牆放回原位前先藏住（保留版面，不可改 display） */
+.actress-grid.place-hold { visibility: hidden; }
+
 /* C21: GSAP cascade 進場期間關掉 CSS transition + 阻擋 hover 搶 transform */
 .actress-card.gsap-animating {
     pointer-events: none;
