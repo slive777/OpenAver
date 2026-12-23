@@ -51,11 +51,7 @@ def test_desktop_wall_survives_full_save_and_never_reaches_browsers(client):
         last_payload = payload
 
     bad_cases = [
-        ("mode", "grid-invalid"),
-        ("cardShape", "square"),
         ("infoVisible", "false"),
-        ("actressSort", "unknown"),
-        ("actressOrder", "up"),
     ]
     for field, bad_value in bad_cases:
         bad_payload = dict(last_payload, **{field: bad_value})

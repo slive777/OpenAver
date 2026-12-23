@@ -47,8 +47,8 @@ export function statePlace() {
             this.actressPage = rec.page || 1;
             if (!rec.atTop) {
                 this._placeHold = true;
-                // 保險：格子藏太久（init 中途丟例外、資料遲遲不到）就放棄放回；不能一直空白，也不能很久以後才跳
-                setTimeout(() => { if (this._placeHold) this._placeCancel(); }, 10000)?.unref?.();
+                // 格子最多藏 2 秒：init 中途丟例外、慢的 NAS 資料遲遲不到時，先顯示、不放回
+                setTimeout(() => { if (this._placeHold) this._placeCancel(); }, 2000)?.unref?.();
             }
         },
 

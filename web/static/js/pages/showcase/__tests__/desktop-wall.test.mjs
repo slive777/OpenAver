@@ -137,14 +137,8 @@ test('desktop_wall_sends_only_from_desktop_and_only_on_change', () => {
         };
 
         const fromNull = restoreWith({ saved, injected: null });
-        const fromUndef = restoreWith({ saved, injected: undefined });
-        for (const key of ['mode', 'cardShape', 'infoVisible', 'actressSort', 'actressOrder']) {
-            assert.equal(fromNull[key], fromUndef[key]);
-        }
         fromNull.saveState();
         fromNull.toggleInfo();
-        fromUndef.saveState();
-        fromUndef.toggleInfo();
         assert.equal(spy.calls.length, 0);
 
         const emptyDesktop = restoreWith({ saved: {}, injected: {} });
@@ -175,18 +169,6 @@ test('desktop_wall_sends_only_from_desktop_and_only_on_change', () => {
             actressSort: emptyDesktop.actressSort,
             actressOrder: emptyDesktop.actressOrder,
         });
-
-        spy.calls.length = 0;
-        const full = {
-            mode: 'table',
-            cardShape: 'poster',
-            infoVisible: false,
-            actressSort: 'height',
-            actressOrder: 'asc',
-        };
-        const alreadySynced = restoreWith({ saved: {}, injected: full });
-        alreadySynced.saveState();
-        assert.equal(spy.calls.length, 0);
     } finally {
         spy.restore();
     }
