@@ -18,7 +18,7 @@ window.t = (key) => key;
 window.location = { pathname: '/showcase', search: '', href: 'http://127.0.0.1/showcase' };
 window.history = { replaceState() {} };
 window.scrollY = 0;
-window.scrollTo = (arg) => { scrolled.push(arg?.top); };
+window.scrollTo = (arg, y) => { scrolled.push(typeof arg === 'object' ? arg?.top : y); };
 globalThis.document = {
     referrer: '',
     querySelector: () => null,
@@ -149,6 +149,22 @@ test('place_actress_wall_restores_then_unhides', async () => {
     await flush();
     assert.equal(c3._placeHold, false);
     assert.equal(c3._placeArmed, true);
+
+    // User pages before videos arrive -> their page wins, no jump back
+    base._setActressesLoaded(true);
+    base._setVideosReady(false);
+    const c5 = makeComp({ showFavoriteActresses: true, actressSort: 'recent', perPage: 2 });
+    c5._placeInit();
+    c5.applyActressFilterAndSort();
+    assert.equal(c5._placeHold, true);
+    scrolled = [];
+    c5.nextActressPage();
+    assert.equal(c5._placeHold, false);
+    base._setVideosReady(true);
+    c5._placeApply(Promise.resolve());
+    await flush();
+    assert.equal(c5.actressPage, 3);
+    assert.deepEqual(scrolled, [0]);   // only the pager's own scroll-to-top
 
     // Exit 3: videos load failed -> unhides immediately
     const c4 = makeComp({ showFavoriteActresses: true, actressSort: 'recent', perPage: 2 });

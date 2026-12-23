@@ -629,7 +629,7 @@ export function stateBase() {
 
             // 2. 從 _persistedShowcase（$persist 自動讀的 localStorage 'showcase_state'）取
             //    53a-T2: 取代手寫 localStorage.getItem + JSON.parse，格式向後相容
-            const state = this._withDesktopWall(this._persistedShowcase || {});   // 227d-T3
+            const state = this._withDesktopWall(this._persistedShowcase || {});
 
             // 3. 從 URL params 恢復（最高優先）
             const urlParams = new URLSearchParams(window.location.search);
@@ -694,6 +694,7 @@ export function stateBase() {
 
         // --- 狀態持久化 (M2c) ---
         saveState() {
+            this._placeCancel?.();
             // 53a-T2: 寫入 reactive _persistedShowcase，$persist 自動同步 localStorage 'showcase_state'
             // T3.2 (CD-52-3): perPage 不寫入（每次 init 重讀 cfg.items_per_page）
             this._persistedShowcase.sort = this.sort;
@@ -724,7 +725,7 @@ export function stateBase() {
                 ? `${window.location.pathname}?${params}`
                 : window.location.pathname;
             window.history.replaceState({}, '', newUrl);
-            this._syncDesktopWall?.();   // 227d-T3
+            this._syncDesktopWall?.();
         },
 
         // 227d-T3（CD-8）：五個值和上次送出的不同就立刻送；不 debounce、不等關閉（桌面關閉不跑任何收尾）
@@ -753,7 +754,7 @@ export function stateBase() {
             var toVisible = !this.infoVisible;
             this.infoVisible = toVisible;                      // ★ 第一行就寫，眼睛立刻回饋
             this._persistedShowcase.infoVisible = toVisible;
-            this._syncDesktopWall?.();                         // 227d-T3
+            this._syncDesktopWall?.();
             var grid = this._getActiveGrid?.();
             var captured = window.ShowcaseAnimations?.captureInfoState?.(grid) || null;
             grid?.classList?.toggle('info-open', toVisible);   // ★ 同步改版面

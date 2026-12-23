@@ -21,6 +21,7 @@ export function statePlace() {
         _placePending: null,    // 等著放回的紀錄
         _placeArmed: false,     // 放回做完（或沒東西要放）才可寫紀錄
         _placeHold: false,      // 女優牆有錨點待放回：先藏格子（showcase.html 的 place-hold）
+        _placeCancelled: false, // 使用者在放回完成前自己動手了：排好的放回一律作廢
 
         // 呼叫點：restoreState() 之後（此時網址還沒被 _syncPageState 改寫）
         _placeInit() {
@@ -44,9 +45,18 @@ export function statePlace() {
             this.actressPage = rec.page || 1;
             if (!rec.atTop) {
                 this._placeHold = true;
-                // 保險：init 中途丟例外、走不到 _placeApply 時，女優牆不能一直空白
-                setTimeout(() => { this._placeHold = false; }, 10000)?.unref?.();
+                // 保險：格子藏太久（init 中途丟例外、資料遲遲不到）就放棄放回；不能一直空白，也不能很久以後才跳
+                setTimeout(() => { if (this._placeHold) this._placeCancel(); }, 10000)?.unref?.();
             }
+        },
+
+        // 使用者在放回完成前自己翻頁／換條件，以他的操作為準（呼叫點：saveState()，init／retry 不呼叫它）
+        _placeCancel() {
+            if (!this._placePending && !this._placeHold) return;
+            this._placePending = null;
+            this._placeHold = false;
+            this._placeCancelled = true;
+            this._placeArmed = true;
         },
 
         // 呼叫點：init() 的 applyFilterAndSort(true) 之後（actressLoad＝init 起跑的那次 loadActresses()）、retry()
@@ -67,12 +77,13 @@ export function statePlace() {
             if (idx < 0) { this.page = rec.page || 1; this._placeArmed = true; return; }
             this.page = perPage > 0 ? Math.floor(idx / perPage) + 1 : 1;
             afterAlpinePatch(() => requestAnimationFrame(() => {
-                this._placeScroll(anchor, rec.top);
+                if (!this._placeCancelled) this._placeScroll(anchor, rec.top);
                 this._placeArmed = true;
             }));
         },
 
         _placeApplyActress(rec) {
+            if (this._placeCancelled) { this._placeHold = false; this._placeArmed = true; return; }
             let idx = -1;
             if (this.showFavoriteActresses && _actressesLoaded) {
                 idx = _filteredActresses.findIndex((a) => a.name === rec.anchor);
@@ -82,7 +93,7 @@ export function statePlace() {
             if (idx < 0) { this._placeHold = false; this._placeArmed = true; return; }
             afterAlpinePatch(() => requestAnimationFrame(() => {
                 try {
-                    this._placeScrollActress(rec.anchor, rec.top);
+                    if (!this._placeCancelled) this._placeScrollActress(rec.anchor, rec.top);
                 } finally {
                     this._placeHold = false;
                     this._placeArmed = true;
