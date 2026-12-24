@@ -9,7 +9,7 @@ const json = (body, status = 200) => ({ ok: status < 300, status, json: async ()
 const VTT = 'WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n字幕\n';
 
 export function make({ dims = { default: [5760, 2880] }, parts, stills = [], subtitles = [], similar = [],
-    session = {}, seekable = 100 } = {}) {
+    session = {}, seekable = 100, recenterFrames = 2 } = {}) {
     const log = [], uploads = [];
     class Video {
         constructor() { this.style = {}; this.h = {}; this._src = ''; this.paused = true; this.muted = false; this._reset(); }
@@ -102,7 +102,7 @@ export function make({ dims = { default: [5760, 2880] }, parts, stills = [], sub
         document, navigator: { xr: { requestSession: async () => sess } }, fetch,
         localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
         t: (k) => k, loadThree: async () => ({ ...THREE, WebGLRenderer }), toast() {}, webPlay() {},
-        Path2D: class { addPath() {} }, recenterFrames: 2,
+        Path2D: class { addPath() {} }, recenterFrames,
     };
     let now = 0;
     const f = {

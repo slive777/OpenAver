@@ -31,8 +31,15 @@ T('托盤：左右互換、180、彎度、倍率歸位、星、退出', {}, asyn
     f.press('exit'); assert.equal(f.exits.length, 1);
 });
 
-T('進場自動置中：面向哪邊，畫面就在哪邊', { headYaw: 40 }, async (f, h) => {
+T('進場自動置中：面向哪邊，畫面就在哪邊', { headYaw: 40, recenterFrames: 12 }, async (f, h) => {
+    assert.equal(h.state().tray.visible, true, '自動置中前托盤已開');
+    const before = h.probe.trayPose().center;
+    const shift = [0.4, 0.2, -0.3];
+    f.head(0, 40, shift);
+    f.frame(5);
     assert.ok(Math.abs(h.state().view.yaw - 40 * Math.PI / 180) < 0.01);
+    const after = h.probe.trayPose().center;
+    assert.ok(Math.hypot((after.x - before.x) - shift[0], (after.y - before.y) - shift[1], (after.z - before.z) - shift[2]) < 1e-6, '自動置中後托盤跟著頭重擺');
 });
 
 T('扳機：點畫面暫停與播放、拖畫面轉視角', {}, async (f, h) => {
@@ -70,6 +77,7 @@ T('分段鈕與自動接下一段有接上', {}, async (f, h) => {
     assert.equal(h.state().partIndex, 1);
     assert.ok(f.video.src.includes('v2'));
     assert.equal(h.state().feed.kind, 'source');
+    assert.equal(f.video.paused, false, '換段後接著播');
     const builds = h.state().builds;
     await f.load();
     assert.equal(h.state().builds, builds + 1);
