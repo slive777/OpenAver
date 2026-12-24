@@ -127,3 +127,71 @@ test('相似片牆與劇照牆：開得起來、封面上傳、點封面換片�
         assert.ok(bitmaps.every((b) => b.closed), '退出後沒有沒關掉的圖');
     } finally { f.h.exit(); Object.assign(globalThis, saved); }
 });
+
+// 換段等待中：托盤、倍率、180°、相似片都還是 VR 片；一般片記住的大小不動
+async function stillVrWhileWaiting(f, h) {
+    const savedW = () => JSON.parse(f.store.get('oa-vr-view')).W;
+    f.aim({ x: 0, y: 1, z: 0 }); f.frame(3); // 手把移開，才不會把「指著」當成「亮著」
+    assert.ok(f.trayTexts().includes('showcase.vr_player.swap'), '托盤仍是「對調」');
+    assert.ok(f.lit('proj180'), '「180°」亮著');
+    assert.ok(!f.lit('center'), '沒亮的鈕看得出沒亮');
+    const percent = () => `${Math.round(h.state().view.Z * 100)}%`;
+    assert.ok(f.trayTexts().includes('showcase.vr_player.zoom_cap_vr'), '倍率是 VR 的');
+    assert.ok(f.trayTexts().includes(percent()), `倍率數字 ${percent()}`);
+    const { Z } = h.state().view;
+    f.gp.axes[3] = -1; f.frame(20); f.gp.axes[3] = 0; f.frame(10);
+    assert.ok(h.state().view.Z > Z, '搖桿改的是 VR 的遠近');
+    assert.equal(savedW(), VIEW.view.W, '一般片記住的大小沒變');
+    f.press('zoom');
+    assert.equal(h.state().view.Z, 1, '倍率鈕歸位的是 VR 的');
+    assert.equal(savedW(), VIEW.view.W);
+    f.press('similar'); await settle(2);
+    assert.ok(f.fetches.some((u) => u.includes('kind=vr')), '相似片要 VR 的');
+}
+const zoomIn = (f) => { f.gp.axes[3] = -1; f.frame(10); f.gp.axes[3] = 0; f.frame(10); };
+const VIEW = { view: { W: 5 } }; // 一般片記住的大小不是預設值
+
+T('換段：點第 2 段，新段還沒讀到資訊前仍是同一部 VR 片', VIEW, async (f, h) => {
+    f.drag();
+    const dragged = h.state().view;
+    assert.notEqual(dragged.yaw, 0);
+    zoomIn(f);
+    f.press('part:1');
+    assert.equal(h.state().partIndex, 1);
+    assert.ok(f.video.src.includes('v2'));
+    assert.equal(h.state().feed.kind, 'source');
+    await stillVrWhileWaiting(f, h);
+    if (h.state().wall.open) f.press('similar');
+    const builds = h.state().builds;
+    await f.load();
+    assert.equal(h.state().builds, builds + 1);
+    assert.equal(h.state().feed.kind, null);
+    assert.equal(h.state().view.yaw, dragged.yaw, '換段保留拖過的視角');
+    assert.equal(h.state().view.tilt, dragged.tilt);
+});
+
+T('換段：自動接下一段，新段還沒讀到資訊前仍是同一部 VR 片', VIEW, async (f, h) => {
+    zoomIn(f);
+    f.video.finish(); f.frame(10);
+    assert.equal(h.state().partIndex, 1);
+    await stillVrWhileWaiting(f, h);
+});
+
+T('換段壞掉：點同一段重試，改點好的段「播不了」立刻消失', {}, async (f, h) => {
+    const sources = () => f.log.filter((x) => x[0] === 'src').length;
+    h.switchTo({ path: '/z' }); await settle(2); f.frame(2); await f.load();
+    assert.equal(h.state().path, '/z');
+    if (!h.state().tray.visible) f.button(4);
+    f.press('part:1'); f.video.fail(); f.frame(2);
+    assert.equal(h.state().notice, 'showcase.vr_player.unplayable');
+    let n = sources();
+    f.press('part:1'); assert.equal(sources(), n + 1, '出錯的段可以重試');
+    f.video.metaNoPicture(); f.frame(2);
+    n = sources();
+    f.press('part:1'); assert.equal(sources(), n + 1, '沒有畫面的段也可以重試');
+    f.video.fail(); f.frame(2);
+    f.press('part:2'); assert.notEqual(h.state().notice, 'showcase.vr_player.unplayable');
+    await f.load();
+    n = sources();
+    f.press('part:2'); assert.equal(sources(), n, '播放中點目前段沒反應');
+});

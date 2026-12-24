@@ -125,7 +125,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     const readSubSource = () => { subtitles.setTarget(subTargetPath()); return subtitles.read(video.currentTime); };
     const switchIdle = () => !switcher || switcher.state().phase === 'idle';
     const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
-    const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+    let autoProjection = 'flat';
+    const liveVr = () => {
+        if (video.videoWidth > 0) autoProjection = detectProjection(video.videoWidth, video.videoHeight);
+        return (projection ?? autoProjection) === '180';
+    };
     const isVr = () => {
         const st = switcher?.state();
         if (st?.from) return st.from.vr;
@@ -178,6 +182,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? curPath;
         loadKeys(partPath);
     }
+    function playPart(i) {
+        partIndex = i; loadPartKeys(); phase = 'loading'; noticeState.clear(frameNow);
+        video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
+    }
+    const partBroken = () => Boolean(video.error) || (video.readyState >= 1 && !video.videoWidth);
     function applyWorkPayload(payload) {
         if (stopped) return;
         if (payload.kind === 'keys' || (payload.keys && !payload.parts)) {
@@ -248,7 +257,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             const mesh = new three.Mesh(geometry, new three.MeshBasicMaterial({ map: texture }));
             mesh.layers.set(layer); stage.add(mesh); meshes.push(mesh);
         };
-        if ((projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180') {
+        if (liveVr()) {
             for (const eye of [0, 1]) {
                 add(createEyeGeometry(three, { eye, swap, Z: view.Z }), eye + 1);
             }
@@ -406,8 +415,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         if (!switchIdle()) return;
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') {
-            partIndex = next.index; loadPartKeys(); phase = 'loading';
-            video.src = parts[partIndex].url; feed?.freezeSource(); video.play().catch(() => {});
+            playPart(next.index);
         }
         else { gestures?.cancel(); input?.reset(); video.pause(); if (!tray?.visible()) openTray(frameNow); onSummon(); similar?.auto(); }
     });
@@ -552,9 +560,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     cycleCurve: idleOnly(() => { view.curve = nextCurve(view.curve); build(); saveView(); }),
                     toggleProjection: idleOnly(() => handle.setProjection(liveVr() ? 'flat' : '180')),
                     gotoPart: idleOnly((i) => {
-                        if (i === partIndex || i < 0 || i >= parts.length) return;
-                        partIndex = i; loadPartKeys();
-                        video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
+                        if ((i === partIndex && !partBroken()) || i < 0 || i >= parts.length) return;
+                        playPart(i);
                     }),
                     pick: idleOnly(() => picker.click()),
                     similar: () => similar?.toggle(),
