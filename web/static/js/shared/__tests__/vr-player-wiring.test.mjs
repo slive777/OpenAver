@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, settle, THREE } from './vr-wiring-harness.mjs';
+import { FRAMEBUFFER_SCALE, FOVEATION, VR_FRAME_RATE } from '../vr/vr-quality.js';
 
 const PARTS = { '/v1': ['/v1', '/v2'], '/z': ['/z', '/z2', '/z3'] };
 const SCREEN = { x: 0, y: 0.9, z: -1 };
@@ -292,4 +293,41 @@ T('置中點：片尾出牆點最左、最右換片，沿用上次置中；拖�
     near(h.state().view.yaw, centered.yaw, '置中的左右角');
     near(h.state().view.tilt, centered.tilt, '置中的仰角');
     at(h, LIE, '按置中那次的位置');
+});
+
+test('畫質在進頭盔前設好', async () => {
+    const f = await boot();
+    try {
+        const names = f.log.map((x) => x[0]);
+        for (const [name, value] of [['scale', FRAMEBUFFER_SCALE], ['foveation', FOVEATION]]) {
+            assert.deepEqual(f.log.find((x) => x[0] === name), [name, value]);
+            assert.ok(names.indexOf(name) < names.indexOf('setSession'));
+        }
+    } finally { f.h.exit(); }
+});
+
+const rateSession = (calls) => ({
+    frameRate: 0, supportedFrameRates: new Float32Array([60, 72, 80, 90, 120]),
+    updateTargetFrameRate(r) { calls.push(r); this.frameRate = r; return Promise.resolve(); },
+});
+
+// 驗收不過把 VR_FRAME_RATE 改成 null 時，這支跟著跳過
+test('更新率：讀到原本的值之後，VR 片切 60、換成一般片恢復', { skip: VR_FRAME_RATE === null }, async () => {
+    const calls = [];
+    const f = await boot({ parts: PARTS, session: rateSession(calls), dims: { default: [5760, 2880], '/z': [1280, 720], '/z2': [1280, 720] } });
+    try {
+        assert.deepEqual(calls, [], '讀到 0 時不動');
+        f.sess.frameRate = 72; f.frame(3);
+        assert.deepEqual(calls, [VR_FRAME_RATE]);
+        f.press('part:1'); f.frame(3); await f.load();
+        assert.deepEqual(calls, [VR_FRAME_RATE], '換段不切');
+        f.h.switchTo({ path: '/z' }); await settle(2); f.frame(2);
+        f.video.meta(); f.frame(2);
+        assert.deepEqual(calls, [VR_FRAME_RATE], '新片還沒換過去：不切');
+        await f.load();
+        assert.deepEqual(calls, [VR_FRAME_RATE, 72]);
+        const n = calls.length;
+        f.h.exit(); f.frame(5);
+        assert.equal(calls.length, n, '退出時與退出後不再呼叫');
+    } finally { f.h.exit(); }
 });

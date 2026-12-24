@@ -30,6 +30,7 @@ import { createStills } from './vr-stills.js';
 import { createSubtitleView } from './vr-subtitle-view.js';
 import { createSubtitles } from './vr-subtitle.js';
 import { createCcMenu, ccMode } from './vr-cc-menu.js';
+import { applyQuality, createFrameRate } from './vr-quality.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -470,6 +471,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             view = normalizeView(readMemory(storage, 'oa-vr-view'));
             // Quest 2 開抗鋸齒時托盤開著快轉偶發黑色方塊；真機確認關閉後消失，請勿開啟。
             renderer = new three.WebGLRenderer({ antialias: false }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+            applyQuality(renderer.xr);
             renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
@@ -706,9 +708,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
+            const syncFrameRate = createFrameRate(session);
             renderer.setAnimationLoop(now => {
                 frameNow = now;
                 feed.poll();
+                syncFrameRate(isVr(), now);
                 if (video.readyState >= 2 && phase !== 'playing') {
                     phase = 'playing';
                     if (firstPlay) { firstPlay = false; openTray(now, true); }
