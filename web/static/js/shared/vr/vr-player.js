@@ -50,6 +50,10 @@ export function placeInFront(position, quaternion, { drop, dist }) {
     return { position: { x: position.x - Math.sin(yaw) * horizontal, y: position.y + Math.sin(angle) * dist, z: position.z - Math.cos(yaw) * horizontal }, yaw, pitch };
 }
 
+export function centerTilt(pitch) {
+    return pitch > 0.35 ? pitch : 0;
+}
+
 export function recenterPose(position, quaternion) {
     const { x, y, z, w } = quaternion;
     const m23 = 2 * (y * z - x * w);
@@ -57,7 +61,7 @@ export function recenterPose(position, quaternion) {
     const yaw = Math.abs(m23) < 0.9999999
         ? Math.atan2(2 * (x * z + y * w), 1 - 2 * (x * x + y * y))
         : Math.atan2(2 * (y * w - x * z), 1 - 2 * (y * y + z * z));
-    return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: Math.abs(pitch) > 0.35 ? pitch : 0 };
+    return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: centerTilt(pitch) };
 }
 
 export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick = () => {} }, deps = {}) {
@@ -100,7 +104,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     const zoomFeedback = createZoomFeedback();
     let zoomed = false, lastNow = null, loopFrames = 0;
-    let recenterAt = deps.recenterFrames ?? 10;
+    const recenterAt = deps.recenterFrames ?? 10;
+    const centerPose = { position: { x: 0, y: 0, z: 0 }, yaw: 0, tilt: 0 };
     let uploader = null, notice = null, feed = null;
     let walls = null, wallQueue = null, similar = null, stills = null;
     let subtitleView = null;
@@ -146,7 +151,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             seekTarget: input?.hudState()?.seekTarget ?? null, title: trayTitle(),
         },
         vr: isVr(),
-        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve, Z: view.Z },
+        view: {
+            yaw: stage?.rotation.y ?? 0,
+            tilt: stage?.rotation.x ?? 0,
+            pos: { x: stage?.position.x ?? 0, y: stage?.position.y ?? 0, z: stage?.position.z ?? 0 },
+            W: view.W, curve: view.curve, Z: view.Z,
+        },
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
         notice,
         feed: feed?.state() ?? null,
@@ -390,6 +400,21 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         trayMesh.visible = true;
         walls?.relayout(trayAnchor);
     }
+    function applyCenter() {
+        stage.position.copy(centerPose.position);
+        stage.rotation.set(centerPose.tilt, centerPose.yaw, 0);
+    }
+    function saveCenter({ x, y, z }, yaw, tilt) {
+        centerPose.position = { x, y, z }; centerPose.yaw = yaw; centerPose.tilt = tilt;
+        applyCenter();
+    }
+    function centerFromTray() { saveCenter(trayAnchor.head, trayAnchor.yaw, centerTilt(trayAnchor.pitch)); }
+    function centerFromHead() {
+        const { position, quaternion } = headPose();
+        const pose = recenterPose(position, quaternion);
+        saveCenter(pose.position, pose.yaw, pose.tilt);
+        if (tray.visible()) openTray(frameNow);
+    }
     active = handle;
     // switcher 接手後清掉換段 loading，避免 h.loading 蓋住到期 notice
     const afterHandled = () => { waiting = false; if (phase === 'loading') phase = 'playing'; };
@@ -544,18 +569,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     video.pause();
                     return false;
                 });
-                const recenter = () => {
-                    const { position, quaternion } = headPose();
-                    const pose = recenterPose(position, quaternion);
-                    stage.position.copy(pose.position);
-                    stage.rotation.set(pose.tilt, pose.yaw, 0);
-                    if (tray.visible()) openTray(frameNow);
-                };
                 const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); ccMenu?.close(); } else openTray(now); };
                 actions = createActions({
                     zoomReset: idleOnly(() => { zoomApply(resetZoom(view, liveVr())); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
-                    recenter,
+                    recenter: centerFromTray,
                     toggleSwap: idleOnly(() => handle.setSwap(!swap)),
                     cycleCurve: idleOnly(() => { view.curve = nextCurve(view.curve); build(); saveView(); }),
                     toggleProjection: idleOnly(() => handle.setProjection(liveVr() ? 'flat' : '180')),
@@ -663,7 +681,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         syncJustGold();
                         zoomed = fields.zoomed;
                         keyRequest += 1;
-                        recenterAt = loopFrames + (deps.recenterFrames ?? 10);
+                        applyCenter();
                     },
                     prefetchWork: (p, tag) => { workLoader?.prefetch(p, tag); },
                     takePrefetch: (tag) => {
@@ -697,7 +715,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                 }
                 if (input && tray) {
                     loopFrames += 1;
-                    if (loopFrames === recenterAt) actions.run('center', now);
+                    if (loopFrames === recenterAt) centerFromHead();
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
                     walls?.setHover(pointers.hovered());
                     ccMenu?.setHover(hover);

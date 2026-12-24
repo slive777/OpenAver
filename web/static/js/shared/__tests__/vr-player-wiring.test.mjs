@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, settle } from './vr-wiring-harness.mjs';
+import { boot, settle, THREE } from './vr-wiring-harness.mjs';
 
 const PARTS = { '/v1': ['/v1', '/v2'], '/z': ['/z', '/z2', '/z3'] };
 const SCREEN = { x: 0, y: 0.9, z: -1 };
@@ -194,4 +194,102 @@ T('換段壞掉：點同一段重試，改點好的段「播不了」立刻消�
     await f.load();
     n = sources();
     f.press('part:2'); assert.equal(sources(), n, '播放中點目前段沒反應');
+});
+
+const tiltDeg = (h) => h.state().view.tilt * 180 / Math.PI;
+const forward = (h) => new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(h.state().view.tilt, h.state().view.yaw, 0, 'YXZ'));
+// 角度比對留浮點誤差，不綁套用的寫法
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} vs ${b}`);
+const at = (h, [x, y, z], msg) => {
+    const p = h.state().view.pos;
+    assert.ok(Math.hypot(p.x - x, p.y - y, p.z - z) < 1e-6, `${msg}: ${JSON.stringify(p)}`);
+};
+// 坐著、躺下、又挪了一下（頭的位置，公尺）
+const SIT = [0.1, -0.1, 0.05], LIE = [0.15, -0.5, 0.25], MOVED = [0.3, -0.3, 0.1];
+
+// 字幕相對頭的方向（度）
+const subDir = (f) => {
+    const p = f.h.probe.subPose(), c = f.cam.position;
+    const x = p.position.x - c.x, y = p.position.y - c.y, z = p.position.z - c.z;
+    return { yaw: Math.atan2(-x, -z) * 180 / Math.PI, elevation: Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI };
+};
+// 按 A 收托盤，回傳字幕收起後第一次出現的方向
+const closeAndSeeSubtitle = (f) => {
+    f.gp.buttons[4].pressed = true;
+    let seen = null;
+    for (let i = 0; i < 10 && !seen; i++) {
+        f.frame(1);
+        const p = f.h.probe.subPose();
+        if (p?.visible && p.parent === 'scene') seen = subDir(f);
+    }
+    f.gp.buttons[4].pressed = false; f.frame(2);
+    assert.ok(seen, '收托盤後看得到字幕');
+    return seen;
+};
+const SUBS = { subtitles: [{ label: '.srt', url: '/api/gallery/subtitle?path=%2Fv1&name=.srt' }] };
+
+T('置中：用叫出托盤時的方向與位置，低頭按也不掉，托盤不動', SUBS, async (f, h) => {
+    await settle(5); f.frame(5);
+    const reopen = () => { if (h.state().tray.visible) f.button(4); f.head(0, 40, SIT); f.button(4); };
+    reopen();
+    const want0 = closeAndSeeSubtitle(f);
+    reopen(); f.head(-25, 40, SIT); f.press('center');
+    const got = closeAndSeeSubtitle(f);
+    near(got.elevation, want0.elevation, '低頭按置中再收托盤，字幕高度');
+    near(got.yaw, want0.yaw, '字幕左右');
+    f.button(4);
+    for (const pitch of [0, 30, 45, 60]) {
+        f.button(4); f.head(pitch, 40, LIE); f.button(4);
+        const tray = h.probe.trayPose().center;
+        f.head(pitch - 35, 55, MOVED);
+        f.press('center');
+        const want = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(pitch > 20 ? pitch * Math.PI / 180 : 0, 40 * Math.PI / 180, 0, 'YXZ'));
+        assert.ok(forward(h).angleTo(want) < Math.PI / 180, `pitch ${pitch}`);
+        at(h, LIE, '位置是叫出托盤時的');
+        assert.deepEqual(h.probe.trayPose().center, tray);
+    }
+    f.button(4); f.head(-35); f.button(4); f.press('center');
+    near(tiltDeg(h), 0, '低頭叫出＝水平');
+});
+
+// 相似片牆 12 張
+const WALL = Array.from({ length: 12 }, (_, i) => ({ video_id: 100 + i, path: `/s${i}`, number: `S-${i}`, actresses: [], cover_url: '/c.jpg' }));
+
+T('置中點：片尾出牆點最左、最右換片，沿用上次置中；拖過的角度不帶過去、托盤不動', { headYaw: 40, headPos: SIT, similar: WALL, parts: {} }, async (f, h) => {
+    // 低頭看旁邊時播完 → 牆自動跳出 → 轉到別處點最左（side=1）或最右（-1）的封面
+    const finishAndPick = async (side) => {
+        if (h.state().tray.visible) f.button(4);
+        f.head(-30, 110, MOVED);
+        f.video.finish(); await settle(5); f.frame(5);
+        assert.equal(h.state().wall.open, 'similar');
+        const azimuth = (i) => { const p = h.probe.wallCardPoint(`sim:${i}`); return Math.atan2(-(p.x - MOVED[0]), -(p.z - MOVED[2])) - 110 * Math.PI / 180; };
+        const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+        const pick = WALL.map((_, i) => i).sort((a, b) => side * (wrap(azimuth(b)) - wrap(azimuth(a))))[0];
+        f.head(-10, -20, LIE);
+        const tray = h.probe.trayPose().center;
+        f.aim(new THREE.Vector3().copy(h.probe.wallCardPoint(`sim:${pick}`)).sub(f.ctrls[1].position)); f.frame(2); f.click();
+        await settle(5); f.frame(2); await f.load(); f.frame(20);
+        assert.equal(h.state().path, `/s${pick}`);
+        assert.deepEqual(h.probe.trayPose().center, tray, '換片不動托盤');
+        return pick;
+    };
+    // 沒按過置中：回到進場那次
+    const entry = h.state().view;
+    f.drag();
+    assert.notEqual(h.state().view.yaw, entry.yaw);
+    const left = await finishAndPick(1);
+    near(h.state().view.yaw, entry.yaw, '進場的左右角');
+    near(h.state().view.tilt, entry.tilt, '進場的仰角');
+    at(h, SIT, '進場的位置');
+    // 按過置中：回到那一次
+    if (h.state().tray.visible) f.button(4);
+    f.head(45, 30, LIE); f.button(4);
+    f.press('center');
+    const centered = h.state().view;
+    f.drag();
+    const right = await finishAndPick(-1);
+    assert.notEqual(left, right);
+    near(h.state().view.yaw, centered.yaw, '置中的左右角');
+    near(h.state().view.tilt, centered.tilt, '置中的仰角');
+    at(h, LIE, '按置中那次的位置');
 });
