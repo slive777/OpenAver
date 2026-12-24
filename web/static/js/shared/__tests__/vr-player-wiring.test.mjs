@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boot, settle } from './vr-wiring-harness.mjs';
+
+const PARTS = { '/v1': ['/v1', '/v2'], '/z': ['/z', '/z2', '/z3'] };
+const SCREEN = { x: 0, y: 0.9, z: -1 };
+function T(name, options, fn) {
+    test(name, async () => {
+        const f = await boot({ parts: PARTS, ...options });
+        try { await fn(f, f.h); } finally { f.h.exit(); }
+    });
+}
+const item = { video_id: 8, path: '/z', number: 'Z', actresses: [], cover_url: '/c.jpg' };
+
+T('托盤：左右互換、180、彎度、倍率歸位、星、退出', {}, async (f, h) => {
+    f.press('swap'); assert.equal(h.state().swap, true);
+    const uploads = f.trayUploads();
+    f.gp.axes[3] = -1; f.frame(20); f.gp.axes[3] = 0; f.frame(2);
+    assert.ok(h.state().view.Z > 1.01, '搖桿上下縮放');
+    assert.ok(f.trayUploads() > uploads, '托盤貼圖要上傳');
+    assert.ok(JSON.parse(f.store.get('oa-vr-view')).Z > 1.01, '縮放要記住');
+    f.press('zoom'); assert.equal(h.state().view.Z, 1);
+    f.press('proj180'); assert.equal(h.state().vr, false);
+    const curve = h.state().view.curve, W = h.state().view.W;
+    f.press('curve'); assert.notEqual(h.state().view.curve, curve);
+    f.gp.axes[3] = -1; f.frame(20); f.gp.axes[3] = 0; f.frame(2);
+    assert.ok(h.state().view.W > W, '一般片搖桿改大小');
+    f.press('proj180'); assert.equal(h.state().vr, true);
+    f.press('star'); await settle(2); assert.ok(f.fetches.some((u) => u.includes('/api/user-rating')));
+    f.press('exit'); assert.equal(f.exits.length, 1);
+});
+
+T('進場自動置中：面向哪邊，畫面就在哪邊', { headYaw: 40 }, async (f, h) => {
+    assert.ok(Math.abs(h.state().view.yaw - 40 * Math.PI / 180) < 0.01);
+});
+
+T('扳機：點畫面暫停與播放、拖畫面轉視角', {}, async (f, h) => {
+    f.aim(SCREEN); f.frame(2);
+    f.click(); assert.equal(f.video.paused, true);
+    f.click(); assert.equal(f.video.paused, false);
+    const yaw = h.state().view.yaw;
+    f.ctrls[1].dispatchEvent({ type: 'selectstart' }); f.aim({ x: 0.5, y: 0.9, z: -1 }); f.frame(3);
+    f.ctrls[1].dispatchEvent({ type: 'select' }); f.ctrls[1].dispatchEvent({ type: 'selectend' });
+    assert.notEqual(h.state().view.yaw, yaw);
+    f.press('center');
+    assert.equal(h.state().view.yaw, yaw, '置中鈕');
+});
+
+T('A／X 開關托盤、B／Y 按住退出', {}, async (f, h) => {
+    f.button(4); assert.equal(h.state().tray.visible, false);
+    const left = f.connect(0, 'left'); f.frame(2);
+    f.button(4, left); assert.equal(h.state().tray.visible, true);
+    f.gp.buttons[5].pressed = true; f.frame(100); assert.equal(f.exits.length, 1);
+});
+
+T('搖桿左右快轉、拖進度條、回剛才位置', {}, async (f, h) => {
+    f.gp.axes[2] = 1; f.frame(3); f.gp.axes[2] = 0; f.frame(30);
+    assert.ok(f.log.some((x) => x[0] === 'seek' && x[1] > 5));
+    assert.equal(h.state().feed.kind, 'seek');
+    const from = h.state().time.current;
+    const bar = h.probe.trayPoint('bar', 0.8);
+    f.aim(bar); f.frame(2); f.click(); f.frame(2);
+    assert.ok(h.state().time.current > 60, '拖進度條');
+    f.press('mark'); assert.equal(h.state().time.current, from);
+});
+
+T('分段鈕與自動接下一段有接上', {}, async (f, h) => {
+    f.press('part:1');
+    assert.equal(h.state().partIndex, 1);
+    assert.ok(f.video.src.includes('v2'));
+    assert.equal(h.state().feed.kind, 'source');
+    const builds = h.state().builds;
+    await f.load();
+    assert.equal(h.state().builds, builds + 1);
+    assert.equal(h.state().feed.kind, null);
+    f.press('part:0'); await f.load();
+    f.video.finish(); f.frame(2);
+    assert.equal(h.state().partIndex, 1);
+    assert.ok(f.video.src.includes('v2'));
+});
+
+T('換片：路徑、分段、左右設定都換成新片的', {}, async (f, h) => {
+    f.press('swap');
+    h.switchTo({ path: '/z' }); await settle(2); f.frame(2); await f.load();
+    const s = h.state();
+    assert.equal(s.path, '/z');
+    assert.equal(s.swap, false);
+    assert.equal(s.partCount, 3);
+    assert.equal(s.switch.phase, 'idle');
+    assert.equal(f.video.muted, false);
+    if (!s.tray.visible) f.button(4);
+    f.press('part:2'); assert.ok(f.video.src.includes('z3'), '分段清單是新片的');
+});
+
+T('字幕：有字幕就畫得出來、CC 鈕能關', { subtitles: [{ label: '.srt', url: '/api/gallery/subtitle?path=%2Fv1&name=.srt' }] }, async (f, h) => {
+    await settle(5); f.frame(5);
+    assert.equal(h.state().sub.visible, true);
+    f.press('cc'); f.frame(3);
+    assert.equal(h.state().sub.visible, false);
+});
+
+T('字幕清單：多個字幕開清單、點「關閉」', { subtitles: [{ label: '.a', url: '/api/gallery/subtitle?name=a' }, { label: '.b', url: '/api/gallery/subtitle?name=b' }] }, async (f, h) => {
+    await settle(5); f.frame(5);
+    f.press('cc'); assert.equal(h.state().cc.open, true);
+    f.aim(h.probe.ccPoint('cc:off')); f.frame(2); f.click(); f.frame(3);
+    assert.equal(h.state().sub.on, false);
+});
+
+test('相似片牆與劇照牆：開得起來、封面上傳、點封面換片、退出時釋放', async () => {
+    const saved = { fetch: globalThis.fetch, createImageBitmap: globalThis.createImageBitmap };
+    const bitmaps = [];
+    globalThis.fetch = async () => ({ ok: true, blob: async () => ({}) });
+    globalThis.createImageBitmap = async () => { const b = { width: 100, height: 60, closed: false, close() { this.closed = true; } }; bitmaps.push(b); return b; };
+    const f = await boot({ parts: PARTS, similar: [item], stills: ['/s1.jpg', '/s2.jpg'] });
+    try {
+        f.press('stills'); assert.equal(f.h.state().wall.open, 'stills');
+        f.press('similar'); await settle(5); f.frame(10); await settle(5); f.frame(10);
+        assert.equal(f.h.state().wall.open, 'similar');
+        assert.deepEqual(f.h.state().wall.cards.map((c) => c.status), ['ready']);
+        f.aim(f.h.probe.wallCardPoint('sim:0')); f.frame(2); f.click(); await settle(5); f.frame(2);
+        await f.load();
+        assert.equal(f.h.state().path, '/z');
+        if (!f.h.state().tray.visible) f.button(4);
+        f.press('stills'); await settle(5); f.frame(10); await settle(5);
+        f.h.exit();
+        assert.ok(bitmaps.length > 0);
+        assert.ok(bitmaps.every((b) => b.closed), '退出後沒有沒關掉的圖');
+    } finally { f.h.exit(); Object.assign(globalThis, saved); }
+});
