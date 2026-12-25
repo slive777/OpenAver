@@ -99,7 +99,7 @@ echo $! > $E2E_ROOT/pid ; echo "http://127.0.0.1:$E2E_PORT  root=$E2E_ROOT"
 | Milestone pre-merge | US1–US7 全套（外部 API 失敗 skip 並記原因） | 10–20 分 |
 | Release 前 | US1–US7 全套（保險） | 10–20 分 |
 | Feature branch 含 template 改動 | 受影響的 US（1–2 個） | 5 分內 |
-| Milestone（v0.20.x 之後）| 再加 US22–US24；US24 步驟 5 另跑 `pytest tests/e2e/test_player_subtitles_e2e.py tests/e2e/test_vr_player_e2e.py tests/e2e/test_vr_entry_e2e.py`（各自起隔離伺服器；VR 兩支需 IWER，見 `test_vr_player_e2e.py` 檔頭）| 5–10 分 |
+| Milestone（v0.20.x 之後）| 再加 US22–US25；US24 步驟 5 另跑 `pytest tests/e2e/test_player_subtitles_e2e.py tests/e2e/test_vr_player_e2e.py tests/e2e/test_vr_entry_e2e.py`（各自起隔離伺服器；VR 兩支需 IWER，見 `test_vr_player_e2e.py` 檔頭）| 5–10 分 |
 
 ---
 
@@ -1566,6 +1566,67 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
 - 開 VR 模式後 `status.running` 一直 false、`error` 為 `port_in_use` 卻沒有「換一個」鈕 → `vr_listener.start` 或 `settings.vr_mode.swap` 壞
 - 三支 e2e pytest 任一紅（非環境缺件）→ 對應的播放器、入口或字幕行為退版，看失敗測試名即可定位
 - 輸入框右鍵沒有選單（桌面 App）→ `desktop.context_menu.*` 與殼程式版本不一致，先確認 App 已更新
+
+---
+
+## US25: 8K 標章 ＋ 回到原位 ＋ DMM 提醒 ＋ 略過格式提示 ＋ 整理中離開先問 ＋ 分段整理與頭盔畫質（v0.20.9 ~ v0.20.11 新增，**寫資料，只准在隔離伺服器**）
+
+**故事**：主人一眼分得出 8K 和 4K；逛牆逛到一半去別頁再回來還在原位；移除一部片不會被丟回第 1 頁；沒開 DMM 的人被鈴鐺提醒一次；片庫裡有認不得的影片格式會被告知；批次整理到一半要離開會先問；切換語言後這些提示都是該語言。
+
+### Setup
+
+- 照「執行方式」建隔離伺服器，啟動**前**再做下面的追加（`resize` 1280x900）：
+  - `config.json`：`gallery.cover_badges.enabled=true`；`sources` 只留 `javbus` 開、`dmm` 關（全部關掉會被當成無碼模式，鈴鐺不跳）。提醒每個 DB 只在**啟動時**判一次：已經啟動過的資料根要先 `DELETE FROM app_meta WHERE key='dmm_disabled_reminder'` 再重啟。啟動後 `javbus` 可關回去（不實際搜尋）
+  - 解析度假片：`EIGHT-001` 7680×4320、`FOUR-001` 3840×2160、`FHD-001` 1920×1080。`upsert_batch` 後用 `VideoRepository.update_media_probe(uri, ProbeResult('ok','',寬,高,'AVC',600000,None,30.0,1000,'MPEG-4',(),(),False), mtime, size_bytes)` 寫探針（`core/media_probe.py`；mtime／size 要和該列一致，回傳要是 `True`）。`release_date` 給最新，讓它們排在第 1 頁
+  - 捲動與分頁用：再種 200 部以上假片（每頁 90）、約 60 張女優卡（各有片）
+  - `$LIB` 放一個空的 `x.vob`（步驟 6）
+- 切語言：改隔離資料根 `config.json` 的 `general.locale` 後**整頁重載**（`goto` 同一路徑只換 `#hash` 不會重載）。
+
+### Steps
+
+1. **[MCP] 8K／4K 標章**（0.20.11）：`goto $BASE/showcase`，看 `.showcase-grid .av-card-preview:not(.hero-card)` 裡的 `.cover-badge`
+   - **驗**：`EIGHT-001`＝`8K`、`FOUR-001`＝`4K`、`FHD-001` 沒有
+   - `/settings#gallery` → 點 `.settings-attr-pills button`「4K」（`data-enabled` 由 `true` 變 `false`）→ 儲存（`button[type=submit]`）→ 回影片牆
+   - **驗**：8K 與 4K 兩種都消失；收尾開回去、儲存，兩種都回來
+2. **[MCP] Ollama 連不上的訊息跟著介面語言**（0.20.11）：五語各做一次，`/settings#ai` → `#aiTabTranslate` → 勾 `#translateEnabled`、`#translateProvider` 選 `ollama`、`[x-model="form.ollamaUrl"]` 填 `http://127.0.0.1:9` → 按連線測試（`[@click="testOllamaConnection()"]`），**不按儲存**
+   - **驗**：連線狀態文字非空、是該語言（`en`＝「Can't connect to Ollama」、`ko`＝「Ollama에 연결할 수 없음」），不是繁中原文、不是 `settings.status.*` 代號
+   - 模型「測試」`#testModelBtn`（沒有模型清單時先用 `Alpine.$data` 塞 `ollamaModels=['qwen3:8b']`、`form.ollamaModel`）同樣是該語言；`ja` 顯示「日本語モード：翻訳スキップ」是正常
+3. **[MCP] 去別頁再回來停在原位**（0.20.10）：捲到第 40 張卡附近、記下畫面第一張卡的文字與 `top` → 點 `.sidebar a[href="/help"]` → 再點回側欄
+   - **驗**：影片牆（`.showcase-grid .av-card-preview:not(.hero-card)`）：同一張卡、`top` 差不多（離開前 `scrollY` > 1000）
+   - **驗**：女優牆（`.mode-toggle-btn[title="女優模式"]`、`.actress-card`，約第 30 張）：仍在女優模式、同一位在原位
+   - **驗**：排序選「隨機」後重做：回來前 90 張順序完全相同；再選一次「隨機」順序才變
+   - **驗**：搜尋結果牆：`/search` 用 `Alpine.$data(.search-container)` 塞 80 筆假結果（`searchResults=[{number,title,actors:[],cover:'',tags:[]}]`、`currentQuery`／`searchQuery`、`pageState='result'`、`listMode='search'`、`displayMode='grid'`），對 `.search-grid > .av-card-preview[data-slot]` 做同一套；收尾 `sessionStorage.clear()`
+4. **[MCP] 移除後留在原頁**（0.20.9）：影片牆按 `ArrowRight` 到第 2 頁 → 開一張卡燈箱 → `.lbx-more-btn[data-lbx-anchor="menu"]` → `.lbx-menu-item--delete` → 確認窗 `.modal.modal-open .btn-error`
+   - **驗**：`Alpine.$data(.showcase-container)` 的 `page` 仍是 2、`filteredCount` 少 1、該片不在牆上
+5. **[MCP] DMM 沒開的提醒**（0.20.10）：五語各做一次，`/help` → `.nav-link--bell`
+   - **驗**：有一則「DMM 沒有開啟…」（該語言）與「前往設定」連結（該語言）；點下去網址是 `/settings#sources`、`#settingsTabSources` 的 `aria-selected="true"`
+   - 「只提醒一次」「DMM 開著／無碼模式／全新安裝不跳」由 `tests/unit/test_dmm_reminder.py` 覆蓋
+6. **[MCP] 更新片庫時提示略過的格式**（0.20.10，放在 1～5 之後做：掃描會清掉沒有實體檔的假資料列）：`/scanner` → `#btnGenerate`
+   - **驗**：toast（`Alpine.store('toast').message`）含「略過 1 個檔（.vob），可到設定頁加入」；至少 `zh-TW` 與 `en`（「Files skipped: 1 (.vob)…」）
+7. **[MCP] 批次整理中要離開先問**（0.20.10）：`/search` → `Alpine.$data(document.querySelector('.search-container')).isScrapeAllProcessing = true` → 先掛 `page.on('dialog')`（讀文字後 `dismiss()`）→ 點側欄「說明」
+   - **驗**：至少 `zh-TW`、`en`、`ko`：確認窗是該語言（`ko` 兩句之間有空格）；取消後仍在 `/search`
+   - **驗**：旗標設回 `false` 再點側欄，直接離開、沒有確認窗
+8. **[人工] 分段片整理留段號、批次搜尋先問 DMM**（0.20.10）：行為由 `tests/unit/test_organize_parts_named.py`、`test_organize_parts_memory.py`、`test_organize_parts_infer.py`、`test_organizer_multipart.py`、`test_dmm_prefetch_flows.py`、`test_dmm_batch_request.py` 與 `web/static/js/pages/search/__tests__/dmm-batch-search.test.mjs` 覆蓋
+   - 真機：`_1`／`-A` 分段片整理後各段帶 `-part1`、`-part2`、同資料夾同片名、影片牆仍一張卡；DMM 開著時批次搜尋進度一段一段跳、資料正確
+9. **[人工] 頭盔畫質與置中**（0.20.11，Quest 2）：接線由 `web/static/js/shared/__tests__/vr-player-wiring.test.mjs`（搭 `vr-wiring-harness.mjs`）與 `vr-quality.test.mjs` 覆蓋，清晰度與手感只能戴上去看
+   - **驗**：8K 片比上一版清楚、邊緣不再特意變糊；VR 片切 60Hz、換回一般片恢復（進場約 3 秒後才切屬已知）
+   - **驗**：分段 VR 片換段不閃成一般片；壞掉的一段再點會重試
+   - **驗**：低頭看托盤按「置中」畫面不歪、收起托盤後字幕位置正常；從相似片牆換片沿用上次置中
+   - **驗**：托盤說明列寫「A／X 開關托盤」
+
+### 完成後 state
+
+- 隔離伺服器已關、資料根已刪（`kill $(cat $E2E_ROOT/pid) && rm -rf $E2E_ROOT`）；dev 的 `output/` 沒被碰過
+
+### Regression 偵測點
+
+- 8K 片顯示「4K」，或關掉「4K」開關後 8K 還在 → `computeBadges` 的 `media_probe` 分支壞
+- 非繁中介面出現「無法連線到 Ollama」或代號 → `/api/ollama/*` 又回中文句子，或 `settings.status.ollama_*` 缺 key
+- 回來停在最上面、隨機重洗 → `place-memory.js` 的存／取沒接上
+- 移除後跳回第 1 頁 → 移除後的重篩又重設 `page`
+- 鈴鐺每次啟動都跳、或全新安裝就跳 → `app_meta` 標記或 `_maybe_notify_dmm_disabled` 條件壞
+- 掃描完沒提略過格式 → `done` 事件的 `unlisted_extensions` 沒帶到
+- 整理中點側欄直接離開 → `beforeLeave` 沒接 `isScrapeAllProcessing`
 
 ---
 
