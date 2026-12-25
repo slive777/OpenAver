@@ -52,7 +52,6 @@ tests/
 │   ├── test_gemini_safety_settings.py
 │   ├── test_jellyfin_compat.py
 │   ├── test_source_canary.py
-│   ├── test_translate_gemini_manual.py
 │   └── test_translate_live.py
 │
 ├── e2e/                     # 瀏覽器端對端測試（需真實瀏覽器 + 網路）
@@ -241,9 +240,6 @@ def mock_windows_env(monkeypatch):
 ```bash
 # Gemini 安全設定測試
 python tests/smoke/test_gemini_safety_settings.py
-
-# Gemini 配置遷移測試
-python tests/smoke/test_translate_gemini_manual.py
 
 # 批次翻譯 API 測試（需先啟動服務）
 python tests/smoke/test_batch_api.py
