@@ -5,13 +5,21 @@ Jellyfin/Emby without re-scraping. Cover-wall browser with actress as a first-cl
 sources (JavBus/Jav321/JavDB/DMM/D2Pass/HEYZO/FC2/AVSOX) + optional Metatube federation (30+)
 + custom YAML sources an AI agent can write for any site with per-title pages. The desktop app can
 also connect to a library hosted on a NAS or another PC. Optionally exports NFO + covers to
-Jellyfin/Emby/Kodi. AI-operable REST API, 3,300+ tests, MIT. -->
+Jellyfin/Emby/Kodi. Built-in WebXR player: browse the cover wall and watch in a VR headset's own
+browser, no headset app to install (tested on Quest 2). AI-operable REST API, 3,300+ tests, MIT. -->
 
 <h1 align="center">OpenAver</h1>
 
 <p align="center">
   <strong>Your ID collection — browse by cover, find by actress.</strong><br>
-  Works right after install on Windows/Mac, no Docker, no command line · Bring in videos you already organized and browse them right away, no re-scraping needed
+  Works right after install on Windows/Mac, no Docker, no command line · Browse what you've already organized right away · Watch in a VR headset, straight from its browser
+</p>
+
+<p align="center">
+  <strong><a href="https://openaver.slive.uk/install">Install guide</a></strong> ·
+  <a href="https://openaver.slive.uk/">Live demo</a> ·
+  <a href="https://openaver.slive.uk/about">Tour</a> ·
+  <a href="https://github.com/slive777/OpenAver/releases/latest">Download</a>
 </p>
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6.svg)
@@ -23,55 +31,44 @@ Jellyfin/Emby/Kodi. AI-operable REST API, 3,300+ tests, MIT. -->
 
 English | **[繁體中文](README.md)**
 
-Point OpenAver at the folder where you keep your videos and it turns them into a cover wall: click a cover to see stills and tags, click an actress to see all her titles, click a tag to find similar ones; whatever's missing, one click fills it in from the web.
+![Actress wall, sortable by cup size, age, and height](docs/screenshots/showcase-actress.png)
+
+Point OpenAver at the folder where you keep your videos and it turns them into a cover wall: click a cover to see stills, click an actress to see all her titles, click a tag to find similar ones. Whatever's missing, one click fills it in from the web.
 
 **The "Open" in OpenAver means you're never locked in:**
 
-- **Open to come in**: collections already organized by JavSP, MDCX, or EverAver are read as-is — no re-scraping. If a video has a data file next to it (NFO — a small file that holds the title, actress, and tags) and a cover image, scanning reads it in and leaves your files untouched; the same goes for Jellyfin/Emby or any other tool that writes a standard NFO + cover.
-- **Open to leave**: the data files and covers it writes are recognized by Jellyfin/Emby/Kodi; if you ever stop using OpenAver, everything is still in your own folders.
-- **Open source**: MIT licensed and free — anyone can read or change the code.
+- **Open to come in**: collections already organized by JavSP, MDCX, EverAver, or Jellyfin/Emby are read as-is, no re-scraping. All it needs is a cover and an NFO (a small data file with the title, actress, and tags) next to the video.
+- **Open to leave**: Jellyfin/Emby/Kodi recognize the data files and covers it writes. If you ever stop using OpenAver, everything is still in your own folders.
+- **Open source**: MIT licensed and free.
 
-**By default, nothing about your videos is changed, moved, or deleted.** Filling in missing metadata only adds a data file and images next to the video. Only when you press "Organize" does it rename or move files, following the rules you set, and it never deletes.
+**By default, nothing about your videos is changed, moved, or deleted.** Only when you press "Organize" or turn on "Scheduled Organize" does it rename or move files, following the rules you set, and it never deletes.
 
 **100% local** — no data collection, no uploaded file info. Network requests are only used to scrape publicly available metadata.
 
-⚡ **Website openaver.slive.uk**: [About](https://openaver.slive.uk/about) · [Install guide](https://openaver.slive.uk/install) · [Live demo](https://openaver.slive.uk/)
+## Core Features
 
-*Just mecha villains and fictional movie posters inside — zero NSFW. Safe even if your boss walks by.*
+- **Cover wall**: click a cover to see stills; click an actress, tag, or maker to narrow it down step by step.
+- **Actress wall**: sort by cup size, age, or height. Set up aliases and her stage names and old names collapse into one card.
+- **Fill in what's missing**: missing covers and NFOs in one click. Only empty fields are filled, and your videos aren't touched.
+- **Search & organize**: drag files in and their IDs are recognized automatically. Check the cover first, then decide whether to rename and move.
+- **VR headset**: designed for watching JAV, with every control on one hand. Pick by cover, spread the stills around you, and switch titles or parts without taking the headset off.
+- **NAS / cloud drive**: the originals are never moved or changed; it generates `.strm` files for Emby and Kodi to play.
+- **AI assistant**: paste a link to an article, and it looks up the titles and builds a page with their covers.
 
-## Spec Sheet
-
-| Item | Details |
-|------|---------|
-| **Platform** | Windows 10/11 · macOS (Apple Silicon, M1 and later) · Linux x86_64 (server edition, browser-based) |
-| **Install** | One-line command or double-click installer, no Docker, everything runs in the GUI |
-| **Inherit an existing collection** | Reads the NFO and cover images already sitting next to your videos — scanning never changes your files |
-| **Collection browsing** | Cover wall with stackable filters; actress wall sortable by cup size, age, height |
-| **Library insights** | Count, year, maker, actress, tag; select several at once, one click jumps to Showcase |
-| **Phone & tablet** | Phones/tablets on the same Wi-Fi can browse it in a browser; closed to the outside world by default, password optional |
-| **Library on a NAS** | The desktop app connects to it; your own player, subtitles, and human verification aren't limited by the browser |
-| **Scrape sources** | Queries 8 at once: JavBus, Jav321, JavDB, DMM, D2Pass, HEYZO, FC2, AVSOX; 2 more need manual verification; can add Metatube (30+), or ask an AI to add custom sources |
-| **Media player output** | Organizing can generate the NFO and covers Jellyfin/Emby/Kodi need |
-| **AI control** | AI tools like Claude Code/Cursor can organize your library directly from instructions |
-| **AI translation** | Ollama (local, free)/Gemini/Claude/OpenAI-compatible endpoints |
-| **License** | MIT, no account, no data uploaded |
-
-## Screenshots
-
-| Search | Actress Collection |
-|--------|--------------------|
-| ![Search](docs/screenshots/home-en.png) | ![Actress](docs/screenshots/showcase-actress.png) |
+👉 [Take the tour](https://openaver.slive.uk/about) · [Browse the live demo](https://openaver.slive.uk/) (fictional movie posters, zero NSFW, safe even if your boss walks by)
 
 <details>
 <summary>More screenshots</summary>
 
-| Search Demo | Actress Search |
-|-------------|----------------|
-| ![Search Demo](docs/screenshots/demo2.gif) | ![Search](docs/screenshots/search-detail.png) |
-
-| Showcase · Videos | Showcase · Single Title |
-|-------------------|-------------------------|
+| Showcase: videos | Showcase: single title |
+|-------------------|---------------|
 | ![Grid](docs/screenshots/showcase-grid.png) | ![Detail](docs/screenshots/showcase-detail.png) |
+
+| Search | Actress search |
+|--------|------------------|
+| ![Search](docs/screenshots/home-en.png) | ![Search](docs/screenshots/search-detail.png) |
+
+![Search demo](docs/screenshots/demo2.gif)
 
 </details>
 
@@ -79,138 +76,92 @@ Point OpenAver at the folder where you keep your videos and it turns them into a
 
 ## Installation
 
-First time? Follow the [illustrated guide](https://openaver.slive.uk/install) for Windows and Mac.
+First time? Just follow the [illustrated guide](https://openaver.slive.uk/install).
 
-### One-Line Install
-
-**macOS / Linux** (open "Terminal" and paste this):
-```bash
-curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh | bash
-```
-
-**Windows** (open PowerShell and paste this):
+**Windows**: download [`OpenAver-Windows-Setup.bat`](https://github.com/slive777/OpenAver/releases/latest/download/OpenAver-Windows-Setup.bat) and double-click it, or open PowerShell and paste:
 ```powershell
 irm https://raw.githubusercontent.com/slive777/OpenAver/main/install.ps1 | iex
 ```
 
-> 💡 Don't want to open PowerShell? Download [`OpenAver-Windows-Setup.bat`](https://github.com/slive777/OpenAver/releases/latest) and double-click to install.
+**macOS / Linux**: open Terminal and paste:
+```bash
+curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh | bash
+```
 
-The install command downloads the latest version and clears the system's security restrictions. On Windows it also creates a desktop shortcut. Upgrading keeps your settings, and the installer follows your system language. Prefer a manual ZIP? Get it from [Releases](https://github.com/slive777/OpenAver/releases/latest); it needs one extra step to clear security restrictions — see the included document.
+It downloads the latest version and clears the system's security block for you. Upgrading keeps your settings, and a short tour greets you on first launch.
 
-The first time you open it, an onboarding tour walks you through picking a folder and pressing "Update Library" — no need to read the docs first.
-
-> 🐧 **Linux**: Paste the same line, then use it from a browser; it can start on boot — see [`docs/linux-server.md`](docs/linux-server.md).  
-> 🗄️ **Synology NAS**: Install the `.spk` manually (beta) — see [`docs/synology.md`](docs/synology.md).
+> 🐧 **Linux** runs in your browser and can start on boot, see [`docs/linux-server.md`](docs/linux-server.md).  
+> 🗄️ **Synology NAS**: install the `.spk` manually (beta), see [`docs/synology.md`](docs/synology.md).  
+> 📦 Prefer the ZIP? Get it from [Releases](https://github.com/slive777/OpenAver/releases/latest). There's one extra step to clear the security block, explained in the included document.
 
 ---
 
-## Core Features
-
-### 📋 Library Manager: Bring your existing collection in first
-
-- **Recognizes what others already organized**: reads a `.nfo`'s title, actress, tags, maker, series, and date, plus covers with common names (`-poster`, `fanart`, `folder`…) and `extrafanart/`.
-- **Fills only what's missing**: titles missing an NFO or cover are listed, one click fills them in from the web; only empty fields are filled, existing data is never overwritten.
-- **Actress/tag aliases**: add them right in the UI. Chinese/Japanese/English names, stage names, and post-retirement names collapse into one card; the old or the new name gives the same list of titles.
-- **Reorder sources yourself**: drag to set your preferred order, one click switches to "uncensored mode."
-- **Keeps subtitles, preserves VR tags when moving files**: subtitle files move along with the video, VR projection tags (`_180_LR`, `mkx200`) are kept so your media player still recognizes them.
-
-### 🎬 Showcase: Browse by cover, find by actress
-
-- **Cover wall + Lightbox**: click a cover to see stills, tags, and actress info; uncensored covers auto-crop to the face, drag to adjust if you don't like it.
-- **Collected actresses show their age on release day**: her name is followed by something like `(28y)` — her age on the day that title released.
-- **Stackable filters**: click an actress, tag, maker, director, or series and only titles matching all of them stay; clicking is an exact match, typing is a fuzzy search.
-- **One-click switch between landscape cover and portrait card**: a landscape JAV cover's front is its right half, so portrait cards fit more per row.
-- **Actress mode**: actresses get their own wall, profile cards with height, cup size, measurements, age, alias history; sortable and filterable.
-- **Fill the actress wall from your own library**: press `+` for a list of who's in your library and how many titles each has, aliases merged; tap the heart to add.
-- **Similar exploration**: tap the wand and similar titles circle the main cover; works offline.
-- **Shows up right after organizing**: a title organized on the Search page flies straight into Showcase; if your library location can't be reached, the status bar names which one.
-- **Browse on phone or tablet too**: flip to "Server" in Settings and same-Wi-Fi devices can browse in a browser; flip back to "Standalone" to close access.
-- **Browse offline too**: one click in Settings exports an offline page you can open without the app.
-
-### 🔍 Search: where new titles come in
-
-- **Queries all 8 sources at once**: matched against your library, collected titles are flagged.
-- **Drag in files or a folder**: IDs are recognized automatically, metadata is looked up in batch, and covers and stills are pulled in. UC/LEAK/4K in a filename becomes a tag.
-- **Dropping a folder reads only that top level, not subfolders**: for your whole library, add it with "Scan Folders" on the Library Manager page.
-- **Fuzzy search relays across two sources**: type an actress, series, director, or maker and it lists their titles; JavBus and DMM take turns in your order, and DMM includes pre-orders. ID-prefix search works with JavBus only.
-- **Latest works from makers**: before you search, the makers you've collected from most recently are listed under the search box; click one to see what it released lately.
-- **Look before you organize**: check the cover, cast, and tags in the detail view first; only when you press "Organize" does it rename, create the folder, write the NFO, and download the cover.
-- **Wishlist**: save a title you want but don't own yet. Its cover is stored locally so it won't break if the source site goes down, and it disappears once the title is collected.
-- **Scheduled Organize**: a toggle next to "Inbox" (your finished-downloads folder) looks up and organizes that folder every 12 hours; you can also run it right away.
-- **Re-scrape titles already in your library**: change the ID or pick a source, preview, then decide whether to overwrite; your current title is kept by default, and the NFO title format is customizable.
-
-### 📊 Library Insights: turn your whole library into charts
-
-- **The big picture first, then one level deeper**: count, year, maker, actress Top 25, tags; below that, age on release day, directors, series, maker timeline, and frequent co-stars.
-- **Click to narrow, and you can combine**: select years, actresses, and makers together, drag out a range of years, and every chart updates.
-- **Jump straight to what you want**: click a count, tag, director, or series to open Showcase with your current filters and see those titles; actresses you haven't collected can be added here in one click.
-
-### 📀 Read-only sources: videos on a NAS stay untouched and still reach your media player
-
-Want to plug a NAS or cloud mount into Jellyfin/Emby/Kodi without copying terabytes of original files? Mark that source **read-only**.
-
-- **Not a single byte of the source is touched**: the NFO, covers, and stills are all written to a local output folder you choose.
-- **`.strm` feeds your media player directly**: a tiny file that only says where the video is. Emby and Kodi play the original file when they scan it, no copying needed.
-- **Since Jellyfin 10.11.7, `.strm` can only hold a URL**; one with a disk path won't play. If you already have a URL (for example through Alist / OpenList), fill in the start of it in "Playback-side path mapping" (e.g. `/volume1/cloud` → `http://nas:5244/d/115`).
-- **Works even when the two machines see different paths**: set a replacement rule and paths are rewritten automatically; existing `.strm` files are updated too.
-
-### 🌐 AI Translation
-
-- A translate button sits next to the title in the lightbox. One click turns a Japanese title into your UI language; the original is kept and you can undo.
-- Supports **Ollama** (local, free), **Gemini Flash**, **Claude**, and **OpenAI-compatible endpoints**.
-
-### 🔌 Connect Metatube (Advanced, optional)
-
-In Advanced Settings you can connect your self-hosted [Metatube](https://github.com/metatube-community/metatube-sdk-go) for 30+ more sources, covering uncensored titles and niche makers.
-
-### 🧩 Custom sources: add a website as a source
-
-For titles the built-in sources don't cover — Chinese-language videos, anime, a studio's own official site — you can add the site as a source, as long as each title has its own ID page and it's viewable without logging in.
-
-- **Just tell an AI**: "Add https://… as a custom source for OpenAver." The AI writes the rule file, uploads it, runs the check, and turns it on if it passes.
-- **The rule file is only settings**: it just says where the title, cover, and actress are, and runs no code. To write one by hand, see [`docs/custom-sources.md`](docs/custom-sources.md).
-- **How to use it**: after a title is in your library, pick it when you use ⋯ → Re-scrape in the lightbox. New-title import and automatic search don't use it. If the site changes its layout, run the check again.
-
-Want the wand's similar-title orbit to also compare how covers look? Ask an AI assistant to set up image-similarity and face-focus endpoints from [`docs/external-ai.md`](docs/external-ai.md); without them, OpenAver keeps its built-in methods.
-
-### 🤖 Let an AI agent manage your library
-
-OpenAver has a local description file for AI to read. Claude Code and Cursor read it and chain several steps on their own, doing the chores you'd rather not do one by one:
-
-- **"Add my top 20 actresses by video count to Favorites, skip the ones already saved."**
-- **"橋本ありな and 新ありな are the same person and she's retired — add a tag for that."**
-- **"Turn the IDs mentioned in this article into an HTML page with covers."**
-- **"Every Monday, check whether my collected actresses have new titles, and add them to the wishlist."**
-- **"I want metadata for this website's titles too — add it as a source."**
-
-One curl teaches your AI every endpoint (the port is shown in the "AI API" section of the Settings page):
-
-```bash
-curl http://localhost:<port>/api/capabilities
-```
+## Full Features & Specs
 
 <details>
-<summary>Supported AI tools · Advanced usage · Power-user easter egg</summary>
+<summary>Platforms, sources, and what each page can do</summary>
 
-Want an AI to install OpenAver and do the first setup for you? Give it [`docs/ai-install.md`](docs/ai-install.md).
+| Item | Details |
+|------|---------|
+| **Platform** | Windows 10/11 · macOS (Apple Silicon, M1 and later) · Linux x86_64 (server edition, browser-based) |
+| **Install** | One-line command or double-click installer, no Docker, everything runs in the GUI |
+| **Scrape sources** | Queries 8 at once: JavBus, Jav321, JavDB, DMM, D2Pass, HEYZO, FC2, AVSOX; 2 more need manual verification; can add Metatube (30+), or ask an AI to add custom sources |
+| **Media player output** | Organizing can generate the NFO and covers Jellyfin/Emby/Kodi need |
+| **Phone & tablet** | Phones/tablets on the same Wi-Fi can browse it in a browser; closed to the outside world by default, password optional |
+| **Library on a NAS** | The desktop app connects to it; your own player, subtitles, and human verification aren't limited by the browser |
+| **AI translation** | Titles and synopses into your UI language: Ollama (local, free)/Gemini/Claude/OpenAI-compatible endpoints |
+| **License** | MIT, no account, no data uploaded |
 
-Works with any function-calling AI tool:
+**Library Manager**
+- Reads `.nfo` files, covers (`-poster`, `fanart`, `folder`…), and `extrafanart/` organized by other tools, then lists titles missing an NFO or cover.
+- Aliases for actresses and tags: Chinese/Japanese/English names, stage names, and post-retirement names all lead to the same list of titles.
+- Drag sources into the order you want; one click switches to "Uncensored Mode" and uses uncensored sources only.
+- Organizing takes subtitles along and keeps VR projection tags (`_180_LR`, `mkx200`) and part numbers.
 
-| Method | Tool | Notes |
-|--------|------|-------|
-| **CLI** | Claude Code, Codex CLI, Gemini CLI, Aider, etc. | curl straight from the terminal |
-| **IDE** | Cursor, GitHub Copilot in VS Code, Windsurf, Trae, etc. | Agent mode calls the local REST API |
-| **Desktop App** | Codex App, Google Antigravity 2.0, Claude Cowork, OpenClaw | No dev environment needed |
+**Showcase**
+- Stack filters by actress, tag, maker, director, and series; switch between landscape covers and portrait cards in one click; uncensored covers auto-crop to the face.
+- Collected actresses show their age on release day, like `(28y)`. Similar exploration (the wand) finds titles like this one, even offline.
+- Multiple versions of a title, or files split into parts, become one card, and parts play on automatically. A `.srt` with the same filename shows up by itself.
+- Export an offline page to browse without opening the app.
 
-> 💡 Want to see covers right in the chat? **Codex App** and **Google Antigravity 2.0** both support inline display.
+**VR headset**
+- How to turn it on: switch to "Server", turn on "VR mode" under Settings → System Settings, then open the https address shown there in the headset's browser. The first visit shows a "not secure" warning; choose Advanced, then proceed.
+- VR titles play in 180° 3D. Regular titles play on a big screen you can drag up to the ceiling when you're lying down. Stills spread out around you, and you can jump to any part of a multi-part title.
+- On Quest you can put the controllers down: pinch to pause, swipe your thumb left or right to skip.
+- Tested on Quest 2 only. Quest 3, Pico, and Vive should work; Apple Vision Pro is not supported. Formats a browser can't play (some mkv and wmv files) won't play in the headset either.
 
-> 🪄 **Power-user easter egg: auto-find actresses in FC2 titles.** Almost no FC2 video has an actress tag, but plenty later debuted in censored titles. SQL pulls titles with an empty actress field → DeepFace matches them against Gfriends → `POST /api/user-tags` writes it back; 50 lines of Python chew through your whole library, unidentified ones get auto-clustered via DBSCAN.
+**Search**
+- Drag in files or a folder to recognize IDs in batch and fetch covers and stills. A folder is read at its top level only; add your whole library under "Library Manager".
+- Type an actress, series, director, or maker to find titles (JavBus and DMM take turns, and DMM includes pre-orders). ID-prefix search works with JavBus only.
+- The wishlist keeps titles you don't own yet and clears them once they're in your library. "Scheduled Organize" tidies your finished-downloads folder every 12 hours.
+
+**Library Insights**
+- Charts for count, year, maker, actress, tag, director, and series. Click to stack filters, then jump to Showcase to see those titles.
+
+**Read-only sources (NAS / cloud drive)**
+- Mark a source "Read-only" and it's only ever read: the NFO, covers, stills, and `.strm` files go to an output folder you choose.
+- Since Jellyfin 10.11.7, a `.strm` can only hold a URL; one with a disk path won't play. If you already have a URL (for example through Alist / OpenList), fill in the start of it in "Playback-side path mapping", e.g. `/volume1/cloud` → `http://nas:5244/d/115`.
+- When two machines see different paths, one replacement rule rewrites them automatically, existing `.strm` files included.
+
+**More sources**
+- Connect a self-hosted [Metatube](https://github.com/metatube-community/metatube-sdk-go) for 30+ more, covering uncensored titles and niche makers.
+- Custom sources: Chinese-language videos, anime, a studio's own official site. If each title has its own ID page and needs no login, an AI can add the site for you, see [`docs/custom-sources.md`](docs/custom-sources.md).
+- To have similar exploration compare how covers look as well, see [`docs/external-ai.md`](docs/external-ai.md).
+
+**AI assistant**
+- Works with AI tools that can run commands on your computer, such as Claude Code, Codex, Cursor, Gemini CLI, Google Antigravity, and OpenClaw.
+- Have it read this description and it knows what to do (copy the command from the top of the "Help" page): `curl http://localhost:<port>/api/capabilities`
+- Things you can say: "Add my top 20 actresses by video count to Favorites", "Every Monday, check whether my collected actresses have new titles, and add them to the wishlist".
+- Want an AI to install OpenAver and do the first setup? Give it [`docs/ai-install.md`](docs/ai-install.md).
 
 </details>
 
 ---
 
 ## FAQ
+
+<details>
+<summary>NAS, VR, backups, whether it touches your files… 13 questions</summary>
 
 **Can videos organized by OpenAver be used with Jellyfin/Emby/Kodi, or alongside them?**
 Yes. Organizing also generates the NFO and cover art, and the video stays where it is. Jellyfin, Emby, and Kodi show it once they scan the folder. OpenAver handles finding titles and browsing; they handle playback.
@@ -219,7 +170,7 @@ Yes. Organizing also generates the NFO and cover art, and the video stays where 
 Yes. Mark the folder "read-only": the originals are untouched, and data files and covers go to a local folder. External drives work too. It can also generate `.strm` files for Emby/Kodi to play (since Jellyfin 10.11.7 a `.strm` can only hold a URL, see above).
 
 **Will OpenAver move, rename, or delete my files?**
-Only when you press "Organize" are files renamed or moved, and it never deletes; a same-name file warns you first. Nothing else touches your videos, and filling in missing metadata only adds an NFO and cover next to them.
+Only when you press "Organize" or turn on "Scheduled Organize" are files renamed or moved, and it never deletes; a same-name file warns you first. Nothing else touches your videos, and filling in missing metadata only adds an NFO and cover next to them.
 
 **I want to switch computers or back things up — what do I need to copy?**
 Your settings, library database, actress photos, thumbnails, and wishlist covers all live together in `app/output/`; copy that one folder to move machines or back up.
@@ -232,6 +183,15 @@ Yes. Run OpenAver on the NAS (Synology package or Linux) or another computer, th
 
 **Can I browse the videos on my computer from my phone or tablet?**
 Yes. On the same Wi-Fi, turn on "Server" in Settings and open the URL in your phone's browser.
+
+**How is VR playback in OpenAver different from a regular VR player?**
+It's designed for watching JAV, and one hand controls everything, left or right.
+- **Pick by cover**: open the headset's browser and there's your cover wall. No scrolling through filenames, no app to install.
+- **Switch titles with the headset on**: similar titles line up as a wall of covers, click one to switch. For multi-part titles, click the part you want.
+- **Stills all around you**: the video keeps playing, just turn your head.
+- **Put the picture where you want it**: if a scene makes you look down, hold the trigger and pull the picture up in front of you. If people look too big, push the thumbstick to shrink them.
+
+Turn on "Server" and "VR mode" in Settings and you're set. Tested on Quest 2 only so far; Apple Vision Pro is not supported.
 
 **What if one of the built-in scrape sources stops working?**
 The 8 sources fill in for each other, so if one fails the rest can still find the title. You can also connect Metatube, or ask an AI to add a source.
@@ -247,6 +207,8 @@ Yes. OpenAver has a local description file for AI to read. Tools like Claude Cod
 
 **On Windows, can it keep running in the background after I close the window?**
 Yes — it minimizes to the system tray and keeps running; click the icon to reopen. Clicking the X asks whether to exit or minimize, with a "don't ask again" option; change this later under Settings → System.
+
+</details>
 
 ---
 
@@ -331,15 +293,9 @@ python build_macos.py    # macOS
 
 ---
 
-## Troubleshooting
-
-> 💡 See the Troubleshooting document included in the packaged ZIP, or check the [GitHub Wiki](https://github.com/slive777/OpenAver/wiki).
-
----
-
 ## Community & Reporting Issues
 
-Join the [Telegram group](https://t.me/+J-U2l96gv0FjZTBl) to chat!
+App won't start? Check "Troubleshooting" in `README.txt` inside the install folder first. Still stuck? You can reach me here:
 
 | Channel | Best For |
 |---------|----------|
@@ -352,17 +308,7 @@ Join the [Telegram group](https://t.me/+J-U2l96gv0FjZTBl) to chat!
 
 ## Acknowledgements
 
-OpenAver uses and is grateful for these open-source projects:
-
-- **[FastAPI](https://fastapi.tiangolo.com/)** — Modern Python web framework
-- **[PyWebView](https://pywebview.flowrl.com/)** — Lightweight cross-platform desktop framework
-- **[GSAP](https://gsap.com/)** — High-performance JavaScript animation engine
-- **[DaisyUI](https://daisyui.com/)** — Component library for Tailwind CSS
-- **[Tailwind CSS](https://tailwindcss.com/)** — Utility-first CSS framework
-- **[Alpine.js](https://alpinejs.dev/)** — Lightweight JavaScript framework
-- **[Apache ECharts](https://echarts.apache.org/)** — Charting library for the Library Insights page
-
-Full list of third-party package versions and licenses: [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md).
+Thanks to FastAPI, PyWebView, GSAP, DaisyUI, Tailwind CSS, Alpine.js, Apache ECharts, and other open-source projects. Full list and licenses: [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md).
 
 ## License
 

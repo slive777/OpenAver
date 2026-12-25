@@ -30,15 +30,16 @@
    - 問題描述
    - 重現步驟
    - 預期行為 vs 實際行為
-   - 環境資訊（作業系統、Python 版本）
+   - 環境資訊（作業系統、OpenAver 版本）
    - 錯誤訊息或截圖（如有）
 
 ### 取得 Debug Log
 
-Windows 打包版用戶：
-1. 執行 `OpenAver_Debug.bat`
-2. 重現問題
-3. 附上 `%USERPROFILE%\OpenAver\logs\debug.log`
+| 平台 | 怎麼取得 |
+|------|----------|
+| Windows | 執行 `OpenAver_Debug.bat`、重現問題，附上 `%USERPROFILE%\OpenAver\logs\debug.log` |
+| macOS | 執行 `OpenAver_Debug.command`、重現問題，附上 `~/OpenAver/logs/debug.log` |
+| Linux | 重現問題後附上 `~/OpenAver/logs/` 裡的 `debug.log` 和 `server.log` |
 
 ---
 
@@ -68,8 +69,7 @@ Windows 打包版用戶：
 
 ### PR 要求
 
-- [ ] 測試通過：`pytest`
-- [ ] 沒有引入新的 linting 錯誤
+- [ ] `./scripts/check.sh` 全部通過（lint＋測試，和 CI 跑的內容相同；只想快速檢查 lint 用 `--fast`）
 - [ ] 更新相關文檔（如有）
 - [ ] PR 描述清楚說明變更內容
 
@@ -88,12 +88,13 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 
 # 3. 安裝依賴
 pip install -r requirements.txt
+npm ci                    # lint 與前端測試用
 
 # 4. 下載第三方前端檔（只需一次）
 python scripts/fetch_vendor.py
 
-# 5. 執行測試
-pytest
+# 5. 執行 lint 與測試
+./scripts/check.sh
 
 # 6. 啟動開發伺服器
 uvicorn web.app:app --reload --reload-include 'locales/*.json' --host 127.0.0.1 --port 8000
@@ -114,15 +115,15 @@ uvicorn web.app:app --reload --reload-include 'locales/*.json' --host 127.0.0.1 
 
 ### JavaScript
 
-- 使用 2 spaces 縮排
+- 使用 4 spaces 縮排
 - 使用 `const` / `let`，避免 `var`
 - 函數和變數使用 camelCase
 
 ### HTML/CSS
 
-- HTML 使用 2 spaces 縮排
+- 使用 4 spaces 縮排
 - CSS 類名使用 kebab-case
-- 遵循既有的 Bootstrap 5 結構
+- 沿用既有的 DaisyUI + Tailwind CSS 元件與樣式變數，不要硬寫顏色和尺寸
 
 ---
 

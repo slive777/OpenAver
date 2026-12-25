@@ -29,18 +29,20 @@ assignees: ''
 
 
 ## 環境資訊
-- **作業系統**: [例如 Windows 11, Windows 10]
-- **OpenAver 版本**: [例如 v0.1.0]
-- **執行方式**: [打包版 / 原始碼執行]
-- **Python 版本** (原始碼執行): [例如 3.10]
+- **作業系統**: [例如 Windows 11 / macOS 15 / Ubuntu 24.04 / Synology DSM 7.2]
+- **OpenAver 版本**: [「說明」頁最上面看得到，例如 v0.20.11]
+- **怎麼開的**: [桌面 App / 瀏覽器 / 手機 / VR 頭盔（型號）/ 原始碼執行]
 
 ## Debug Log
-<!-- 如果使用打包版，請附上 debug.log -->
+<!-- 先重現一次問題，再附上記錄檔：
+Windows：執行 OpenAver_Debug.bat → %USERPROFILE%\OpenAver\logs\debug.log
+macOS：執行 OpenAver_Debug.command → ~/OpenAver/logs/debug.log
+Linux：~/OpenAver/logs/ 裡的 debug.log 和 server.log -->
 <details>
 <summary>Debug Log</summary>
 
 ```
-在此貼上 %USERPROFILE%\OpenAver\logs\debug.log 的內容
+在此貼上記錄檔內容
 ```
 
 </details>

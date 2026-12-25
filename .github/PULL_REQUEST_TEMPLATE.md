@@ -31,11 +31,11 @@ Closes #
 
 <!-- 請確認以下項目 -->
 
-- [ ] 我已閱讀 [CONTRIBUTING.md](CONTRIBUTING.md)
+- [ ] 我已閱讀 [CONTRIBUTING.md](https://github.com/slive777/OpenAver/blob/main/CONTRIBUTING.md)
 - [ ] 我的代碼遵循專案的代碼風格
 - [ ] 我已更新相關文檔
 - [ ] 我已新增必要的測試
-- [ ] 所有測試通過 (`pytest`)
+- [ ] `./scripts/check.sh` 全部通過
 
 ## 截圖（如適用）
 
