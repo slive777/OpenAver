@@ -20,6 +20,10 @@ HEADERS = {
     "Accept-Language": "ja,en;q=0.8",
 }
 
+# 站方 2026-12-23 起，名字搜尋沒帶這個 cookie 就不列結果；瀏覽器是由每頁的 JS 自動寫上。
+# 要走 cookies= 參數：搜尋會先 301，寫在 headers 的 Cookie 轉址後會被 requests 丟掉。
+SEARCH_COOKIES = {"xcity_js": "1"}
+
 
 def _find_exact_match(html: str, name: str) -> Optional[str]:
     """Return the first result whose title attribute equals the requested name."""
@@ -125,7 +129,9 @@ def scrape_xcity(name: str) -> Optional[Dict]:
     """Fetch an exact xcity match and return its parsed profile, or None."""
     search_url = f"https://xcity.jp/idol/?genre=%2Fidol%2F&q={quote(name)}&sg=idol"
     try:
-        search = requests.get(search_url, headers=HEADERS, timeout=15, **proxy_kwargs('actress'))
+        search = requests.get(
+            search_url, headers=HEADERS, cookies=SEARCH_COOKIES, timeout=15, **proxy_kwargs('actress'),
+        )
         if search.status_code != 200:
             note("not_found" if search.status_code == 404 else "unreachable")
             return None
