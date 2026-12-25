@@ -85,9 +85,10 @@ test('computeBadges: 4K 標章跟 resolution_tier 走、不跟 tags 走', () => 
     assert.deepEqual(namesOf(result), ['中字', 'AI', 'VR']);
     // 少一條 VR 時 4K 才浮上來（證明 tier=4K 真的命中，不是 length===3 恆真）
     assert.deepEqual(idsOf(badges({ tags: '中文字幕,無碼破解', resolution_tier: '4K' })), ['subtitle', 'cracked', '4k']);
-    // tier 命中、tags 無 4K → 掛；8K 也掛
-    assert.deepEqual(idsOf(badges({ tags: '', resolution_tier: '4K' })), ['4k']);
-    assert.deepEqual(idsOf(badges({ tags: '', resolution_tier: '8K' })), ['4k']);
+    // tier 命中、tags 無 4K → 掛；8K 也掛（同一條規則、同一個開關），顯示字是實際等級
+    assert.deepEqual(badges({ tags: '', resolution_tier: '4K' }), [{ id: '4k', display_name: '4K' }]);
+    assert.deepEqual(badges({ tags: '4K', resolution_tier: '8K' }), [{ id: '4k', display_name: '8K' }]);
+    assert.equal(MANIFEST.find((r) => r.id === '4k').display_name, '4K', '不改到共用的 manifest');
     // 來源標 4K 但檔案是 FHD → 不掛
     assert.deepEqual(idsOf(badges({ tags: '4K', resolution_tier: 'FHD' })), []);
     assert.deepEqual(idsOf(badges({ tags: '4K', user_tags: ['4K'], resolution_tier: '2K' })), []);

@@ -429,6 +429,9 @@
       "instruction": "Go to <strong>Settings → Organize → Version Tags</strong>, add keywords and make sure the file naming format includes the <code class=\"badge badge-sm\">{suffix}</code> variable.",
       "acknowledge": "Got it",
       "go_settings": "Go to Settings"
+    },
+    "leave_warning": {
+      "organizing": "Organizing is still in progress — leaving will stop it here."
     }
   },
   "settings": {
@@ -964,7 +967,7 @@
       "min_size_label": "Minimum Video Size",
       "min_size_hint": "Videos smaller than this are not added to the library. Enter 0 for no limit.",
       "cover_badges_label": "Cover attribute badges",
-      "cover_badges_note": "Show badges such as Subtitled / Uncensored / 4K in the top-left corner of covers (display only — your tags are not changed)",
+      "cover_badges_note": "Show badges such as Subtitled / Uncensored / 4K in the top-left corner of covers (display only — your tags are not changed; 4K / 8K comes from the actual video resolution)",
       "cover_badges_legend": "AI: AI-decensored",
       "cover_badges_legend_leak": "LEAK: leaked uncensored version",
       "cover_badges_legend_ltx": "LTX: next-gen AI decensoring, quality close to leaked releases",
@@ -1098,6 +1101,12 @@
       "gemini_translate_failed": "Translation test failed",
       "gemini_blocked": "This test title was blocked by the provider's content filter. Switching models usually won't help; try another translation service instead",
       "ja_skip": "Japanese mode: translation skipped",
+      "ollama_connection_timeout": "Connection timed out",
+      "ollama_connection_failed": "Can't connect to Ollama",
+      "ollama_models_failed": "Couldn't get the model list",
+      "ollama_empty_response": "The model didn't respond",
+      "ollama_test_failed": "Model test failed",
+      "ollama_test_reply": "Reply: {result}",
       "openai_official_auth_failed": "Authentication failed, check API Key",
       "openai_official_forbidden": "Access forbidden",
       "openai_official_not_found": "Model not found. Click \"Test\" to choose again",
@@ -1155,6 +1164,7 @@
       "no_output_count": "{count} without output folder set",
       "done_with_warnings": "Completed {count}, but {parts}; see log for details",
       "generate_success": "Library updated: {count} videos",
+      "skipped_formats": "Files skipped: {count} ({exts}). You can add these formats in Settings",
       "long_paths_warning": "This scan found {count} paths over 260 characters that may be unreadable; see debug.log for the full list",
       "no_jellyfin_update_needed": "No videos need fixing",
       "jellyfin_update_done": "Fix complete!",
@@ -1488,7 +1498,9 @@
     "ai_tags_unreachable": "Can't reach AI tags. New videos will be filled in later",
     "ai_tags_backfill_stopped": "AI tag library fill has stopped. Check the Settings page for the reason",
     "data_root_finalized": "The data location is now finalized — please keep this folder together when backing up.",
-    "data_root_recovered": "Your existing library has been kept, but settings were rebuilt to their defaults: source settings, cross-machine path mapping, external service settings, and interface preferences all need to be reconfigured."
+    "data_root_recovered": "Your existing library has been kept, but settings were rebuilt to their defaults: source settings, cross-machine path mapping, external service settings, and interface preferences all need to be reconfigured.",
+    "dmm_disabled": "DMM is turned off. Turning it on makes searching and organizing much faster; some regions need a Japanese IP",
+    "go_settings": "Go to Settings"
   },
   "similar_mode": {
     "button_aria_label": "Explore similar videos",
@@ -1537,7 +1549,7 @@
       "help_drag_vr": "Look",
       "help_drag_flat": "Move",
       "help_key_tray": "A／X",
-      "help_tray": "Hide",
+      "help_tray": "Show/hide tray",
       "help_key_exit": "Hold B／Y",
       "help_exit": "Exit",
       "star": "Pick",
@@ -2307,7 +2319,7 @@
       "h6_badge": "Version Tag Preservation",
       "add_folder": "<strong>Drop Folder</strong>: Only reads videos at this level, not subfolders; for your whole library, add it under \"Scan Folders\" on the Library Manager page",
       "add_filter": "<strong>Auto Filter</strong>: Excludes non-video files and files below the size threshold",
-      "add_batch": "<strong>Batch Search</strong>: searches everything in one go, 2 concurrent requests",
+      "add_batch": "<strong>Batch Search</strong>: one click searches everything in the list that hasn't been searched yet",
       "add_progress": "<strong>Progress Display</strong>: Real-time progress (e.g. Processing 15/100)",
       "fav_settings": "Set your frequently used folder path on the <strong>Settings page</strong>; choose from Library Manager-tracked folders via dropdown with inline link status (✓ Linked to Library Manager / ⚠ Not tracked)",
       "fav_load": "Click the \"Inbox\" button to load it instantly",

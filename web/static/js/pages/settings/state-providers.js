@@ -51,7 +51,7 @@ export function stateProviders() {
 
                     this.ollamaStatus = `<span class="text-success"><i class="bi bi-check-circle"></i> ${window.t('settings.status.n_models', {count: result.models.length})}</span>`;
                 } else {
-                    this.ollamaStatus = `<span class="text-warning"><i class="bi bi-exclamation-circle"></i> ${result.error || window.t('settings.status.connection_failed')}</span>`;
+                    this.ollamaStatus = `<span class="text-warning"><i class="bi bi-exclamation-circle"></i> ${window.t(result.error ? `settings.status.ollama_${result.error}` : 'settings.status.connection_failed')}</span>`;
                 }
             } catch (e) {
                 this.ollamaStatus = `<span class="text-warning"><i class="bi bi-exclamation-circle"></i> ${window.t('settings.status.connection_failed')}</span>`;
@@ -83,7 +83,7 @@ export function stateProviders() {
 
                     this.ollamaStatus = `<span class="text-success"><i class="bi bi-check-circle"></i> ${window.t('settings.status.connected_n_models', {count: result.models.length})}</span>`;
                 } else {
-                    this.ollamaStatus = `<span class="text-error"><i class="bi bi-x-circle"></i> ${result.error || window.t('settings.status.no_models')}</span>`;
+                    this.ollamaStatus = `<span class="text-error"><i class="bi bi-x-circle"></i> ${window.t(result.error ? `settings.status.ollama_${result.error}` : 'settings.status.no_models')}</span>`;
                 }
             } catch (e) {
                 this.ollamaStatus = `<span class="text-error"><i class="bi bi-x-circle"></i> ${e.message}</span>`;
@@ -121,10 +121,10 @@ export function stateProviders() {
                     if (result.result === 'ja_skip') {
                         this.modelStatus = `<span class="text-info"><i class="bi bi-info-circle"></i> ${window.t('settings.status.ja_skip')}</span>`;
                     } else {
-                        this.modelStatus = `<span class="text-success"><i class="bi bi-check-circle"></i> ${escapeHtml(result.result)}</span>`;
+                        this.modelStatus = `<span class="text-success"><i class="bi bi-check-circle"></i> ${window.t('settings.status.ollama_test_reply', {result: escapeHtml(result.result)})}</span>`;
                     }
                 } else {
-                    this.modelStatus = `<span class="text-error"><i class="bi bi-x-circle"></i> ${result.error}</span>`;
+                    this.modelStatus = `<span class="text-error"><i class="bi bi-x-circle"></i> ${window.t(`settings.status.ollama_${result.error || 'test_failed'}`)}</span>`;
                 }
             } catch (e) {
                 this.modelStatus = `<span class="text-error"><i class="bi bi-x-circle"></i> ${e.message}</span>`;

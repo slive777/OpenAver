@@ -1,4 +1,4 @@
-"""171-T7：/api/ollama/test 走引擎 translate_or_raise；四種失敗中文字串不變、ja → ja_skip。"""
+"""/api/ollama/test 與 /api/ollama/models 失敗時回代號，畫面文字由前端查語系檔。"""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -39,11 +39,12 @@ async def _call(locale="zh-TW"):
 async def test_ollama_test_success():
     with patch("core.cloud_translate.httpx.AsyncClient", return_value=_cm()):
         resp = await _call()
-    assert resp.json() == {"success": True, "result": "回應：新人女優出道"}
+    assert resp.json() == {"success": True, "result": "新人女優出道"}
 
 
 ERRORS = [
-    ("connection_failed", dict(post_side_effect=httpx.ConnectError("c")), "無法連線到 Ollama"),
+    ("connection_failed", dict(post_side_effect=httpx.ConnectError("c")), "connection_failed"),
+    ("api_error", dict(status=500), "test_failed"),  # 沒有對應文字的 kind 收斂成 test_failed
 ]
 
 

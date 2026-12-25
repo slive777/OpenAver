@@ -65,10 +65,13 @@ export function computeBadges(video, manifest, tagToGroup, enabledIds) {
         if (!enabled.has(rule.id)) continue;
         // 198a-T4（CD-198a-9）：source 為 media_probe 的規則（4K）不看 tags／user_tags，
         // 改看實際解析度等級。兩側 rank 都必須 >= 0（null tier 與未知 canonical 同為 -1，不能互相命中）。
+        // 顯示字用實際等級（8K 片顯示 8K），id 不變 → 設定頁的 4K 開關同時管 4K 與 8K。
         if (rule.source === 'media_probe') {
             var have = tierRank(video.resolution_tier);
             var need = tierRank(rule.canonical_tag);
-            if (have >= 0 && need >= 0 && have >= need) matched.push(rule);
+            if (have >= 0 && need >= 0 && have >= need) {
+                matched.push(Object.assign({}, rule, { display_name: video.resolution_tier }));
+            }
             continue;
         }
         var values = [rule.canonical_tag].concat(rule.match_aliases || []);

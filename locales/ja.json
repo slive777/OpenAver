@@ -429,6 +429,9 @@
       "instruction": "<strong>設定 → 整理と命名 → バージョンマーク</strong> でキーワードを追加し、ファイル命名形式に <code class=\"badge badge-sm\">{suffix}</code> 変数が含まれていることを確認してください。",
       "acknowledge": "了解",
       "go_settings": "設定へ"
+    },
+    "leave_warning": {
+      "organizing": "整理がまだ進行中です。移動するとここで止まります。"
     }
   },
   "settings": {
@@ -964,7 +967,7 @@
       "min_size_label": "最小動画サイズ",
       "min_size_hint": "このサイズより小さい動画はライブラリに入りません。0 にすると制限なしです。",
       "cover_badges_label": "カバーの属性バッジ",
-      "cover_badges_note": "カバーの左上に「字幕」「無修正」「4K」などのバッジを表示します（表示のみ。タグ自体は変更しません）",
+      "cover_badges_note": "カバーの左上に「字幕」「無修正」「4K」などのバッジを表示します（表示のみ。タグ自体は変更しません。4K／8K は実際の動画の解像度で判定します）",
       "cover_badges_legend": "AI：AI アルゴリズムでモザイク除去",
       "cover_badges_legend_leak": "LEAK：無修正流出版",
       "cover_badges_legend_ltx": "LTX：次世代 AI による無修正化、画質は流出版に近い",
@@ -1098,6 +1101,12 @@
       "gemini_translate_failed": "翻訳テストに失敗しました",
       "gemini_blocked": "このテスト用タイトルはサービス提供元のコンテンツ審査でブロックされました。モデルを変えても効果がないことが多いため、他の翻訳サービスをお試しください",
       "ja_skip": "日本語モード：翻訳スキップ",
+      "ollama_connection_timeout": "接続がタイムアウトしました",
+      "ollama_connection_failed": "Ollama に接続できません",
+      "ollama_models_failed": "モデル一覧を取得できませんでした",
+      "ollama_empty_response": "モデルから応答がありません",
+      "ollama_test_failed": "モデルのテストに失敗しました",
+      "ollama_test_reply": "応答：{result}",
       "openai_official_auth_failed": "認証失敗、API Key を確認してください",
       "openai_official_forbidden": "アクセス権限がありません",
       "openai_official_not_found": "モデルが存在しません。「テスト」を押して選び直してください",
@@ -1155,6 +1164,7 @@
       "no_output_count": "{count} 件が出力フォルダ未設定",
       "done_with_warnings": "{count} 本完了、ただし {parts}。詳細はログを参照",
       "generate_success": "ライブラリを更新しました：{count} 本",
+      "skipped_formats": "{count} 個のファイルをスキップしました（{exts}）。設定ページで追加できます",
       "long_paths_warning": "今回のスキャンで 260 文字を超えるパスが {count} 件見つかりました。読み取れない可能性があります。詳細は debug.log を参照",
       "no_jellyfin_update_needed": "補完が必要な動画はありません",
       "jellyfin_update_done": "補完が完了しました！",
@@ -1488,7 +1498,9 @@
     "ai_tags_unreachable": "AI タグに接続できません。新しい作品はあとで補完します",
     "ai_tags_backfill_stopped": "AI タグのライブラリ全体の補完が止まりました。理由は設定ページで確認してください",
     "data_root_finalized": "データの保存場所が確定しました。バックアップの際はこのフォルダも一緒に保持してください",
-    "data_root_recovered": "既存のライブラリはそのまま保持されましたが、設定はデフォルト値に再構築されました：ソース設定、クロスマシンのパスマッピング、外部サービス設定、インターフェース設定はすべて再設定が必要です"
+    "data_root_recovered": "既存のライブラリはそのまま保持されましたが、設定はデフォルト値に再構築されました：ソース設定、クロスマシンのパスマッピング、外部サービス設定、インターフェース設定はすべて再設定が必要です",
+    "dmm_disabled": "DMM がオフになっています。オンにすると検索と整理がとても速くなります。地域によっては日本の IP が必要です",
+    "go_settings": "設定を開く"
   },
   "similar_mode": {
     "button_aria_label": "類似動画を探索",
@@ -1537,7 +1549,7 @@
       "help_drag_vr": "視点",
       "help_drag_flat": "画面移動",
       "help_key_tray": "A／X",
-      "help_tray": "隠す",
+      "help_tray": "トレイ開閉",
       "help_key_exit": "B／Y 長押し",
       "help_exit": "終了",
       "star": "ピック",
@@ -2307,7 +2319,7 @@
       "h6_badge": "バージョンタグの保持",
       "add_folder": "<strong>フォルダをドロップ</strong>：この階層の動画だけを読み込み、サブフォルダは探しません。ライブラリ全体は「ライブラリ管理」ページの「スキャンフォルダ」に追加してください",
       "add_filter": "<strong>自動フィルタ</strong>：動画以外のファイルや設定サイズ未満のファイルを除外",
-      "add_batch": "<strong>バッチ検索</strong>：すべてを一度に検索、同時 2 リクエスト",
+      "add_batch": "<strong>バッチ検索</strong>：一度押すだけで、リスト内のまだ検索していない作品をすべて検索",
       "add_progress": "<strong>進捗表示</strong>：リアルタイム進捗表示（例：処理中 15/100）",
       "fav_settings": "<strong>設定ページ</strong>でよく使うフォルダパスを設定。ライブラリ管理でトラッキング中のフォルダからドロップダウンで選択でき、連動状態がインラインでリアルタイム表示されます（✓ ライブラリ管理と連動済み / ⚠ トラッキング範囲外）",
       "fav_load": "「整理待ち」ボタンをクリックして即時読み込み",

@@ -429,6 +429,9 @@
       "instruction": "请到 <strong>设置 → 整理与命名 → 版本标记</strong>，新增关键字并确认文件命名格式包含 <code class=\"badge badge-sm\">{suffix}</code> 变量。",
       "acknowledge": "了解",
       "go_settings": "前往设置"
+    },
+    "leave_warning": {
+      "organizing": "整理还在进行，离开会停在这里。"
     }
   },
   "settings": {
@@ -964,7 +967,7 @@
       "min_size_label": "最小视频尺寸",
       "min_size_hint": "小于这个大小的视频不会进片库；填 0 表示不限制。",
       "cover_badges_label": "封面属性标签",
-      "cover_badges_note": "在封面左上角显示中文字幕／无码／4K 等标签（只影响显示，不改标签本身；4K 依实际视频分辨率判断）",
+      "cover_badges_note": "在封面左上角显示中文字幕／无码／4K 等标签（只影响显示，不改标签本身；4K／8K 依实际视频分辨率判断）",
       "cover_badges_legend": "AI：AI 算法去码",
       "cover_badges_legend_leak": "LEAK：无码流出版",
       "cover_badges_legend_ltx": "LTX：新一代 AI 去码，画质接近流出版",
@@ -1098,6 +1101,12 @@
       "gemini_translate_failed": "翻译测试失败",
       "gemini_blocked": "这个测试片名被服务商的内容审查拦下了；换模型通常没用，可改用其他翻译服务",
       "ja_skip": "日文模式：跳过翻译",
+      "ollama_connection_timeout": "连接超时",
+      "ollama_connection_failed": "无法连接到 Ollama",
+      "ollama_models_failed": "获取模型列表失败",
+      "ollama_empty_response": "模型无响应",
+      "ollama_test_failed": "测试模型失败",
+      "ollama_test_reply": "回应：{result}",
       "openai_official_auth_failed": "认证失败，请检查 API Key",
       "openai_official_forbidden": "无访问权限",
       "openai_official_not_found": "模型不存在，请点「测试」重新选择",
@@ -1155,6 +1164,7 @@
       "no_output_count": "{count} 个未设输出文件夹",
       "done_with_warnings": "完成 {count} 部，但 {parts}，详细见日志",
       "generate_success": "片库已更新：{count} 部",
+      "skipped_formats": "略过 {count} 个文件（{exts}），可到设置页添加",
       "long_paths_warning": "本次扫描发现 {count} 个路径超过 260 字符，可能无法读取，详细清单见 debug.log",
       "no_jellyfin_update_needed": "没有需要补齐的视频",
       "jellyfin_update_done": "补齐完成！",
@@ -1488,7 +1498,9 @@
     "ai_tags_unreachable": "AI 标签连不上，新片稍后再补",
     "ai_tags_backfill_stopped": "AI 标签全库补全停下来了，请回设置页看原因",
     "data_root_finalized": "数据位置已定版，备份时请把这个文件夹一起保留",
-    "data_root_recovered": "既有片库已保留，设置已重建为默认值：来源设置、跨机器路径映射、外部服务设置与界面偏好都需要重新设置"
+    "data_root_recovered": "既有片库已保留，设置已重建为默认值：来源设置、跨机器路径映射、外部服务设置与界面偏好都需要重新设置",
+    "dmm_disabled": "DMM 没有开启。打开后，搜索与整理会快很多；部分地区需要日本 IP",
+    "go_settings": "前往设置"
   },
   "similar_mode": {
     "button_aria_label": "探索相似视频",
@@ -1537,7 +1549,7 @@
       "help_drag_vr": "转视角",
       "help_drag_flat": "移动屏幕",
       "help_key_tray": "A／X",
-      "help_tray": "收起",
+      "help_tray": "开关托盘",
       "help_key_exit": "按住 B／Y",
       "help_exit": "退出播放",
       "star": "精选",
@@ -2307,7 +2319,7 @@
       "h6_badge": "版本标记保留",
       "add_folder": "<strong>拖入文件夹</strong>：只读这一层的视频，不往子文件夹找；整座片库请到「片库管理」页的「扫描文件夹」加入",
       "add_filter": "<strong>自动过滤</strong>：排除非视频文件与小于设置大小的文件",
-      "add_batch": "<strong>批量搜索</strong>：一次搜完全部，并发 2 个请求",
+      "add_batch": "<strong>批量搜索</strong>：按一次，搜完列表里还没搜的片",
       "add_progress": "<strong>进度显示</strong>：即时显示搜索进度（如：处理 15/100）",
       "fav_settings": "在<strong>设置页</strong>设置常用文件夹路径，可从片库管理已追踪文件夹下拉选择，inline 即时显示联动状态（✓ 已联动片库管理 / ⚠ 不在追踪范围）",
       "fav_load": "点击「待整理」按钮一键加载",

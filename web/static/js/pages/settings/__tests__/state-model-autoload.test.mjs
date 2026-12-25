@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 
 globalThis.window = globalThis;
 globalThis.t = (key, _params) => key;
@@ -287,3 +288,32 @@ test('unset_key_does_not_consume_autoload', async () => {
   });
 });
 
+// 使用者把介面切成英文、Ollama 沒開 → 狀態要是英文，不是繁中句子或 [settings.status…] 代號。
+// 用真的語系檔查字；代號對應 web/routers/config.py 的 /api/ollama/models 與 /api/ollama/test。
+test('ollama_error_text_follows_locale', async () => {
+  const cases = [
+    ['loadOllamaModels', 'ollamaStatus', ['connection_timeout', 'connection_failed', 'models_failed']],
+    ['testOllamaConnection', 'ollamaStatus', ['connection_timeout', 'connection_failed', 'models_failed']],
+    ['testModel', 'modelStatus', ['connection_timeout', 'connection_failed', 'empty_response', 'test_failed']],
+  ];
+  const original = { fetch: globalThis.fetch, t: globalThis.t };
+  try {
+    for (const name of ['zh_TW', 'zh_CN', 'en', 'ja', 'ko']) {
+      const file = new URL(`../../../../../../locales/${name}.json`, import.meta.url);
+      const { status } = JSON.parse(readFileSync(file, 'utf8')).settings;
+      globalThis.t = key => status[key.replace('settings.status.', '')] || `[${key}]`;
+      for (const [method, field, codes] of cases) {
+        for (const error of codes) {
+          globalThis.fetch = async () => response({ success: false, error });
+          const vm = Object.assign(stateProviders(), { form: { ollamaUrl: 'http://127.0.0.1:1', ollamaModel: 'm' } });
+          await vm[method]('http://127.0.0.1:1');
+          const text = vm[field].replace(/<[^>]*>/g, '').trim();
+          assert.ok(status[`ollama_${error}`], `${name} 缺 ${error}`);
+          assert.equal(text, status[`ollama_${error}`], `${name} ${method} ${error}`);
+        }
+      }
+    }
+  } finally {
+    Object.assign(globalThis, original);
+  }
+});

@@ -742,7 +742,7 @@ async def get_format_variables() -> dict:
 
 @router.get("/ollama/models")
 async def get_ollama_models(url: str) -> dict:
-    """取得 Ollama 可用模型列表"""
+    """取得 Ollama 可用模型列表；失敗時 error 是代號（settings.status.ollama_<error>）"""
     try:
         # 確保 URL 格式正確
         url = url.rstrip('/')
@@ -757,12 +757,12 @@ async def get_ollama_models(url: str) -> dict:
             return {"success": True, "models": models}
 
     except httpx.TimeoutException:
-        return {"success": False, "error": "連線逾時"}
+        return {"success": False, "error": "connection_timeout"}
     except httpx.ConnectError:
-        return {"success": False, "error": "無法連線到 Ollama"}
+        return {"success": False, "error": "connection_failed"}
     except Exception as e:
         logger.error("取得 Ollama 模型列表失敗: %s", e)
-        return {"success": False, "error": "取得模型列表失敗"}
+        return {"success": False, "error": "models_failed"}
 
 
 class OllamaTestRequest(BaseModel):
@@ -770,11 +770,8 @@ class OllamaTestRequest(BaseModel):
     model: str
 
 
-_OLLAMA_TEST_ERRORS = {
-    "connection_timeout": "連線逾時",
-    "connection_failed": "無法連線到 Ollama",
-    "empty_response": "模型無回應",
-}
+# error 代號（settings.status.ollama_<error>）；不在這裡的 kind 一律回 test_failed。
+_OLLAMA_TEST_ERRORS = frozenset({"connection_timeout", "connection_failed", "empty_response"})
 
 
 @router.post("/ollama/test")
@@ -790,10 +787,10 @@ async def test_ollama_model(request: OllamaTestRequest) -> dict:
 
         service = OllamaTranslateService({"url": url, "model": request.model}, locale)
         result = await service.translate_or_raise("新人女優デビュー")
-        return {"success": True, "result": f"回應：{result}"}
+        return {"success": True, "result": result}
 
     except TranslateError as e:
-        return {"success": False, "error": _OLLAMA_TEST_ERRORS.get(e.kind, "測試模型失敗")}
+        return {"success": False, "error": e.kind if e.kind in _OLLAMA_TEST_ERRORS else "test_failed"}
     except Exception as e:
         logger.error("測試 Ollama 模型失敗: %s", e)
-        return {"success": False, "error": "測試模型失敗"}
+        return {"success": False, "error": "test_failed"}
