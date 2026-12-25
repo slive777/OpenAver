@@ -30,6 +30,7 @@ import { createStills } from './vr-stills.js';
 import { createSubtitleView } from './vr-subtitle-view.js';
 import { createSubtitles } from './vr-subtitle.js';
 import { createCcMenu, ccMode } from './vr-cc-menu.js';
+import { applyQuality, createFrameRate } from './vr-quality.js';
 
 const TRAY_DROP_RAD = 25 * Math.PI / 180;
 const EMPTY_WORK = () => ({ video_id: null, user_rating: 0, stills: [], justGold: false });
@@ -50,6 +51,10 @@ export function placeInFront(position, quaternion, { drop, dist }) {
     return { position: { x: position.x - Math.sin(yaw) * horizontal, y: position.y + Math.sin(angle) * dist, z: position.z - Math.cos(yaw) * horizontal }, yaw, pitch };
 }
 
+export function centerTilt(pitch) {
+    return pitch > 0.35 ? pitch : 0;
+}
+
 export function recenterPose(position, quaternion) {
     const { x, y, z, w } = quaternion;
     const m23 = 2 * (y * z - x * w);
@@ -57,7 +62,7 @@ export function recenterPose(position, quaternion) {
     const yaw = Math.abs(m23) < 0.9999999
         ? Math.atan2(2 * (x * z + y * w), 1 - 2 * (x * x + y * y))
         : Math.atan2(2 * (y * w - x * z), 1 - 2 * (y * y + z * z));
-    return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: Math.abs(pitch) > 0.35 ? pitch : 0 };
+    return { position: { x: position.x, y: position.y, z: position.z }, yaw, tilt: centerTilt(pitch) };
 }
 
 export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick = () => {} }, deps = {}) {
@@ -100,7 +105,8 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     let pointers = null, hover = null, gestures = null, hoverFrac = null, barFracOf = null;
     const zoomFeedback = createZoomFeedback();
     let zoomed = false, lastNow = null, loopFrames = 0;
-    let recenterAt = deps.recenterFrames ?? 10;
+    const recenterAt = deps.recenterFrames ?? 10;
+    const centerPose = { position: { x: 0, y: 0, z: 0 }, yaw: 0, tilt: 0 };
     let uploader = null, notice = null, feed = null;
     let walls = null, wallQueue = null, similar = null, stills = null;
     let subtitleView = null;
@@ -125,7 +131,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
     const readSubSource = () => { subtitles.setTarget(subTargetPath()); return subtitles.read(video.currentTime); };
     const switchIdle = () => !switcher || switcher.state().phase === 'idle';
     const idleOnly = (fn) => (...args) => { if (!switchIdle()) return; return fn(...args); };
-    const liveVr = () => (projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180';
+    let autoProjection = 'flat';
+    const liveVr = () => {
+        if (video.videoWidth > 0) autoProjection = detectProjection(video.videoWidth, video.videoHeight);
+        return (projection ?? autoProjection) === '180';
+    };
     const isVr = () => {
         const st = switcher?.state();
         if (st?.from) return st.from.vr;
@@ -142,7 +152,12 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             seekTarget: input?.hudState()?.seekTarget ?? null, title: trayTitle(),
         },
         vr: isVr(),
-        view: { yaw: stage?.rotation.y ?? 0, tilt: stage?.rotation.x ?? 0, W: view.W, curve: view.curve, Z: view.Z },
+        view: {
+            yaw: stage?.rotation.y ?? 0,
+            tilt: stage?.rotation.x ?? 0,
+            pos: { x: stage?.position.x ?? 0, y: stage?.position.y ?? 0, z: stage?.position.z ?? 0 },
+            W: view.W, curve: view.curve, Z: view.Z,
+        },
         time: { current: video.currentTime, duration: video.duration || 0, paused: video.paused },
         notice,
         feed: feed?.state() ?? null,
@@ -178,6 +193,11 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         const partPath = new URL(parts[partIndex].url, 'http://localhost').searchParams.get('path') ?? curPath;
         loadKeys(partPath);
     }
+    function playPart(i) {
+        partIndex = i; loadPartKeys(); phase = 'loading'; noticeState.clear(frameNow);
+        video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
+    }
+    const partBroken = () => Boolean(video.error) || (video.readyState >= 1 && !video.videoWidth);
     function applyWorkPayload(payload) {
         if (stopped) return;
         if (payload.kind === 'keys' || (payload.keys && !payload.parts)) {
@@ -248,7 +268,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             const mesh = new three.Mesh(geometry, new three.MeshBasicMaterial({ map: texture }));
             mesh.layers.set(layer); stage.add(mesh); meshes.push(mesh);
         };
-        if ((projection ?? detectProjection(video.videoWidth, video.videoHeight)) === '180') {
+        if (liveVr()) {
             for (const eye of [0, 1]) {
                 add(createEyeGeometry(three, { eye, swap, Z: view.Z }), eye + 1);
             }
@@ -381,6 +401,21 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         trayMesh.visible = true;
         walls?.relayout(trayAnchor);
     }
+    function applyCenter() {
+        stage.position.copy(centerPose.position);
+        stage.rotation.set(centerPose.tilt, centerPose.yaw, 0);
+    }
+    function saveCenter({ x, y, z }, yaw, tilt) {
+        centerPose.position = { x, y, z }; centerPose.yaw = yaw; centerPose.tilt = tilt;
+        applyCenter();
+    }
+    function centerFromTray() { saveCenter(trayAnchor.head, trayAnchor.yaw, centerTilt(trayAnchor.pitch)); }
+    function centerFromHead() {
+        const { position, quaternion } = headPose();
+        const pose = recenterPose(position, quaternion);
+        saveCenter(pose.position, pose.yaw, pose.tilt);
+        if (tray.visible()) openTray(frameNow);
+    }
     active = handle;
     // switcher 接手後清掉換段 loading，避免 h.loading 蓋住到期 notice
     const afterHandled = () => { waiting = false; if (phase === 'loading') phase = 'playing'; };
@@ -406,8 +441,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
         if (!switchIdle()) return;
         const next = onEnded({ index: partIndex, count: parts.length });
         if (next.action === 'next') {
-            partIndex = next.index; loadPartKeys(); phase = 'loading';
-            video.src = parts[partIndex].url; feed?.freezeSource(); video.play().catch(() => {});
+            playPart(next.index);
         }
         else { gestures?.cancel(); input?.reset(); video.pause(); if (!tray?.visible()) openTray(frameNow); onSummon(); similar?.auto(); }
     });
@@ -437,6 +471,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             view = normalizeView(readMemory(storage, 'oa-vr-view'));
             // Quest 2 開抗鋸齒時托盤開著快轉偶發黑色方塊；真機確認關閉後消失，請勿開啟。
             renderer = new three.WebGLRenderer({ antialias: false }); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+            applyQuality(renderer.xr);
             renderer.setClearColor?.(0x000000, 1);
             scene = new three.Scene(); camera = new three.PerspectiveCamera(95, 16 / 9, 0.05, 200); stage = new three.Group(); scene.add(stage);
             stage.rotation.order = 'YXZ';
@@ -536,25 +571,17 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                     video.pause();
                     return false;
                 });
-                const recenter = () => {
-                    const { position, quaternion } = headPose();
-                    const pose = recenterPose(position, quaternion);
-                    stage.position.copy(pose.position);
-                    stage.rotation.set(pose.tilt, pose.yaw, 0);
-                    if (tray.visible()) openTray(frameNow);
-                };
                 const toggleTray = now => { if (tray.visible()) { gestures.cancel(); tray.hide(); walls?.close(); similar?.cancel(); ccMenu?.close(); } else openTray(now); };
                 actions = createActions({
                     zoomReset: idleOnly(() => { zoomApply(resetZoom(view, liveVr())); saveView(); zoomFeedback.touch(frameNow); }),
                     exit: () => handle.exit(),
-                    recenter,
+                    recenter: centerFromTray,
                     toggleSwap: idleOnly(() => handle.setSwap(!swap)),
                     cycleCurve: idleOnly(() => { view.curve = nextCurve(view.curve); build(); saveView(); }),
                     toggleProjection: idleOnly(() => handle.setProjection(liveVr() ? 'flat' : '180')),
                     gotoPart: idleOnly((i) => {
-                        if (i === partIndex || i < 0 || i >= parts.length) return;
-                        partIndex = i; loadPartKeys();
-                        video.src = parts[i].url; feed?.freezeSource(); video.play().catch(() => {});
+                        if ((i === partIndex && !partBroken()) || i < 0 || i >= parts.length) return;
+                        playPart(i);
                     }),
                     pick: idleOnly(() => picker.click()),
                     similar: () => similar?.toggle(),
@@ -656,7 +683,7 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
                         syncJustGold();
                         zoomed = fields.zoomed;
                         keyRequest += 1;
-                        recenterAt = loopFrames + (deps.recenterFrames ?? 10);
+                        applyCenter();
                     },
                     prefetchWork: (p, tag) => { workLoader?.prefetch(p, tag); },
                     takePrefetch: (tag) => {
@@ -681,16 +708,18 @@ export function playInVr({ path, onExit = () => {}, onSummon = () => {}, onPick 
             }
             await renderer.xr.setSession(session);
             if (stopped) return;
+            const syncFrameRate = createFrameRate(session);
             renderer.setAnimationLoop(now => {
                 frameNow = now;
                 feed.poll();
+                syncFrameRate(isVr(), now);
                 if (video.readyState >= 2 && phase !== 'playing') {
                     phase = 'playing';
                     if (firstPlay) { firstPlay = false; openTray(now, true); }
                 }
                 if (input && tray) {
                     loopFrames += 1;
-                    if (loopFrames === recenterAt) actions.run('center', now);
+                    if (loopFrames === recenterAt) centerFromHead();
                     hover = pointers.frame(controllers.map(c => padActive(c.pad())));
                     walls?.setHover(pointers.hovered());
                     ccMenu?.setHover(hover);
