@@ -719,9 +719,9 @@ function Get-SwapItems {            # python 一定第一個
     [System.IO.Directory]::GetFiles($NewDir) | ForEach-Object { [System.IO.Path]::GetFileName($_) } | Where-Object { $_ -eq 'OpenAver.bat' -or $_ -eq 'OpenAver_Debug.bat' -or $_ -like 'README*.txt' } | Sort-Object
 }
 
-function Copy-UserExtras {          # 只寫 $NewPath（在 .up\new 底下）
-    param([string]$LivePath, [string]$NewPath)
-    foreach ($src in [System.IO.Directory]::GetFileSystemEntries($LivePath)) {
+function Copy-UserExtras {          # 只讀 $OldPath（.up\old），只寫 $NewPath（.up\new）
+    param([string]$OldPath, [string]$NewPath)
+    foreach ($src in [System.IO.Directory]::GetFileSystemEntries($OldPath)) {
         $name = [System.IO.Path]::GetFileName($src)
         $dst = Join-Path $NewPath $name
         if ([System.IO.Directory]::Exists($src)) {
@@ -746,6 +746,13 @@ function Invoke-Swap {              # 失敗丟例外，由呼叫端還原
         $bakPath = Join-Path $old $rel
         if (-not (Test-Path -LiteralPath $livePath)) { $fresh[$rel] = $true; continue }
         Move-WithRetry $livePath $bakPath   # swap-out
+    }
+    # 全部搬到 .up\old 後才帶過，避免複製期間新放進現位的檔案漏帶
+    foreach ($rel in $Items) {
+        $bakPath = Join-Path $old $rel
+        if ($rel.StartsWith('app\', [System.StringComparison]::OrdinalIgnoreCase) -and [System.IO.Directory]::Exists($bakPath)) {
+            Copy-UserExtras $bakPath (Join-Path $new $rel)
+        }
     }
     $order = @($Items | Where-Object { $_ -ne 'python' }) + 'python'
     foreach ($rel in $order) {
@@ -1330,7 +1337,7 @@ if (-not $ok) {
 Write-Host $T.removing_security_restrictions
 Get-ChildItem -LiteralPath $newDir -Recurse -Force | Unblock-File -ErrorAction SilentlyContinue
 
-# ============ 確認關閉並帶過舊檔 ============
+# ============ 確認關閉並檢查連結與型別 ============
 Close-OpenAver $InstallDir
 
 $items = @(Get-SwapItems $newDir)
@@ -1357,12 +1364,6 @@ try {
             }
         }
     }
-    foreach ($rel in $items) {
-        $live = Join-Path $InstallDir $rel
-        if ($rel.StartsWith('app\', [System.StringComparison]::OrdinalIgnoreCase) -and [System.IO.Directory]::Exists($live)) {
-            Copy-UserExtras $live (Join-Path $newDir $rel)
-        }
-    }
 } catch {
     if (Test-Win32Error $_ @(112, 39)) {
         Stop-Update 1 ($T.disk_full_fmt -f ([System.IO.Path]::GetPathRoot($InstallDir))) -Untouched
@@ -1385,7 +1386,7 @@ try {
     $doneDir = Get-TrashDir $InstallDir
     Move-WithRetry $oldDir $doneDir   # commit
 } catch {
-    $why = $_.Exception.GetBaseException().Message
+    $why = $_.Exception.GetBaseException().Message.Replace((Join-Path $upDir 'old'), $InstallDir).Replace((Join-Path $upDir 'new'), $InstallDir)
     try {
         Restore-Old $InstallDir $added
     } catch {
