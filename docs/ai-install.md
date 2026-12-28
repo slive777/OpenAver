@@ -20,14 +20,15 @@ Setup is complete when the user is looking at their own covers in the app: the l
 | macOS, Apple silicon only (Terminal) | `curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh \| bash` |
 | Linux x86_64 (Terminal, server edition) | `curl -fsSL https://raw.githubusercontent.com/slive777/OpenAver/main/install.sh \| bash` |
 
-The installer downloads the latest release and installs to `~/OpenAver` (`%USERPROFILE%\OpenAver` on Windows). On Windows it also creates a desktop shortcut. If OpenAver is already installed, the installer upgrades it and keeps the user's settings.
+The installer downloads the latest release. A fresh install goes to `~/OpenAver` (`%USERPROFILE%\OpenAver` on Windows), and on Windows it also creates a desktop shortcut. If OpenAver is already installed, the installer upgrades the copy it finds, where it is, and keeps the user's library and settings. On Windows and macOS it looks for a running copy, the copy the desktop shortcut points to (Windows only) and the default location; if it finds more than one, it lists them and asks which one to update.
 
 The installers expect a person at the keyboard:
 
 - Windows: the script ends with "Press Enter to close this window". Once it prints that the install is complete, the install is done; send Enter or end the process.
-- Both: if OpenAver is already installed, the script asks before overwriting, and waits for the running app to be closed. Ask the user first, then answer the prompt.
+- Windows and macOS: if OpenAver is already installed, the script asks before it continues. Ask the user first, then answer the prompt. Once they agree, the script closes the app by itself and, after the update, reopens the app if it was open. The app finishes running work, such as organizing, before it closes. Versions before 0.21.0 cannot report that they are busy, so before agreeing, make sure the user has no organizing running, scheduled runs included.
+- If the app does not respond, the script asks separately whether to force it closed. The default is no; let the user decide.
 
-If you cannot answer prompts in your shell, ask the user to paste the command into their own terminal and tell you when it finishes.
+If your shell has no terminal that can answer prompts, a fresh install can still run, but when OpenAver is already installed the script refuses and stops without changing anything. Piping the answer in does not work. Ask the user to paste the command into their own terminal and tell you when it finishes.
 
 The Linux installer starts the service itself and prints the address (there is no desktop window and no overwrite prompt; a fresh install asks only whether to start on boot, while converting an old manual install or finding an old service still running asks for an extra confirmation). Skip step 2, set `BASE` to `http://127.0.0.1:<port>` (same machine as the host, no token needed), where `<port>` is the port in the address the installer printed (49152 unless the user changed it with `openaver config port`; `openaver url` prints it again), open the printed address in the user's browser, then continue from step 3. Details: [`linux-server.md`](linux-server.md).
 
@@ -35,7 +36,7 @@ Synology has no installer and no desktop window. Follow [`synology.md`](synology
 
 ## 2. Start the app
 
-The installer does not start OpenAver. Start it yourself:
+After a fresh install the installer does not start OpenAver, so start it yourself. After an upgrade, an app that was open is reopened for you; if it was closed, start it from the folder that was updated (the commands below assume the default location):
 
 - Windows: run `%USERPROFILE%\OpenAver\OpenAver.bat`
 - macOS: run `open ~/OpenAver/OpenAver.app` (versions before 0.19.14: `~/OpenAver/OpenAver.command`)

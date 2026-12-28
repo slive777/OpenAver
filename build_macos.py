@@ -138,8 +138,9 @@ If the app won't start, use OpenAver_Debug.command:
   3. Attach the log content to your GitHub Issue
 
 [Upgrading]
+- To upgrade, click "Update" on the app's Help page, or keep OpenAver open and run the one-line install command again. No need to delete folders or copy files yourself.
 - Extracting over an existing installation replaces OpenAver.app and may prompt for permissions again; one-line upgrades do not.
-- Delete ~/OpenAver/python/ before extracting a new version
+- Only if you upgrade by extracting the ZIP yourself: Delete ~/OpenAver/python/ before extracting a new version. Delete only python, not app (your library and settings are inside).
 - Your settings and logs are preserved automatically
 
 [Requirements]
@@ -201,8 +202,9 @@ OpenAver_Debug.command — 調試模式，Terminal 顯示完整日誌，同時�
   3. 將日誌內容附加到 GitHub Issue
 
 [升級注意]
+- 一般升級：在 App「說明」頁按「更新」；或先開著 OpenAver，再跑一次上面的安裝指令。不用自己刪資料夾，也不用複製檔案
 - 解壓覆蓋會替換 OpenAver.app，系統可能再次詢問權限；一行指令升級則不會。
-- 升級前請先刪除 ~/OpenAver/python/ 資料夾
+- 只有自己解壓縮包升級時才需要：升級前請先刪除 ~/OpenAver/python/ 資料夾（只刪 python，不要刪 app，片庫和設定在裡面）
 - 設定檔和記錄檔會自動保留
 
 [注意事項]
