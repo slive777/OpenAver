@@ -1959,6 +1959,19 @@ mac_after_success() {
     return 0
 }
 
+mac_check_readable() {            # 系統可能准查檔、准寫自己的檔，卻不准讀既有的（「下載」權限被關）
+    local p bad=""
+    p="$INSTALL_DIR/app/windows/standalone.py"
+    if [ -e "$p" ]; then head -c 1 "$p" >/dev/null 2>&1 || bad="$p"; fi
+    p="$INSTALL_DIR/app/core"
+    if [ -z "$bad" ] && [ -d "$p" ]; then ls "$p" >/dev/null 2>&1 || bad="$p"; fi
+    if [ -n "$bad" ]; then
+        mac_privacy_note "$bad"
+        mac_die prepare_failed_fmt "$bad"
+    fi
+    return 0
+}
+
 mac_main() {
     local rc=0 n
     ITEMS=(); OLD=(); PLACED=(); ADDED=(); ADDED_DIRS=()
@@ -1976,6 +1989,7 @@ P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=()
             mac_privacy_note "$INSTALL_DIR"
             mac_die prepare_failed_fmt "$INSTALL_DIR/.up" ;;
     esac
+    if [ "$MAC_EXISTING" = 1 ]; then mac_check_readable; fi   # 下載、提問、關 App 之前
     mac_confirm_existing
     mac_restore_pending
     for n in dl.zip ex new back trash list; do
@@ -1988,7 +2002,7 @@ P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=()
     mac_before_swap                 # T10 插入點：提問、關閉
     mac_build_items
     mac_check_items
-    mac_carry_over || mac_die carry_failed_fmt "$MAC_FAILED"
+    mac_carry_over || { mac_privacy_note "$MAC_FAILED"; mac_die carry_failed_fmt "$MAC_FAILED"; }
     # 帶過舊檔的期間 App 可能又被點開；Mac 改名使用中的資料夾不會失敗，換位前必須再確認沒有行程
     if [ "$MAC_EXISTING" = 1 ]; then mac_close; fi
     mac_pointer_write || mac_die prepare_failed_fmt "$HOME/OpenAver/.update-pending.d"

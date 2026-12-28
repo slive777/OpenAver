@@ -1042,3 +1042,35 @@ def test_mac_no_terminal_changes_nothing(tmp_path: Path, mac_artifacts: dict[str
     assert _tree(target) == before
     assert not (target / ".up").exists()
     assert not curl_log.exists() or curl_log.read_text(encoding="utf-8") == ""
+
+    # 下載項目權限被關：可 stat、可建 .up，但讀不了既有檔或列不了既有資料夾
+    dl_target = tmp_path / "Downloads" / "OpenAver"
+    shutil.copytree(mac_artifacts["template"], dl_target, symlinks=True)
+    dl_before = _tree(dl_target)
+    for idx, (rel, mode) in enumerate(
+        [("app/windows/standalone.py", 0o000), ("app/core", 0o111)]
+    ):
+        victim = dl_target / rel
+        orig_mode = stat.S_IMODE(victim.stat().st_mode)
+        case_curl_log = tmp_path / f"curl-dl-{idx}.log"
+        victim.chmod(mode)
+        try:
+            proc, out, err, _xl, _ml = _run_mac(
+                tmp_path / f"run-dl-{idx}",
+                home,
+                mac_artifacts,
+                {
+                    "OPENAVER_UPDATE_TARGET": str(dl_target),
+                    "FAKE_CURL_LOG": str(case_curl_log),
+                },
+            )
+            out = out + err
+        finally:
+            victim.chmod(orig_mode)
+        assert proc.returncode != 0, out
+        assert "準備新版時發生錯誤" in out, out
+        assert os.path.realpath(victim) in out, out
+        assert "檔案與檔案夾" in out, out
+        assert not case_curl_log.exists() or case_curl_log.read_text(encoding="utf-8") == ""
+        assert _tree(dl_target) == dl_before
+        assert not (dl_target / ".up").exists()
