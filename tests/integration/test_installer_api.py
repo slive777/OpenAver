@@ -21,7 +21,10 @@ setdefault 成 `("127.0.0.1", 50000)`（見該檔案註解，非本 task 新增�
 """
 from unittest import mock
 from fastapi.testclient import TestClient
+
+from core import access_auth, busy_gate, self_update
 from web.app import app
+from windows import pywebview_api
 
 
 def test_install_context_non_desktop_returns_403(monkeypatch):
@@ -168,4 +171,54 @@ def test_trigger_update_case10_loopback_non_desktop_returns_403(monkeypatch):
 # Opus 複核追加（110b-T6）：兩條實測抓到的邊界。矩陣 11 格沒涵蓋，而它們各自
 # 對應一個真實失敗模式，沒有測試就沒有鎖。
 # ---------------------------------------------------------------------------
+
+
+def _desktop_bridge(monkeypatch):
+    monkeypatch.setattr("web.app._is_windows_desktop", lambda: True)
+    monkeypatch.setattr("web.app._is_mac_desktop", lambda: False)
+    api = pywebview_api.Api()
+    monkeypatch.setattr(api, "_denied", lambda method: False)
+    monkeypatch.setattr(pywebview_api.client_settings, "mode", lambda: "client")
+    return api
+
+
+def test_update_refused_while_busy_on_both_entrances(monkeypatch):
+    api = _desktop_bridge(monkeypatch)
+    launch = mock.Mock()
+    monkeypatch.setattr(self_update, "launch_installer", launch)
+    busy_gate.reset()
+    try:
+        assert busy_gate.try_enter("organize")
+        resp = _loopback_client().post(
+            "/api/trigger-update",
+            headers={"X-OpenAver-Desktop-Action": "trigger-update"},
+        )
+        assert (resp.status_code, resp.json()) == (
+            409,
+            {"success": False, "reason": "busy", "busy": "organize"},
+        )
+        assert api.update_run() == {"ok": False, "reason": "busy", "busy": "organize"}
+        launch.assert_not_called()
+    finally:
+        busy_gate.reset()
+
+
+def test_install_path_only_for_this_computer(monkeypatch, tmp_path):
+    api = _desktop_bridge(monkeypatch)
+    monkeypatch.setattr("web.app.load_config", lambda: {"general": {"server_mode": True}})
+    monkeypatch.setattr("core.access_auth.get_db_path", lambda: tmp_path / "access.db")
+    access_auth.reset_state_for_tests()
+    try:
+        local_resp = _loopback_client().get("/api/install-context")
+        remote_resp = _non_loopback_client().get("/api/install-context")
+        assert local_resp.status_code == 200
+        assert remote_resp.status_code == 200
+        local_data = local_resp.json()
+        remote_data = remote_resp.json()
+        expected_path = str(self_update.install_dir())
+        assert (local_data.get("install_path"), local_data.get("lan")) == (expected_path, True)
+        assert "install_path" not in remote_data
+        assert api.update_context().get("install_path") == expected_path
+    finally:
+        access_auth.reset_state_for_tests()
 

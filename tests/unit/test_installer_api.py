@@ -28,6 +28,7 @@ def test_install_context_windows_non_default_path(client, monkeypatch):
     """Windows desktop：sys.executable 在非預設路徑 → is_default_path=False"""
     monkeypatch.setattr("web.app._is_windows_desktop", lambda: True)
     monkeypatch.setattr("web.app._is_mac_desktop", lambda: False)
+    monkeypatch.setattr("web.app.load_config", lambda: {"general": {"server_mode": False}})
 
     fake_exe = "/custom/path/python/pythonw.exe"
     monkeypatch.setattr(_web_app.sys, "platform", "win32")
@@ -35,7 +36,7 @@ def test_install_context_windows_non_default_path(client, monkeypatch):
 
     resp = client.get("/api/install-context")
     assert resp.status_code == 200
-    assert resp.json() == {"is_default_path": False}
+    assert resp.json() == {"is_default_path": False, "lan": False, "install_path": "/custom/path"}
 
 
 # ─────────────────────────────────────────────────────────

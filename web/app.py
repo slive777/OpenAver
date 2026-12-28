@@ -1172,11 +1172,17 @@ async def check_update():
 
 
 @app.get("/api/install-context")
-async def get_install_context():
+async def get_install_context(request: Request):
     """取得安裝路徑資訊，供 Help 頁更新 modal 分流使用（僅 desktop App）。"""
     if not (_is_windows_desktop() or _is_mac_desktop()):
         raise HTTPException(status_code=403, detail="此功能僅限桌面應用程式使用")
-    return {"is_default_path": self_update.is_default_install()}
+    context = {
+        "is_default_path": self_update.is_default_install(),
+        "lan": bool(load_config().get("general", {}).get("server_mode", False)),
+    }
+    if _is_loopback_host(request.client.host if request.client else None):
+        context["install_path"] = str(self_update.install_dir())
+    return context
 
 
 @app.post("/api/trigger-update")
@@ -1221,6 +1227,9 @@ async def trigger_update(request: Request):
             denied, str(client_host), str(origin),
         )
         raise HTTPException(status_code=403, detail="此功能僅限桌面應用程式使用")
+    busy_kind = busy_gate.current()
+    if busy_kind is not None:
+        return JSONResponse({"success": False, "reason": "busy", "busy": busy_kind}, status_code=409)
     try:
         self_update.launch_installer()
     except Exception as e:

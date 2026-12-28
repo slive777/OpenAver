@@ -533,11 +533,23 @@ def test_update_run_spawns_the_shared_installer_argv(cx, monkeypatch, caplog):
     popen = Mock()
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(subprocess, "CREATE_NEW_CONSOLE", 16, raising=False)
+    monkeypatch.setenv("OPENAVER_TEST_INHERITED", "kept")
     monkeypatch.setattr(subprocess, "Popen", popen)
     cx.m.set_restart_handler(cx.restart)
     caplog.set_level(logging.DEBUG)
     assert cx.api.update_run() == {"ok": True, "reason": None}
-    popen.assert_called_once_with(self_update.installer_argv("win32"), creationflags=16)
+    assert popen.call_count == 1
+    call_args, call_kwargs = popen.call_args
+    assert call_args == (self_update.installer_argv("win32"),)
+    keys = sorted(call_kwargs)
+    assert keys == ["creationflags", "env"]
+    flags = call_kwargs["creationflags"]
+    assert flags == 16
+    env = call_kwargs["env"]
+    target_val = env.get("OPENAVER_UPDATE_TARGET")
+    inherited_val = env.get("OPENAVER_TEST_INHERITED")
+    assert target_val == str(self_update.install_dir())
+    assert inherited_val == "kept"
     cx.window.destroy.assert_not_called()
     cx.restart.assert_not_called()
     argv_text = " ".join(self_update.installer_argv("win32"))

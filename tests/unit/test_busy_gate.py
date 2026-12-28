@@ -35,11 +35,9 @@ EXPECTED_ROUTES = (
 
 @pytest.fixture(autouse=True)
 def _reset_busy_and_cron():
-    busy_gate.reset()
     auto_organize_state.exit_cron()
     yield
     auto_organize_state.exit_cron()
-    busy_gate.reset()
 
 
 def _call_mw(mw: BusyGateMiddleware, method: str, path: str) -> list[dict]:

@@ -16,15 +16,25 @@ def test_trigger_update_endpoint_spawns_installer_argv(monkeypatch, platform, ex
     monkeypatch.setattr("web.app._is_mac_desktop", lambda: platform == "darwin")
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(subprocess, "CREATE_NEW_CONSOLE", 16, raising=False)
+    monkeypatch.setenv("OPENAVER_TEST_INHERITED", "kept")
     client = TestClient(app, raise_server_exceptions=False)
     with mock.patch("web.app.subprocess.Popen") as popen:
         resp = client.post("/api/trigger-update",
                            headers={"X-OpenAver-Desktop-Action": "trigger-update"})
     assert resp.status_code == 200
     assert popen.call_count == 1
-    args, kwargs = popen.call_args
-    assert args == (self_update.installer_argv(platform),)
+    call_args, call_kwargs = popen.call_args
+    target = str(self_update.install_dir())
+    assert call_args == (self_update.installer_argv(platform, target),)
+    keys = sorted(call_kwargs)
     if expect_flags is None:
-        assert kwargs == {}
+        assert keys == []
     else:
-        assert kwargs == {"creationflags": expect_flags}
+        assert keys == ["creationflags", "env"]
+        flags = call_kwargs["creationflags"]
+        assert flags == expect_flags
+        env = call_kwargs["env"]
+        target_val = env.get("OPENAVER_UPDATE_TARGET")
+        inherited_val = env.get("OPENAVER_TEST_INHERITED")
+        assert target_val == target
+        assert inherited_val == "kept"
