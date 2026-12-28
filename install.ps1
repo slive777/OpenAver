@@ -8,7 +8,6 @@
 #   5. zip-slip 防護：entry 必須落在安裝目錄內。
 $ErrorActionPreference = "Stop"
 $Repo = "slive777/OpenAver"
-$InstallDir = "$HOME\OpenAver"
 
 function Exit-WithPause {
     param([int]$Code = 0)
@@ -100,9 +99,22 @@ $L = @{
         existing_install_detected_fmt = "⚠️  已偵測到現有安裝: {0}"
         overwrite_confirm_prompt = "   是否覆蓋安裝？(y/N)"
         downloading_fmt = "📦 下載 {0}..."
-        cleaning_old_python = "🧹 清除舊版 Python runtime..."
-        cleanup_failed_warning = "⚠️  無法清除舊版（OpenAver 可能正在執行）。"
-        cleanup_failed_close_retry_prompt = "   請關閉 OpenAver 視窗後，按 Enter 重試（或輸入 q 取消）"
+        target_invalid_fmt = "❌ 這個資料夾不是 OpenAver，沒有做任何變動：{0}`n   請打開你平常用的 OpenAver，再按一次更新。"
+        update_already_running = "⚠️  已經有一個更新視窗正在處理這個 OpenAver，這個視窗不會做任何事。請到那個視窗查看。"
+        restoring_previous = "🔁 上次的更新沒有做完，先換回原本的版本..."
+        restore_done = "   ✅ 已換回原本的版本"
+        restore_failed_fmt = "❌ 換回原本的版本沒有成功：{0}`n   OpenAver 暫時可能打不開，片庫和設定沒有被動到。`n   請關掉開著 OpenAver 資料夾的視窗或重新開機，再執行一次安裝。`n   請不要刪掉裡面的 .up 資料夾。"
+        rate_limited = "❌ GitHub 暫時限制查詢，請過一陣子再試。"
+        download_failed = "❌ 下載中斷了。請確認網路後再執行一次。"
+        download_corrupt = "❌ 下載到的檔案不完整或已損壞。請再執行一次。"
+        disk_full_fmt = "❌ {0} 磁碟空間不足。請清出至少 500 MB，再執行一次。"
+        prepare_failed_fmt = "❌ 準備新版時發生錯誤：{0}`n   請關掉開著 OpenAver 資料夾的視窗，再執行一次。"
+        carry_failed_fmt = "❌ 資料夾裡有檔案複製不了：{0}`n   請關掉正在使用它的程式，再執行一次。"
+        link_blocked_fmt = "❌ OpenAver 資料夾裡有「連結」（junction 或 symlink）：{0}`n   為了避免弄丟東西，這次不更新。請先把這個連結移出 OpenAver 資料夾，再執行一次。"
+        swapping = "🔄 正在換上新版，請不要關閉這個視窗..."
+        swap_failed_restored_fmt = "❌ 換上新版時失敗：{0}`n   已回到更新前的狀態。請關掉開著 OpenAver 資料夾的視窗，再執行一次。"
+        old_untouched = "   原本的 OpenAver 沒有被改動。"
+        pending_left = "   上次的更新沒有做完，OpenAver 現在可能打不開。再執行一次並回答 y，就會恢復。"
         installing_to_fmt = "📂 安裝到 {0}..."
         removing_security_restrictions = "🔓 解除 Windows 安全限制..."
         webview2_installing = "🌐 偵測到系統未安裝 WebView2 Runtime，正在自動安裝（視網速約 1–3 分鐘）..."
@@ -133,9 +145,22 @@ $L = @{
         existing_install_detected_fmt = "⚠️  检测到已存在的安装: {0}"
         overwrite_confirm_prompt = "   是否覆盖安装？(y/N)"
         downloading_fmt = "📦 正在下载 {0}..."
-        cleaning_old_python = "🧹 正在清除旧版 Python 运行时..."
-        cleanup_failed_warning = "⚠️  无法清除旧版（OpenAver 可能正在运行）。"
-        cleanup_failed_close_retry_prompt = "   请关闭 OpenAver 窗口后，按 Enter 重试（或输入 q 取消）"
+        target_invalid_fmt = "❌ 这个文件夹不是 OpenAver，没有做任何改动：{0}`n   请打开你平时用的 OpenAver，再按一次更新。"
+        update_already_running = "⚠️  已经有一个更新窗口正在处理这个 OpenAver，这个窗口不会做任何事。请到那个窗口查看。"
+        restoring_previous = "🔁 上次的更新没有做完，先换回原来的版本..."
+        restore_done = "   ✅ 已换回原来的版本"
+        restore_failed_fmt = "❌ 换回原来的版本没有成功：{0}`n   OpenAver 暂时可能打不开，片库和设置没有被改动。`n   请关掉打开着 OpenAver 文件夹的窗口或重启电脑，再运行一次安装。`n   请不要删掉里面的 .up 文件夹。"
+        rate_limited = "❌ GitHub 暂时限制查询，请过一阵子再试。"
+        download_failed = "❌ 下载中断了。请确认网络后再运行一次。"
+        download_corrupt = "❌ 下载到的文件不完整或已损坏。请再运行一次。"
+        disk_full_fmt = "❌ {0} 磁盘空间不足。请清出至少 500 MB，再运行一次。"
+        prepare_failed_fmt = "❌ 准备新版时发生错误：{0}`n   请关掉打开着 OpenAver 文件夹的窗口，再运行一次。"
+        carry_failed_fmt = "❌ 文件夹里有文件复制不了：{0}`n   请关掉正在使用它的程序，再运行一次。"
+        link_blocked_fmt = "❌ OpenAver 文件夹里有「链接」（junction 或 symlink）：{0}`n   为了避免弄丢东西，这次不更新。请先把这个链接移出 OpenAver 文件夹，再运行一次。"
+        swapping = "🔄 正在换上新版，请不要关闭这个窗口..."
+        swap_failed_restored_fmt = "❌ 换上新版时失败：{0}`n   已回到更新前的状态。请关掉打开着 OpenAver 文件夹的窗口，再运行一次。"
+        old_untouched = "   原来的 OpenAver 没有被改动。"
+        pending_left = "   上次的更新没有做完，OpenAver 现在可能打不开。再运行一次并回答 y，就会恢复。"
         installing_to_fmt = "📂 正在安装到 {0}..."
         removing_security_restrictions = "🔓 正在解除 Windows 安全限制..."
         webview2_installing = "🌐 检测到系统未安装 WebView2 Runtime，正在自动安装（视网速约 1–3 分钟）..."
@@ -166,9 +191,22 @@ $L = @{
         existing_install_detected_fmt = "⚠️  既存のインストールを検出しました: {0}"
         overwrite_confirm_prompt = "   上書きインストールしますか？(y/N)"
         downloading_fmt = "📦 {0} をダウンロード中..."
-        cleaning_old_python = "🧹 古いバージョンの Python ランタイムを削除中..."
-        cleanup_failed_warning = "⚠️  旧バージョンを削除できません（OpenAver が実行中の可能性があります）。"
-        cleanup_failed_close_retry_prompt = "   OpenAver のウィンドウを閉じてから Enter キーを押して再試行してください（キャンセルする場合は q を入力）"
+        target_invalid_fmt = "❌ このフォルダーは OpenAver ではないため、何も変更していません：{0}`n   いつも使っている OpenAver を開いて、もう一度「更新」を押してください。"
+        update_already_running = "⚠️  別の更新ウィンドウがこの OpenAver を処理中です。このウィンドウは何もしません。そちらのウィンドウを確認してください。"
+        restoring_previous = "🔁 前回の更新が完了していないため、先に元のバージョンに戻します..."
+        restore_done = "   ✅ 元のバージョンに戻しました"
+        restore_failed_fmt = "❌ 元のバージョンに戻せませんでした：{0}`n   OpenAver は一時的に起動できない可能性があります。ライブラリと設定は変更されていません。`n   OpenAver フォルダーを開いているウィンドウを閉じるか PC を再起動して、もう一度インストーラーを実行してください。`n   中にある .up フォルダーは削除しないでください。"
+        rate_limited = "❌ GitHub が一時的に問い合わせを制限しています。しばらくしてからもう一度お試しください。"
+        download_failed = "❌ ダウンロードが中断されました。ネットワークを確認して、もう一度実行してください。"
+        download_corrupt = "❌ ダウンロードしたファイルが不完全か破損しています。もう一度実行してください。"
+        disk_full_fmt = "❌ {0} の空き容量が足りません。500 MB 以上空けてから、もう一度実行してください。"
+        prepare_failed_fmt = "❌ 新しいバージョンの準備中にエラーが発生しました：{0}`n   OpenAver フォルダーを開いているウィンドウを閉じて、もう一度実行してください。"
+        carry_failed_fmt = "❌ フォルダー内のファイルをコピーできません：{0}`n   そのファイルを使っているプログラムを閉じて、もう一度実行してください。"
+        link_blocked_fmt = "❌ OpenAver フォルダー内に「リンク」（junction または symlink）があります：{0}`n   データを失わないように、今回は更新しません。このリンクを OpenAver フォルダーの外に移してから、もう一度実行してください。"
+        swapping = "🔄 新しいバージョンに入れ替えています。このウィンドウは閉じないでください..."
+        swap_failed_restored_fmt = "❌ 新しいバージョンへの入れ替えに失敗しました：{0}`n   更新前の状態に戻しました。OpenAver フォルダーを開いているウィンドウを閉じて、もう一度実行してください。"
+        old_untouched = "   元の OpenAver は変更されていません。"
+        pending_left = "   前回の更新が完了していないため、OpenAver が起動しない可能性があります。もう一度実行して y と答えると元に戻ります。"
         installing_to_fmt = "📂 {0} にインストール中..."
         removing_security_restrictions = "🔓 Windows のセキュリティ制限を解除中..."
         webview2_installing = "🌐 WebView2 Runtime が未インストールのため、自動的にインストールしています（回線速度により約 1～3 分かかります）..."
@@ -199,9 +237,22 @@ $L = @{
         existing_install_detected_fmt = "⚠️  Existing installation detected: {0}"
         overwrite_confirm_prompt = "   Overwrite the existing installation? (y/N)"
         downloading_fmt = "📦 Downloading {0}..."
-        cleaning_old_python = "🧹 Removing old Python runtime..."
-        cleanup_failed_warning = "⚠️  Could not remove the old version (OpenAver may still be running)."
-        cleanup_failed_close_retry_prompt = "   Please close OpenAver, then press Enter to retry (or type q to cancel)"
+        target_invalid_fmt = "❌ This folder is not an OpenAver install, nothing was changed: {0}`n   Open the OpenAver you normally use and click Update again."
+        update_already_running = "⚠️  Another update window is already working on this OpenAver. This window will not do anything. Please check the other window."
+        restoring_previous = "🔁 The last update did not finish. Putting the previous version back first..."
+        restore_done = "   ✅ The previous version is back"
+        restore_failed_fmt = "❌ Could not put the previous version back: {0}`n   OpenAver may not open for now. Your library and settings were not touched.`n   Close any windows showing the OpenAver folder, or restart your PC, then run the installer again.`n   Do not delete the .up folder inside it."
+        rate_limited = "❌ GitHub is temporarily limiting requests. Please try again later."
+        download_failed = "❌ The download was interrupted. Check your network and run the installer again."
+        download_corrupt = "❌ The downloaded file is incomplete or damaged. Please run the installer again."
+        disk_full_fmt = "❌ Not enough disk space on {0}. Free at least 500 MB and run the installer again."
+        prepare_failed_fmt = "❌ Something went wrong while preparing the new version: {0}`n   Close any windows showing the OpenAver folder and run the installer again."
+        carry_failed_fmt = "❌ A file in the folder could not be copied: {0}`n   Close the program that is using it and run the installer again."
+        link_blocked_fmt = "❌ There is a link (junction or symlink) inside the OpenAver folder: {0}`n   Nothing was updated, to avoid losing anything. Move the link out of the OpenAver folder and run the installer again."
+        swapping = "🔄 Switching to the new version. Please do not close this window..."
+        swap_failed_restored_fmt = "❌ Could not switch to the new version: {0}`n   Everything is back to how it was. Close any windows showing the OpenAver folder and run the installer again."
+        old_untouched = "   Your existing OpenAver was not changed."
+        pending_left = "   The last update did not finish, so OpenAver may not open right now. Run the installer again and answer y to restore it."
         installing_to_fmt = "📂 Installing to {0}..."
         removing_security_restrictions = "🔓 Removing Windows security restrictions..."
         webview2_installing = "🌐 WebView2 Runtime not detected, installing it automatically (this may take 1-3 minutes depending on your connection speed)..."
@@ -232,22 +283,258 @@ Write-Host ""
 
 # ============ 工具函數 ============
 
-# 不依賴 Expand-Archive 的解壓（逐 entry，覆蓋既有檔）
-# 為何不用 [ZipFile]::ExtractToDirectory($zip,$dest,$true)：3 參數多載只在 .NET Core，
-# PS 5.1 = .NET Framework 4.x 沒有 → 覆蓋既有安裝會 throw。ExtractToFile 4.5+ 即有。
+function Test-Win32Error {          # 例外鏈裡有沒有指定的 Win32 錯誤碼
+    param($Err, [int[]]$Codes)      # 鎖被占＝32,33；磁碟滿＝112,39
+    $ex = $Err.Exception
+    while ($ex) {
+        if ($ex -is [System.IO.IOException] -and ($Codes -contains ($ex.HResult -band 0xFFFF))) { return $true }
+        $ex = $ex.InnerException
+    }
+    return $false
+}
+
+function Get-NormalDir {
+    param([string]$Path)
+    $full = [System.IO.Path]::GetFullPath($Path)
+    if ($full.Length -gt 3) { $full = $full.TrimEnd('\') }
+    return $full
+}
+
+function Test-IsLink {
+    param([string]$Path)
+    $attr = [System.IO.File]::GetAttributes($Path)
+    if (($attr -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { return $false }
+    $type = (Get-Item -LiteralPath $Path -Force).LinkType
+    return ($type -eq 'Junction' -or $type -eq 'SymbolicLink')
+}
+
+function Find-Link {                # 回傳第一個連結的路徑；沒有就什麼都不輸出
+    param([string]$Path)
+    foreach ($p in [System.IO.Directory]::GetFileSystemEntries($Path)) {
+        $isDir = [System.IO.Directory]::Exists($p)
+        if ($isDir -and [System.IO.Path]::GetFileName($p) -eq '__pycache__') { continue }
+        if (Test-IsLink $p) { return $p }
+        if ($isDir) { $hit = Find-Link $p; if ($hit) { return $hit } }
+    }
+}
+
+function Move-WithRetry {           # 目的地已存在＝丟例外，絕不覆蓋、絕不搬進資料夾裡
+    param([string]$From, [string]$To)
+    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($To))
+    for ($i = 1; ; $i++) {
+        try {
+            if ([System.IO.Directory]::Exists($From)) { [System.IO.Directory]::Move($From, $To) }
+            else { [System.IO.File]::Move($From, $To) }
+            return
+        } catch {
+            if ($i -ge 10) { throw }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
+function Remove-TreeNoFollow {
+    param([string]$Path)
+    $attr = [System.IO.File]::GetAttributes($Path)
+    $isDir = ($attr -band [System.IO.FileAttributes]::Directory) -ne 0
+    if (Test-IsLink $Path) {
+        if ($isDir) { [System.IO.Directory]::Delete($Path, $false) } else { [System.IO.File]::Delete($Path) }
+        return
+    }
+    if ($isDir) {
+        foreach ($child in [System.IO.Directory]::GetFileSystemEntries($Path)) { Remove-TreeNoFollow $child }
+        [System.IO.File]::SetAttributes($Path, [System.IO.FileAttributes]::Normal)
+        [System.IO.Directory]::Delete($Path, $false)
+    } else {
+        [System.IO.File]::SetAttributes($Path, [System.IO.FileAttributes]::Normal)
+        [System.IO.File]::Delete($Path)
+    }
+}
+
+function Remove-UpEntry {           # 盡力刪，失敗吞掉
+    param([string]$Dir, [string]$Name)
+    if ($Name -notmatch '^(dl\.zip|new|rm[0-9]+)$') { return }
+    try {
+        $up = [System.IO.Path]::GetFullPath((Join-Path $Dir '.up'))
+        $target = [System.IO.Path]::GetFullPath((Join-Path $up $Name))
+        if (-not $target.StartsWith($up + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return }
+        if ((Test-Path -LiteralPath $target) -and -not (Test-IsLink $up)) { Remove-TreeNoFollow $target }
+    } catch {}
+}
+
+function Clear-UpTemp {             # 只在持鎖時呼叫；old 與 lock 不符合名稱，不會被刪
+    param([string]$Dir)
+    $up = Join-Path $Dir '.up'
+    if (-not (Test-Path -LiteralPath $up)) { return }
+    foreach ($p in [System.IO.Directory]::GetFileSystemEntries($up)) { Remove-UpEntry $Dir ([System.IO.Path]::GetFileName($p)) }
+}
+
+function Get-TrashDir {             # <根>\.up\rm<n>，第一個不存在的 n
+    param([string]$Dir)
+    $n = 1
+    while (Test-Path -LiteralPath (Join-Path $Dir ".up\rm$n")) { $n++ }
+    return (Join-Path $Dir ".up\rm$n")
+}
+
+function Get-OldItems {             # 相對路徑清單；呼叫端一律 @(...)
+    param([string]$Dir)
+    $old = Join-Path $Dir '.up\old'
+    if (-not (Test-Path -LiteralPath $old)) { return }
+    foreach ($p in [System.IO.Directory]::GetFileSystemEntries($old)) {
+        $n = [System.IO.Path]::GetFileName($p)
+        if ($n -ne 'app') { $n; continue }
+        foreach ($c in [System.IO.Directory]::GetFileSystemEntries($p)) { 'app\' + [System.IO.Path]::GetFileName($c) }
+    }
+}
+
+function Test-ValidInstall {
+    param([string]$Dir)
+    if (Test-Path -LiteralPath (Join-Path $Dir 'app\core\version.py') -PathType Leaf) { return $true }
+    return (@(Get-OldItems $Dir).Count -gt 0)
+}
+
+function Enter-UpdateLock {
+    param([string]$Dir)
+    $up = Join-Path $Dir '.up'
+    [void][System.IO.Directory]::CreateDirectory($up)
+    $lockPath = Join-Path $up 'lock'
+    try {
+        return [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    } catch {
+        if (Test-Win32Error $_ @(32, 33)) { return $null }
+        throw
+    }
+}
+
+function Get-PointerPath {
+    param([string]$Dir)
+    $norm = (Get-NormalDir $Dir).ToLowerInvariant()
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($norm)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash($bytes)
+    } finally {
+        $sha.Dispose()
+    }
+    $hex = ([System.BitConverter]::ToString($hash) -replace '-', '').ToLowerInvariant().Substring(0, 16)
+    return (Join-Path $HOME "OpenAver\.update-pending.d\$hex")
+}
+
+function Write-Pointer {
+    param([string]$Dir)
+    $ptrPath = Get-PointerPath $Dir
+    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($ptrPath))
+    $enc = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($ptrPath, (Get-NormalDir $Dir), $enc)
+}
+
+function Remove-Pointer {
+    param([string]$Dir)
+    try {
+        $ptrPath = Get-PointerPath $Dir
+        if ([System.IO.File]::Exists($ptrPath)) { [System.IO.File]::Delete($ptrPath) }
+    } catch {}
+}
+
+function Get-PendingInstalls {
+    $ptrDir = Join-Path $HOME 'OpenAver\.update-pending.d'
+    if (-not (Test-Path -LiteralPath $ptrDir)) { return }
+    $found = New-Object System.Collections.ArrayList
+    foreach ($f in [System.IO.Directory]::GetFiles($ptrDir)) {
+        try {
+            $p = [System.IO.File]::ReadAllText($f, [System.Text.Encoding]::UTF8).Trim()
+            if ($p -and @(Get-OldItems $p).Count -gt 0) { [void]$found.Add($p) }
+        } catch {}
+    }
+    if ($found.Count -gt 0) { $found | Sort-Object -Unique }
+}
+
+function Stop-Update {
+    param([int]$Code, [string]$Message, [switch]$Untouched)
+    if ($Code -ne 0) { Write-Host $Message -ForegroundColor Red }
+    else { Write-Host $Message }
+    if ($Untouched -and $WasInstalled) {
+        if (@(Get-OldItems $InstallDir).Count -gt 0) { Write-Host $T.pending_left }
+        else { Write-Host $T.old_untouched }
+    }
+    if ($Lock) {
+        try { Clear-UpTemp $InstallDir } catch {}
+        $Lock.Close()
+    }
+    Exit-WithPause $Code
+}
+
+function Save-Asset {
+    param([string]$Url, [string]$Dest, [long]$Size)
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.UserAgent = 'OpenAver-Installer'
+    $req.Timeout = 30000
+    $req.ReadWriteTimeout = 60000
+    $resp = $null
+    $rs = $null
+    $fs = $null
+    try {
+        $resp = $req.GetResponse()
+        $total = if ($Size -gt 0) { $Size } else { $resp.ContentLength }
+        $rs = $resp.GetResponseStream()
+        $fs = [System.IO.File]::Create($Dest)
+        $buf = New-Object byte[] 65536
+        $readTotal = [long]0
+        $lastPct = -1
+        while (($n = $rs.Read($buf, 0, $buf.Length)) -gt 0) {
+            $fs.Write($buf, 0, $n)
+            $readTotal += $n
+            if ($total -gt 0) {
+                $pct = [int][Math]::Floor(($readTotal * 100.0) / $total)
+                if ($pct -gt 100) { $pct = 100 }
+                if ($pct -ne $lastPct) {
+                    Write-Host ("`r   {0}%" -f $pct) -NoNewline
+                    $lastPct = $pct
+                }
+            }
+        }
+    } finally {
+        if ($fs) { $fs.Dispose() }
+        if ($rs) { $rs.Dispose() }
+        if ($resp) { $resp.Close() }
+        Write-Host ""
+    }
+}
+
+function Test-AssetFile {
+    param([string]$Path, [long]$Size, [string]$Digest)
+    $fi = New-Object System.IO.FileInfo $Path
+    if ($Size -gt 0 -and $fi.Length -ne $Size) { return $false }
+    if ($Digest -and $Digest.StartsWith('sha256:', [System.StringComparison]::OrdinalIgnoreCase)) {
+        $expected = $Digest.Substring(7)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $fs = [System.IO.File]::OpenRead($Path)
+        try {
+            $hash = $sha.ComputeHash($fs)
+        } finally {
+            $fs.Dispose()
+            $sha.Dispose()
+        }
+        $actual = ([System.BitConverter]::ToString($hash) -replace '-', '')
+        if (-not $actual.Equals($expected, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+    return $true
+}
+
+# 不依賴 Expand-Archive 的解壓（逐 entry，去 OpenAver\ 前綴）
 function Expand-ZipRobust {
-    param([string]$ZipPath, [string]$Destination, [string]$ConfineTo)
+    param([string]$ZipPath, [string]$Destination)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    # zip-slip 防護：每個 entry 解出的目標路徑必須留在 $ConfineTo 底下（= 安裝目錄
-    # ~\OpenAver），否則惡意 release asset 不只能用 ..\ 往上逃，連 entry 不帶
-    # OpenAver/ 前綴（如 Desktop\evil.bat）也會寫到安裝目錄外、卻仍在 $HOME 內。
-    # 故邊界收緊到 $ConfineTo 而非解壓基準 $Destination($HOME)。
-    # 尾端補分隔再比，避免目錄 entry 自身被誤殺、以及 OpenAverEvil\ 這類前綴假陽性。
-    $confine = [System.IO.Path]::GetFullPath($ConfineTo).TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+    $confine = [System.IO.Path]::GetFullPath($Destination).TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
     $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
     try {
         foreach ($entry in $zip.Entries) {
             $rel = $entry.FullName -replace '/', '\'
+            if (-not $rel.StartsWith('OpenAver\', [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "ZIP entry 缺少 OpenAver\ 前綴（已中止）: $($entry.FullName)"
+            }
+            $rel = $rel.Substring(9)
+            if ([string]::IsNullOrEmpty($rel)) { continue }
             $target = Join-Path $Destination $rel
             $full = [System.IO.Path]::GetFullPath($target)
             $probe = $full.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
@@ -255,17 +542,148 @@ function Expand-ZipRobust {
                 throw "ZIP entry 逸出安裝目錄（已中止）: $($entry.FullName)"
             }
             if ([string]::IsNullOrEmpty($entry.Name)) {
-                # 目錄 entry（FullName 以 / 結尾）
-                New-Item -ItemType Directory -Path $full -Force | Out-Null
+                [void][System.IO.Directory]::CreateDirectory($full)
                 continue
             }
-            $parent = Split-Path $full -Parent
-            if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+            $parent = [System.IO.Path]::GetDirectoryName($full)
+            if (-not [System.IO.Directory]::Exists($parent)) {
+                [void][System.IO.Directory]::CreateDirectory($parent)
+            }
             [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $full, $true)
         }
     } finally {
         $zip.Dispose()
     }
+}
+
+function Test-NewPackage {
+    param([string]$NewDir, [string]$Tag)
+    foreach ($rel in @('python\pythonw.exe', 'app\windows\standalone.py', 'OpenAver.bat', 'app\core\version.py')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $NewDir $rel) -PathType Leaf)) { return $false }
+    }
+    $verText = [System.IO.File]::ReadAllText((Join-Path $NewDir 'app\core\version.py'), [System.Text.Encoding]::UTF8)
+    if ($verText -notmatch '__version__\s*=\s*"([^"]+)"') { return $false }
+    $expected = $Tag -replace '^v', ''
+    return ($Matches[1] -eq $expected)
+}
+
+function Get-SwapItems {            # python 一定第一個
+    param([string]$NewDir)
+    'python'
+    [System.IO.Directory]::GetFileSystemEntries((Join-Path $NewDir 'app')) | ForEach-Object { [System.IO.Path]::GetFileName($_) } | Where-Object { $_ -ne 'output' } | Sort-Object | ForEach-Object { 'app\' + $_ }
+    [System.IO.Directory]::GetFiles($NewDir) | ForEach-Object { [System.IO.Path]::GetFileName($_) } | Where-Object { $_ -eq 'OpenAver.bat' -or $_ -eq 'OpenAver_Debug.bat' -or $_ -like 'README*.txt' } | Sort-Object
+}
+
+function Copy-UserExtras {          # 只寫 $NewPath（在 .up\new 底下）
+    param([string]$LivePath, [string]$NewPath)
+    foreach ($src in [System.IO.Directory]::GetFileSystemEntries($LivePath)) {
+        $name = [System.IO.Path]::GetFileName($src)
+        $dst = Join-Path $NewPath $name
+        if ([System.IO.Directory]::Exists($src)) {
+            if ($name -eq '__pycache__') { continue }
+            if ([System.IO.File]::Exists($dst)) { throw $src }
+            [void][System.IO.Directory]::CreateDirectory($dst)
+            Copy-UserExtras $src $dst
+        } elseif (-not [System.IO.File]::Exists($dst)) {
+            [System.IO.File]::Copy($src, $dst)
+        }
+    }
+}
+
+function Invoke-Swap {              # 失敗丟例外，由呼叫端還原
+    param([string]$Dir, [string[]]$Items, [System.Collections.ArrayList]$Added)
+    $new = Join-Path $Dir '.up\new'
+    $old = Join-Path $Dir '.up\old'
+    [void][System.IO.Directory]::CreateDirectory($old)
+    $fresh = @{}
+    foreach ($rel in $Items) {
+        $livePath = Join-Path $Dir $rel
+        $bakPath = Join-Path $old $rel
+        if (-not (Test-Path -LiteralPath $livePath)) { $fresh[$rel] = $true; continue }
+        Move-WithRetry $livePath $bakPath   # swap-out
+    }
+    $order = @($Items | Where-Object { $_ -ne 'python' }) + 'python'
+    foreach ($rel in $order) {
+        $newPath = Join-Path $new $rel
+        $livePath = Join-Path $Dir $rel
+        Move-WithRetry $newPath $livePath   # swap-in
+        if ($fresh[$rel]) { [void]$Added.Add($rel) }
+    }
+}
+
+function Restore-Old {              # 可重複執行；中途被殺再跑一次即可
+    param([string]$Dir, [string[]]$Added = @())
+    $old = Join-Path $Dir '.up\old'
+    $items = @(Get-OldItems $Dir)
+    $trash = Get-TrashDir $Dir
+    $pyLive = Join-Path $Dir 'python'
+    if ((($items -contains 'python') -or ($Added -contains 'python')) -and (Test-Path -LiteralPath $pyLive)) {
+        Move-WithRetry $pyLive (Join-Path $trash 'python')
+    }
+    foreach ($rel in $Added) {
+        $addedPath = Join-Path $Dir $rel
+        if ($rel -ne 'python' -and (Test-Path -LiteralPath $addedPath)) { Move-WithRetry $addedPath (Join-Path $trash $rel) }
+    }
+    $order = @($items | Where-Object { $_ -ne 'python' }) + @($items | Where-Object { $_ -eq 'python' })
+    foreach ($rel in $order) {
+        $targetPath = Join-Path $Dir $rel
+        $savedPath = Join-Path $old $rel
+        if (Test-Path -LiteralPath $targetPath) { Move-WithRetry $targetPath (Join-Path $trash $rel) }
+        Move-WithRetry $savedPath $targetPath   # restore-back
+    }
+    foreach ($empty in @((Join-Path $old 'app'), $old)) { try { [System.IO.Directory]::Delete($empty, $false) } catch {} }
+}
+
+function Copy-MissingGuides {
+    param([string]$NewGuides, [string]$LiveGuides)
+    try {
+        if (-not [System.IO.Directory]::Exists($NewGuides)) { return }
+        if ([System.IO.File]::Exists($LiveGuides)) { return }
+        if ((Test-Path -LiteralPath $LiveGuides) -and (Test-IsLink $LiveGuides)) { return }
+        if (-not [System.IO.Directory]::Exists($LiveGuides)) {
+            [void][System.IO.Directory]::CreateDirectory($LiveGuides)
+        }
+        foreach ($src in [System.IO.Directory]::GetFileSystemEntries($NewGuides)) {
+            try {
+                $name = [System.IO.Path]::GetFileName($src)
+                $dst = Join-Path $LiveGuides $name
+                if ([System.IO.Directory]::Exists($src)) {
+                    if ((Test-Path -LiteralPath $dst) -and (Test-IsLink $dst)) { continue }
+                    if ([System.IO.File]::Exists($dst)) { continue }
+                    Copy-MissingGuides $src $dst
+                } elseif (-not (Test-Path -LiteralPath $dst)) {
+                    [System.IO.File]::Copy($src, $dst)
+                }
+            } catch {}
+        }
+    } catch {}
+}
+
+function Resolve-InstallTarget {
+    $t = $env:OPENAVER_UPDATE_TARGET
+    if ($t) {
+        $d = Get-NormalDir $t
+        return @{ Dir = $d; FromApp = $true; Invalid = -not (Test-ValidInstall $d) }
+    }
+    $pending = @(Get-PendingInstalls)
+    if ($pending.Count -ge 1) { $d = $pending[0] } else { $d = Join-Path $HOME 'OpenAver' }
+    return @{ Dir = $d; FromApp = $false; Invalid = $false }
+}
+
+function Confirm-Update {
+    param([string]$Dir, [bool]$FromApp, [bool]$WasInstalled)
+    if ($FromApp -or -not $WasInstalled) { return }
+    Write-Host ""
+    Write-Host ($T.existing_install_detected_fmt -f $Dir) -ForegroundColor Yellow
+    $Reply = Read-Host $T.overwrite_confirm_prompt
+    if ($Reply -ne "y" -and $Reply -ne "Y") {
+        Stop-Update 0 $T.install_cancelled -Untouched
+    }
+}
+
+function Close-OpenAver {
+    param([string]$Dir)
+    Wait-OpenAverClosed -Check { Test-OpenAverRunning -Dir $Dir }
 }
 
 # 偵測 WebView2 Runtime 是否已安裝（HKLM 64/32 + HKCU per-user）
@@ -306,7 +724,7 @@ function Wait-OpenAverClosed {
         Write-Host $T.app_running_warning -ForegroundColor Yellow
         Write-Host $T.app_running_close_continue_prompt -ForegroundColor Yellow
         $r = Read-Host
-        if ($r -eq 'q' -or $r -eq 'Q') { Write-Host $T.install_cancelled; Exit-WithPause 0 }
+        if ($r -eq 'q' -or $r -eq 'Q') { Stop-Update 0 $T.install_cancelled -Untouched }
     }
 }
 
@@ -340,87 +758,161 @@ function Install-WebView2 {
     }
 }
 
+# ============ 主流程：目標判定、鎖、恢復 ============
+try { Set-Location -LiteralPath $env:TEMP; [Environment]::CurrentDirectory = $env:TEMP } catch {}
+$Lock = $null
+$WasInstalled = $false
+$target = Resolve-InstallTarget
+$InstallDir = $target.Dir
+if ($target.Invalid) { Stop-Update 1 ($T.target_invalid_fmt -f $InstallDir) }
+$Lock = Enter-UpdateLock $InstallDir
+if (-not $Lock) { Stop-Update 1 $T.update_already_running }
+$WasInstalled = Test-ValidInstall $InstallDir
+Confirm-Update $InstallDir $target.FromApp $WasInstalled
+
+if (@(Get-OldItems $InstallDir).Count -gt 0) {
+    Close-OpenAver $InstallDir
+    Write-Host $T.restoring_previous
+    try {
+        Restore-Old $InstallDir
+    } catch {
+        Stop-Update 1 ($T.restore_failed_fmt -f $_.Exception.GetBaseException().Message)
+    }
+    Write-Host $T.restore_done
+}
+Remove-Pointer $InstallDir
+Clear-UpTemp $InstallDir
+$upDir = Join-Path $InstallDir '.up'
+$newDir = Join-Path $upDir 'new'
+$zip = Join-Path $upDir 'dl.zip'
+if (Test-Path -LiteralPath $newDir) { Stop-Update 1 ($T.prepare_failed_fmt -f $newDir) -Untouched }
+
 # ============ 查詢最新版本 ============
 Write-Host $T.checking_latest_version
 try {
     $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest"
 } catch {
-    Write-Host $T.github_connect_failed -ForegroundColor Red
-    Exit-WithPause 1
+    $code = 0
+    try { $code = [int]$_.Exception.Response.StatusCode } catch {}
+    if ($code -eq 403 -or $code -eq 429) {
+        Stop-Update 1 $T.rate_limited -Untouched
+    }
+    Stop-Update 1 $T.github_connect_failed -Untouched
 }
 
 $Version = $Release.tag_name
 $Asset = $Release.assets | Where-Object { $_.name -match "Windows-x64\.zip$" } | Select-Object -First 1
 
 if (-not $Asset) {
-    Write-Host $T.download_link_not_found -ForegroundColor Red
-    Exit-WithPause 1
+    Stop-Update 1 $T.download_link_not_found -Untouched
 }
 
-$DownloadUrl = $Asset.browser_download_url
 Write-Host ($T.latest_version_fmt -f $Version)
-
-# ============ 檢查現有安裝 ============
-if (Test-Path $InstallDir) {
-    Write-Host ""
-    Write-Host ($T.existing_install_detected_fmt -f $InstallDir) -ForegroundColor Yellow
-    $Reply = Read-Host $T.overwrite_confirm_prompt
-    if ($Reply -ne "y" -and $Reply -ne "Y") {
-        Write-Host $T.install_cancelled
-        Exit-WithPause 0
-    }
-
-    # 下載前提早偵測：OpenAver 在跑就先擋，省得白下載 ~80MB 才被卡
-    Wait-OpenAverClosed -Check { Test-OpenAverRunning -Dir $InstallDir }
-}
-
-# ============ 下載 ============
 Write-Host ""
 Write-Host ($T.downloading_fmt -f $Version)
-$TmpDir = Join-Path $env:TEMP "OpenAver-install"
-$TmpZip = Join-Path $TmpDir "OpenAver.zip"
 
-if (Test-Path $TmpDir) { Remove-Item $TmpDir -Recurse -Force }
-New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
-
-$prevProgress = $ProgressPreference
+# ============ 下載與驗證 ============
 try {
-    $ProgressPreference = "SilentlyContinue"
-    Invoke-WebRequest -Uri $DownloadUrl -OutFile $TmpZip -UseBasicParsing
-} finally {
-    $ProgressPreference = $prevProgress
-}
-
-# ============ 清除舊版 embedded Python（避免套件混版）============
-# 若 OpenAver 仍在執行，python\pythonw.exe 會被鎖住，Remove-Item 會 throw。
-# 鎖才是真正擋我們的東西，所以這裡用 Remove-Item 失敗當權威防線：失敗 →
-# 提醒關閉 → 等 Enter 重試（不必重跑整條 irm），不強殺。
-$PythonDir = Join-Path $InstallDir "python"
-if (Test-Path $PythonDir) {
-    Write-Host $T.cleaning_old_python
-    # 權威信號＝Remove-Item 本身能否成功（鎖著就 throw）。失敗 → 提醒 → 等 Enter
-    # 重試，user-paced 不會空轉；非 app 因素導致一直失敗時可按 q 退出。
-    while ($true) {
-        try {
-            Remove-Item $PythonDir -Recurse -Force -ErrorAction Stop
-            break
-        } catch {
-            Write-Host ""
-            Write-Host $T.cleanup_failed_warning -ForegroundColor Yellow
-            Write-Host $T.cleanup_failed_close_retry_prompt -ForegroundColor Yellow
-            $r = Read-Host
-            if ($r -eq 'q' -or $r -eq 'Q') { Write-Host $T.install_cancelled; Exit-WithPause 0 }
-        }
+    Save-Asset $Asset.browser_download_url $zip ([long]$Asset.size)
+} catch {
+    if (Test-Win32Error $_ @(112, 39)) {
+        Stop-Update 1 ($T.disk_full_fmt -f ([System.IO.Path]::GetPathRoot($InstallDir))) -Untouched
     }
+    Stop-Update 1 $T.download_failed -Untouched
+}
+if (-not (Test-AssetFile $zip ([long]$Asset.size) ([string]$Asset.digest))) {
+    Stop-Update 1 $T.download_corrupt -Untouched
 }
 
-# ============ 解壓安裝（覆蓋程式檔案，保留用戶資料）============
+# ============ 解壓到暫存區並驗證 ============
 Write-Host ($T.installing_to_fmt -f $InstallDir)
-Expand-ZipRobust -ZipPath $TmpZip -Destination $HOME -ConfineTo $InstallDir
+$ok = $false
+try {
+    [void][System.IO.Directory]::CreateDirectory($newDir)
+    Expand-ZipRobust $zip $newDir
+    $ok = Test-NewPackage $newDir $Version
+} catch {
+    if (Test-Win32Error $_ @(112, 39)) {
+        Stop-Update 1 ($T.disk_full_fmt -f ([System.IO.Path]::GetPathRoot($InstallDir))) -Untouched
+    }
+    Stop-Update 1 ($T.prepare_failed_fmt -f $_.Exception.GetBaseException().Message) -Untouched
+}
+if (-not $ok) {
+    Stop-Update 1 $T.download_corrupt -Untouched
+}
 
 # ============ 解除 Windows 安全限制 ============
 Write-Host $T.removing_security_restrictions
-Get-ChildItem -Path $InstallDir -Recurse | Unblock-File -ErrorAction SilentlyContinue
+Get-ChildItem -LiteralPath $newDir -Recurse -Force | Unblock-File -ErrorAction SilentlyContinue
+
+# ============ 確認關閉並帶過舊檔 ============
+Close-OpenAver $InstallDir
+
+$items = @(Get-SwapItems $newDir)
+try {
+    $appDir = Join-Path $InstallDir 'app'
+    if ((Test-Path -LiteralPath $appDir) -and (Test-IsLink $appDir)) {
+        Stop-Update 1 ($T.link_blocked_fmt -f $appDir) -Untouched
+    }
+    foreach ($rel in $items) {
+        $live = Join-Path $InstallDir $rel
+        if (-not (Test-Path -LiteralPath $live)) { continue }
+        if (Test-IsLink $live) {
+            Stop-Update 1 ($T.link_blocked_fmt -f $live) -Untouched
+        }
+        $liveIsDir = [System.IO.Directory]::Exists($live)
+        $newIsDir = [System.IO.Directory]::Exists((Join-Path $newDir $rel))
+        if ($liveIsDir -ne $newIsDir) {
+            Stop-Update 1 ($T.carry_failed_fmt -f $live) -Untouched
+        }
+        if ($rel.StartsWith('app\', [System.StringComparison]::OrdinalIgnoreCase) -and $liveIsDir) {
+            $hit = Find-Link $live
+            if ($hit) {
+                Stop-Update 1 ($T.link_blocked_fmt -f $hit) -Untouched
+            }
+        }
+    }
+    foreach ($rel in $items) {
+        $live = Join-Path $InstallDir $rel
+        if ($rel.StartsWith('app\', [System.StringComparison]::OrdinalIgnoreCase) -and [System.IO.Directory]::Exists($live)) {
+            Copy-UserExtras $live (Join-Path $newDir $rel)
+        }
+    }
+} catch {
+    if (Test-Win32Error $_ @(112, 39)) {
+        Stop-Update 1 ($T.disk_full_fmt -f ([System.IO.Path]::GetPathRoot($InstallDir))) -Untouched
+    }
+    Stop-Update 1 ($T.carry_failed_fmt -f $_.Exception.GetBaseException().Message) -Untouched
+}
+
+# ============ 寫指標、換位、補教學檔、完成 ============
+try {
+    Write-Pointer $InstallDir
+} catch {
+    Stop-Update 1 ($T.prepare_failed_fmt -f $_.Exception.GetBaseException().Message) -Untouched
+}
+$added = New-Object System.Collections.ArrayList
+Write-Host $T.swapping
+try {
+    Invoke-Swap $InstallDir $items $added
+    Copy-MissingGuides (Join-Path $newDir '教學檔案') (Join-Path $InstallDir '教學檔案')
+    $oldDir = Join-Path $upDir 'old'
+    $doneDir = Get-TrashDir $InstallDir
+    Move-WithRetry $oldDir $doneDir   # commit
+} catch {
+    $why = $_.Exception.GetBaseException().Message
+    try {
+        Restore-Old $InstallDir $added
+    } catch {
+        Stop-Update 1 ($T.restore_failed_fmt -f $_.Exception.GetBaseException().Message)
+    }
+    Remove-Pointer $InstallDir
+    Stop-Update 1 ($T.swap_failed_restored_fmt -f $why)
+}
+Remove-Pointer $InstallDir
+Clear-UpTemp $InstallDir
+$Lock.Close()
+$Lock = $null
 
 # ============ WebView2 Runtime（缺它必開不了）============
 if (-not (Test-WebView2)) {
@@ -452,9 +944,6 @@ try {
 } catch {
     Write-Host $T.desktop_shortcut_failed -ForegroundColor Yellow
 }
-
-# ============ 清理暫存 ============
-Remove-Item $TmpDir -Recurse -Force
 
 # ============ 完成 ============
 Write-Host ""
