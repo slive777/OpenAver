@@ -247,9 +247,6 @@ def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_lo
         "#!/bin/bash\n"
         'case "$*" in\n'
         "  *command=*)\n"
-        '    if [ -n "${FAKE_LATE_FILE:-}" ] && [ -n "${FAKE_LATE_AFTER:-}" ] && [ -e "$FAKE_LATE_AFTER" ] && [ ! -e "$FAKE_LATE_FILE" ]; then\n'
-        "      printf 'added-during-close' > \"$FAKE_LATE_FILE\"\n"
-        "    fi\n"
         '    if [ -n "${FAKE_PROCS:-}" ] && [ -f "$FAKE_PROCS" ]; then\n'
         '      while IFS=$\'\\t\' read -r pid root cmd || [ -n "$pid" ]; do\n'
         '        [ -n "$pid" ] || continue\n'
@@ -377,6 +374,13 @@ def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_lo
         "      ;;\n"
         "  esac\n"
         "fi\n"
+        'if [ -n "${MV_LATE_MATCH:-}" ]; then\n'
+        '  case "$args" in\n'
+        '    $MV_LATE_MATCH)\n'
+        "      printf 'added-before-move' > \"$MV_LATE_FILE\"\n"
+        "      ;;\n"
+        "  esac\n"
+        "fi\n"
         f'"{real_mv}" "$@"\n'
         'rc=$?\n'
         'if [ -n "${MV_KILL_AFTER:-}" ] && [ "$n" = "$MV_KILL_AFTER" ]; then\n'
@@ -384,6 +388,22 @@ def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_lo
         "  exit 1\n"
         "fi\n"
         "exit $rc\n",
+    )
+    real_ln = shutil.which("ln")
+    assert real_ln is not None
+    _write_exec(
+        fakebin / "ln",
+        "#!/bin/bash\n"
+        'args="$*"\n'
+        'if [ -n "${LN_KILL_MATCH:-}" ]; then\n'
+        '  case "$args" in\n'
+        '    $LN_KILL_MATCH)\n'
+        '      kill -9 "$PPID"\n'
+        "      exit 1\n"
+        "      ;;\n"
+        "  esac\n"
+        "fi\n"
+        f'exec "{real_ln}" "$@"\n',
     )
 
 
@@ -441,8 +461,9 @@ def _make_env(base: Path, home: Path, art: dict[str, Path], extra: dict[str, str
         "FAKE_OSA_LOG",
         "FAKE_OPEN_LOG",
         "FAKE_CURL_LOG",
-        "FAKE_LATE_FILE",
-        "FAKE_LATE_AFTER",
+        "MV_LATE_MATCH",
+        "MV_LATE_FILE",
+        "LN_KILL_MATCH",
         "MV_COUNT_FILE",
         "MV_KILL_AT",
         "MV_KILL_AFTER",
@@ -612,33 +633,39 @@ def test_mac_update_keeps_user_data(tmp_path: Path, mac_artifacts: dict[str, Pat
     assert not (target / ".up").exists()
     bad_link.unlink()
 
-    # ② app/web/sub 是檔案（包內是資料夾）→ 複製不了、不動樹、無 .up
+    # ② app/web/sub 是檔案（包內是資料夾）→ 換位中帶過失敗、已回到更新前、無 .up 與指標目錄
     bad_sub = target / "app" / "web" / "sub"
     bad_sub.write_text("file blocking dir\n", encoding="utf-8")
     bad_tree_2 = _tree(target)
     proc, out, err, _xl, _ml = _run_mac(tmp_path / "r2", home, mac_artifacts, {"OPENAVER_UPDATE_TARGET": str(target)})
     out = out + err
     assert proc.returncode != 0, out
-    assert "複製不了" in out, out
+    assert "已回到更新前的狀態" in out and str(bad_sub) in out, out
     assert _tree(target) == bad_tree_2
     assert not (target / ".up").exists()
+    assert not _pointer_dir(home).exists()
     bad_sub.unlink()
 
     # ③ 正常更新
-    late_file = target / "app" / "web" / "關閉時放的.txt"
+    ro_file = target / "app" / "web" / "唯讀.txt"
+    ro_file.write_bytes(b"readonly-file\n")
+    ro_file.chmod(0o444)
+    late_file = target / "app" / "web" / "搬走前放的.txt"
     proc, out, err, xattr_log, _ml = _run_mac(
         tmp_path / "r3",
         home,
         mac_artifacts,
         {
             "OPENAVER_UPDATE_TARGET": str(target),
-            "FAKE_LATE_FILE": str(late_file),
-            "FAKE_LATE_AFTER": str(target / ".up" / "list"),
+            "MV_LATE_MATCH": "*/app/web */.up/old/app/web",
+            "MV_LATE_FILE": str(late_file),
         },
     )
     out = out + err
     assert proc.returncode == 0, out
-    assert late_file.read_bytes() == b"added-during-close"
+    assert late_file.read_bytes() == b"added-before-move"
+    assert ro_file.read_bytes() == b"readonly-file\n"
+    assert stat.S_IMODE(ro_file.stat().st_mode) == 0o444
     target_after = _tree(target)
 
     # 使用者檔案雜湊不變、空夾在
@@ -793,7 +820,11 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
             edited_file = target / "app" / "web" / "自放 檔.txt"
             orig_bytes = edited_file.read_bytes()
             added_file.write_bytes(b"added-after-kill")
-            edited_file.write_bytes(b"edited-after-kill")
+            tmp_edit = edited_file.with_name(".edit.tmp")
+            tmp_edit.write_bytes(b"edited-after-kill")
+            os.replace(tmp_edit, edited_file)
+            dash_file = target / "app" / "web" / "-dash"
+            dash_file.write_bytes(b"inplace-after-kill")
 
             kept1 = target / ".up" / "kept1"
             kept1_real = os.path.realpath(kept1)
@@ -812,6 +843,9 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
                 assert not added_file.exists()
                 assert (kept1 / "app" / "web" / "新放 影片.mp4").read_bytes() == b"added-after-kill"
                 assert (kept1 / "app" / "web" / "自放 檔.txt").read_bytes() == b"edited-after-kill"
+                # 帶過用硬連結，原地改寫兩邊同一個檔，內容不遺失
+                assert dash_file.read_bytes() == b"inplace-after-kill"
+                assert (kept1 / "app" / "web" / "-dash").read_bytes() == b"inplace-after-kill"
                 assert kept1_real in out, out
                 kept_dirs = [
                     p for p in sorted((target / ".up").glob("kept*"))
@@ -866,6 +900,9 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
                 assert f'__version__ = "{NEW_VER}"' in (target / "app" / "core" / "version.py").read_text(encoding="utf-8")
                 assert (kept1 / "app" / "web" / "新放 影片.mp4").read_bytes() == b"added-after-kill"
                 assert (kept1 / "app" / "web" / "自放 檔.txt").read_bytes() == b"edited-after-kill"
+                # 帶過用硬連結，原地改寫兩邊同一個檔，內容不遺失
+                assert dash_file.read_bytes() == b"inplace-after-kill"
+                assert (kept1 / "app" / "web" / "-dash").read_bytes() == b"inplace-after-kill"
                 kept2 = target / ".up" / "kept2"
                 assert (kept2 / "app" / "web" / "第二次放的.txt").read_bytes() == b"added-again"
                 assert not late.exists()
@@ -957,7 +994,10 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
     rounds_with_old = 0
     cases: list[tuple[str, dict[str, str]]] = [
         (f"at_{n}", {"MV_KILL_AT": str(n)}) for n in range(1, CLEAN_MV_COUNT + 1)
-    ] + [(f"after_{CLEAN_MV_COUNT}", {"MV_KILL_AFTER": str(CLEAN_MV_COUNT)})]
+    ] + [
+        (f"after_{CLEAN_MV_COUNT}", {"MV_KILL_AFTER": str(CLEAN_MV_COUNT)}),
+        ("carry", {"LN_KILL_MATCH": "*/.up/old/app/web/*"}),
+    ]
 
     for tag, kill_env in cases:
         base = tmp_path / tag

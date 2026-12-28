@@ -1229,8 +1229,8 @@ mac_mv() {                        # 0=改名成功；1=目的地已存在或 mv 
 }
 mac_rm_work() {                   # 0=已不存在
     case "$1" in dl.zip|ex|new|back|trash|list) ;; *) return 1 ;; esac
-    chflags -R nouchg "${INSTALL_DIR:?}/.up/${1}" 2>/dev/null || true   # macOS 鎖定的檔會讓 rm 失敗
-    chmod -R u+w "${INSTALL_DIR:?}/.up/${1}" 2>/dev/null || true        # 唯讀資料夾同上
+    chflags -R nouchg "${INSTALL_DIR:?}/.up/${1}" 2>/dev/null || true   # macOS 鎖定的檔會讓 rm 失敗；鎖定檔走 cp，解鎖不會解到現位那份
+    find "${INSTALL_DIR:?}/.up/${1}" -type d -exec chmod u+w {} + 2>/dev/null || true   # 只改資料夾：檔案可能是現位那份的硬連結
     rm -rf "${INSTALL_DIR:?}/.up/${1}" 2>/dev/null
     if mac_exists "${INSTALL_DIR:?}/.up/${1}"; then return 1; fi
     return 0
@@ -1748,18 +1748,18 @@ mac_check_items() {               # 全部查完才准複製第一個檔
         fi
     done
 }
-mac_carry_over() {                # 0=帶完；1=MAC_FAILED 那個檔帶不過去
-    local rel live new src dst r
+mac_carry_over() {                # 0=帶完；1=MAC_FAILED 那個檔帶不過去。在換位兩段之間呼叫
+    local rel old new src dst r
     for rel in "${ITEMS[@]}"; do
         case "$rel" in app/*) ;; *) continue ;; esac
-        live="$INSTALL_DIR/$rel"
+        old="$INSTALL_DIR/.up/old/$rel"
         new="$INSTALL_DIR/.up/new/$rel"
-        if [ ! -d "$live" ] || [ ! -d "$new" ]; then continue; fi
-        MAC_FAILED="$live"
-        find "$live" -name __pycache__ -prune -o -print0 > "$INSTALL_DIR/.up/list" || return 1
+        if [ ! -d "$old" ] || [ ! -d "$new" ]; then continue; fi
+        MAC_FAILED="$INSTALL_DIR/$rel"
+        find "$old" -name __pycache__ -prune -o -print0 > "$INSTALL_DIR/.up/list" || return 1
         while IFS= read -r -d '' src; do
-            MAC_FAILED="$src"
-            r="${src#"$live"}"
+            r="${src#"$old"}"
+            MAC_FAILED="$INSTALL_DIR/$rel$r"      # 訊息給使用者看現位路徑
             dst="$new$r"
             if mac_exists "$dst"; then
                 if [ -d "$src" ] && [ -d "$dst" ]; then continue; fi
@@ -1770,7 +1770,8 @@ mac_carry_over() {                # 0=帶完；1=MAC_FAILED 那個檔帶不過�
                 mkdir -p "$dst" || return 1
             else
                 mkdir -p "${dst%/*}" || return 1
-                cp -p "$src" "$dst" || return 1
+                # 硬連結＝同一個檔，寫到一半的大檔會繼續寫完
+                ln "$src" "$dst" 2>/dev/null || cp -p "$src" "$dst" || return 1
             fi
         done < "$INSTALL_DIR/.up/list"
     done
@@ -1833,6 +1834,7 @@ mac_swap() {                      # 0=完成（old 已改名）；1=失敗，MAC
             mac_mv "$INSTALL_DIR/$rel" "$INSTALL_DIR/.up/old/$rel" || return 1
         fi
     done
+    mac_carry_over || return 1
     for rel in "${ITEMS[@]:1}" "python"; do   # 第二段：新的搬進來（python 最後）
         MAC_FAILED="$INSTALL_DIR/$rel"
         mac_mv "$INSTALL_DIR/.up/new/$rel" "$INSTALL_DIR/$rel" || return 1
@@ -2042,16 +2044,14 @@ P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=()
     mac_before_swap                 # T10 插入點：提問、關閉
     mac_build_items
     mac_check_items
-    mac_carry_over || { mac_privacy_note "$MAC_FAILED"; mac_die carry_failed_fmt "$MAC_FAILED"; }
-    # 帶過舊檔的期間 App 可能又被點開；Mac 改名使用中的資料夾不會失敗，換位前必須再確認沒有行程
+    # 下載、解壓、查檔期間 App 可能又被點開；Mac 改名使用中的資料夾不會失敗，換位前必須再確認沒有行程
     if [ "$MAC_EXISTING" = 1 ]; then mac_close; fi
-    # 第二次關閉可能停在問句很久，這段期間放進程式夾的新檔要再帶一次（只補沒有的）
-    mac_carry_over || { mac_privacy_note "$MAC_FAILED"; mac_die carry_failed_fmt "$MAC_FAILED"; }
     mac_pointer_write || mac_die prepare_failed_fmt "$HOME/OpenAver/.update-pending.d"
     mac_say "$(t mac_swapping)"
     trap '' INT HUP TERM PIPE
     set +e
     if mac_swap; then
+        mac_rm_work trash || true
         if app_bundle_ok "$INSTALL_DIR/OpenAver.app"; then rm -f "$INSTALL_DIR/OpenAver.command"; fi
         mac_pointer_remove
     else
