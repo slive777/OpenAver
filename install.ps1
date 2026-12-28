@@ -1435,6 +1435,12 @@ try {
                     [string]::Equals((Get-NormalDir ([System.IO.Path]::GetDirectoryName($tp))), (Get-NormalDir $InstallDir), [System.StringComparison]::OrdinalIgnoreCase)) {
                     $shortcutHere = $true
                 }
+            } else {
+                # 目標所在的磁碟或網路路徑目前不在時，分不出是搬走還是暫時沒接上，不動既有捷徑避免弄丟
+                $root = [System.IO.Path]::GetPathRoot($tp)
+                if (-not $root -or -not [System.IO.Directory]::Exists($root)) {
+                    $write = $false
+                }
             }
         }
         if ($write) {
