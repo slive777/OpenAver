@@ -27,6 +27,7 @@ import threading
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from core import busy_gate
 from core.first_ingest import FirstIngest
 from core.ai_services import similar_index, similar_state, tags_backfill_policy, tags_state
 from core.ai_services.tagging import TaggingFailure, tag_video_sync
@@ -239,7 +240,19 @@ def _lane_main(lane: _Lane) -> None:
 
 def _submit(item: str, job: Callable[[], None]) -> None:
     lane = _get_lane(item)
+    if item == "translate":
+        if not busy_gate.try_enter("translate"):
+            logger.info("[post_ingest] translate skip(closing)")
+            return
+        job = functools.partial(_run_then_leave_translate, job)
     lane.queue.put(job)
+
+
+def _run_then_leave_translate(job: Callable[[], None]) -> None:
+    try:
+        job()
+    finally:
+        busy_gate.leave("translate")
 
 
 def _path_mappings(ctx: IngestContext) -> dict:

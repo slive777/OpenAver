@@ -191,7 +191,7 @@ export function searchStateBatch() {
         return translateBatchHelper(titles);
     },
 
-    async translateWithOllama(text, mode, metadata = {}, kind = 'title') {
+    async translateWithOllama(text, mode, metadata = {}, kind = 'title', batchRemaining) {
         try {
             const body = {
                 text: text,
@@ -201,6 +201,9 @@ export function searchStateBatch() {
             };
             if (kind === 'plot') {
                 body.kind = 'plot';
+            }
+            if (batchRemaining !== undefined) {
+                body.batch_remaining = batchRemaining;
             }
             const resp = await fetch('/api/translate', {
                 method: 'POST',
@@ -505,10 +508,10 @@ export function searchStateBatch() {
         ts.total = 0;
     },
 
-    async _autoTranslateSummary(metadata) {
+    async _autoTranslateSummary(metadata, batchRemaining) {
         try {
             if (!shouldAutoTranslateSummary(metadata, this.appConfig?.translate?.enabled, this.hasJapanese(metadata._summary))) return;
-            const tr = await this.translateWithOllama(metadata._summary, 'translate', metadata, 'plot');
+            const tr = await this.translateWithOllama(metadata._summary, 'translate', metadata, 'plot', batchRemaining);
             if (tr?.success === true && !tr.skipped && typeof tr.result === 'string' && tr.result.trim() && !sameAfterNormalize(tr.result, metadata._summary)) {
                 metadata.translated_summary = tr.result;
             }
@@ -560,6 +563,7 @@ export function searchStateBatch() {
                 this.scrapeProgress.processed++;
                 continue;
             }
+            const left = scrapableFiles.length - pos;
             const index = this.fileList.indexOf(file);
             let dbSyncResult = null;
 
@@ -582,13 +586,13 @@ export function searchStateBatch() {
                 const appConfig = this.appConfig;
                 if (appConfig?.translate?.enabled && !chineseFromFile &&
                     metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {
-                    const tr = await this.translateWithOllama(metadata.title, 'translate', metadata);
+                    const tr = await this.translateWithOllama(metadata.title, 'translate', metadata, 'title', left);
                     if (tr.success) metadata.translated_title = tr.result;
                 }
 
-                await this._autoTranslateSummary(metadata);
+                await this._autoTranslateSummary(metadata, left);
                 const prefetchCovers = collectPrefetchCovers(scrapableFiles.slice(pos + 1));
-                const result = await window.SearchFile.scrapeFile(file, metadata, prefetchCovers);
+                const result = await window.SearchFile.scrapeFile(file, metadata, prefetchCovers, left - 1);
                 if (result.duplicate) {
                     file.scrapeStatus = 'duplicate';
                     file.duplicateTarget = result.duplicate_target || '';
