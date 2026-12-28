@@ -135,6 +135,7 @@ $L = @{
         update_already_running = "⚠️  已經有一個更新視窗正在處理這個 OpenAver，這個視窗不會做任何事。請到那個視窗查看。"
         restoring_previous = "🔁 上次的更新沒有做完，先換回原本的版本..."
         restore_done = "   ✅ 已換回原本的版本"
+        kept_fmt = "上次更新做到一半時的程式資料夾留在：{0}`n   你在那之後放進去的檔案都在裡面。確認不需要後可以整個刪掉。"
         restore_failed_fmt = "❌ 換回原本的版本沒有成功：{0}`n   OpenAver 暫時可能打不開，片庫和設定沒有被動到。`n   請關掉開著 OpenAver 資料夾的視窗或重新開機，再執行一次安裝。`n   請不要刪掉裡面的 .up 資料夾。"
         rate_limited = "❌ GitHub 暫時限制查詢，請過一陣子再試。"
         download_failed = "❌ 下載中斷了。請確認網路後再執行一次。"
@@ -206,6 +207,7 @@ $L = @{
         update_already_running = "⚠️  已经有一个更新窗口正在处理这个 OpenAver，这个窗口不会做任何事。请到那个窗口查看。"
         restoring_previous = "🔁 上次的更新没有做完，先换回原来的版本..."
         restore_done = "   ✅ 已换回原来的版本"
+        kept_fmt = "上次更新做到一半时的程序文件夹留在：{0}`n   你在那之后放进去的文件都在里面。确认不需要后可以整个删掉。"
         restore_failed_fmt = "❌ 换回原来的版本没有成功：{0}`n   OpenAver 暂时可能打不开，片库和设置没有被改动。`n   请关掉打开着 OpenAver 文件夹的窗口或重启电脑，再运行一次安装。`n   请不要删掉里面的 .up 文件夹。"
         rate_limited = "❌ GitHub 暂时限制查询，请过一阵子再试。"
         download_failed = "❌ 下载中断了。请确认网络后再运行一次。"
@@ -277,6 +279,7 @@ $L = @{
         update_already_running = "⚠️  別の更新ウィンドウがこの OpenAver を処理中です。このウィンドウは何もしません。そちらのウィンドウを確認してください。"
         restoring_previous = "🔁 前回の更新が完了していないため、先に元のバージョンに戻します..."
         restore_done = "   ✅ 元のバージョンに戻しました"
+        kept_fmt = "前回の更新が途中で止まったときのプログラムフォルダーを残しています：{0}`n   その後に入れたファイルはすべてこの中にあります。不要なら丸ごと削除してかまいません。"
         restore_failed_fmt = "❌ 元のバージョンに戻せませんでした：{0}`n   OpenAver は一時的に起動できない可能性があります。ライブラリと設定は変更されていません。`n   OpenAver フォルダーを開いているウィンドウを閉じるか PC を再起動して、もう一度インストーラーを実行してください。`n   中にある .up フォルダーは削除しないでください。"
         rate_limited = "❌ GitHub が一時的に問い合わせを制限しています。しばらくしてからもう一度お試しください。"
         download_failed = "❌ ダウンロードが中断されました。ネットワークを確認して、もう一度実行してください。"
@@ -348,6 +351,7 @@ $L = @{
         update_already_running = "⚠️  Another update window is already working on this OpenAver. This window will not do anything. Please check the other window."
         restoring_previous = "🔁 The last update did not finish. Putting the previous version back first..."
         restore_done = "   ✅ The previous version is back"
+        kept_fmt = "The program folder from the unfinished update was kept here: {0}`n   Any files you added since then are inside. You can delete it once you are sure you do not need it."
         restore_failed_fmt = "❌ Could not put the previous version back: {0}`n   OpenAver may not open for now. Your library and settings were not touched.`n   Close any windows showing the OpenAver folder, or restart your PC, then run the installer again.`n   Do not delete the .up folder inside it."
         rate_limited = "❌ GitHub is temporarily limiting requests. Please try again later."
         download_failed = "❌ The download was interrupted. Check your network and run the installer again."
@@ -487,6 +491,34 @@ function Get-TrashDir {             # <根>\.up\rm<n>，第一個不存在的 n
     $n = 1
     while (Test-Path -LiteralPath (Join-Path $Dir ".up\rm$n")) { $n++ }
     return (Join-Path $Dir ".up\rm$n")
+}
+
+function Get-KeptDir {              # <根>\.up\kept<n>，第一個不存在的 n（永不自動刪除）
+    param([string]$Dir)
+    $n = 1
+    while (Test-Path -LiteralPath (Join-Path $Dir ".up\kept$n")) { $n++ }
+    return (Join-Path $Dir ".up\kept$n")
+}
+
+function Get-KeptDirs {             # 只看最上層有沒有東西，不遞迴（避免深層路徑拖慢或炸掉）
+    param([string]$Dir)
+    $up = Join-Path $Dir '.up'
+    if (-not [System.IO.Directory]::Exists($up)) { return }
+    $found = New-Object System.Collections.ArrayList
+    foreach ($sub in [System.IO.Directory]::GetDirectories($up)) {
+        $name = [System.IO.Path]::GetFileName($sub)
+        if ($name -notmatch '^kept[0-9]+$') { continue }
+        [int64]$num = 0
+        if (-not [int64]::TryParse($name.Substring(4), [ref]$num)) { continue }
+        $hasEntry = $false
+        try { $hasEntry = ([System.IO.Directory]::GetFileSystemEntries($sub).Length -gt 0) } catch {}
+        if ($hasEntry) {
+            [void]$found.Add([pscustomobject]@{ Num = $num; Path = $sub })
+        }
+    }
+    if ($found.Count -gt 0) {
+        $found | Sort-Object Num | ForEach-Object { $_.Path }
+    }
 }
 
 function Get-OldItems {             # 相對路徑清單；呼叫端一律 @(...)
@@ -725,10 +757,12 @@ function Invoke-Swap {              # 失敗丟例外，由呼叫端還原
 }
 
 function Restore-Old {              # 可重複執行；中途被殺再跑一次即可
-    param([string]$Dir, [string[]]$Added = @())
+    param([string]$Dir, [string[]]$Added = @(), [switch]$KeepExisting)
     $old = Join-Path $Dir '.up\old'
     $items = @(Get-OldItems $Dir)
     $trash = Get-TrashDir $Dir
+    # 重跑還原時，使用者可能在中斷後把檔案放進現位資料夾，改搬到 kept<n> 保留不自動刪
+    $displaced = if ($KeepExisting) { Get-KeptDir $Dir } else { $trash }
     $pyLive = Join-Path $Dir 'python'
     if ((($items -contains 'python') -or ($Added -contains 'python')) -and (Test-Path -LiteralPath $pyLive)) {
         Move-WithRetry $pyLive (Join-Path $trash 'python')
@@ -741,7 +775,10 @@ function Restore-Old {              # 可重複執行；中途被殺再跑一次
     foreach ($rel in $order) {
         $targetPath = Join-Path $Dir $rel
         $savedPath = Join-Path $old $rel
-        if (Test-Path -LiteralPath $targetPath) { Move-WithRetry $targetPath (Join-Path $trash $rel) }
+        if (Test-Path -LiteralPath $targetPath) {
+            $destRoot = if ($rel -eq 'python') { $trash } else { $displaced }
+            Move-WithRetry $targetPath (Join-Path $destRoot $rel)
+        }
         Move-WithRetry $savedPath $targetPath   # restore-back
     }
     foreach ($empty in @((Join-Path $old 'app'), $old)) { try { [System.IO.Directory]::Delete($empty, $false) } catch {} }
@@ -877,6 +914,19 @@ function Test-Alive {
     return [bool](Get-Process -Id $ProcId -ErrorAction SilentlyContinue)
 }
 
+function Get-ProcKey {              # PID 可能被重用，搭配建立時間辨識同一個行程
+    param($Proc)
+    $created = if ($Proc.CreationDate -is [datetime]) { $Proc.CreationDate.ToUniversalTime().Ticks } else { [string]$Proc.CreationDate }
+    return "$($Proc.ProcessId)|$created"
+}
+
+function Select-SnapshotProcs {     # 只留提問前就在名單上的行程
+    param($Current, $Snapshot)
+    $keys = @{}
+    foreach ($p in $Snapshot) { $keys[(Get-ProcKey $p)] = $true }
+    $Current | Where-Object { $keys.ContainsKey((Get-ProcKey $_)) }
+}
+
 function Stop-InstallProcs {        # 只接受剛列出來的 <Dir>\python\ 行程
     param($Procs, [string]$Dir)
     foreach ($p in $Procs) {
@@ -949,10 +999,13 @@ function Invoke-CloseRound {        # 返回時該行程已不在
                 $withdrawn = $false
                 try { Remove-ChannelFile $back; [System.IO.File]::Move($ask, $back); $withdrawn = $true } catch {}
                 if ($withdrawn) {
+                    # 提問期間使用者可能重開新版，先記下名單避免誤殺
+                    $before = @(Get-PythonProcs $Dir @(Get-ProcTable) | Where-Object { $_.ProcessId -eq $ProcId -or $_.ParentProcessId -eq $ProcId })
                     $yes = Read-YesNo ($T.ask_force_fmt -f $Dir) $false
                     Remove-ChannelFile $back
                     if (-not $yes) { Stop-Update 0 $T.install_cancelled -Untouched }
-                    $victims = @(Get-PythonProcs $Dir @(Get-ProcTable) | Where-Object { $_.ProcessId -eq $ProcId -or $_.ParentProcessId -eq $ProcId })
+                    $now = @(Get-PythonProcs $Dir @(Get-ProcTable))
+                    $victims = @(Select-SnapshotProcs $now $before)
                     Stop-InstallProcs $victims $Dir
                     $script:ShouldReopen = $true
                     return
@@ -1090,8 +1143,12 @@ function Close-OpenAver {           # 返回 ⇒ 已取得同意，且這份沒�
             $left = @(Get-PythonProcs $Dir @(Get-ProcTable))
         }
         if ($left.Count -gt 0 -and @($left | Where-Object { Test-IsAppProc $_ }).Count -eq 0) {
+            # 提問期間使用者可能重開新版，先記下名單避免誤殺
+            $before = $left
             if (-not (Read-YesNo ($T.ask_force_fmt -f $Dir) $false)) { Stop-Update 0 $T.install_cancelled -Untouched }
-            Stop-InstallProcs @(Get-PythonProcs $Dir @(Get-ProcTable)) $Dir
+            $now = @(Get-PythonProcs $Dir @(Get-ProcTable))
+            $victims = @(Select-SnapshotProcs $now $before)
+            Stop-InstallProcs $victims $Dir
         }
     }
     if ($script:WasRunning) { $script:ShouldReopen = $true }
@@ -1193,15 +1250,20 @@ if (-not $Lock) { Stop-Update 1 $T.update_already_running }
 $WasInstalled = Test-ValidInstall $InstallDir
 Confirm-Update $InstallDir $target.FromApp $WasInstalled
 
+$hasKeptDirs = $false
 if (@(Get-OldItems $InstallDir).Count -gt 0) {
     Close-OpenAver $InstallDir
     Write-Host $T.restoring_previous
     try {
-        Restore-Old $InstallDir
+        Restore-Old $InstallDir -KeepExisting
     } catch {
         Stop-Update 1 ($T.restore_failed_fmt -f $_.Exception.GetBaseException().Message)
     }
     Write-Host $T.restore_done
+    foreach ($kept in @(Get-KeptDirs $InstallDir)) {
+        Write-Host ($T.kept_fmt -f $kept) -ForegroundColor Yellow
+        $hasKeptDirs = $true
+    }
 }
 Remove-Pointer $InstallDir
 Clear-UpTemp $InstallDir
@@ -1406,6 +1468,7 @@ if (-not $reopened) {
         Write-Host ($T.launch_bat_fmt -f $InstallDir)
     }
 }
-if ($target.FromApp -and $WasInstalled -and $reopened) { Close-AfterCountdown 5 }
+# 有印過留下的資料夾路徑時不停住會直接收窗，使用者會看不到檔案留在哪
+if ($target.FromApp -and $WasInstalled -and $reopened -and -not $hasKeptDirs) { Close-AfterCountdown 5 }
 Write-Host ""
 Exit-WithPause 0
