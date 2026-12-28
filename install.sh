@@ -306,6 +306,11 @@ t() {
         ja:restore_done) echo "   ✅ 元のバージョンに戻しました" ;;
         en:restore_done) echo "   ✅ The previous version is back" ;;
 
+        zh-TW:kept_fmt) echo "上次更新做到一半時的程式資料夾留在：%s\n   你在那之後放進去的檔案都在裡面。確認不需要後可以整個刪掉。\n   在 Finder 按 ⇧⌘G、貼上這個路徑就能打開。" ;;
+        zh-CN:kept_fmt) echo "上次更新做到一半时的程序文件夹留在：%s\n   你在那之后放进去的文件都在里面。确认不需要后可以整个删掉。\n   在 Finder 按 ⇧⌘G、粘贴这个路径就能打开。" ;;
+        ja:kept_fmt) echo "前回の更新が途中で止まったときのプログラムフォルダーを残しています：%s\n   その後に入れたファイルはすべてこの中にあります。不要なら丸ごと削除してかまいません。\n   Finder で ⇧⌘G を押してこのパスを貼り付けると開けます。" ;;
+        en:kept_fmt) echo "The program folder from the unfinished update was kept here: %s\n   Any files you added since then are inside. You can delete it once you are sure you do not need it.\n   In Finder, press ⇧⌘G and paste this path to open it." ;;
+
         zh-TW:restore_failed_fmt) echo "❌ 換回原本的版本沒有成功：%s\n   OpenAver 暫時可能打不開，片庫和設定沒有被動到。\n   請關掉開著 OpenAver 資料夾的視窗或重新開機，再執行一次安裝。\n   請不要刪掉裡面的 .up 資料夾。" ;;
         zh-CN:restore_failed_fmt) echo "❌ 换回原来的版本没有成功：%s\n   OpenAver 暂时可能打不开，片库和设置没有被改动。\n   请关掉打开着 OpenAver 文件夹的窗口或重启电脑，再运行一次安装。\n   请不要删掉里面的 .up 文件夹。" ;;
         ja:restore_failed_fmt) echo "❌ 元のバージョンに戻せませんでした：%s\n   OpenAver は一時的に起動できない可能性があります。ライブラリと設定は変更されていません。\n   OpenAver フォルダーを開いているウィンドウを閉じるか PC を再起動して、もう一度インストーラーを実行してください。\n   中にある .up フォルダーは削除しないでください。" ;;
@@ -1378,8 +1383,23 @@ mac_kill() {                      # 參數＝剛由 mac_scan 列出的 pid
         done
     done
 }
+mac_proc_id() {                   # $1=pid → 「pid 啟動時間」；PID 重用時啟動時間不同
+    printf '%s %s' "$1" "$(mac_stamp "$1")"
+}
+mac_kill_asked() {                # 參數＝提問前記下的 mac_proc_id；只殺答覆後仍是同一個行程、仍屬這份安裝的
+    local e p q victims
+    victims=()
+    mac_scan "$INSTALL_DIR"
+    for e in "$@"; do
+        p="${e%% *}"
+        for q in "${MAC_PIDS[@]}"; do
+            if [ "$p" = "$q" ] && [ "$(mac_proc_id "$q")" = "$e" ]; then victims+=("$p"); fi
+        done
+    done
+    mac_kill "${victims[@]}"
+}
 mac_quit_legacy() {               # 返回時這份沒有行程（或查不出，交給 mac_close 停下）
-    local p
+    local p asked
     mac_say "$(t closing)"
     mac_scan "$INSTALL_DIR"       # 答 y 之後重列，立刻請它結束
     for p in "${MAC_APPS[@]}"; do
@@ -1388,9 +1408,10 @@ mac_quit_legacy() {               # 返回時這份沒有行程（或查不出�
     done
     if mac_wait_gone 15; then return 0; fi
     if [ "$MAC_BLIND" = 1 ]; then return 0; fi
+    asked=()                      # 提問前列出的；問句停著時新開的不在內
+    for p in "${MAC_PIDS[@]}"; do asked+=("$(mac_proc_id "$p")"); done
     mac_ask_here ask_force_fmt n || mac_cancel
-    mac_scan "$INSTALL_DIR"
-    mac_kill "${MAC_PIDS[@]}"
+    mac_kill_asked "${asked[@]}"
 }
 mac_channel_rm() {                # $1=ask|ans|took|back $2=pid；通道檔唯一的刪除入口
     case "$1" in ask|ans|took|back) ;; *) return 0 ;; esac
@@ -1404,7 +1425,7 @@ mac_busy_text() {
     esac
 }
 mac_close_round() {               # $1=App pid；返回時它已不在
-    local pid="$1" up="${INSTALL_DIR:?}/.up" ask took ans back shown="" kind start i f victims
+    local pid="$1" up="${INSTALL_DIR:?}/.up" ask took ans back shown="" kind start i f asked
     ask="$up/ask-$pid"; took="$up/took-$pid"; ans="$up/ans-$pid"; back="$up/back-$pid"
     mac_say "$(t closing)"
     while true; do
@@ -1432,15 +1453,15 @@ mac_close_round() {               # $1=App pid；返回時它已不在
             if [ $((SECONDS - start)) -ge 15 ]; then
                 mac_channel_rm back "$pid"
                 if mv -f "$ask" "$back" 2>/dev/null; then             # 收回成功才問
-                    if ! mac_ask_here ask_force_fmt n; then mac_channel_rm back "$pid"; mac_cancel; fi
-                    mac_channel_rm back "$pid"
                     mac_scan "$INSTALL_DIR"
-                    victims=(); i=0
+                    asked=(); i=0
                     while [ "$i" -lt "${#MAC_PIDS[@]}" ]; do
-                        if [ "${MAC_PIDS[$i]}" = "$pid" ] || [ "${MAC_PPIDS[$i]}" = "$pid" ]; then victims+=("${MAC_PIDS[$i]}"); fi
+                        if [ "${MAC_PIDS[$i]}" = "$pid" ] || [ "${MAC_PPIDS[$i]}" = "$pid" ]; then asked+=("$(mac_proc_id "${MAC_PIDS[$i]}")"); fi
                         i=$((i + 1))
                     done
-                    mac_kill "${victims[@]}"
+                    if ! mac_ask_here ask_force_fmt n; then mac_channel_rm back "$pid"; mac_cancel; fi
+                    mac_channel_rm back "$pid"
+                    mac_kill_asked "${asked[@]}"
                     MAC_SHOULD_REOPEN=1
                     return 0
                 fi
@@ -1450,6 +1471,7 @@ mac_close_round() {               # $1=App pid；返回時它已不在
     done
 }
 mac_close() {                     # 返回 ⇒ 已取得同意，且這份沒有行程
+    local asked p
     while true; do
         mac_scan "$INSTALL_DIR"
         if [ "$MAC_BLIND" = 1 ]; then mac_die_blind; fi
@@ -1471,9 +1493,10 @@ mac_close() {                     # 返回 ⇒ 已取得同意，且這份沒有
         if [ "${#MAC_APPS[@]}" -gt 0 ]; then mac_close_round "${MAC_APPS[0]}"; continue; fi
         if mac_wait_gone 15; then continue; fi        # 只剩子行程
         if [ "${#MAC_APPS[@]}" -eq 0 ] && [ "$MAC_BLIND" != 1 ]; then
+            asked=()
+            for p in "${MAC_PIDS[@]}"; do asked+=("$(mac_proc_id "$p")"); done
             mac_ask_here ask_force_fmt n || mac_cancel
-            mac_scan "$INSTALL_DIR"
-            mac_kill "${MAC_PIDS[@]}"
+            mac_kill_asked "${asked[@]}"
         fi
     done
     if [ "$MAC_WAS_RUNNING" = 1 ]; then MAC_SHOULD_REOPEN=1; fi
@@ -1643,21 +1666,24 @@ mac_old_items() {                 # 填 OLD：.up/old 裡的相對路徑，pytho
         OLD+=("${p#"$o"/}")
     done
 }
-mac_unplace() {                   # $1=相對路徑；現位 → .up/back
+mac_unplace() {                   # $1=相對路徑；現位 → .up/$2（沒給＝back，之後可刪）
+    local dir="${2:-back}"
     MAC_FAILED="$INSTALL_DIR/$1"
     mac_exists "$INSTALL_DIR/$1" || return 0
-    mkdir -p "$INSTALL_DIR/.up/back/app" || return 1
-    mac_mv "$INSTALL_DIR/$1" "$INSTALL_DIR/.up/back/$1" || return 1
+    mkdir -p "$INSTALL_DIR/.up/$dir/app" || return 1
+    mac_mv "$INSTALL_DIR/$1" "$INSTALL_DIR/.up/$dir/$1" || return 1
 }
 mac_restore() {                   # 0=.up/old 已不在；1=沒換完、old 保留
-    local old="${INSTALL_DIR:?}/.up/old" rel i
+    local old="${INSTALL_DIR:?}/.up/old" rel i keep="${1:-}" dest
     MAC_FAILED="$old"
     if [ -L "$old" ]; then return 1; fi
     [ -d "$old" ] || return 0
     mac_rm_work back || return 1
     mac_old_items
     for rel in "${OLD[@]}"; do            # 第一段：有舊版可換回的現位全部搬開
-        mac_unplace "$rel" || return 1
+        dest=back
+        if [ -n "$keep" ] && [ "$rel" != python ]; then dest="$keep"; fi
+        mac_unplace "$rel" "$dest" || return 1
     done
     i=${#OLD[@]}
     while [ "$i" -gt 0 ]; do              # 第二段：倒著搬回，python 最後
@@ -1845,16 +1871,29 @@ mac_confirm_existing() {
     return 0
 }
 
+mac_say_kept() {                  # 印出所有有東西的 .up/kept<n>（含上次還原到一半留下的）
+    local d p found
+    for d in "$INSTALL_DIR/.up"/kept*; do
+        found=0
+        for p in "$d"/* "$d"/.[!.]* "$d"/..?* "$d"/app/* "$d"/app/.[!.]* "$d"/app/..?*; do
+            mac_exists "$p" || continue
+            if [ "$p" != "$d/app" ]; then found=1; fi
+        done
+        if [ "$found" = 1 ]; then mac_sayf kept_fmt "$d"; fi
+    done
+    return 0
+}
 mac_restore_pending() {
-    local had_pending=0
+    local had_pending=0 n=1
     [ -d "$INSTALL_DIR/.up/old" ] || return 0
     if mac_old_pending "$INSTALL_DIR"; then
         had_pending=1
         mac_say "$(t restoring_previous)"
     fi
+    while mac_exists "$INSTALL_DIR/.up/kept$n"; do n=$((n + 1)); done   # 只改名、永遠不刪
     trap '' INT HUP TERM PIPE
     set +e
-    mac_restore
+    mac_restore "kept$n"
     local rc=$?
     set -e
     trap 'exit 130' INT; trap 'exit 143' TERM; trap - HUP PIPE
@@ -1863,6 +1902,7 @@ mac_restore_pending() {
         exit 1
     fi
     if [ "$had_pending" = 1 ]; then mac_say "$(t restore_done)"; fi
+    mac_say_kept
     mac_pointer_remove
 }
 
@@ -2005,6 +2045,8 @@ P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=()
     mac_carry_over || { mac_privacy_note "$MAC_FAILED"; mac_die carry_failed_fmt "$MAC_FAILED"; }
     # 帶過舊檔的期間 App 可能又被點開；Mac 改名使用中的資料夾不會失敗，換位前必須再確認沒有行程
     if [ "$MAC_EXISTING" = 1 ]; then mac_close; fi
+    # 第二次關閉可能停在問句很久，這段期間放進程式夾的新檔要再帶一次（只補沒有的）
+    mac_carry_over || { mac_privacy_note "$MAC_FAILED"; mac_die carry_failed_fmt "$MAC_FAILED"; }
     mac_pointer_write || mac_die prepare_failed_fmt "$HOME/OpenAver/.update-pending.d"
     mac_say "$(t mac_swapping)"
     trap '' INT HUP TERM PIPE

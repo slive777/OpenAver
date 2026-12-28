@@ -16,6 +16,7 @@ import termios
 import time
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 import pytest
 
@@ -246,6 +247,9 @@ def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_lo
         "#!/bin/bash\n"
         'case "$*" in\n'
         "  *command=*)\n"
+        '    if [ -n "${FAKE_LATE_FILE:-}" ] && [ -n "${FAKE_LATE_AFTER:-}" ] && [ -e "$FAKE_LATE_AFTER" ] && [ ! -e "$FAKE_LATE_FILE" ]; then\n'
+        "      printf 'added-during-close' > \"$FAKE_LATE_FILE\"\n"
+        "    fi\n"
         '    if [ -n "${FAKE_PROCS:-}" ] && [ -f "$FAKE_PROCS" ]; then\n'
         '      while IFS=$\'\\t\' read -r pid root cmd || [ -n "$pid" ]; do\n'
         '        [ -n "$pid" ] || continue\n'
@@ -437,6 +441,8 @@ def _make_env(base: Path, home: Path, art: dict[str, Path], extra: dict[str, str
         "FAKE_OSA_LOG",
         "FAKE_OPEN_LOG",
         "FAKE_CURL_LOG",
+        "FAKE_LATE_FILE",
+        "FAKE_LATE_AFTER",
         "MV_COUNT_FILE",
         "MV_KILL_AT",
         "MV_KILL_AFTER",
@@ -479,7 +485,7 @@ def _run_mac_pty(
     art: dict[str, Path],
     extra: dict[str, str] | None = None,
     *,
-    answers: tuple[tuple[str, bytes], ...] | list[tuple[str, bytes]] = (),
+    answers: tuple[tuple[str, bytes | Callable[[], bytes]], ...] | list[tuple[str, bytes | Callable[[], bytes]]] = (),
     timeout: float = 60,
 ) -> tuple[int, str]:
     """以 pty 當控制終端機執行 install.sh，依序等待提示並送出對應答案。"""
@@ -538,9 +544,10 @@ def _run_mac_pty(
                 else:
                     out_buf.extend(chunk)
                     if ans_idx < len(encoded_answers):
-                        want_bytes, send_bytes = encoded_answers[ans_idx]
+                        want_bytes, send_spec = encoded_answers[ans_idx]
                         found = out_buf.find(want_bytes, search_pos)
                         if found >= 0:
+                            send_bytes = send_spec() if callable(send_spec) else send_spec
                             os.write(master, send_bytes)
                             search_pos = found + len(want_bytes)
                             ans_idx += 1
@@ -618,9 +625,20 @@ def test_mac_update_keeps_user_data(tmp_path: Path, mac_artifacts: dict[str, Pat
     bad_sub.unlink()
 
     # ③ 正常更新
-    proc, out, err, xattr_log, _ml = _run_mac(tmp_path / "r3", home, mac_artifacts, {"OPENAVER_UPDATE_TARGET": str(target)})
+    late_file = target / "app" / "web" / "關閉時放的.txt"
+    proc, out, err, xattr_log, _ml = _run_mac(
+        tmp_path / "r3",
+        home,
+        mac_artifacts,
+        {
+            "OPENAVER_UPDATE_TARGET": str(target),
+            "FAKE_LATE_FILE": str(late_file),
+            "FAKE_LATE_AFTER": str(target / ".up" / "list"),
+        },
+    )
     out = out + err
     assert proc.returncode == 0, out
+    assert late_file.read_bytes() == b"added-during-close"
     target_after = _tree(target)
 
     # 使用者檔案雜湊不變、空夾在
@@ -748,8 +766,120 @@ def _assert_old_with_new_extras(before: dict[str, tuple], after: dict[str, tuple
         assert any(k == p or k.startswith(p + "/") for p in new_only_prefixes), f"unexpected extra: {k}"
 
 
-@pytest.mark.parametrize("mode", ["env", "pointer"])
+@pytest.mark.parametrize("mode", ["env", "pointer", "kept"])
 def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, Path], mode: str) -> None:
+    if mode == "kept":
+        for rname in ("r1", "r2"):
+            base = tmp_path / f"kept_{rname}"
+            home = base / "home"
+            target = base / "my lib [x]" / "OpenAver 舊"
+            shutil.copytree(mac_artifacts["template"], target, symlinks=True)
+
+            # 1. 全部換完、收尾前被 kill -9
+            proc, out, err, _xl, _ml = _run_mac(
+                base / "k1",
+                home,
+                mac_artifacts,
+                {
+                    "OPENAVER_UPDATE_TARGET": str(target),
+                    "MV_KILL_MATCH": "*/.up/old */.up/trash",
+                },
+            )
+            assert proc.returncode == -9, f"{rname}: expected -9, got {proc.returncode}\n{out + err}"
+            assert f'__version__ = "{NEW_VER}"' in (target / "app" / "core" / "version.py").read_text(encoding="utf-8")
+
+            # 2. 模擬使用者在中斷後新增與修改檔案
+            added_file = target / "app" / "web" / "新放 影片.mp4"
+            edited_file = target / "app" / "web" / "自放 檔.txt"
+            orig_bytes = edited_file.read_bytes()
+            added_file.write_bytes(b"added-after-kill")
+            edited_file.write_bytes(b"edited-after-kill")
+
+            kept1 = target / ".up" / "kept1"
+            kept1_real = os.path.realpath(kept1)
+
+            if rname == "r1":
+                # 3. 第一輪：重跑但下載失敗 → 應還原舊版、現位資料夾搬進 kept1
+                proc, out, err, _xl, _ml = _run_mac(
+                    base / "fail_rerun",
+                    home,
+                    mac_artifacts,
+                    {"OPENAVER_UPDATE_TARGET": str(target), "FAKE_DL": "fail"},
+                )
+                out = out + err
+                assert proc.returncode != 0, out
+                assert edited_file.read_bytes() == orig_bytes
+                assert not added_file.exists()
+                assert (kept1 / "app" / "web" / "新放 影片.mp4").read_bytes() == b"added-after-kill"
+                assert (kept1 / "app" / "web" / "自放 檔.txt").read_bytes() == b"edited-after-kill"
+                assert kept1_real in out, out
+                kept_dirs = [
+                    p for p in sorted((target / ".up").glob("kept*"))
+                    if p.is_dir() and any(True for _ in p.iterdir())
+                ]
+                assert kept_dirs, out
+                for kd in kept_dirs:
+                    assert os.path.realpath(kd) in out, out
+                assert not (target / ".up" / "back").exists()
+
+                # 再正常重跑 → 新版、kept1 還在
+                proc, out, err, _xl, _ml = _run_mac(
+                    base / "ok_rerun",
+                    home,
+                    mac_artifacts,
+                    {"OPENAVER_UPDATE_TARGET": str(target)},
+                )
+                out = out + err
+                assert proc.returncode == 0, out
+                assert f'__version__ = "{NEW_VER}"' in (target / "app" / "core" / "version.py").read_text(encoding="utf-8")
+                assert (kept1 / "app" / "web" / "新放 影片.mp4").read_bytes() == b"added-after-kill"
+                assert (kept1 / "app" / "web" / "自放 檔.txt").read_bytes() == b"edited-after-kill"
+            else:
+                # 4. 第二輪：還原途中被殺 → kept1 已收進兩個檔
+                proc, out, err, _xl, _ml = _run_mac(
+                    base / "kill_restore",
+                    home,
+                    mac_artifacts,
+                    {
+                        "OPENAVER_UPDATE_TARGET": str(target),
+                        "MV_KILL_MATCH": "*/.up/old/app/web */app/web",
+                    },
+                )
+                assert proc.returncode == -9, f"{rname}: expected -9, got {proc.returncode}\n{out + err}"
+                assert (kept1 / "app" / "web" / "新放 影片.mp4").read_bytes() == b"added-after-kill"
+                assert (kept1 / "app" / "web" / "自放 檔.txt").read_bytes() == b"edited-after-kill"
+
+                # 使用者又往現位放檔（此時 app/web 還在 .up/old）
+                late = target / "app" / "web" / "第二次放的.txt"
+                late.parent.mkdir(parents=True, exist_ok=True)
+                late.write_bytes(b"added-again")
+
+                # 再正常重跑 → 新版、kept1 與 kept2 內容都還在、輸出含兩個完整路徑
+                proc, out, err, _xl, _ml = _run_mac(
+                    base / "ok_rerun",
+                    home,
+                    mac_artifacts,
+                    {"OPENAVER_UPDATE_TARGET": str(target)},
+                )
+                out = out + err
+                assert proc.returncode == 0, out
+                assert f'__version__ = "{NEW_VER}"' in (target / "app" / "core" / "version.py").read_text(encoding="utf-8")
+                assert (kept1 / "app" / "web" / "新放 影片.mp4").read_bytes() == b"added-after-kill"
+                assert (kept1 / "app" / "web" / "自放 檔.txt").read_bytes() == b"edited-after-kill"
+                kept2 = target / ".up" / "kept2"
+                assert (kept2 / "app" / "web" / "第二次放的.txt").read_bytes() == b"added-again"
+                assert not late.exists()
+                assert kept1_real in out, out
+                assert os.path.realpath(kept2) in out, out
+                kept_dirs = [
+                    p for p in sorted((target / ".up").glob("kept*"))
+                    if p.is_dir() and any(True for _ in p.iterdir())
+                ]
+                assert kept_dirs, out
+                for kd in kept_dirs:
+                    assert os.path.realpath(kd) in out, out
+        return
+
     if mode == "pointer":
         home = tmp_path / "home"
         inst_a = home / "OpenAver"
@@ -878,7 +1008,8 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
         )
         assert proc.returncode == 0, f"{tag}: {out + err}"
         assert _tree(target) == after_tree, f"{tag}: final tree mismatch"
-        assert not (target / ".up").exists(), f"{tag}: .up leftover"
+        up_left = [p.name for p in (target / ".up").iterdir()] if (target / ".up").exists() else []
+        assert all(name.startswith("kept") for name in up_left), f"{tag}: .up leftover: {up_left}"
         assert not _pointer_file(home, target).exists(), f"{tag}: pointer leftover"
 
     assert rounds_with_old > 0, "no kill round observed non-empty .up/old"
@@ -1019,6 +1150,47 @@ def test_mac_only_the_chosen_copy_is_updated(tmp_path: Path, mac_artifacts: dict
         assert open_log.read_text(encoding="utf-8").splitlines() == [f"{os.path.realpath(inst_b)}/OpenAver.app"]
         assert "已經直接更新好" in out2, out2
         assert out2.index("下載") < out2.index("繼續嗎"), out2
+
+        # 3. 提問「要強制關閉嗎」停著時新開的 App，不得被第一次回答 y 殺掉
+        inst_c = tmp_path / "my lib [c]" / "OpenAver C"
+        shutil.copytree(mac_artifacts["template"], inst_c, symlinks=True)
+        child_pid = _spawn_detached_sleep()
+        spawned.append(child_pid)
+        _write_fake_procs(procs_file, [(child_pid, inst_c, "./python/bin/python3 child.py")])
+        new_app_pids: list[int] = []
+        second_seen_alive: list[bool] = []
+
+        def first() -> bytes:
+            pid = _spawn_detached_sleep()
+            spawned.append(pid)
+            new_app_pids.append(pid)
+            _write_fake_procs(
+                procs_file,
+                [
+                    (child_pid, inst_c, "./python/bin/python3 child.py"),
+                    (pid, inst_c, APP_CMD),
+                ],
+            )
+            return b"y\n"
+
+        def second() -> bytes:
+            second_seen_alive.append(bool(new_app_pids) and _proc_alive(new_app_pids[0]))
+            return b"y\n"
+
+        extra_c = dict(base_extra)
+        extra_c["OPENAVER_UPDATE_TARGET"] = str(inst_c)
+        rc3, out3 = _run_mac_pty(
+            tmp_path / "r3",
+            home,
+            mac_artifacts,
+            extra_c,
+            answers=[("要強制關閉嗎", first), ("要強制關閉嗎", second)],
+            timeout=90,
+        )
+        assert rc3 == 0, out3
+        assert not _proc_alive(child_pid), out3
+        assert second_seen_alive == [True], out3
+        assert f'__version__ = "{NEW_VER}"' in (inst_c / "app" / "core" / "version.py").read_text(encoding="utf-8")
     finally:
         _kill_fake_procs(procs_file, spawned)
 
