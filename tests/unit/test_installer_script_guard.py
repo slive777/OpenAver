@@ -22,6 +22,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _INSTALL_PS1 = _REPO_ROOT / "install.ps1"
 
 _EXIT_WITH_PAUSE_RE = re.compile(r"Exit-WithPause", re.IGNORECASE)
+_CLOSE_AFTER_COUNTDOWN_RE = re.compile(r"Close-AfterCountdown", re.IGNORECASE)
 _BARE_EXIT_RE = re.compile(r"(?<!::)\bexit\b", re.IGNORECASE)
 _ENV_EXIT_RE = re.compile(r"\[(?:System\.)?Environment\]::Exit", re.IGNORECASE)
 _SET_SHOULD_EXIT_RE = re.compile(r"\$host\.SetShouldExit", re.IGNORECASE)
@@ -31,6 +32,7 @@ _PID_RE = re.compile(r"\$PID\b", re.IGNORECASE)
 _THROW_RE = re.compile(r"\bthrow\b", re.IGNORECASE)
 _RETURN_RE = re.compile(r"\breturn\b", re.IGNORECASE)
 _FUNC_EWP_RE = re.compile(r"function\s+Exit-WithPause\b", re.IGNORECASE)
+_FUNC_CAC_RE = re.compile(r"function\s+Close-AfterCountdown\b", re.IGNORECASE)
 _TRAP_KW_RE = re.compile(r"\btrap\b", re.IGNORECASE)
 
 
@@ -161,10 +163,12 @@ def _char_map(chars: list[_Char]) -> dict[int, _Char]:
     return {c.i: c for c in chars}
 
 
-def _find_function_ewp_span(text: str, chars: list[_Char]) -> tuple[int, int] | None:
-    """Exit-WithPause 函式本體的 [open_brace, close_brace] 字元索引；找不到回 None。"""
+def _find_function_ewp_span(
+    text: str, chars: list[_Char], func_re: re.Pattern[str] = _FUNC_EWP_RE
+) -> tuple[int, int] | None:
+    """Exit-WithPause 等 depth-0 函式本體的 [open_brace, close_brace] 字元索引；找不到回 None。"""
     cmap = _char_map(chars)
-    matches = _find_in_code(text, chars, _FUNC_EWP_RE)
+    matches = _find_in_code(text, chars, func_re)
     if not matches:
         return None
     m = matches[0]
@@ -220,7 +224,14 @@ def _find_depth0_trap_body(text: str, chars: list[_Char]) -> tuple[int, str] | N
 def _scan_exit_paths(text: str) -> _Ends:
     """(b) 先剔除 Exit-WithPause，再在剩餘文字找裸 exit。函式外裸 exit → unparsed。"""
     chars = _annotate(text)
-    body = _find_function_ewp_span(text, chars)
+    bodies = [
+        span
+        for span in (
+            _find_function_ewp_span(text, chars, _FUNC_EWP_RE),
+            _find_function_ewp_span(text, chars, _FUNC_CAC_RE),
+        )
+        if span is not None
+    ]
     masked = _EXIT_WITH_PAUSE_RE.sub(lambda m: " " * len(m.group(0)), text)
     # 遮蔽後重新標註會把原識別字當空白，depth 不變；裸 exit 掃描用原文 in_code。
     recognized: list[str] = []
@@ -241,7 +252,7 @@ def _scan_exit_paths(text: str) -> _Ends:
         c0 = cmap.get(m.start())
         if c0 is None or not c0.in_code:
             continue
-        inside = body is not None and body[0] <= m.start() <= body[1]
+        inside = any(body[0] <= m.start() <= body[1] for body in bodies)
         line = _line_text(text, c0.line).rstrip()
         if inside:
             if c0.line not in seen_lines:
@@ -318,6 +329,10 @@ def test_b_exit_paths_covered(source: str) -> None:
     assert not ends.unparsed, (
         "install.ps1 有未覆蓋的結束路徑（函式外裸 exit）："
         f"{ends.unparsed}。fail-closed：認不得就不能宣稱結束路徑全覆蓋"
+    )
+    cac_hits = _find_in_code(source, _annotate(source), _CLOSE_AFTER_COUNTDOWN_RE)
+    assert len(cac_hits) == 2, (
+        f"程式碼中 Close-AfterCountdown 應恰好 2 次（定義＋一呼叫），實際 {len(cac_hits)} 次"
     )
 
 
