@@ -1,0 +1,788 @@
+"""TASK-231-T9: install.sh Mac 分支（先備好再換、失敗換回、中斷重跑還原、403/429 訊息）。"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import pty
+import select
+import shutil
+import stat
+import subprocess
+import termios
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INSTALL_SH = REPO_ROOT / "install.sh"
+
+# 乾淨更新一次的 mv 次數（依 install.sh 附錄 A 與本檔 zip/舊安裝樣板算出）
+CLEAN_MV_COUNT = 22
+
+NEW_VER = "0.21.0"
+OLD_VER = "0.20.11"
+
+
+def _write_exec(path: Path, body: str) -> None:
+    path.write_text(body, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _tree(root: Path, *, exclude_top: tuple[str, ...] = (".up", "logs", ".update-pending.d")) -> dict[str, tuple]:
+    """回傳 root 底下所有項目的清單（涵蓋檔案 sha256、符號連結目標、資料夾含空夾），不跟進連結。"""
+    out: dict[str, tuple] = {}
+
+    def _walk(cur: Path) -> None:
+        for entry in sorted(os.scandir(cur), key=lambda e: e.name):
+            p = Path(entry.path)
+            rel = p.relative_to(root).as_posix()
+            top = rel.split("/", 1)[0]
+            if top in exclude_top:
+                continue
+            st = os.lstat(p)
+            if stat.S_ISLNK(st.st_mode):
+                out[rel] = ("link", os.readlink(p))
+            elif stat.S_ISDIR(st.st_mode):
+                out[rel] = ("dir",)
+                _walk(p)
+            else:
+                out[rel] = ("file", _sha256_bytes(p.read_bytes()))
+
+    if root.exists():
+        _walk(root)
+    return out
+
+
+def _old_pending_nonempty(root: Path) -> bool:
+    """等同 mac_old_pending：.up/old 或 .up/old/app 底下有除了 old/app 以外的項目。"""
+    old = root / ".up" / "old"
+    if not old.is_dir() or old.is_symlink():
+        return False
+    for p in old.iterdir():
+        if p.name == "app":
+            continue
+        return True
+    old_app = old / "app"
+    if old_app.is_dir() and not old_app.is_symlink():
+        for _p in old_app.iterdir():
+            return True
+    return False
+
+
+def _make_mac_zip(zip_path: Path) -> tuple[int, str]:
+    """建立測試用 macOS arm64 zip，前綴 OpenAver/，create_system=3。"""
+    files: dict[str, tuple[bytes, bool]] = {
+        "python/bin/python3": (b"#!/bin/sh\necho new-py\n", True),
+        "app/core/version.py": (f'__version__ = "{NEW_VER}"\n'.encode(), False),
+        "app/windows/standalone.py": (b"# new standalone\n", False),
+        "app/web/static.js": (b"// new static\n", False),
+        "app/newmod/n.py": (b"# new module only in new\n", False),
+        "app/web/sub/x.js": (b"// sub dir only in new\n", False),
+        "app/maker_mapping.json": (b'{"v": "new"}\n', False),
+        "app/output/placeholder": (b"must-be-ignored\n", False),
+        ".openaver-launch.sh": (b"#!/bin/sh\necho new-launch\n", True),
+        "OpenAver_Debug.command": (b"#!/bin/sh\necho new-debug\n", True),
+        "README.txt": (b"README new\n", False),
+        "README_zh.txt": (b"README zh new\n", False),
+        "OpenAver.app/Contents/MacOS/applet": (b"#!/bin/sh\necho new-applet\n", True),
+        "OpenAver.app/Contents/Resources/Scripts/main.scpt": (b"new-scpt", False),
+        "教學檔案/a.mp4": (b"new-sample-a", False),
+        "教學檔案/new.mp4": (b"new-sample-new", False),
+    }
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel, (content, is_exec) in files.items():
+            info = zipfile.ZipInfo(f"OpenAver/{rel}")
+            info.create_system = 3
+            mode = 0o100755 if is_exec else 0o100644
+            info.external_attr = mode << 16
+            zf.writestr(info, content)
+    raw = zip_path.read_bytes()
+    return len(raw), _sha256_bytes(raw)
+
+
+def _write_release_json(path: Path, *, size: int, sha256_hex: str) -> None:
+    """release JSON：先放一個 Windows asset（不同 size/digest），再放 macOS-arm64.zip。"""
+    payload = {
+        "tag_name": f"v{NEW_VER}",
+        "assets": [
+            {
+                "size": size + 12345,
+                "digest": "sha256:" + ("0" * 64),
+                "browser_download_url": f"https://dl.invalid/OpenAver-v{NEW_VER}-Windows-x64.zip",
+            },
+            {
+                "size": size,
+                "digest": f"sha256:{sha256_hex}",
+                "browser_download_url": f"https://dl.invalid/OpenAver-v{NEW_VER}-macOS-arm64.zip",
+            },
+        ],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _build_old_install(root: Path, outside_target: Path) -> None:
+    """建立舊安裝樣板（含使用者檔案、符號連結、空夾、含換行檔名、前導 -、點檔）。"""
+    def _put(rel: str, data: bytes, *, is_exec: bool = False) -> None:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        if is_exec:
+            p.chmod(0o755)
+
+    # 舊版程式檔
+    _put("python/bin/python3", b"#!/bin/sh\necho old-py\n", is_exec=True)
+    _put("python/stale.py", b"# stale file in old python\n")
+    (root / "python" / "bin" / "python").symlink_to("python3")
+
+    _put("app/core/version.py", f'__version__ = "{OLD_VER}"\n'.encode())
+    _put("app/windows/standalone.py", b"# old standalone\n")
+    _put("app/web/static.js", b"// old static\n")
+    _put("app/maker_mapping.json", b'{"v": "old"}\n')
+    _put(".openaver-launch.sh", b"#!/bin/sh\necho old-launch\n", is_exec=True)
+    _put("OpenAver_Debug.command", b"#!/bin/sh\necho old-debug\n", is_exec=True)
+    _put("README.txt", b"README old\n")
+    _put("README_zh.txt", b"README zh old\n")
+    _put("OpenAver.app/Contents/MacOS/applet", b"#!/bin/sh\necho old-applet\n", is_exec=True)
+    _put("OpenAver.app/Contents/Resources/Scripts/main.scpt", b"old-scpt")
+    _put("OpenAver.command", b"#!/bin/sh\necho legacy-launcher\n", is_exec=True)
+    _put("教學檔案/a.mp4", b"user-modified-a")
+
+    # 使用者資料
+    _put("app/web/config.json", b'{"user": true}\n')
+    _put("app/web/自放 檔.txt", "自放內容\n".encode("utf-8"))
+    _put("app/web/-dash", b"dash-file\n")
+    _put("app/web/.hidden", b"hidden-file\n")
+    _put("app/web/line1\nline2.txt", b"newline-name\n")
+    (root / "app" / "web" / "userdir" / "empty").mkdir(parents=True, exist_ok=True)
+    ro_dir = root / "app" / "web" / "ro_dir"
+    ro_dir.mkdir(parents=True, exist_ok=True)
+    (ro_dir / "keep.txt").write_bytes(b"readonly-keep\n")
+    ro_dir.chmod(0o555)
+    _put("app/output/openaver.db", b"SQLite-user-db\x00\x01")
+    (root / "app" / "output" / "link").symlink_to(outside_target)
+    _put("app/dmm_content_ids.json", b'{"ids": [1]}\n')
+    _put("logs/debug.log", b"old log\n")
+    _put("window_state.json", b'{"w": 1200}\n')
+    _put("myfile.txt", b"user root file\n")
+    _put("教學檔案/mine.txt", b"user sample\n")
+
+
+def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_log: Path, mv_log: Path) -> None:
+    fakebin.mkdir(parents=True, exist_ok=True)
+    for stale in fakebin.iterdir():
+        stale.unlink()
+
+    _write_exec(
+        fakebin / "uname",
+        "#!/bin/bash\n"
+        'if [ "${1:-}" = "-m" ]; then printf "arm64\\n"; else printf "Darwin\\n"; fi\n',
+    )
+    _write_exec(
+        fakebin / "codesign",
+        "#!/bin/bash\n"
+        'last=""\n'
+        'for a in "$@"; do last="$a"; done\n'
+        '[ -e "$last/Contents/Resources/Scripts/main.scpt" ]\n',
+    )
+    _write_exec(
+        fakebin / "xattr",
+        "#!/bin/bash\n"
+        f'printf "%s\\n" "$*" >> "{xattr_log}"\n'
+        "exit 0\n",
+    )
+    _write_exec(
+        fakebin / "pgrep",
+        "#!/bin/bash\nexit 1\n",
+    )
+    _write_exec(
+        fakebin / "curl",
+        "#!/bin/bash\n"
+        'out=""; prev=""; url=""\n'
+        'for a in "$@"; do\n'
+        '  if [ "$prev" = "-o" ]; then out="$a"; fi\n'
+        '  prev="$a"\n'
+        '  url="$a"\n'
+        "done\n"
+        'case "$url" in\n'
+        "  *api.github.com*)\n"
+        '    if [ -n "${FAKE_API_CODE:-}" ]; then\n'
+        '      printf "{}\\n%s" "$FAKE_API_CODE"\n'
+        "      exit 22\n"
+        "    fi\n"
+        f'    cat "{release_json}"\n'
+        '    printf "\\n200"\n'
+        "    exit 0\n"
+        "    ;;\n"
+        "  *)\n"
+        '    if [ "${FAKE_DL:-}" = "fail" ]; then\n'
+        '      printf "partial" > "$out"\n'
+        "      exit 18\n"
+        "    fi\n"
+        f'    cp "{zip_path}" "$out"\n'
+        "    exit 0\n"
+        "    ;;\n"
+        "esac\n",
+    )
+    real_mv = shutil.which("mv")
+    assert real_mv is not None
+    _write_exec(
+        fakebin / "mv",
+        "#!/bin/bash\n"
+        'args="$*"\n'
+        'if [ -n "${MV_COUNT_FILE:-}" ]; then\n'
+        '  n=$(( $(cat "$MV_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))\n'
+        '  printf "%s" "$n" > "$MV_COUNT_FILE"\n'
+        "else\n"
+        '  n=0\n'
+        "fi\n"
+        f'printf "%s\\t%s\\n" "$PPID" "$args" >> "{mv_log}"\n'
+        'if [ -n "${MV_KILL_AT:-}" ] && [ "$n" = "$MV_KILL_AT" ]; then\n'
+        '  kill -9 "$PPID"\n'
+        "  exit 1\n"
+        "fi\n"
+        'if [ -n "${MV_KILL_MATCH:-}" ]; then\n'
+        '  case "$args" in\n'
+        '    $MV_KILL_MATCH)\n'
+        '      kill -9 "$PPID"\n'
+        "      exit 1\n"
+        "      ;;\n"
+        "  esac\n"
+        "fi\n"
+        'if [ -n "${MV_FAIL_MATCH:-}" ] && [ -n "${MV_FAIL_FLAG:-}" ] && [ ! -e "$MV_FAIL_FLAG" ]; then\n'
+        '  case "$args" in\n'
+        '    $MV_FAIL_MATCH)\n'
+        '      : > "$MV_FAIL_FLAG"\n'
+        "      exit 1\n"
+        "      ;;\n"
+        "  esac\n"
+        "fi\n"
+        f'"{real_mv}" "$@"\n'
+        'rc=$?\n'
+        'if [ -n "${MV_KILL_AFTER:-}" ] && [ "$n" = "$MV_KILL_AFTER" ]; then\n'
+        '  kill -9 "$PPID"\n'
+        "  exit 1\n"
+        "fi\n"
+        "exit $rc\n",
+    )
+
+
+@pytest.fixture(scope="module")
+def mac_artifacts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    base = tmp_path_factory.mktemp("mac-t9-art")
+    zip_path = base / f"OpenAver-v{NEW_VER}-macOS-arm64.zip"
+    size, digest = _make_mac_zip(zip_path)
+    release_json = base / "release.json"
+    _write_release_json(release_json, size=size, sha256_hex=digest)
+    outside = base / "outside-secret.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+    template = base / "my lib [x]" / "OpenAver 舊"
+    _build_old_install(template, outside)
+    yield {
+        "zip": zip_path,
+        "release_json": release_json,
+        "template": template,
+        "outside": outside,
+    }
+    ro_dir = template / "app" / "web" / "ro_dir"
+    if ro_dir.exists():
+        ro_dir.chmod(0o755)
+
+
+@pytest.fixture(autouse=True)
+def _restore_ro_dirs(tmp_path: Path):
+    yield
+    for p in tmp_path.rglob("ro_dir"):
+        if p.is_dir() and not p.is_symlink():
+            try:
+                p.chmod(0o755)
+            except OSError:
+                pass
+
+
+def _make_env(base: Path, home: Path, art: dict[str, Path], extra: dict[str, str] | None = None) -> tuple[dict[str, str], Path, Path]:
+    fakebin = base / "fakebin"
+    xattr_log = base / "xattr.log"
+    mv_log = base / "mv.log"
+    xattr_log.unlink(missing_ok=True)
+    mv_log.unlink(missing_ok=True)
+    _make_fakebin(fakebin, zip_path=art["zip"], release_json=art["release_json"], xattr_log=xattr_log, mv_log=mv_log)
+    env = dict(os.environ)
+    env["HOME"] = str(home)
+    env["PATH"] = f"{fakebin}{os.pathsep}{env.get('PATH', '')}"
+    env["OPENAVER_INSTALL_LANG"] = "zh-TW"
+    env["LC_ALL"] = "C.UTF-8"
+    for k in ("OPENAVER_UPDATE_TARGET", "OPENAVER_TARBALL", "FAKE_API_CODE", "FAKE_DL",
+              "MV_COUNT_FILE", "MV_KILL_AT", "MV_KILL_AFTER", "MV_KILL_MATCH", "MV_FAIL_MATCH", "MV_FAIL_FLAG"):
+        env.pop(k, None)
+    if extra:
+        env.update(extra)
+    return env, xattr_log, mv_log
+
+
+def _run_mac(
+    base: Path,
+    home: Path,
+    art: dict[str, Path],
+    extra: dict[str, str] | None = None,
+    *,
+    timeout: float = 60,
+) -> tuple[subprocess.Popen[str], str, str, Path, Path]:
+    home.mkdir(parents=True, exist_ok=True)
+    env, xattr_log, mv_log = _make_env(base, home, art, extra)
+    proc = subprocess.Popen(
+        ["bash", "-s"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        text=True,
+        start_new_session=True,
+    )
+    stdout, stderr = proc.communicate(INSTALL_SH.read_text(encoding="utf-8"), timeout=timeout)
+    return proc, stdout, stderr, xattr_log, mv_log
+
+
+def _run_mac_pty_yes(
+    base: Path,
+    home: Path,
+    art: dict[str, Path],
+    extra: dict[str, str] | None = None,
+    *,
+    answer: bytes = b"y\n",
+    timeout: float = 60,
+) -> tuple[int, str]:
+    """以 pty 當控制終端機執行 install.sh，並送入 answer 回答覆蓋確認。"""
+    home.mkdir(parents=True, exist_ok=True)
+    env, _xattr_log, _mv_log = _make_env(base, home, art, extra)
+    master, slave = pty.openpty()
+
+    def _preexec() -> None:
+        os.setsid()
+        fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+    proc = subprocess.Popen(
+        ["bash", "-s"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        preexec_fn=_preexec,
+        pass_fds=(slave,),
+    )
+    os.close(slave)
+    try:
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        proc.stdin.write(INSTALL_SH.read_text(encoding="utf-8").encode("utf-8"))
+        proc.stdin.close()
+
+        stdout_fd = proc.stdout.fileno()
+        prompt_bytes = "是否覆蓋安裝".encode("utf-8")
+        out_buf = bytearray()
+        answered = False
+        read_stdout = True
+        read_master = True
+        deadline = time.monotonic() + timeout
+
+        while read_stdout:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                proc.kill()
+                proc.wait()
+                pytest.fail(
+                    f"_run_mac_pty_yes timed out after {timeout}s; output so far:\n"
+                    f"{out_buf.decode('utf-8', errors='replace')}"
+                )
+            fds = [stdout_fd]
+            if read_master:
+                fds.append(master)
+            ready, _, _ = select.select(fds, [], [], min(remaining, 0.2))
+            if stdout_fd in ready:
+                chunk = os.read(stdout_fd, 4096)
+                if not chunk:
+                    read_stdout = False
+                else:
+                    out_buf.extend(chunk)
+                    if not answered and prompt_bytes in out_buf:
+                        os.write(master, answer)
+                        answered = True
+            if read_master and master in ready:
+                try:
+                    data = os.read(master, 4096)
+                    if not data:
+                        read_master = False
+                except OSError:
+                    read_master = False
+
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            pytest.fail(
+                f"_run_mac_pty_yes wait timed out after {timeout}s; output so far:\n"
+                f"{out_buf.decode('utf-8', errors='replace')}"
+            )
+    finally:
+        os.close(master)
+    return proc.returncode, out_buf.decode("utf-8", errors="replace")
+
+
+def _combined(proc: subprocess.CompletedProcess[str]) -> str:
+    return (proc.stdout or "") + (proc.stderr or "")
+
+
+def _pointer_dir(home: Path) -> Path:
+    return home / "OpenAver" / ".update-pending.d"
+
+
+def _pointer_file(home: Path, target: Path) -> Path:
+    real = os.path.realpath(target)
+    return _pointer_dir(home) / _sha256_bytes(real.encode("utf-8"))
+
+
+def test_mac_update_keeps_user_data(tmp_path: Path, mac_artifacts: dict[str, Path]) -> None:
+    home = tmp_path / "home"
+    other = home / "OpenAver"
+    target = tmp_path / "my lib [x]" / "OpenAver 舊"
+    shutil.copytree(mac_artifacts["template"], other, symlinks=True)
+    shutil.copytree(mac_artifacts["template"], target, symlinks=True)
+
+    other_before = _tree(other)
+    target_before = _tree(target)
+    output_before = _tree(target / "app" / "output")
+    db_inode_before = os.stat(target / "app" / "output" / "openaver.db").st_ino
+    old_app_before = _tree(target / "OpenAver.app")
+
+    # ① app/web/link 符號連結 → 拒絕更新、不動樹、無 .up
+    bad_link = target / "app" / "web" / "link"
+    bad_link.symlink_to(mac_artifacts["outside"])
+    bad_tree_1 = _tree(target)
+    proc, out, err, _xl, _ml = _run_mac(tmp_path / "r1", home, mac_artifacts, {"OPENAVER_UPDATE_TARGET": str(target)})
+    out = out + err
+    assert proc.returncode != 0, out
+    assert "符號連結" in out and str(bad_link) in out, out
+    assert _tree(target) == bad_tree_1
+    assert not (target / ".up").exists()
+    bad_link.unlink()
+
+    # ② app/web/sub 是檔案（包內是資料夾）→ 複製不了、不動樹、無 .up
+    bad_sub = target / "app" / "web" / "sub"
+    bad_sub.write_text("file blocking dir\n", encoding="utf-8")
+    bad_tree_2 = _tree(target)
+    proc, out, err, _xl, _ml = _run_mac(tmp_path / "r2", home, mac_artifacts, {"OPENAVER_UPDATE_TARGET": str(target)})
+    out = out + err
+    assert proc.returncode != 0, out
+    assert "複製不了" in out, out
+    assert _tree(target) == bad_tree_2
+    assert not (target / ".up").exists()
+    bad_sub.unlink()
+
+    # ③ 正常更新
+    proc, out, err, xattr_log, _ml = _run_mac(tmp_path / "r3", home, mac_artifacts, {"OPENAVER_UPDATE_TARGET": str(target)})
+    out = out + err
+    assert proc.returncode == 0, out
+    target_after = _tree(target)
+
+    # 使用者檔案雜湊不變、空夾在
+    for rel in (
+        "app/web/config.json",
+        "app/web/自放 檔.txt",
+        "app/web/-dash",
+        "app/web/.hidden",
+        "app/web/line1\nline2.txt",
+        "app/web/userdir/empty",
+        "app/web/ro_dir/keep.txt",
+        "app/dmm_content_ids.json",
+        "window_state.json",
+        "myfile.txt",
+    ):
+        assert target_after.get(rel) == target_before[rel], f"changed/missing: {rel}"
+
+    # app/output 完全相同（沒有 placeholder，link 還在），openaver.db inode 不變
+    assert _tree(target / "app" / "output") == output_before
+    assert not (target / "app" / "output" / "placeholder").exists()
+    assert (target / "app" / "output" / "link").is_symlink()
+    assert os.stat(target / "app" / "output" / "openaver.db").st_ino == db_inode_before
+
+    # python/ 等於包內（stale.py 沒了）
+    assert not (target / "python" / "stale.py").exists()
+    assert (target / "python" / "bin" / "python3").read_bytes() == b"#!/bin/sh\necho new-py\n"
+
+    # 版本與 README 是新的；app/newmod、app/web/sub/x.js 存在
+    assert f'__version__ = "{NEW_VER}"' in (target / "app" / "core" / "version.py").read_text(encoding="utf-8")
+    assert (target / "README.txt").read_bytes() == b"README new\n"
+    assert (target / "README_zh.txt").read_bytes() == b"README zh new\n"
+    assert (target / "app" / "newmod" / "n.py").is_file()
+    assert (target / "app" / "web" / "sub" / "x.js").is_file()
+
+    # OpenAver.app 保留舊內容；OpenAver.command 沒了
+    assert _tree(target / "OpenAver.app") == old_app_before
+    assert not (target / "OpenAver.command").exists()
+
+    # 教學檔案：舊檔沒被蓋、mine.txt 在、new.mp4 補上
+    assert (target / "教學檔案" / "a.mp4").read_bytes() == b"user-modified-a"
+    assert (target / "教學檔案" / "mine.txt").read_bytes() == b"user sample\n"
+    assert (target / "教學檔案" / "new.mp4").read_bytes() == b"new-sample-new"
+
+    # 沒有 .up、沒有指標檔
+    assert not (target / ".up").exists()
+    assert not _pointer_dir(home).exists()
+
+    # xattr 收到的路徑都在 /.up/new
+    xattr_lines = xattr_log.read_text(encoding="utf-8").splitlines()
+    assert xattr_lines, "xattr was never called"
+    for line in xattr_lines:
+        assert "/.up/new" in line, f"xattr touched outside /.up/new: {line}"
+
+    # 另一份 HOME/OpenAver 完全相同
+    assert _tree(other) == other_before
+
+
+@pytest.mark.parametrize(
+    "fail_match",
+    [
+        "*/.up/old/app/web",
+        "*/.up/new/python *",
+        "*/.up/trash",
+    ],
+    ids=["phase1_mid", "phase2_last", "commit"],
+)
+def test_mac_failed_swap_restores_old(tmp_path: Path, mac_artifacts: dict[str, Path], fail_match: str) -> None:
+    home = tmp_path / "home"
+    target = tmp_path / "my lib [x]" / "OpenAver 舊"
+    shutil.copytree(mac_artifacts["template"], target, symlinks=True)
+    before = _tree(target)
+    flag = tmp_path / "fail.flag"
+
+    proc, out, err, _xl, _ml = _run_mac(
+        tmp_path / "run",
+        home,
+        mac_artifacts,
+        {
+            "OPENAVER_UPDATE_TARGET": str(target),
+            "MV_FAIL_MATCH": fail_match,
+            "MV_FAIL_FLAG": str(flag),
+        },
+    )
+    out = out + err
+    assert proc.returncode != 0, out
+    assert flag.exists(), f"MV_FAIL_MATCH did not trigger: {fail_match}"
+    assert "回到更新前" in out, out
+    assert _tree(target) == before
+    assert not (target / "app" / "newmod").exists()
+    assert not (target / "教學檔案" / "new.mp4").exists()
+    assert not (target / ".up").exists()
+    assert not _pointer_dir(home).exists()
+
+
+def _check_not_mixed(root: Path) -> str:
+    """驗證不混版：python/bin/python3 若存在，與核心檔必須全是舊或全是新。"""
+    py = root / "python" / "bin" / "python3"
+    if not py.exists():
+        return "missing_python"
+    pairs = {
+        "python/bin/python3": (b"#!/bin/sh\necho old-py\n", b"#!/bin/sh\necho new-py\n"),
+        "app/core/version.py": (f'__version__ = "{OLD_VER}"\n'.encode(), f'__version__ = "{NEW_VER}"\n'.encode()),
+        "app/web/static.js": (b"// old static\n", b"// new static\n"),
+        ".openaver-launch.sh": (b"#!/bin/sh\necho old-launch\n", b"#!/bin/sh\necho new-launch\n"),
+        "README.txt": (b"README old\n", b"README new\n"),
+    }
+    states = set()
+    for rel, (old_b, new_b) in pairs.items():
+        cur = (root / rel).read_bytes()
+        if cur == old_b:
+            states.add("old")
+        elif cur == new_b:
+            states.add("new")
+        else:
+            raise AssertionError(f"unexpected content for {rel}: {cur!r}")
+    assert len(states) == 1, f"mixed version detected: {states}"
+    return next(iter(states))
+
+
+def _assert_old_with_new_extras(before: dict[str, tuple], after: dict[str, tuple], new_only_prefixes: tuple[str, ...]) -> None:
+    for k, v in before.items():
+        assert after.get(k) == v, f"missing or changed from old tree: {k}"
+    extras = sorted(set(after) - set(before))
+    for k in extras:
+        assert any(k == p or k.startswith(p + "/") for p in new_only_prefixes), f"unexpected extra: {k}"
+
+
+@pytest.mark.parametrize("mode", ["env", "pointer"])
+def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, Path], mode: str) -> None:
+    if mode == "pointer":
+        home = tmp_path / "home"
+        inst_a = home / "OpenAver"
+        inst_b = tmp_path / "my lib [x]" / "OpenAver 舊"
+        shutil.copytree(mac_artifacts["template"], inst_a, symlinks=True)
+        shutil.copytree(mac_artifacts["template"], inst_b, symlinks=True)
+        before_a = _tree(inst_a)
+        before_b = _tree(inst_b)
+
+        # 中斷 B
+        proc, out, err, _xl, _ml = _run_mac(
+            tmp_path / "kill_b",
+            home,
+            mac_artifacts,
+            {
+                "OPENAVER_UPDATE_TARGET": str(inst_b),
+                "MV_KILL_MATCH": "*/.up/new/app/web *",
+            },
+        )
+        assert proc.returncode == -9, out + err
+        assert _pointer_dir(home).is_dir() and list(_pointer_dir(home).iterdir())
+
+        # 更新 A（帶 target）成功
+        proc, out, err, _xl, _ml = _run_mac(
+            tmp_path / "upd_a",
+            home,
+            mac_artifacts,
+            {"OPENAVER_UPDATE_TARGET": str(inst_a)},
+        )
+        assert proc.returncode == 0, out + err
+        after_a = _tree(inst_a)
+        assert after_a != before_a
+        # B 的指標檔還在
+        assert _pointer_dir(home).is_dir() and list(_pointer_dir(home).iterdir())
+
+        # 不帶 target、pty 答 n → 應印「現在可能打不開」且不印「沒有被改動」，B 與指標檔不動
+        b_before_n = _tree(inst_b)
+        rc_n, out_n = _run_mac_pty_yes(tmp_path / "pick_b_no", home, mac_artifacts, answer=b"n\n")
+        assert rc_n == 0, out_n
+        assert "現在可能打不開" in out_n, out_n
+        assert "沒有被改動" not in out_n, out_n
+        assert _tree(inst_b) == b_before_n
+        assert _old_pending_nonempty(inst_b)
+        assert _pointer_dir(home).is_dir() and list(_pointer_dir(home).iterdir())
+
+        # 不帶 target、pty 答 y → 應該撿起 B 裝好
+        rc, out = _run_mac_pty_yes(tmp_path / "pick_b", home, mac_artifacts)
+        assert rc == 0, out
+        assert f'__version__ = "{NEW_VER}"' in (inst_b / "app" / "core" / "version.py").read_text(encoding="utf-8")
+        assert _tree(inst_b)["app/web/config.json"] == before_b["app/web/config.json"]
+        assert _tree(inst_b)["app/output/openaver.db"] == before_b["app/output/openaver.db"]
+        assert _tree(inst_a) == after_a
+        assert not _pointer_dir(home).exists()
+        return
+
+    # mode == "env": 乾淨跑一次取得 mv 次數與 after_tree
+    home_c = tmp_path / "clean_home"
+    target_c = tmp_path / "clean" / "my lib [x]" / "OpenAver 舊"
+    shutil.copytree(mac_artifacts["template"], target_c, symlinks=True)
+    before_tree = _tree(target_c)
+    count_c = tmp_path / "clean.count"
+    proc, out, err, _xl, mv_log_c = _run_mac(
+        tmp_path / "clean_run",
+        home_c,
+        mac_artifacts,
+        {"OPENAVER_UPDATE_TARGET": str(target_c), "MV_COUNT_FILE": str(count_c)},
+    )
+    assert proc.returncode == 0, out + err
+    mv_lines = mv_log_c.read_text(encoding="utf-8").splitlines()
+    assert len(mv_lines) == CLEAN_MV_COUNT, f"expected {CLEAN_MV_COUNT} mvs, got {len(mv_lines)}: {mv_lines}"
+    assert {ln.split("\t", 1)[0] for ln in mv_lines} == {str(proc.pid)}, mv_lines
+    after_tree = _tree(target_c)
+
+    new_only_prefixes = ("app/newmod", "app/web/sub", "教學檔案/new.mp4")
+    rounds_with_old = 0
+    cases: list[tuple[str, dict[str, str]]] = [
+        (f"at_{n}", {"MV_KILL_AT": str(n)}) for n in range(1, CLEAN_MV_COUNT + 1)
+    ] + [(f"after_{CLEAN_MV_COUNT}", {"MV_KILL_AFTER": str(CLEAN_MV_COUNT)})]
+
+    for tag, kill_env in cases:
+        base = tmp_path / tag
+        home = base / "home"
+        target = base / "my lib [x]" / "OpenAver 舊"
+        shutil.copytree(mac_artifacts["template"], target, symlinks=True)
+        cnt = base / "mv.count"
+
+        proc, out, err, _xl, _ml = _run_mac(
+            base / "k",
+            home,
+            mac_artifacts,
+            {"OPENAVER_UPDATE_TARGET": str(target), "MV_COUNT_FILE": str(cnt), **kill_env},
+        )
+        assert proc.returncode == -9, f"{tag}: expected -9, got {proc.returncode}\n{out + err}"
+        _check_not_mixed(target)
+        had_old = _old_pending_nonempty(target)
+        if had_old:
+            rounds_with_old += 1
+
+        # 帶 FAKE_DL=fail 重跑（應先還原舊版再失敗）
+        proc, _out, _err, _xl, _ml = _run_mac(
+            base / "fail_rerun",
+            home,
+            mac_artifacts,
+            {"OPENAVER_UPDATE_TARGET": str(target), "FAKE_DL": "fail"},
+        )
+        assert proc.returncode != 0, f"{tag}: expected fail rerun rc!=0"
+        mid_tree = _tree(target)
+        if had_old:
+            _assert_old_with_new_extras(before_tree, mid_tree, new_only_prefixes)
+        elif mid_tree != after_tree:
+            if tag == f"after_{CLEAN_MV_COUNT}":
+                # 換位完成（old 已改名為 trash）後、刪 OpenAver.command 前被殺
+                allowed = dict(after_tree)
+                if "OpenAver.command" in before_tree:
+                    allowed["OpenAver.command"] = before_tree["OpenAver.command"]
+                assert mid_tree == allowed, f"{tag}: unexpected mid tree"
+            else:
+                _assert_old_with_new_extras(before_tree, mid_tree, new_only_prefixes)
+
+        # 正常重跑 → 等於更新後，無 .up 與指標檔
+        proc, out, err, _xl, _ml = _run_mac(
+            base / "ok_rerun",
+            home,
+            mac_artifacts,
+            {"OPENAVER_UPDATE_TARGET": str(target)},
+        )
+        assert proc.returncode == 0, f"{tag}: {out + err}"
+        assert _tree(target) == after_tree, f"{tag}: final tree mismatch"
+        assert not (target / ".up").exists(), f"{tag}: .up leftover"
+        assert not _pointer_file(home, target).exists(), f"{tag}: pointer leftover"
+
+    assert rounds_with_old > 0, "no kill round observed non-empty .up/old"
+
+
+def test_mac_logs_only_default_is_fresh(tmp_path: Path, mac_artifacts: dict[str, Path]) -> None:
+    home = tmp_path / "home"
+    target = home / "OpenAver"
+    (target / "logs").mkdir(parents=True)
+    log_file = target / "logs" / "debug.log"
+    log_file.write_text("existing log line\n", encoding="utf-8")
+
+    proc, out, err, _xl, _ml = _run_mac(tmp_path / "run", home, mac_artifacts)
+    out = out + err
+    assert proc.returncode == 0, out
+    assert "已偵測到" not in out, out
+    assert f'__version__ = "{NEW_VER}"' in (target / "app" / "core" / "version.py").read_text(encoding="utf-8")
+    assert log_file.read_text(encoding="utf-8") == "existing log line\n"
+    assert not (target / ".up").exists()
+    assert not _pointer_dir(home).exists()
+
+
+@pytest.mark.parametrize("code", ["403", "429"])
+def test_mac_rate_limit_message(tmp_path: Path, mac_artifacts: dict[str, Path], code: str) -> None:
+    home = tmp_path / "home"
+    proc, out, err, _xl, _ml = _run_mac(
+        tmp_path / "run",
+        home,
+        mac_artifacts,
+        {"FAKE_API_CODE": code},
+    )
+    out = out + err
+    assert proc.returncode != 0, out
+    assert "暫時限制" in out, out
+    assert "檢查網路" not in out, out
+    assert list(home.rglob("*")) == [], f"HOME should be empty: {list(home.rglob('*'))}"
