@@ -136,7 +136,7 @@ test('client mode with a full bridge uses bridge for version, setting, check, co
   assert.equal(log.filter((l) => l.name === 'update_run').length, 1);
   assert.equal(self.showUpdateModal, false);
   assert.equal(self.updateLoading, false);
-  assert.deepEqual(self.toasts, [['help.update_modal.toast_success', 'info']]);
+  assert.deepEqual(self.toasts, [['help.update_modal.toast_started', 'info']]);
 
   assert.deepEqual(calls.map((c) => c.url), [], '零伺服器端點（含 /api/trigger-update）');
 });
@@ -258,4 +258,63 @@ for (const [label, ssr, userValue, expectAutoCheck] of [
     assert.equal(calls.length, 0);
   });
 }
+
+test('update dialog shows path and lan lines only when they apply', async () => {
+  const srv = makeFakeThis({});
+  const replyWith = (body) => {
+    globalThis.fetch = async () => ({ ok: true, json: async () => body });
+  };
+
+  replyWith({ is_default_path: false, install_path: 'D:\\custom', lan: false });
+  await srv.triggerUpdate();
+  assert.equal(srv.installPath, 'D:\\custom');
+  assert.equal(srv.showPathLine(), true);
+  assert.equal(srv.lanEnabled, false);
+
+  replyWith({ is_default_path: true, install_path: 'C:\\default', lan: false });
+  await srv.triggerUpdate();
+  assert.equal(srv.showPathLine(), false);
+  assert.equal(srv.lanEnabled, false);
+
+  replyWith({ is_default_path: false, install_path: 'D:\\custom', lan: true });
+  await srv.triggerUpdate();
+  assert.equal(srv.showPathLine(), true);
+  assert.equal(srv.lanEnabled, true);
+
+  replyWith({});
+  await srv.triggerUpdate();
+  assert.equal(srv.showPathLine(), false);
+  assert.equal(srv.lanEnabled, false);
+
+  const replies = OK_REPLIES();
+  replies.update_context = { ok: true, is_default_path: false, current_version: '0.17.7', install_path: 'E:\\client' };
+  installBridge(replies);
+  const cli = await boot(CLIENT);
+  await cli.triggerUpdate();
+  assert.equal(cli._bridgeMode, true);
+  assert.equal(cli.installPath, 'E:\\client');
+  assert.equal(cli.showPathLine(), true);
+  assert.equal(cli.lanEnabled, false);
+});
+
+test('busy reply names what OpenAver is doing and never says installer opened', async () => {
+  const kinds = ['organize', 'enrich', 'scan', 'images', 'switch', 'translate'];
+  for (const kind of kinds) {
+    globalThis.fetch = async () => ({ ok: false, status: 409, json: async () => ({ success: false, reason: 'busy', busy: kind }) });
+    const self = makeFakeThis({});
+    await self.confirmUpdate();
+    assert.deepEqual(self.toasts, [[`help.update_modal.busy_${kind}`, 'info']]);
+  }
+  globalThis.fetch = async () => ({ ok: false, status: 409, json: async () => ({ success: false, reason: 'busy', busy: 'future_kind' }) });
+  const unknown = makeFakeThis({});
+  await unknown.confirmUpdate();
+  assert.deepEqual(unknown.toasts, [['help.update_modal.busy_other', 'info']]);
+
+  const replies = OK_REPLIES();
+  replies.update_run = { ok: false, reason: 'busy', busy: 'organize' };
+  installBridge(replies);
+  const cli = await boot(CLIENT);
+  await cli.confirmUpdate();
+  assert.deepEqual(cli.toasts, [['help.update_modal.busy_organize', 'info']]);
+});
 

@@ -2620,16 +2620,22 @@
     },
     "update_modal": {
       "trigger_btn": "更新",
-      "title": "即將開啟安裝視窗",
-      "client_title": "即將更新這台電腦的 OpenAver",
-      "client_case_a_body": "更新的是這台電腦上的 OpenAver，不是伺服器。按下確認後會在這台電腦開啟終端機執行安裝，請先關閉 OpenAver，安裝完成後再自行重新開啟。",
-      "client_case_b_body": "這台電腦的 OpenAver 不是安裝在預設位置。\n安裝程式會先把新版本安裝到預設目錄，安裝期間不需要先關閉目前的 OpenAver。\n\n安裝完成後，請依序操作：\n1. 關閉 OpenAver\n2. 刪除舊安裝目錄中的 python 資料夾\n3. 將新版本的所有檔案複製覆蓋回這台電腦原本的安裝位置\n\n不需要重新安裝或重新設定，直接覆蓋檔案即可使用。",
-      "case_a_body": "安裝程式開啟後，請依畫面提示先關閉 OpenAver，再繼續更新。",
-      "case_b_body": "您目前不是安裝在預設位置。\n安裝程式會先把新版本安裝到預設目錄，安裝期間不需要先關閉目前的 OpenAver。\n\n安裝完成後，請依序操作：\n1. 關閉 OpenAver\n2. 刪除舊安裝目錄中的 python 資料夾\n3. 將新版本的所有檔案複製覆蓋回原本的安裝位置\n\nOpenAver 不需要重新安裝或重新設定，直接覆蓋檔案即可使用。",
+      "confirm_title": "更新到 v{version}",
+      "confirm_title_client": "把這台電腦的 OpenAver 更新到 v{version}",
+      "confirm_path": "會更新這一份：",
+      "confirm_auto": "下載好後會自動關閉 OpenAver，更新完再自動打開。",
+      "confirm_lan": "更新時，連到這台的裝置會中斷一下。",
       "cancel_btn": "取消",
       "confirm_btn": "確認更新",
-      "toast_success": "安裝視窗已開啟，請依畫面提示完成更新",
-      "toast_error": "啟動安裝程式失敗，請手動執行安裝腳本"
+      "toast_started": "安裝視窗已打開。下載好後會自動關閉 OpenAver，更新完再自動打開。",
+      "toast_error": "啟動安裝程式失敗，請手動執行安裝腳本",
+      "busy_organize": "OpenAver 正在整理影片，做完再按「更新」。",
+      "busy_enrich": "OpenAver 正在補完影片資料，做完再按「更新」。",
+      "busy_scan": "OpenAver 正在更新片庫，做完再按「更新」。",
+      "busy_images": "OpenAver 正在補齊圖片，做完再按「更新」。",
+      "busy_switch": "OpenAver 正在切換媒體伺服器模式，做完再按「更新」。",
+      "busy_translate": "OpenAver 正在翻譯，做完再按「更新」。",
+      "busy_other": "OpenAver 正在忙，做完再按「更新」。"
     }
   },
   "tutorial": {

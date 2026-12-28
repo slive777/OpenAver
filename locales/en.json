@@ -2620,15 +2620,8 @@
     },
     "update_modal": {
       "trigger_btn": "Update",
-      "title": "Opening Installer",
-      "client_title": "About to update OpenAver on this computer",
-      "client_case_a_body": "This updates OpenAver on this computer, not the server. After you confirm, a terminal opens on this computer to run the installation. Please close OpenAver first, and reopen it yourself once the installation finishes.",
-      "client_case_b_body": "OpenAver on this computer is not installed in the default location.\nThe installer will first install the new version to the default directory; you do not need to close the current OpenAver during installation.\n\nWhen the installation finishes, do the following in order:\n1. Close OpenAver\n2. Delete the python folder in the old installation directory\n3. Copy all files of the new version over your original installation location on this computer\n\nNo reinstall or reconfiguration is needed; just overwrite the files and use it.",
-      "case_a_body": "Once the installer opens, follow the on-screen instructions to close OpenAver first, then continue with the update.",
-      "case_b_body": "You are not installed in the default location.\nThe installer will install the new version to the default directory. You do not need to close the current OpenAver during installation.\n\nAfter installation, please follow these steps:\n1. Close OpenAver\n2. Delete the python folder in the old installation directory\n3. Copy all files from the new version to overwrite your original installation location\n\nOpenAver does not need to be reinstalled or reconfigured — simply overwrite the files.",
       "cancel_btn": "Cancel",
       "confirm_btn": "Confirm Update",
-      "toast_success": "Installer opened. Follow the on-screen instructions to complete the update.",
       "toast_error": "Failed to launch the installer. Please run the installation script manually."
     }
   },

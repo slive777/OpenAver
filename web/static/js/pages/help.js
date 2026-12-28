@@ -20,6 +20,8 @@ export function helpPage() {
         checkDone: false,
         showUpdateModal: false,
         isDefaultPath: true,
+        installPath: '',
+        lanEnabled: false,
         updateLoading: false,
         autoCheckUpdate: false,
         _autoCheckSaving: false,
@@ -234,9 +236,37 @@ export function helpPage() {
             }
         },
 
+        _applyInstallContext(ctx) {
+            this.isDefaultPath = ctx.is_default_path !== false;
+            this.installPath = ctx.install_path || '';
+            this.lanEnabled = ctx.lan === true;
+        },
+
+        showPathLine() {
+            return !this.isDefaultPath && !!this.installPath;
+        },
+
+        _busyMessage(kind) {
+            const messages = {
+                organize: () => window.t('help.update_modal.busy_organize'),
+                enrich: () => window.t('help.update_modal.busy_enrich'),
+                scan: () => window.t('help.update_modal.busy_scan'),
+                images: () => window.t('help.update_modal.busy_images'),
+                switch: () => window.t('help.update_modal.busy_switch'),
+                translate: () => window.t('help.update_modal.busy_translate'),
+            };
+            return (messages[kind] || (() => window.t('help.update_modal.busy_other')))();
+        },
+
+        _updateResultMessage(started, reply) {
+            if (started) return window.t('help.update_modal.toast_started');
+            if (reply.reason === 'busy') return this._busyMessage(reply.busy);
+            return window.t('help.update_modal.toast_error');
+        },
+
         async _triggerUpdateBridge() {
             const r = await callBridge('update_context');
-            this.isDefaultPath = r.ok === true ? r.is_default_path !== false : true;
+            this._applyInstallContext(r.ok === true ? r : {});
             this.showUpdateModal = true;
         },
 
@@ -244,9 +274,7 @@ export function helpPage() {
             this.updateLoading = true;
             try {
                 const r = await callBridge('update_run');
-                this._showHelpToast(window.t(r.ok === true
-                    ? 'help.update_modal.toast_success'
-                    : 'help.update_modal.toast_error'));
+                this._showHelpToast(this._updateResultMessage(r.ok === true, r));
             } finally {
                 this.updateLoading = false;
                 this.showUpdateModal = false;
@@ -287,13 +315,14 @@ export function helpPage() {
             if (this._bridgeMode) return this._triggerUpdateBridge();
             if (this._bridgeUnavailable) return;
             // fetch install-context to determine default path scenario
+            let ctx = {};
             try {
                 const resp = await fetch('/api/install-context');
-                const data = await resp.json();
-                this.isDefaultPath = data.is_default_path !== false;  // fallback true
+                ctx = await resp.json();
             } catch (e) {
-                this.isDefaultPath = true;  // 保守 fallback
+                // 保守 fallback：維持 ctx = {}
             }
+            this._applyInstallContext(ctx);
             this.showUpdateModal = true;
         },
 
@@ -307,11 +336,8 @@ export function helpPage() {
                     method: 'POST',
                     headers: { 'X-OpenAver-Desktop-Action': 'trigger-update' },
                 });
-                if (resp.ok) {
-                    this._showHelpToast(window.t('help.update_modal.toast_success'));
-                } else {
-                    this._showHelpToast(window.t('help.update_modal.toast_error'));
-                }
+                const reply = resp.ok ? {} : await resp.json();
+                this._showHelpToast(this._updateResultMessage(resp.ok, reply));
             } catch (e) {
                 this._showHelpToast(window.t('help.update_modal.toast_error'));
             } finally {
