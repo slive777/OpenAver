@@ -246,16 +246,6 @@ t() {
         ja:latest_version_fmt) echo "   最新バージョン: %s" ;;
         en:latest_version_fmt) echo "   Latest version: %s" ;;
 
-        zh-TW:existing_install_detected_fmt) echo "⚠️  已偵測到現有安裝: %s" ;;
-        zh-CN:existing_install_detected_fmt) echo "⚠️  检测到已存在的安装: %s" ;;
-        ja:existing_install_detected_fmt) echo "⚠️  既存のインストールを検出しました: %s" ;;
-        en:existing_install_detected_fmt) echo "⚠️  Existing installation detected: %s" ;;
-
-        zh-TW:overwrite_confirm_prompt) echo "   是否覆蓋安裝？(y/N) " ;;
-        zh-CN:overwrite_confirm_prompt) echo "   是否覆盖安装？(y/N) " ;;
-        ja:overwrite_confirm_prompt) echo "   上書きインストールしますか？(y/N) " ;;
-        en:overwrite_confirm_prompt) echo "   Overwrite the existing installation? (y/N) " ;;
-
         zh-TW:downloading_fmt) echo "📦 下載 %s..." ;;
         zh-CN:downloading_fmt) echo "📦 正在下载 %s..." ;;
         ja:downloading_fmt) echo "📦 %s をダウンロード中..." ;;
@@ -361,10 +351,10 @@ t() {
         ja:mac_swapping) echo "🔄 新しいバージョンに入れ替えています。このウィンドウは閉じないでください..." ;;
         en:mac_swapping) echo "🔄 Switching to the new version. Please do not close this window..." ;;
 
-        zh-TW:swap_failed_restored_fmt) echo "❌ 換上新版時失敗：%s\n   已回到更新前的狀態。請關掉開著 OpenAver 資料夾的視窗，再執行一次。" ;;
-        zh-CN:swap_failed_restored_fmt) echo "❌ 换上新版时失败：%s\n   已回到更新前的状态。请关掉打开着 OpenAver 文件夹的窗口，再运行一次。" ;;
-        ja:swap_failed_restored_fmt) echo "❌ 新しいバージョンへの入れ替えに失敗しました：%s\n   更新前の状態に戻しました。OpenAver フォルダーを開いているウィンドウを閉じて、もう一度実行してください。" ;;
-        en:swap_failed_restored_fmt) echo "❌ Could not switch to the new version: %s\n   Everything is back to how it was. Close any windows showing the OpenAver folder and run the installer again." ;;
+        zh-TW:swap_failed_restored_fmt) echo "❌ 換上新版時失敗：%s\n   已回到更新前的狀態。請完全關掉 OpenAver 和開著它資料夾的視窗，再執行一次。" ;;
+        zh-CN:swap_failed_restored_fmt) echo "❌ 换上新版时失败：%s\n   已回到更新前的状态。请完全关掉 OpenAver 和打开着它文件夹的窗口，再运行一次。" ;;
+        ja:swap_failed_restored_fmt) echo "❌ 新しいバージョンへの入れ替えに失敗しました：%s\n   更新前の状態に戻しました。OpenAver を完全に終了し、そのフォルダーを開いているウィンドウを閉じて、もう一度実行してください。" ;;
+        en:swap_failed_restored_fmt) echo "❌ Could not switch to the new version: %s\n   Everything is back to how it was. Quit OpenAver completely, close any windows showing its folder, and run the installer again." ;;
 
         zh-TW:old_untouched) echo "   原本的 OpenAver 沒有被改動。" ;;
         zh-CN:old_untouched) echo "   原来的 OpenAver 没有被改动。" ;;
@@ -375,6 +365,151 @@ t() {
         zh-CN:pending_left) echo "   上次的更新没有做完，OpenAver 现在可能打不开。再运行一次并回答 y，就会恢复。" ;;
         ja:pending_left) echo "   前回の更新が完了していないため、OpenAver が起動しない可能性があります。もう一度実行して y と答えると元に戻ります。" ;;
         en:pending_left) echo "   The last update did not finish, so OpenAver may not open right now. Run the installer again and answer y to restore it." ;;
+
+        zh-TW:no_terminal) echo "❌ 這個視窗沒辦法回答問題，沒有做任何變動。請打開「終端機」再執行一次。" ;;
+        zh-CN:no_terminal) echo "❌ 这个窗口没法回答问题，没有做任何改动。请打开「终端」再运行一次。" ;;
+        ja:no_terminal) echo "❌ このウィンドウでは質問に答えられないため、何も変更していません。「ターミナル」を開いて、もう一度実行してください。" ;;
+        en:no_terminal) echo "❌ This window cannot answer questions, nothing was changed. Open Terminal and run the installer again." ;;
+
+        zh-TW:list_header) echo "找到不只一份 OpenAver，要更新哪一份？" ;;
+        zh-CN:list_header) echo "找到不止一份 OpenAver，要更新哪一份？" ;;
+        ja:list_header) echo "OpenAver が複数見つかりました。どれを更新しますか？" ;;
+        en:list_header) echo "Found more than one OpenAver. Which one do you want to update?" ;;
+
+        zh-TW:mark_running) echo "（執行中）" ;;
+        zh-CN:mark_running) echo "（运行中）" ;;
+        ja:mark_running) echo "（実行中）" ;;
+        en:mark_running) echo " (running)" ;;
+
+        zh-TW:mark_pending) echo "（上次更新沒做完）" ;;
+        zh-CN:mark_pending) echo "（上次更新没做完）" ;;
+        ja:mark_pending) echo "（前回の更新が未完了）" ;;
+        en:mark_pending) echo " (last update did not finish)" ;;
+
+        zh-TW:list_prompt) echo "請輸入編號後按 Enter（直接按 Enter 取消）" ;;
+        zh-CN:list_prompt) echo "请输入编号后按 Enter（直接按 Enter 取消）" ;;
+        ja:list_prompt) echo "番号を入力して Enter を押してください（Enter だけでキャンセル）" ;;
+        en:list_prompt) echo "Type a number and press Enter (just press Enter to cancel)" ;;
+
+        zh-TW:target_fmt) echo "📂 要更新的資料夾: %s" ;;
+        zh-CN:target_fmt) echo "📂 要更新的文件夹: %s" ;;
+        ja:target_fmt) echo "📂 更新するフォルダー: %s" ;;
+        en:target_fmt) echo "📂 Folder to update: %s" ;;
+
+        zh-TW:ask_found_fmt) echo "找到 %s，要更新這一份嗎？(Y/n)" ;;
+        zh-CN:ask_found_fmt) echo "找到 %s，要更新这一份吗？(Y/n)" ;;
+        ja:ask_found_fmt) echo "%s が見つかりました。これを更新しますか？(Y/n)" ;;
+        en:ask_found_fmt) echo "Found %s. Update this one? (Y/n)" ;;
+
+        zh-TW:ask_running_fmt) echo "偵測到 OpenAver 正在執行（%s），要幫你關閉並完成更新嗎？(Y/n)" ;;
+        zh-CN:ask_running_fmt) echo "检测到 OpenAver 正在运行（%s），要帮你关闭并完成更新吗？(Y/n)" ;;
+        ja:ask_running_fmt) echo "OpenAver が実行中です（%s）。終了して更新を完了しますか？(Y/n)" ;;
+        en:ask_running_fmt) echo "OpenAver is running (%s). Close it for you and finish the update? (Y/n)" ;;
+
+        zh-TW:ask_legacy_fmt) echo "偵測到 OpenAver 正在執行。會更新 %s，並幫你關閉 OpenAver，更新完再打開。\n   正在整理的話（包括背景的定時整理）請先等它做完。\n   繼續嗎？(Y/n)" ;;
+        zh-CN:ask_legacy_fmt) echo "检测到 OpenAver 正在运行。会更新 %s，并帮你关闭 OpenAver，更新完再打开。\n   正在整理的话（包括后台的定时整理）请先等它做完。\n   继续吗？(Y/n)" ;;
+        ja:ask_legacy_fmt) echo "OpenAver が実行中です。%s を更新します。OpenAver を終了し、更新後にもう一度開きます。\n   整理中（バックグラウンドの定期整理を含む）の場合は、終わるまで待ってください。\n   続行しますか？(Y/n)" ;;
+        en:ask_legacy_fmt) echo "OpenAver is running. This will update %s: close OpenAver, update, then open it again.\n   If it is organizing (including scheduled organizing in the background), wait for it to finish first.\n   Continue? (Y/n)" ;;
+
+        zh-TW:ask_retry) echo "請輸入 y 或 n。" ;;
+        zh-CN:ask_retry) echo "请输入 y 或 n。" ;;
+        ja:ask_retry) echo "y か n を入力してください。" ;;
+        en:ask_retry) echo "Please type y or n." ;;
+
+        zh-TW:pending_note) echo "⚠️  這一份上次的更新沒有做完，會先換回原本的版本再更新。" ;;
+        zh-CN:pending_note) echo "⚠️  这一份上次的更新没有做完，会先换回原来的版本再更新。" ;;
+        ja:pending_note) echo "⚠️  この OpenAver は前回の更新が完了していません。先に元のバージョンに戻してから更新します。" ;;
+        en:pending_note) echo "⚠️  The last update of this one did not finish. The previous version will be put back first." ;;
+
+        zh-TW:cannot_see_fmt) echo "❌ 有 OpenAver 正在執行，但這個視窗查不出它是不是這一份（%s）。請把 OpenAver 完全關掉再執行一次。" ;;
+        zh-CN:cannot_see_fmt) echo "❌ 有 OpenAver 正在运行，但这个窗口查不出它是不是这一份（%s）。请把 OpenAver 完全关掉再运行一次。" ;;
+        ja:cannot_see_fmt) echo "❌ OpenAver が実行中ですが、このフォルダー（%s）のものか確認できません。OpenAver を完全に終了してから、もう一度実行してください。" ;;
+        en:cannot_see_fmt) echo "❌ OpenAver is running, but this window cannot tell whether it is this one (%s). Close OpenAver completely and run the installer again." ;;
+
+        zh-TW:closing) echo "🔄 正在關閉 OpenAver..." ;;
+        zh-CN:closing) echo "🔄 正在关闭 OpenAver..." ;;
+        ja:closing) echo "🔄 OpenAver を終了しています..." ;;
+        en:closing) echo "🔄 Closing OpenAver..." ;;
+
+        zh-TW:close_failed_fmt) echo "❌ 關不掉 OpenAver（%s）。請自己把它完全關掉，再執行一次。" ;;
+        zh-CN:close_failed_fmt) echo "❌ 关不掉 OpenAver（%s）。请自己把它完全关掉，再运行一次。" ;;
+        ja:close_failed_fmt) echo "❌ OpenAver を終了できません（%s）。手動で完全に終了してから、もう一度実行してください。" ;;
+        en:close_failed_fmt) echo "❌ Could not close OpenAver (%s). Quit it completely yourself and run the installer again." ;;
+
+        zh-TW:waiting_busy_fmt) echo "⏳ OpenAver 正在%s，做完會自動繼續。想放棄就關掉這個視窗。" ;;
+        zh-CN:waiting_busy_fmt) echo "⏳ OpenAver 正在%s，做完会自动继续。想放弃就关掉这个窗口。" ;;
+        ja:waiting_busy_fmt) echo "⏳ OpenAver は%s中です。終わると自動で更新を続けます。やめる場合はこのウィンドウを閉じてください。" ;;
+        en:waiting_busy_fmt) echo "⏳ OpenAver is %s. The update continues on its own when it is done. To give up, close this window." ;;
+
+        zh-TW:busy_organize) echo "整理影片" ;;
+        zh-CN:busy_organize) echo "整理影片" ;;
+        ja:busy_organize) echo "動画の整理" ;;
+        en:busy_organize) echo "organizing videos" ;;
+
+        zh-TW:busy_enrich) echo "補完影片資料" ;;
+        zh-CN:busy_enrich) echo "补全影片资料" ;;
+        ja:busy_enrich) echo "動画情報の補完" ;;
+        en:busy_enrich) echo "filling in video info" ;;
+
+        zh-TW:busy_scan) echo "更新片庫" ;;
+        zh-CN:busy_scan) echo "更新片库" ;;
+        ja:busy_scan) echo "ライブラリの更新" ;;
+        en:busy_scan) echo "updating the library" ;;
+
+        zh-TW:busy_images) echo "補齊圖片" ;;
+        zh-CN:busy_images) echo "补齐图片" ;;
+        ja:busy_images) echo "画像の取得" ;;
+        en:busy_images) echo "fetching images" ;;
+
+        zh-TW:busy_switch) echo "切換媒體伺服器模式" ;;
+        zh-CN:busy_switch) echo "切换媒体服务器模式" ;;
+        ja:busy_switch) echo "メディアサーバーモードの切り替え" ;;
+        en:busy_switch) echo "switching media server mode" ;;
+
+        zh-TW:busy_translate) echo "翻譯" ;;
+        zh-CN:busy_translate) echo "翻译" ;;
+        ja:busy_translate) echo "翻訳" ;;
+        en:busy_translate) echo "translating" ;;
+
+        zh-TW:busy_other) echo "忙別的事" ;;
+        zh-CN:busy_other) echo "忙别的事" ;;
+        ja:busy_other) echo "別の処理" ;;
+        en:busy_other) echo "busy with another task" ;;
+
+        zh-TW:ask_force_fmt) echo "OpenAver 沒有回應（%s）。要強制關閉嗎？正在做的事會被中斷。(y/N)" ;;
+        zh-CN:ask_force_fmt) echo "OpenAver 没有响应（%s）。要强制关闭吗？正在做的事会被中断。(y/N)" ;;
+        ja:ask_force_fmt) echo "OpenAver が応答しません（%s）。強制終了しますか？実行中の処理は中断されます。(y/N)" ;;
+        en:ask_force_fmt) echo "OpenAver is not responding (%s). Force it to close? Whatever it is doing will be cut off. (y/N)" ;;
+
+        zh-TW:updated_in_place_fmt) echo "✅ 已經直接更新好 %s，不用再刪資料夾，也不用複製檔案。" ;;
+        zh-CN:updated_in_place_fmt) echo "✅ 已经直接更新好 %s，不用再删文件夹，也不用复制文件。" ;;
+        ja:updated_in_place_fmt) echo "✅ %s をそのまま更新しました。フォルダーの削除やファイルのコピーは不要です。" ;;
+        en:updated_in_place_fmt) echo "✅ %s has been updated in place. No need to delete folders or copy files." ;;
+
+        zh-TW:reopening) echo "🚀 正在重新打開 OpenAver..." ;;
+        zh-CN:reopening) echo "🚀 正在重新打开 OpenAver..." ;;
+        ja:reopening) echo "🚀 OpenAver をもう一度開いています..." ;;
+        en:reopening) echo "🚀 Opening OpenAver again..." ;;
+
+        zh-TW:reopened) echo "✅ OpenAver 已經重新打開。" ;;
+        zh-CN:reopened) echo "✅ OpenAver 已经重新打开。" ;;
+        ja:reopened) echo "✅ OpenAver を開き直しました。" ;;
+        en:reopened) echo "✅ OpenAver is open again." ;;
+
+        zh-TW:reopen_failed_fmt) echo "❌ OpenAver 沒有自己打開。請雙擊 %s。" ;;
+        zh-CN:reopen_failed_fmt) echo "❌ OpenAver 没有自己打开。请双击 %s。" ;;
+        ja:reopen_failed_fmt) echo "❌ OpenAver が自動で開きませんでした。%s をダブルクリックしてください。" ;;
+        en:reopen_failed_fmt) echo "❌ OpenAver did not open by itself. Double-click %s." ;;
+
+        zh-TW:quit_sent_note) echo "⚠️  剛才已經請 OpenAver 結束，它可能稍後自己關掉。關掉的話，再打開它就好。" ;;
+        zh-CN:quit_sent_note) echo "⚠️  刚才已经请 OpenAver 退出，它可能稍后自己关掉。关掉的话，再打开它就好。" ;;
+        ja:quit_sent_note) echo "⚠️  OpenAver にはすでに終了を依頼しているため、このあと自動で閉じる場合があります。閉じたらもう一度開いてください。" ;;
+        en:quit_sent_note) echo "⚠️  OpenAver was already asked to quit, so it may close by itself shortly. If it does, just open it again." ;;
+
+        zh-TW:mac_privacy_hint) echo "   如果跳出權限詢問時按了「不允許」，請到「系統設定 → 隱私權與安全性 → 檔案與檔案夾」允許「終端機」，再執行一次。" ;;
+        zh-CN:mac_privacy_hint) echo "   如果弹出权限询问时按了「不允许」，请到「系统设置 → 隐私与安全性 → 文件与文件夹」允许「终端」，再运行一次。" ;;
+        ja:mac_privacy_hint) echo "   アクセス許可の確認で「許可しない」を選んだ場合は、「システム設定 → プライバシーとセキュリティ → ファイルとフォルダ」で「ターミナル」を許可してから、もう一度実行してください。" ;;
+        en:mac_privacy_hint) echo "   If you chose Don't Allow when macOS asked for permission, allow Terminal under System Settings → Privacy & Security → Files and Folders, then run the installer again." ;;
 
         *) echo "[missing:$1]" ;;
     esac
@@ -1050,32 +1185,6 @@ if [[ "$ARCH" != "arm64" ]]; then
     exit 1
 fi
 
-# --- OpenAver 執行中偵測 ---
-# macOS rm 對 advisory lock 不會 fail，故 rm 成敗不是權威信號，pgrep 才是。
-is_openaver_running() {
-    # 權威信號：app 一律以 python3 -c "...from windows.standalone import main..." 啟動。
-    # app 入口的 applet 啟動後即退出、不在 process list，
-    # 也不能靠絕對路徑 python（argv[0] 是相對的 ./python/bin/python3 → false negative）。
-    # 改抓 -c 內這串 OpenAver 獨有、與安裝位置無關的字串。
-    pgrep -f "from windows.standalone import main" > /dev/null 2>&1 || \
-    pgrep -f "$INSTALL_DIR/python/bin" > /dev/null 2>&1
-}
-
-# 提醒關閉並等待（Enter 重試 / q 取消），不強殺；不必重跑整條指令
-wait_openaver_closed() {
-    while is_openaver_running; do
-        echo ""
-        echo "$(t app_running_warning)"
-        echo "$(t app_running_close_continue_prompt)"
-        local REPLY
-        read -r REPLY < /dev/tty
-        if [[ "$REPLY" == "q" || "$REPLY" == "Q" ]]; then
-            echo "$(t install_cancelled)"
-            exit 0
-        fi
-    done
-}
-
 app_bundle_ok() {
     [[ -x "$1/Contents/MacOS/applet" ]] && codesign --verify --strict --deep "$1" >/dev/null 2>&1
 }
@@ -1096,6 +1205,9 @@ OLD=()
 PLACED=()
 ADDED=()
 ADDED_DIRS=()
+MAC_FROM_APP=0; MAC_PICKED=0; MAC_CONSENTED=0; MAC_WAS_RUNNING=0; MAC_SHOULD_REOPEN=0; MAC_BLIND=0; MAC_BLIND_ROOT=""; MAC_REPLY=""
+MAC_FOUND=(); MAC_PIDS=(); MAC_PPIDS=(); MAC_APPS=(); MAC_QUIT_PIDS=()
+P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=()
 
 mac_say() { printf '%s\n' "$1" 2>/dev/null || true; }          # 輸出失敗不得中止
 mac_sayf() { printf "$(t "$1")\n" "$2" 2>/dev/null || true; }
@@ -1132,25 +1244,351 @@ mac_say_state() {                 # 有未完成換位時 OpenAver 可能打不�
     if mac_old_pending "$INSTALL_DIR"; then mac_say "$(t pending_left)"; else mac_say "$(t old_untouched)"; fi
 }
 
+mac_can_ask() { ( exec 3</dev/tty ) 2>/dev/null; }
+mac_flush() { perl -MPOSIX -e 'tcflush(0, TCIFLUSH)' </dev/tty >/dev/null 2>&1 || true; }
+mac_read() {                      # 從終端機讀一行進 MAC_REPLY（去頭尾空白）
+    IFS= read -r MAC_REPLY </dev/tty || return 1
+    MAC_REPLY="${MAC_REPLY#"${MAC_REPLY%%[![:space:]]*}"}"
+    MAC_REPLY="${MAC_REPLY%"${MAC_REPLY##*[![:space:]]}"}"
+    return 0
+}
+mac_ask() {                       # $1=問句 $2=預設(y|n)；0=是 1=否
+    while true; do
+        mac_flush                 # 一定在印問句之前
+        mac_say ""
+        mac_say "$1"
+        mac_read || return 1
+        case "$MAC_REPLY" in
+            "") if [ "$2" = y ]; then return 0; fi; return 1 ;;
+            [Yy]|[Yy][Ee][Ss]) return 0 ;;
+            [Nn]|[Nn][Oo]|[Qq]) return 1 ;;
+        esac
+        mac_say "$(t ask_retry)"
+    done
+}
+mac_ask_here() { mac_ask "$(printf "$(t "$1")" "$INSTALL_DIR")" "$2"; }
+mac_cancel() {                    # 使用者答不要：檔案沒動
+    local p
+    mac_say "$(t install_cancelled)"
+    if [ "$MAC_EXISTING" = 1 ]; then mac_say_state; fi
+    for p in "${MAC_QUIT_PIDS[@]}"; do
+        if kill -0 "$p" 2>/dev/null; then mac_say "$(t quit_sent_note)"; break; fi
+    done
+    exit 0
+}
+
+mac_proc_once() {                 # 填 P_*；MAC_BLIND=1：有 App 行程查不出是哪個安裝
+    local pid ppid cmd line raw list="" i n bad
+    P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=(); MAC_BLIND=0; MAC_BLIND_ROOT=""
+    while read -r pid ppid cmd; do
+        case "$cmd" in *[Pp]ython*) ;; *) continue ;; esac
+        n=${#P_PID[@]}
+        P_PID[$n]="$pid"; P_PPID[$n]="$ppid"; P_APP[$n]=0; P_ROOT[$n]=""; P_SEEN[$n]=0
+        case "$cmd" in *windows.standalone*) P_APP[$n]=1 ;; esac
+        list="$list${list:+,}$pid"
+    done < <(ps -x -ww -o pid=,ppid=,command= 2>/dev/null)
+    if [ -z "$list" ]; then return 0; fi
+    i=-1
+    while IFS= read -r line; do
+        case "$line" in
+            p*)
+                i=-1; n=0
+                while [ "$n" -lt "${#P_PID[@]}" ]; do
+                    if [ "${P_PID[$n]}" = "${line#p}" ]; then i=$n; fi
+                    n=$((n + 1))
+                done ;;
+            n*)
+                if [ "$i" -ge 0 ]; then
+                    raw="$(printf '%bx' "${line#n}")"; raw="${raw%x}"    # 解 lsof 的跳脫
+                    P_SEEN[$i]=1
+                    case "$raw" in
+                        */python/bin/[Pp]ython*)
+                            if [ -z "${P_ROOT[$i]}" ]; then P_ROOT[$i]="${raw%/python/bin/*}"; fi ;;
+                    esac
+                fi ;;
+        esac
+    done < <(LC_ALL=en_US.UTF-8 lsof -a -d txt -F pn -p "$list" 2>/dev/null)
+    n=0
+    while [ "$n" -lt "${#P_PID[@]}" ]; do
+        if [ "${P_APP[$n]}" = 1 ]; then
+            bad=0
+            if [ "${P_SEEN[$n]}" != 1 ]; then
+                bad=1
+            elif [ -n "${P_ROOT[$n]}" ] && ! mac_valid_install "${P_ROOT[$n]}"; then
+                bad=1                 # 推得出根但驗不過（例如權限擋住）：不得略過
+            fi
+            if [ "$bad" = 1 ] && kill -0 "${P_PID[$n]}" 2>/dev/null; then
+                MAC_BLIND=1
+                if [ -n "${P_ROOT[$n]}" ]; then MAC_BLIND_ROOT="${P_ROOT[$n]}"; fi
+            fi
+        fi
+        n=$((n + 1))
+    done
+    return 0
+}
+mac_proc_table() {                # 正在結束的行程可能一時查不到：重試 3 次才算數
+    local k=0
+    while true; do
+        mac_proc_once
+        if [ "$MAC_BLIND" != 1 ] || [ "$k" -ge 3 ]; then return 0; fi
+        k=$((k + 1)); sleep 1
+    done
+}
+mac_scan() {                      # $1=安裝根；填 MAC_PIDS／MAC_PPIDS（這份全部）與 MAC_APPS
+    local n=0
+    MAC_PIDS=(); MAC_PPIDS=(); MAC_APPS=()
+    mac_proc_table
+    while [ "$n" -lt "${#P_PID[@]}" ]; do
+        if [ -n "${P_ROOT[$n]}" ] && [ "${P_ROOT[$n]}" -ef "$1" ]; then
+            MAC_PIDS+=("${P_PID[$n]}"); MAC_PPIDS+=("${P_PPID[$n]}")
+            if [ "${P_APP[$n]}" = 1 ]; then MAC_APPS+=("${P_PID[$n]}"); fi
+        fi
+        n=$((n + 1))
+    done
+    return 0
+}
+
+mac_privacy_note() {              # $1=路徑；在系統會另外管權限的三個資料夾裡才印
+    case "$1" in
+        */Downloads/*|*/Desktop/*|*/Documents/*) mac_say "$(t mac_privacy_hint)" ;;
+    esac
+}
+mac_die_blind() {                 # 有查不出的 OpenAver 在執行
+    local p="${MAC_BLIND_ROOT:-$INSTALL_DIR}"
+    mac_privacy_note "$p"
+    mac_die cannot_see_fmt "$p"
+}
+mac_knows_protocol() { grep -q update_channel "$INSTALL_DIR/app/windows/standalone.py" 2>/dev/null; }
+mac_wait_gone() {                 # $1=秒；0=這份已沒有行程
+    local start=$SECONDS
+    while true; do
+        mac_scan "$INSTALL_DIR"
+        if [ "${#MAC_PIDS[@]}" -eq 0 ] && [ "$MAC_BLIND" != 1 ]; then return 0; fi
+        if [ $((SECONDS - start)) -ge "$1" ]; then return 1; fi
+        sleep 1
+    done
+}
+mac_kill() {                      # 參數＝剛由 mac_scan 列出的 pid
+    local p start=$SECONDS
+    for p in "$@"; do kill -9 "$p" 2>/dev/null || true; MAC_SHOULD_REOPEN=1; done
+    for p in "$@"; do
+        while kill -0 "$p" 2>/dev/null; do
+            if [ $((SECONDS - start)) -ge 10 ]; then mac_die close_failed_fmt "$INSTALL_DIR"; fi
+            sleep 1
+        done
+    done
+}
+mac_quit_legacy() {               # 返回時這份沒有行程（或查不出，交給 mac_close 停下）
+    local p
+    mac_say "$(t closing)"
+    mac_scan "$INSTALL_DIR"       # 答 y 之後重列，立刻請它結束
+    for p in "${MAC_APPS[@]}"; do
+        osascript -l JavaScript -e 'ObjC.import("AppKit");var app=$.NSRunningApplication.runningApplicationWithProcessIdentifier('"$p"');if(!app||app.isNil()){"APP_NIL";}else{app.terminate?"TRUE":"FALSE";}' </dev/null >/dev/null 2>&1 || true
+        MAC_QUIT_PIDS+=("$p"); MAC_SHOULD_REOPEN=1
+    done
+    if mac_wait_gone 15; then return 0; fi
+    if [ "$MAC_BLIND" = 1 ]; then return 0; fi
+    mac_ask_here ask_force_fmt n || mac_cancel
+    mac_scan "$INSTALL_DIR"
+    mac_kill "${MAC_PIDS[@]}"
+}
+mac_channel_rm() {                # $1=ask|ans|took|back $2=pid；通道檔唯一的刪除入口
+    case "$1" in ask|ans|took|back) ;; *) return 0 ;; esac
+    case "$2" in ""|*[!0123456789]*) return 0 ;; esac
+    rm -f "${INSTALL_DIR:?}/.up/$1-$2" 2>/dev/null || true
+}
+mac_busy_text() {
+    case "$1" in
+        organize|enrich|scan|images|switch|translate) t "busy_$1" ;;
+        *) t busy_other ;;
+    esac
+}
+mac_close_round() {               # $1=App pid；返回時它已不在
+    local pid="$1" up="${INSTALL_DIR:?}/.up" ask took ans back shown="" kind start i f victims
+    ask="$up/ask-$pid"; took="$up/took-$pid"; ans="$up/ans-$pid"; back="$up/back-$pid"
+    mac_say "$(t closing)"
+    while true; do
+        mac_channel_rm ans "$pid"; mac_channel_rm took "$pid"
+        true > "$ask" || mac_die prepare_failed_fmt "$ask"
+        start=$SECONDS
+        while true; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+                for f in ask took ans back; do mac_channel_rm "$f" "$pid"; done
+                MAC_SHOULD_REOPEN=1; return 0
+            fi
+            if [ -f "$ans" ]; then
+                kind="$(sed -n 's/^busy \([a-z_]*\).*/\1/p' "$ans" 2>/dev/null | head -n 1)"
+                if [ -n "$kind" ]; then
+                    if [ "$kind" != "$shown" ]; then
+                        mac_sayf waiting_busy_fmt "$(mac_busy_text "$kind")"; shown="$kind"
+                    fi
+                    sleep 3
+                    break                 # 新的一回合，15 秒重新起算
+                fi
+            fi
+            if [ ! -e "$ask" ] && [ ! -e "$took" ] && [ ! -e "$ans" ]; then
+                true > "$ask" || mac_die prepare_failed_fmt "$ask"    # 不重新起算
+            fi
+            if [ $((SECONDS - start)) -ge 15 ]; then
+                mac_channel_rm back "$pid"
+                if mv -f "$ask" "$back" 2>/dev/null; then             # 收回成功才問
+                    if ! mac_ask_here ask_force_fmt n; then mac_channel_rm back "$pid"; mac_cancel; fi
+                    mac_channel_rm back "$pid"
+                    mac_scan "$INSTALL_DIR"
+                    victims=(); i=0
+                    while [ "$i" -lt "${#MAC_PIDS[@]}" ]; do
+                        if [ "${MAC_PIDS[$i]}" = "$pid" ] || [ "${MAC_PPIDS[$i]}" = "$pid" ]; then victims+=("${MAC_PIDS[$i]}"); fi
+                        i=$((i + 1))
+                    done
+                    mac_kill "${victims[@]}"
+                    MAC_SHOULD_REOPEN=1
+                    return 0
+                fi
+            fi
+            sleep 1
+        done
+    done
+}
+mac_close() {                     # 返回 ⇒ 已取得同意，且這份沒有行程
+    while true; do
+        mac_scan "$INSTALL_DIR"
+        if [ "$MAC_BLIND" = 1 ]; then mac_die_blind; fi
+        if [ "${#MAC_PIDS[@]}" -eq 0 ]; then
+            if [ "$MAC_CONSENTED" = 1 ]; then break; fi
+            mac_ask_here ask_found_fmt y || mac_cancel
+            MAC_CONSENTED=1; continue
+        fi
+        if [ "$MAC_FROM_APP" != 1 ] && ! mac_knows_protocol; then
+            mac_ask_here ask_legacy_fmt y || mac_cancel
+            MAC_CONSENTED=1
+            mac_quit_legacy
+            continue
+        fi
+        if [ "$MAC_CONSENTED" != 1 ]; then
+            mac_ask_here ask_running_fmt y || mac_cancel
+            MAC_CONSENTED=1; continue
+        fi
+        if [ "${#MAC_APPS[@]}" -gt 0 ]; then mac_close_round "${MAC_APPS[0]}"; continue; fi
+        if mac_wait_gone 15; then continue; fi        # 只剩子行程
+        if [ "${#MAC_APPS[@]}" -eq 0 ] && [ "$MAC_BLIND" != 1 ]; then
+            mac_ask_here ask_force_fmt n || mac_cancel
+            mac_scan "$INSTALL_DIR"
+            mac_kill "${MAC_PIDS[@]}"
+        fi
+    done
+    if [ "$MAC_WAS_RUNNING" = 1 ]; then MAC_SHOULD_REOPEN=1; fi
+    return 0
+}
+mac_reopen() {                    # 0=這份開著
+    local app="$INSTALL_DIR/OpenAver.app" sh="$INSTALL_DIR/.openaver-launch.sh" hint start
+    if mac_old_pending "$INSTALL_DIR"; then return 1; fi
+    trap - INT TERM HUP PIPE      # 子行程不得繼承換位區的忽略
+    mac_scan "$INSTALL_DIR"
+    if [ "${#MAC_APPS[@]}" -gt 0 ]; then return 0; fi
+    hint="$INSTALL_DIR/OpenAver_Debug.command"
+    if app_bundle_ok "$app"; then hint="$app"; fi
+    if [ "$MAC_BLIND" = 1 ] || { [ "$hint" != "$app" ] && [ ! -f "$sh" ]; }; then
+        mac_sayf reopen_failed_fmt "$hint"; return 1
+    fi
+    mac_say "$(t reopening)"
+    (
+        unset OPENAVER_UPDATE_TARGET
+        if [ "$hint" = "$app" ]; then
+            open "$app" </dev/null >/dev/null 2>&1
+        else
+            cd "$INSTALL_DIR" || exit 1
+            perl -MPOSIX -e 'setsid(); exec @ARGV' /bin/bash "$sh" </dev/null >/dev/null 2>&1
+        fi
+    ) || true
+    start=$SECONDS
+    while [ $((SECONDS - start)) -lt 30 ]; do
+        mac_scan "$INSTALL_DIR"
+        if [ "${#MAC_APPS[@]}" -gt 0 ]; then
+            sleep 5
+            mac_scan "$INSTALL_DIR"
+            if [ "${#MAC_APPS[@]}" -gt 0 ]; then mac_say "$(t reopened)"; return 0; fi
+            break
+        fi
+        sleep 1
+    done
+    mac_sayf reopen_failed_fmt "$hint"
+    return 1
+}
+
+mac_add_found() {                 # $1=路徑；有效安裝且沒列過才收
+    local r d
+    mac_valid_install "$1" || return 0
+    r="$(cd -P "$1" 2>/dev/null && pwd -P)" || return 0
+    if [ -z "$r" ]; then return 0; fi
+    for d in "${MAC_FOUND[@]}"; do
+        if [ "$d" -ef "$r" ]; then return 0; fi
+    done
+    MAC_FOUND+=("$r")
+    return 0
+}
+
 mac_resolve_target() {
-    local target="${OPENAVER_UPDATE_TARGET:-}" f p
+    local target="${OPENAVER_UPDATE_TARGET:-}" f p n=0 marks hasp=0
     if [ -n "$target" ]; then
         case "$target" in /*) ;; *) mac_die target_invalid_fmt "$target" ;; esac
-        mac_valid_install "$target" || mac_die target_invalid_fmt "$target"
+        if ! mac_valid_install "$target"; then
+            mac_proc_table
+            if [ "$MAC_BLIND" = 1 ]; then mac_die_blind; fi
+            mac_die target_invalid_fmt "$target"
+        fi
         INSTALL_DIR="$(cd -P "$target" && pwd -P)"
-        MAC_EXISTING=1
+        MAC_EXISTING=1; MAC_FROM_APP=1
         return 0
     fi
-    INSTALL_DIR="$HOME/OpenAver"
+    MAC_FOUND=()
+    mac_proc_table
+    if [ "$MAC_BLIND" = 1 ]; then mac_die_blind; fi
+    while [ "$n" -lt "${#P_PID[@]}" ]; do
+        if [ "${P_APP[$n]}" = 1 ] && [ -n "${P_ROOT[$n]}" ]; then mac_add_found "${P_ROOT[$n]}"; fi
+        n=$((n + 1))
+    done
+    mac_add_found "$HOME/OpenAver"
     for f in "$HOME/OpenAver/.update-pending.d"/*; do
         [ -f "$f" ] || continue
         p="$(cat "$f"; printf x)"; p="${p%x}"
-        case "$p" in /*) ;; *) continue ;; esac
-        if mac_old_pending "$p"; then INSTALL_DIR="$p"; break; fi
+        case "$p" in /*) mac_add_found "$p" ;; esac
     done
-    if [ -d "$INSTALL_DIR" ]; then INSTALL_DIR="$(cd -P "$INSTALL_DIR" && pwd -P)"; fi
-    if mac_valid_install "$INSTALL_DIR"; then MAC_EXISTING=1; fi
-    return 0
+    if [ "${#MAC_FOUND[@]}" -eq 0 ]; then
+        INSTALL_DIR="$HOME/OpenAver"
+        if [ -d "$INSTALL_DIR" ]; then INSTALL_DIR="$(cd -P "$INSTALL_DIR" && pwd -P)"; fi
+        return 0                    # 一份都沒有：本來就不問，不需要終端機
+    fi
+    if ! mac_can_ask; then mac_die no_terminal; fi
+    if [ "${#MAC_FOUND[@]}" -eq 1 ]; then INSTALL_DIR="${MAC_FOUND[0]}"; MAC_EXISTING=1; return 0; fi
+
+    mac_say ""
+    mac_say "$(t list_header)"
+    n=0
+    while [ "$n" -lt "${#MAC_FOUND[@]}" ]; do
+        marks=""
+        mac_scan "${MAC_FOUND[$n]}"
+        if [ "${#MAC_PIDS[@]}" -gt 0 ]; then marks="$(t mark_running)"; fi
+        if mac_old_pending "${MAC_FOUND[$n]}"; then marks="$marks$(t mark_pending)"; hasp=1; fi
+        mac_say "  [$((n + 1))] ${MAC_FOUND[$n]}$marks"
+        n=$((n + 1))
+    done
+    while true; do
+        mac_flush
+        mac_say "$(t list_prompt)"
+        mac_read || MAC_REPLY=q
+        case "$MAC_REPLY" in
+            ""|q|Q|n|N)
+                if [ "$hasp" = 1 ]; then mac_say "$(t pending_left)"; fi
+                mac_say "$(t install_cancelled)"
+                exit 0 ;;
+            *[!0123456789]*) continue ;;
+        esac
+        if [ "${#MAC_REPLY}" -gt 3 ]; then continue; fi
+        if [ "$((10#$MAC_REPLY))" -lt 1 ] || [ "$((10#$MAC_REPLY))" -gt "${#MAC_FOUND[@]}" ]; then continue; fi
+        INSTALL_DIR="${MAC_FOUND[$((10#$MAC_REPLY - 1))]}"
+        MAC_PICKED=1; MAC_EXISTING=1
+        return 0
+    done
 }
 
 mac_stamp() { LC_ALL=C ps -p "$1" -o lstart= 2>/dev/null || true; }
@@ -1191,6 +1629,7 @@ mac_cleanup() {                   # EXIT trap
     rm -f "${INSTALL_DIR:?}/.up/lock"/[0-9]*
     rmdir "$INSTALL_DIR/.up/lock" "$INSTALL_DIR/.up" 2>/dev/null
     if [ "$MAC_DIR_CREATED" = 1 ]; then rmdir "$INSTALL_DIR/app" "$INSTALL_DIR" 2>/dev/null; fi
+    if [ "$MAC_SHOULD_REOPEN" = 1 ]; then MAC_SHOULD_REOPEN=0; mac_reopen || true; fi
     return 0
 }
 
@@ -1380,20 +1819,30 @@ mac_swap() {                      # 0=完成（old 已改名）；1=失敗，MAC
 }
 
 mac_confirm_existing() {
-    if [ "$MAC_EXISTING" != 1 ]; then return 0; fi
-    if [ -z "${OPENAVER_UPDATE_TARGET:-}" ]; then
-        echo ""
-        printf "$(t existing_install_detected_fmt)\n" "$INSTALL_DIR"
-        local REPLY
-        read -p "$(t overwrite_confirm_prompt)" -n 1 -r REPLY < /dev/tty
-        echo ""
-        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-            echo "$(t install_cancelled)"
-            mac_say_state
-            exit 0
+    local running=0 key
+    mac_scan "$INSTALL_DIR"
+    if [ "$MAC_BLIND" = 1 ]; then mac_die_blind; fi
+    if [ "$MAC_EXISTING" != 1 ]; then MAC_CONSENTED=1; return 0; fi
+    if [ "${#MAC_PIDS[@]}" -gt 0 ]; then running=1; fi
+    MAC_WAS_RUNNING=$running
+    mac_sayf target_fmt "$INSTALL_DIR"
+    if [ "$MAC_FROM_APP" = 1 ]; then
+        MAC_CONSENTED=1
+    else
+        if mac_old_pending "$INSTALL_DIR"; then mac_say "$(t pending_note)"; fi
+        if [ "$running" = 1 ] && ! mac_knows_protocol; then
+            :                               # 舊版：關閉前一刻才問
+        else
+            if [ "$MAC_PICKED" != 1 ]; then
+                key=ask_found_fmt
+                if [ "$running" = 1 ]; then key=ask_running_fmt; fi
+                mac_ask_here "$key" y || mac_cancel
+            fi
+            MAC_CONSENTED=1
         fi
     fi
-    wait_openaver_closed
+    if mac_old_pending "$INSTALL_DIR"; then mac_close; fi    # 還原前不得有行程
+    return 0
 }
 
 mac_restore_pending() {
@@ -1418,7 +1867,7 @@ mac_restore_pending() {
 }
 
 mac_before_swap() {
-    if [ "$MAC_EXISTING" = 1 ]; then wait_openaver_closed; fi
+    if [ "$MAC_EXISTING" = 1 ]; then mac_close; fi
 }
 
 mac_fetch_release() {
@@ -1487,24 +1936,35 @@ mac_prepare_new() {
 }
 
 mac_after_success() {
-    local disp
+    local disp want="$MAC_SHOULD_REOPEN" opened=0
+    MAC_SHOULD_REOPEN=0
     disp="$(mac_display "$INSTALL_DIR")"
-    echo ""
-    echo "$(t install_complete)"
-    echo ""
-    echo "$(t launch_instructions_header)"
-    if app_bundle_ok "$INSTALL_DIR/OpenAver.app"; then
-        printf "$(t launch_instruction_1)\n" "$disp"
-    else
-        printf "$(t launch_instruction_1_legacy)\n" "$disp"
+    mac_say ""
+    mac_say "$(t install_complete)"
+    if [ "$MAC_FROM_APP" != 1 ] && [ "$MAC_EXISTING" = 1 ]; then mac_sayf updated_in_place_fmt "$INSTALL_DIR"; fi
+    if [ "$want" = 1 ]; then
+        if mac_reopen; then opened=1; fi
     fi
-    printf "$(t launch_instruction_2)\n" "$disp"
-    echo ""
+    if [ "$opened" != 1 ]; then
+        mac_say ""
+        mac_say "$(t launch_instructions_header)"
+        if app_bundle_ok "$INSTALL_DIR/OpenAver.app"; then
+            mac_sayf launch_instruction_1 "$disp"
+        else
+            mac_sayf launch_instruction_1_legacy "$disp"
+        fi
+        mac_sayf launch_instruction_2 "$disp"
+    fi
+    mac_say ""
+    return 0
 }
 
 mac_main() {
     local rc=0 n
     ITEMS=(); OLD=(); PLACED=(); ADDED=(); ADDED_DIRS=()
+MAC_FROM_APP=0; MAC_PICKED=0; MAC_CONSENTED=0; MAC_WAS_RUNNING=0; MAC_SHOULD_REOPEN=0; MAC_BLIND=0; MAC_BLIND_ROOT=""; MAC_REPLY=""
+MAC_FOUND=(); MAC_PIDS=(); MAC_PPIDS=(); MAC_APPS=(); MAC_QUIT_PIDS=()
+P_PID=(); P_PPID=(); P_APP=(); P_ROOT=(); P_SEEN=()
     mac_resolve_target
     if [ ! -d "$INSTALL_DIR" ]; then MAC_DIR_CREATED=1; fi
     trap mac_cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
@@ -1512,7 +1972,9 @@ mac_main() {
     case "$rc" in
         0) ;;
         1) mac_say "$(t update_already_running)"; exit 1 ;;
-        *) mac_die prepare_failed_fmt "$INSTALL_DIR/.up" ;;
+        *)
+            mac_privacy_note "$INSTALL_DIR"
+            mac_die prepare_failed_fmt "$INSTALL_DIR/.up" ;;
     esac
     mac_confirm_existing
     mac_restore_pending
@@ -1527,6 +1989,8 @@ mac_main() {
     mac_build_items
     mac_check_items
     mac_carry_over || mac_die carry_failed_fmt "$MAC_FAILED"
+    # 帶過舊檔的期間 App 可能又被點開；Mac 改名使用中的資料夾不會失敗，換位前必須再確認沒有行程
+    if [ "$MAC_EXISTING" = 1 ]; then mac_close; fi
     mac_pointer_write || mac_die prepare_failed_fmt "$HOME/OpenAver/.update-pending.d"
     mac_say "$(t mac_swapping)"
     trap '' INT HUP TERM PIPE

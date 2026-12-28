@@ -9,6 +9,7 @@ import os
 import pty
 import select
 import shutil
+import signal
 import stat
 import subprocess
 import termios
@@ -176,10 +177,51 @@ def _build_old_install(root: Path, outside_target: Path) -> None:
     _put("教學檔案/mine.txt", b"user sample\n")
 
 
+APP_CMD = "./python/bin/python3 -c import sys from windows.standalone import main"
+
+
+def _spawn_detached_sleep() -> int:
+    out = subprocess.check_output(
+        ["bash", "-c", "sleep 90 </dev/null >/dev/null 2>&1 & echo $!"],
+        text=True,
+    )
+    return int(out.strip())
+
+
+def _write_fake_procs(path: Path, rows: list[tuple[int, Path, str]]) -> None:
+    lines = [f"{pid}\t{root}\t{cmd}\n" for pid, root, cmd in rows]
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def _kill_fake_procs(path: Path, extra_pids: list[int] | None = None) -> None:
+    pids: set[int] = set(extra_pids or [])
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t", 2)
+            if parts and parts[0].isdigit():
+                pids.add(int(parts[0]))
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _proc_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_log: Path, mv_log: Path) -> None:
     fakebin.mkdir(parents=True, exist_ok=True)
     for stale in fakebin.iterdir():
         stale.unlink()
+
+    real_ps = shutil.which("ps")
+    assert real_ps is not None
 
     _write_exec(
         fakebin / "uname",
@@ -200,12 +242,78 @@ def _make_fakebin(fakebin: Path, *, zip_path: Path, release_json: Path, xattr_lo
         "exit 0\n",
     )
     _write_exec(
-        fakebin / "pgrep",
-        "#!/bin/bash\nexit 1\n",
+        fakebin / "ps",
+        "#!/bin/bash\n"
+        'case "$*" in\n'
+        "  *command=*)\n"
+        '    if [ -n "${FAKE_PROCS:-}" ] && [ -f "$FAKE_PROCS" ]; then\n'
+        '      while IFS=$\'\\t\' read -r pid root cmd || [ -n "$pid" ]; do\n'
+        '        [ -n "$pid" ] || continue\n'
+        '        if kill -0 "$pid" 2>/dev/null; then\n'
+        '          printf "%s 1 %s\\n" "$pid" "$cmd"\n'
+        "        fi\n"
+        '      done < "$FAKE_PROCS"\n'
+        "    fi\n"
+        "    exit 0\n"
+        "    ;;\n"
+        "  *)\n"
+        f'    exec "{real_ps}" "$@"\n'
+        "    ;;\n"
+        "esac\n",
+    )
+    _write_exec(
+        fakebin / "lsof",
+        "#!/bin/bash\n"
+        'plist=""; prev=""\n'
+        'for a in "$@"; do\n'
+        '  if [ "$prev" = "-p" ]; then plist="$a"; fi\n'
+        '  prev="$a"\n'
+        "done\n"
+        'if [ -n "${FAKE_PROCS:-}" ] && [ -f "$FAKE_PROCS" ] && [ -n "$plist" ]; then\n'
+        '  while IFS=$\'\\t\' read -r pid root cmd || [ -n "$pid" ]; do\n'
+        '    [ -n "$pid" ] || continue\n'
+        '    case ",$plist," in\n'
+        '      *,"$pid",*)\n'
+        '        printf "p%s\\nftxt\\nn%s/python/bin/python3\\n" "$pid" "$root"\n'
+        "        ;;\n"
+        "    esac\n"
+        '  done < "$FAKE_PROCS"\n'
+        "fi\n"
+        "exit 0\n",
+    )
+    _write_exec(
+        fakebin / "osascript",
+        "#!/bin/bash\n"
+        'pid="$(printf "%s" "$*" | sed -n \'s/.*runningApplicationWithProcessIdentifier(\\([0-9][0-9]*\\)).*/\\1/p\')"\n'
+        'if [ -n "$pid" ]; then\n'
+        '  if [ -n "${FAKE_OSA_LOG:-}" ]; then\n'
+        '    printf "%s\\n" "$pid" >> "$FAKE_OSA_LOG"\n'
+        "  fi\n"
+        '  kill "$pid" 2>/dev/null || true\n'
+        "fi\n"
+        "exit 0\n",
+    )
+    _write_exec(
+        fakebin / "open",
+        "#!/bin/bash\n"
+        'target="$1"\n'
+        'if [ -n "${FAKE_OPEN_LOG:-}" ]; then\n'
+        '  printf "%s\\n" "$target" >> "$FAKE_OPEN_LOG"\n'
+        "fi\n"
+        "sleep 90 </dev/null >/dev/null 2>&1 &\n"
+        "npid=$!\n"
+        'root="${target%/OpenAver.app}"\n'
+        'if [ -n "${FAKE_PROCS:-}" ]; then\n'
+        f'  printf "%s\\t%s\\t%s\\n" "$npid" "$root" "{APP_CMD}" >> "$FAKE_PROCS"\n'
+        "fi\n"
+        "exit 0\n",
     )
     _write_exec(
         fakebin / "curl",
         "#!/bin/bash\n"
+        'if [ -n "${FAKE_CURL_LOG:-}" ]; then\n'
+        '  printf "%s\\n" "$*" >> "$FAKE_CURL_LOG"\n'
+        "fi\n"
         'out=""; prev=""; url=""\n'
         'for a in "$@"; do\n'
         '  if [ "$prev" = "-o" ]; then out="$a"; fi\n'
@@ -320,8 +428,22 @@ def _make_env(base: Path, home: Path, art: dict[str, Path], extra: dict[str, str
     env["PATH"] = f"{fakebin}{os.pathsep}{env.get('PATH', '')}"
     env["OPENAVER_INSTALL_LANG"] = "zh-TW"
     env["LC_ALL"] = "C.UTF-8"
-    for k in ("OPENAVER_UPDATE_TARGET", "OPENAVER_TARBALL", "FAKE_API_CODE", "FAKE_DL",
-              "MV_COUNT_FILE", "MV_KILL_AT", "MV_KILL_AFTER", "MV_KILL_MATCH", "MV_FAIL_MATCH", "MV_FAIL_FLAG"):
+    for k in (
+        "OPENAVER_UPDATE_TARGET",
+        "OPENAVER_TARBALL",
+        "FAKE_API_CODE",
+        "FAKE_DL",
+        "FAKE_PROCS",
+        "FAKE_OSA_LOG",
+        "FAKE_OPEN_LOG",
+        "FAKE_CURL_LOG",
+        "MV_COUNT_FILE",
+        "MV_KILL_AT",
+        "MV_KILL_AFTER",
+        "MV_KILL_MATCH",
+        "MV_FAIL_MATCH",
+        "MV_FAIL_FLAG",
+    ):
         env.pop(k, None)
     if extra:
         env.update(extra)
@@ -351,16 +473,16 @@ def _run_mac(
     return proc, stdout, stderr, xattr_log, mv_log
 
 
-def _run_mac_pty_yes(
+def _run_mac_pty(
     base: Path,
     home: Path,
     art: dict[str, Path],
     extra: dict[str, str] | None = None,
     *,
-    answer: bytes = b"y\n",
+    answers: tuple[tuple[str, bytes], ...] | list[tuple[str, bytes]] = (),
     timeout: float = 60,
 ) -> tuple[int, str]:
-    """以 pty 當控制終端機執行 install.sh，並送入 answer 回答覆蓋確認。"""
+    """以 pty 當控制終端機執行 install.sh，依序等待提示並送出對應答案。"""
     home.mkdir(parents=True, exist_ok=True)
     env, _xattr_log, _mv_log = _make_env(base, home, art, extra)
     master, slave = pty.openpty()
@@ -386,9 +508,10 @@ def _run_mac_pty_yes(
         proc.stdin.close()
 
         stdout_fd = proc.stdout.fileno()
-        prompt_bytes = "是否覆蓋安裝".encode("utf-8")
+        encoded_answers = [(want.encode("utf-8"), send) for want, send in answers]
+        ans_idx = 0
+        search_pos = 0
         out_buf = bytearray()
-        answered = False
         read_stdout = True
         read_master = True
         deadline = time.monotonic() + timeout
@@ -398,8 +521,10 @@ def _run_mac_pty_yes(
             if remaining <= 0:
                 proc.kill()
                 proc.wait()
+                waiting = answers[ans_idx][0] if ans_idx < len(answers) else "<EOF>"
                 pytest.fail(
-                    f"_run_mac_pty_yes timed out after {timeout}s; output so far:\n"
+                    f"_run_mac_pty timed out after {timeout}s; waiting for "
+                    f"{waiting!r} (idx={ans_idx}); output so far:\n"
                     f"{out_buf.decode('utf-8', errors='replace')}"
                 )
             fds = [stdout_fd]
@@ -412,9 +537,13 @@ def _run_mac_pty_yes(
                     read_stdout = False
                 else:
                     out_buf.extend(chunk)
-                    if not answered and prompt_bytes in out_buf:
-                        os.write(master, answer)
-                        answered = True
+                    if ans_idx < len(encoded_answers):
+                        want_bytes, send_bytes = encoded_answers[ans_idx]
+                        found = out_buf.find(want_bytes, search_pos)
+                        if found >= 0:
+                            os.write(master, send_bytes)
+                            search_pos = found + len(want_bytes)
+                            ans_idx += 1
             if read_master and master in ready:
                 try:
                     data = os.read(master, 4096)
@@ -430,7 +559,7 @@ def _run_mac_pty_yes(
             proc.kill()
             proc.wait()
             pytest.fail(
-                f"_run_mac_pty_yes wait timed out after {timeout}s; output so far:\n"
+                f"_run_mac_pty wait timed out after {timeout}s; output so far:\n"
                 f"{out_buf.decode('utf-8', errors='replace')}"
             )
     finally:
@@ -656,9 +785,9 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
         # B 的指標檔還在
         assert _pointer_dir(home).is_dir() and list(_pointer_dir(home).iterdir())
 
-        # 不帶 target、pty 答 n → 應印「現在可能打不開」且不印「沒有被改動」，B 與指標檔不動
+        # 不帶 target、清單直接按 Enter → 應印「現在可能打不開」且不印「沒有被改動」，B 與指標檔不動
         b_before_n = _tree(inst_b)
-        rc_n, out_n = _run_mac_pty_yes(tmp_path / "pick_b_no", home, mac_artifacts, answer=b"n\n")
+        rc_n, out_n = _run_mac_pty(tmp_path / "pick_b_no", home, mac_artifacts, answers=[("請輸入編號", b"\n")])
         assert rc_n == 0, out_n
         assert "現在可能打不開" in out_n, out_n
         assert "沒有被改動" not in out_n, out_n
@@ -666,8 +795,8 @@ def test_mac_rerun_after_kill_restores(tmp_path: Path, mac_artifacts: dict[str, 
         assert _old_pending_nonempty(inst_b)
         assert _pointer_dir(home).is_dir() and list(_pointer_dir(home).iterdir())
 
-        # 不帶 target、pty 答 y → 應該撿起 B 裝好
-        rc, out = _run_mac_pty_yes(tmp_path / "pick_b", home, mac_artifacts)
+        # 不帶 target、清單選 [2]（B）→ 應該撿起 B 裝好
+        rc, out = _run_mac_pty(tmp_path / "pick_b", home, mac_artifacts, answers=[("請輸入編號", b"2\n")])
         assert rc == 0, out
         assert f'__version__ = "{NEW_VER}"' in (inst_b / "app" / "core" / "version.py").read_text(encoding="utf-8")
         assert _tree(inst_b)["app/web/config.json"] == before_b["app/web/config.json"]
@@ -786,3 +915,130 @@ def test_mac_rate_limit_message(tmp_path: Path, mac_artifacts: dict[str, Path], 
     assert "暫時限制" in out, out
     assert "檢查網路" not in out, out
     assert list(home.rglob("*")) == [], f"HOME should be empty: {list(home.rglob('*'))}"
+
+
+def test_mac_only_the_chosen_copy_is_updated(tmp_path: Path, mac_artifacts: dict[str, Path]) -> None:
+    home = tmp_path / "home"
+    inst_a = home / "OpenAver"
+    inst_b = tmp_path / "my lib [x]" / "OpenAver 舊"
+    shutil.copytree(mac_artifacts["template"], inst_a, symlinks=True)
+    shutil.copytree(mac_artifacts["template"], inst_b, symlinks=True)
+
+    other_root = tmp_path / "other"
+    (other_root / "python" / "bin").mkdir(parents=True, exist_ok=True)
+    locked_root = tmp_path / "locked"
+    (locked_root / "python" / "bin").mkdir(parents=True, exist_ok=True)
+
+    procs_file = tmp_path / "procs.tsv"
+    osa_log = tmp_path / "osa.log"
+    open_log = tmp_path / "open.log"
+    curl_log = tmp_path / "curl.log"
+
+    spawned: list[int] = []
+    try:
+        pid_b = _spawn_detached_sleep()
+        spawned.append(pid_b)
+        pid_other = _spawn_detached_sleep()
+        spawned.append(pid_other)
+        pid_locked = _spawn_detached_sleep()
+        spawned.append(pid_locked)
+
+        base_extra = {
+            "FAKE_PROCS": str(procs_file),
+            "FAKE_OSA_LOG": str(osa_log),
+            "FAKE_OPEN_LOG": str(open_log),
+            "FAKE_CURL_LOG": str(curl_log),
+        }
+
+        # 0. 有查不出根的 App 行程 → 停下，不動 A/B，不連網，所有行程都活著
+        a_before = _tree(inst_a)
+        b_before = _tree(inst_b)
+        _write_fake_procs(
+            procs_file,
+            [
+                (pid_b, inst_b, APP_CMD),
+                (pid_other, other_root, "python3 server.py"),
+                (pid_locked, locked_root, APP_CMD),
+            ],
+        )
+        rc0, out0 = _run_mac_pty(tmp_path / "r0", home, mac_artifacts, base_extra, answers=())
+        assert rc0 != 0, out0
+        assert "查不出它是不是這一份" in out0, out0
+        assert str(locked_root) in out0, out0
+        assert "請輸入編號" not in out0, out0
+        assert _tree(inst_a) == a_before
+        assert _tree(inst_b) == b_before
+        assert not (inst_a / ".up").exists()
+        assert not (inst_b / ".up").exists()
+        assert not curl_log.exists() or curl_log.read_text(encoding="utf-8") == ""
+        assert _proc_alive(pid_b) and _proc_alive(pid_other) and _proc_alive(pid_locked)
+
+        # 移除 locked 行程，接第 1 步
+        os.kill(pid_locked, signal.SIGKILL)
+        _write_fake_procs(
+            procs_file,
+            [
+                (pid_b, inst_b, APP_CMD),
+                (pid_other, other_root, "python3 server.py"),
+            ],
+        )
+
+        # 1. 選 [2]（A）；執行中的 B 排 [1]
+        rc1, out1 = _run_mac_pty(
+            tmp_path / "r1",
+            home,
+            mac_artifacts,
+            base_extra,
+            answers=[("請輸入編號", b"2\n")],
+        )
+        assert rc1 == 0, out1
+        assert f'__version__ = "{NEW_VER}"' in (inst_a / "app" / "core" / "version.py").read_text(encoding="utf-8")
+        assert _tree(inst_b) == b_before
+        assert not osa_log.exists() or osa_log.read_text(encoding="utf-8") == ""
+        assert _proc_alive(pid_b) and _proc_alive(pid_other)
+        lines1 = out1.splitlines()
+        b_lines = [ln for ln in lines1 if str(inst_b) in ln or os.path.realpath(inst_b) in ln]
+        a_lines = [ln for ln in lines1 if "[2]" in ln and (str(inst_a) in ln or os.path.realpath(inst_a) in ln)]
+        assert b_lines and any("執行中" in ln for ln in b_lines), out1
+        assert a_lines and all("執行中" not in ln for ln in a_lines), out1
+        after_a = _tree(inst_a)
+
+        # 2. 選 [1]（執行中的舊版 B），解壓後才問「繼續嗎」→ 答 y
+        rc2, out2 = _run_mac_pty(
+            tmp_path / "r2",
+            home,
+            mac_artifacts,
+            base_extra,
+            answers=[("請輸入編號", b"1\n"), ("繼續嗎", b"y\n")],
+        )
+        assert rc2 == 0, out2
+        assert f'__version__ = "{NEW_VER}"' in (inst_b / "app" / "core" / "version.py").read_text(encoding="utf-8")
+        assert _tree(inst_a) == after_a
+        assert osa_log.read_text(encoding="utf-8").splitlines() == [str(pid_b)]
+        assert _proc_alive(pid_other)
+        assert open_log.read_text(encoding="utf-8").splitlines() == [f"{os.path.realpath(inst_b)}/OpenAver.app"]
+        assert "已經直接更新好" in out2, out2
+        assert out2.index("下載") < out2.index("繼續嗎"), out2
+    finally:
+        _kill_fake_procs(procs_file, spawned)
+
+
+def test_mac_no_terminal_changes_nothing(tmp_path: Path, mac_artifacts: dict[str, Path]) -> None:
+    home = tmp_path / "home"
+    target = home / "OpenAver"
+    shutil.copytree(mac_artifacts["template"], target, symlinks=True)
+    before = _tree(target)
+    curl_log = tmp_path / "curl.log"
+
+    proc, out, err, _xl, _ml = _run_mac(
+        tmp_path / "run",
+        home,
+        mac_artifacts,
+        {"FAKE_CURL_LOG": str(curl_log)},
+    )
+    out = out + err
+    assert proc.returncode != 0, out
+    assert "沒辦法回答問題" in out, out
+    assert _tree(target) == before
+    assert not (target / ".up").exists()
+    assert not curl_log.exists() or curl_log.read_text(encoding="utf-8") == ""
