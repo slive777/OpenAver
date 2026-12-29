@@ -66,11 +66,10 @@ export function organizeState(file) {
     return 'none';
 }
 
-/**
- * skipAutoTranslate(metadata) → 手填的中文片名不被自動翻譯蓋掉
- */
-export function skipAutoTranslate(metadata) {
-    return metadata.manual_entry === true && hasText(metadata.translated_title);
+export function shouldAutoTranslateTitle(metadata, translateEnabled, hasJapanese, chineseFromFile) {
+    return Boolean(translateEnabled && !chineseFromFile && metadata.title && hasJapanese)
+        && !hasText(metadata.translated_title)
+        && metadata._titleEdited !== true;
 }
 
 export function shouldAutoTranslateSummary(metadata, translateEnabled, hasJapanese) {

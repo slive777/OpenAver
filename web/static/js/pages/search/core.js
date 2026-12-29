@@ -5,8 +5,7 @@
  * - hasJapanese → state/base.js
  * - checkLocalStatus → state/base.js
  * - translateWithOllama → state/batch.js
- * - _translateWithAI / translateBatch → state/result-card.js + state/batch.js
- * - isBatchTranslating → state/batch.js
+ * - _translateWithAI → state/result-card.js
  * - loadAppConfig → state/search-flow.js
  * - clearAll → state/search-flow.js
  * - preloadImages → state/navigation.js

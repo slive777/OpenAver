@@ -803,7 +803,7 @@
                         <div class="info-value-with-actions" id="titleContainer" x-show="!(editingTitle && canEditFile())">
                             <span class="info-value" id="resultTitle" x-text="current().title || '-'">-</span>
                             <div class="av-card-full-footer-actions">
-                                <button id="editTitleBtn" class="info-icon-btn" x-show="canEditFile()" @click="startEditTitle()" title="{{ t('search.action.edit_title') }}">
+                                <button id="editTitleBtn" class="info-icon-btn" x-show="canEditFile() && !isCurrentFileOrganizing()" @click="startEditTitle()" title="{{ t('search.action.edit_title') }}">
                                     <i :class="current()._titleEdited ? 'bi bi-pencil-fill text-success' : 'bi bi-pencil text-muted'"></i>
                                 </button>
                                 <button id="translateBtn" class="info-icon-btn"
@@ -840,7 +840,7 @@
                         <div class="info-value-with-actions" id="chineseTitleContainer" x-show="!(editingChineseTitle && canEditFile())">
                             <span class="info-value text-success" id="resultChineseTitle" x-text="chineseTitleText()">-</span>
                             <div class="av-card-full-footer-actions">
-                                <button id="editChineseTitleBtn" class="info-icon-btn" x-show="canEditFile()" @click="startEditChineseTitle()" title="{{ t('search.action.edit_chinese_title') }}">
+                                <button id="editChineseTitleBtn" class="info-icon-btn" x-show="canEditFile() && !isCurrentFileOrganizing()" @click="startEditChineseTitle()" title="{{ t('search.action.edit_chinese_title') }}">
                                     <i :class="current()._chineseTitleEdited ? 'bi bi-pencil-fill text-success' : 'bi bi-pencil text-muted'"></i>
                                 </button>
                             </div>
@@ -918,7 +918,7 @@
                         <div class="info-value-with-actions" id="actorsContainer" x-show="!(editingActors && canEditFile())">
                             <span class="info-value" id="resultActors" x-text="(current().actors || []).join(', ') || '-'">-</span>
                             <div class="av-card-full-footer-actions">
-                                <button id="editActorsBtn" class="info-icon-btn" x-show="canEditFile()" @click="startEditActors()" title="{{ t('search.action.edit_actors') }}">
+                                <button id="editActorsBtn" class="info-icon-btn" x-show="canEditFile() && !isCurrentFileOrganizing()" @click="startEditActors()" title="{{ t('search.action.edit_actors') }}">
                                     <i class="bi bi-pencil text-muted"></i>
                                 </button>
                             </div>
@@ -1298,8 +1298,7 @@
                                     @click.stop="scrapeSingle(i)"
                                     class="btn btn-sm btn-outline btn-success btn-scrape-single"
                                     title="{{ t('search.filelist.scrape_nfo') }}">
-                                <!-- 92a-T4: 單片＝bi-file-earmark-plus（一個檔案，與 row 檔案圖示 bi-file-earmark-play 同家族）；批次維持 bi-folder-plus（一整夾） -->
-                                <i class="bi bi-file-earmark-plus"></i>
+                                {{ t('search.filelist.scrape_single') }}
                             </button>
 
                             <!-- Scraping spinner -->

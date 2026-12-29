@@ -243,7 +243,6 @@
       "network_error": "ネットワークエラーです。再試行してください",
       "no_translation_needed": "この作品は翻訳不要です",
       "translate_failed_generic": "翻訳に失敗しました",
-      "no_japanese_title": "翻訳が必要な日本語タイトルがありません",
       "number_not_recognized": "ファイル名から品番を認識できません",
       "number_parse_unavailable": "接続できません。品番を手動で入力してください",
       "path_inaccessible": "このファイルパスにアクセスできません（権限不足または未マウント）"

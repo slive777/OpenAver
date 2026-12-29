@@ -243,7 +243,6 @@
       "network_error": "네트워크 오류입니다. 다시 시도해 주세요.",
       "no_translation_needed": "현재 작품은 번역이 필요하지 않습니다.",
       "translate_failed_generic": "번역 실패",
-      "no_japanese_title": "번역할 일본어 제목이 없습니다",
       "number_not_recognized": "파일 이름에서 번호를 식별할 수 없습니다.",
       "number_parse_unavailable": "연결할 수 없습니다. 번호를 수동으로 입력해 주세요.",
       "path_inaccessible": "이 파일 경로에 액세스할 수 없습니다 (권한 부족 또는 마운트되지 않음)"

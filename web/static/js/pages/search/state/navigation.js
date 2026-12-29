@@ -62,6 +62,7 @@ export function searchStateNavigation() {
         this.editingActors = false;
         this.editingNumber = false;
         this.editingMaker = false;
+        this.addingTag = false;
     },
 
     /**

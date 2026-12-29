@@ -243,7 +243,6 @@
       "network_error": "網路錯誤，請重試",
       "no_translation_needed": "當前片無需翻譯",
       "translate_failed_generic": "翻譯失敗",
-      "no_japanese_title": "沒有需要翻譯的日文標題",
       "number_not_recognized": "無法從檔名識別番號",
       "number_parse_unavailable": "無法連線，請手動輸入番號",
       "path_inaccessible": "無法存取此檔案路徑（權限不足或未掛載）"
@@ -359,7 +358,8 @@
       "paused_prefix": "已暫停",
       "organizing_prefix": "整理中",
       "remove_file": "移除此檔案",
-      "scrape_nfo": "整理此片",
+      "scrape_single": "整理",
+      "scrape_nfo": "整理此片（重新命名＋建資料夾＋NFO）",
       "failed": "失敗",
       "retry": "重試",
       "enter_number": "手動輸入番號",

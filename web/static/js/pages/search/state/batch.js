@@ -4,7 +4,7 @@
  */
 import { isCloudTranslateProvider, translateAllSummary } from '../../../shared/translate-provider.js';
 import { isDetailEmpty, shouldAutoJump } from '../batch-search-rules.js';
-import { organizeState, skipAutoTranslate, shouldAutoTranslateSummary } from '../blank-card-rules.js';
+import { organizeState, shouldAutoTranslateTitle, shouldAutoTranslateSummary } from '../blank-card-rules.js';
 import { sameAfterNormalize } from '../../showcase/lb-plot-logic.js';
 
 const DMM_BATCH_SIZE = 50;
@@ -22,39 +22,8 @@ function collectPrefetchCovers(files) {
     return items;
 }
 
-// T4: 追蹤正在批次翻譯的片索引（從 core.js 搬移）
-const batchTranslatingIndices = new Set();
 let scrapeRun = null;
 const singleRunning = new Set();
-
-/**
- * 批次翻譯（調用 /api/translate-batch）— 從 core.js 搬移
- * @param {Array<string>} titles - 日文標題列表
- * @returns {Promise<Array<string>>} 繁體中文翻譯列表
- */
-async function translateBatchHelper(titles) {
-    try {
-        const resp = await fetch('/api/translate-batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                titles: titles,
-                batch_size: 1
-            })
-        });
-
-        if (!resp.ok) {
-            throw new Error(`HTTP ${resp.status}`);
-        }
-
-        const data = await resp.json();
-        return data.translations || [];
-
-    } catch (error) {
-        console.error('[Progressive] 批次翻譯失敗:', error);
-        return [];
-    }
-}
 
 // CD-106-5/CD-106-8: 純函式，讀 per-file selectedCandidateIndex（未設 fallback 0）
 // T7: date 隨候選 raw 直通，不再正規化——picker 產生的已是合法 YYYY-MM-DD、scraper 契約
@@ -150,18 +119,6 @@ export function searchStateBatch() {
         this.scrapeProgress.processed++;
     },
 
-    isBatchTranslating(index) {
-        return batchTranslatingIndices.has(index);
-    },
-
-    _addBatchTranslatingIndex(index) {
-        batchTranslatingIndices.add(index);
-    },
-
-    _deleteBatchTranslatingIndex(index) {
-        batchTranslatingIndices.delete(index);
-    },
-
     _dbSyncCoverSrc(file, fromEl) {
         // 封面身份永遠綁被整理那片自己的 metadata（CD-92b-1）；
         // 只有該片缺 cover 時才 fallback 到起點元素 src / 目前顯示片封面。
@@ -246,10 +203,6 @@ export function searchStateBatch() {
         } else if (syncStatus === 'failed') {
             this.showToast(window.t('search.toast.db_sync_failed'), 'warning', 2000);
         }
-    },
-
-    async translateBatch(titles) {
-        return translateBatchHelper(titles);
     },
 
     async translateWithOllama(text, mode, metadata = {}, kind = 'title', batchRemaining) {
@@ -569,6 +522,15 @@ export function searchStateBatch() {
         ts.total = 0;
     },
 
+    async _autoTranslateTitle(file, metadata, batchRemaining) {
+        const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
+        if (!this.appConfig?.translate?.enabled || chineseFromFile || !metadata.title) return;
+        if (shouldAutoTranslateTitle(metadata, true, this.hasJapanese(metadata.title), chineseFromFile)) {
+            const tr = await this.translateWithOllama(metadata.title, 'translate', metadata, 'title', batchRemaining);
+            if (tr.success) metadata.translated_title = tr.result;
+        }
+    },
+
     async _autoTranslateSummary(metadata, batchRemaining) {
         try {
             if (!shouldAutoTranslateSummary(metadata, this.appConfig?.translate?.enabled, this.hasJapanese(metadata._summary))) return;
@@ -581,6 +543,7 @@ export function searchStateBatch() {
 
     async scrapeAll() {
         if (this.isScrapeAllProcessing) return;
+        this._commitOpenEdits?.();
 
         // CD-106-5 snapshot 點 (2)：整理觸發時存目前檢視檔的候選 index（迴圈前，僅一次）
         if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
@@ -649,6 +612,9 @@ export function searchStateBatch() {
             const index = this.fileList.indexOf(file);
             let dbSyncResult = null;
 
+            if (index === this.currentFileIndex) this._commitOpenEdits?.();
+            if (!this._batchMaySend(file)) { this.scrapeProgress.processed++; continue; }
+
             this.currentFileIndex = index;
             this.searchResults = file.searchResults;
             // Codex PR#115 P3：顯示要與「實際整理的候選」一致，避免批次時卡片顯示第一個來源、
@@ -664,13 +630,7 @@ export function searchStateBatch() {
             file.isScraping = true;
 
             try {
-                const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
-                const appConfig = this.appConfig;
-                if (appConfig?.translate?.enabled && !chineseFromFile &&
-                    metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {
-                    const tr = await this.translateWithOllama(metadata.title, 'translate', metadata, 'title', left);
-                    if (tr.success) metadata.translated_title = tr.result;
-                }
+                await this._autoTranslateTitle(file, metadata, left);
                 if (!this._batchMaySend(file)) { this._dropBatchTurn(file); continue; } // 翻完片名再問
 
                 await this._autoTranslateSummary(metadata, left);
@@ -776,6 +736,18 @@ export function searchStateBatch() {
             this.scrapeConfirm = { open: true, kind: 'redo', action: null, file };
             return;
         }
+        if (this.listMode === 'file' && index === this.currentFileIndex) {
+            this._commitOpenEdits?.();
+            const recheckState = organizeState(file);
+            if (recheckState === 'needs_number') {
+                this.showToast(window.t('search.toast.number_required'), 'info');
+                return;
+            }
+            if (recheckState !== 'ready') {
+                this.showToast(window.t('search.toast.no_search_results'), 'info');
+                return;
+            }
+        }
 
         // CD-106-5 snapshot 點 (2)：LOAD-BEARING — 用 this.currentFileIndex（目前檢視檔），
         // 絕不是參數 index（per-row @click.stop 不會先切到該 row，index 可能是別的檔）
@@ -791,13 +763,7 @@ export function searchStateBatch() {
         scrapeRun?.touched.add(file);
 
         try {
-            const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
-            const appConfig = this.appConfig;
-            if (appConfig?.translate?.enabled && !chineseFromFile &&
-                metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {
-                const tr = await this.translateWithOllama(metadata.title, 'translate', metadata);
-                if (tr.success) metadata.translated_title = tr.result;
-            }
+            await this._autoTranslateTitle(file, metadata);
 
             await this._autoTranslateSummary(metadata);
             if (file._removedByUser) {
