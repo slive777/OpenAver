@@ -40,6 +40,7 @@ import { stateAdvEdit } from '@/showcase/state-adv-edit.js';
 import { stateAdvEditData } from '@/showcase/state-adv-edit-data.js';
 import { stateHiddenSources } from '@/showcase/state-hidden-sources.js';
 import { statePlace } from '@/showcase/state-place.js';
+import { stateSearchSheet } from '@/showcase/state-search-sheet.js';
 import { rescrapeState } from '@/shared/state-rescrape.js';
 import { frameSearchState } from '@/shared/state-frame-search.js';
 import { toastState } from '@/shared/state-toast.js';
@@ -91,6 +92,7 @@ window.showcaseState = function() {
         stateAdvEditData.call(this),
         stateHiddenSources.call(this),
         statePlace.call(this),
+        stateSearchSheet.call(this),
         rescrapeState.call(this),
         frameSearchState.call(this),
         toastState.call(this),

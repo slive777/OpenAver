@@ -606,12 +606,17 @@
         {% endif %}
         <div class="navbar-end">
             {% if page == 'showcase' %}
-            <!-- 81-T2: mobile 搜尋 icon（僅 showcase）→ toggle toolbar；search 頁 Spotlight 中央輸入維持原樣（owner 2026-06-22 拍板，spec §3.1 末句優先） -->
+            <!-- 230-T1: 手機頂列兩顆鈕（僅 showcase）——✕ 清空當前牆；放大鏡開關搜尋列並聚焦 -->
+            <button type="button" class="navbar-clear-btn lg:hidden"
+                    x-show="$store.ui.showcaseHasSearch" x-cloak
+                    aria-label="{{ t('showcase.action.clear_search') }}"
+                    @click="$dispatch('showcase:clear-search')">
+                <i class="bi bi-x-lg"></i>
+            </button>
             <button type="button" class="navbar-search-btn lg:hidden"
-                    @click="$store.ui.showcaseHasSearch
-                        ? $dispatch('showcase:clear-search')
-                        : ($store.ui.toolbarOpen = !$store.ui.toolbarOpen)">
-                <i :class="$store.ui.showcaseHasSearch ? 'bi bi-x-lg' : 'bi bi-search'"></i>
+                    aria-label="{{ t('showcase.action.search') }}"
+                    @click="$store.ui.toolbarOpen = !$store.ui.toolbarOpen; if ($store.ui.toolbarOpen) $dispatch('showcase:open-search')">
+                <i class="bi bi-search"></i>
             </button>
             {% endif %}
             <!-- 53b-T4: mobile 鈴鐺 -->

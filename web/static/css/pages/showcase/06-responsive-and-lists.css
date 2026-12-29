@@ -460,6 +460,27 @@ body.similar-mobile-active [data-picker-ghost] {
         z-index: 85;
         background: transparent;
     }
+
+    .showcase-toolbar .recent-search {
+        margin-top: 4rem;
+    }
+}
+
+/* 230-T1: 放大鏡圖示維持原尺寸與位置，用 ::before 擴大熱區至 40×40；✕ 另寫規則置於左側 */
+.navbar-search-btn {
+    position: relative;
+}
+
+.navbar-search-btn::before {
+    content: '';
+    position: absolute;
+    inset: -8px 0 -8px -24px;
+}
+
+.navbar-clear-btn {
+    width: 40px;
+    height: 40px;
+    margin-right: 2rem;
 }
 
 /* 81 (US-1 / CD-1, Codex P2 修正)：navbar 搜尋 icon 只在 ≤480px 顯示，與工具列收合 CSS 斷點對齊。
@@ -469,6 +490,10 @@ body.similar-mobile-active [data-picker-ghost] {
  * 使「icon 可見區」＝「收合 UI 生效區」＝≤480，邊界一致。 */
 @media (min-width: 481px) {
     .navbar-search-btn {
+        display: none;
+    }
+
+    .navbar-clear-btn {
         display: none;
     }
 }

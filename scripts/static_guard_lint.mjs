@@ -718,6 +718,7 @@ const RULES = [
     note: '[lint-guard:200b-T10-slice-shape] 使用者開啟編輯窗時分片不得覆蓋其他狀態。' },
   { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', pattern: /(?<![\w.])stateAdvEditData\.call\(this\)/, note: '[lint-guard:200c-T6a-main] 資料段分片須接入。' },
   { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', pattern: /(?<![\w.])statePlace\.call\(this\)/, note: '[lint-guard:227d-T1a-main] 使用者切頁回片庫要停在原位，位置分片須接入。' },
+  { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', stripLineComments: true, pattern: /(?<![\w.])stateSearchSheet\.call\(this\)/, note: '[lint-guard:230-T1-main-search-sheet] 使用者在手機點放大鏡要能直接打字，搜尋列分片須接入。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit-data.js', kind: 'required-string', stripLineComments: true, scope: { anchor: /async confirmAdvEditData\(\) \{/, braceBalanced: true }, pattern: ['refreshVideoData', '_advEditBusy'], note: '[lint-guard:200c-T6a-confirm] 儲存須刷新並互斥。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit-data.js', kind: 'forbidden-string', stripLineComments: true,
     pattern: /(?<![\w.])init\s*\(/, note: '[lint-guard:200c-T6a-slice-shape] 使用者進入頁面時分片不得覆蓋初始化。' },
@@ -7964,12 +7965,22 @@ const RULES = [
     required: [
       // lg:hidden 限 class 屬性值（搬到 data-x 不算）
       /(?<![\w:-=\'"])class="[^"]*\blg:hidden\b[^"]*"/,
-      // 三字面必須落在真 @click="…" 屬性值（舊 btn.get("@click")）；整開標籤 substring 會被 data-x 餵飽
-      /(?<![\w:-=\'"])@click="[^"]*\$store\.ui\.showcaseHasSearch[^"]*"/,
-      /(?<![\w:-=\'"])@click="[^"]*showcase:clear-search[^"]*"/,
+      // 必須落在真 @click="…" 屬性值；整開標籤 substring 會被 data-x 餵飽
       /(?<![\w:-=\'"])@click="[^"]*\$store\.ui\.toolbarOpen[^"]*"/,
+      /(?<![\w:-=\'"])@click="[^"]*showcase:open-search[^"]*"/,
     ],
-    note: '[lint-guard 162c-test_navbar_search_button] 使用者在手機 showcase 點 navbar 搜尋 icon → 若 @click 的收合／清除分支缺失，icon 按了不收合工具列或有搜尋時無法一鍵清除 — 遷自 test_frontend_lint.py',
+    note: '[lint-guard 162c-test_navbar_search_button] 使用者在手機 showcase 點 navbar 搜尋 icon → 若 @click 的開關／聚焦派發缺失，icon 按了不展開工具列或游標不在搜尋框裡',
+  },
+  {
+    file: 'web/templates/base.html', kind: 'tag-scan', mode: 'class-tag',
+    tagPattern: /<button\b[^>]*(?<![\w:-])class="navbar-clear-btn[^>]*>/,
+    required: [
+      /(?<![\w:-=\'"])class="[^"]*\blg:hidden\b[^"]*"/,
+      /(?<![\w:-])x-show="\$store\.ui\.showcaseHasSearch"/,
+      /(?<![\w:-=\'"])@click="[^"]*showcase:clear-search[^"]*"/,
+      /(?<![\w:-])x-cloak(?=[\s>\/])/,
+    ],
+    note: '[lint-guard:230-T1-navbar-clear] 使用者在手機 showcase 有條件時按頂列 ✕ → 若屬性缺失，按鈕在不該出現的寬度／狀態現形或按了清不掉條件',
   },
   {
     file: 'web/templates/base.html', kind: 'structure-count',

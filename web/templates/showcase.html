@@ -18,7 +18,8 @@
      x-data="showcase"
      @keydown.window="handleKeydown($event)"
      @wheel="handleWheel($event)"
-     x-on:showcase:clear-search.window="clearAllFilters()">
+     x-on:showcase:clear-search.window="clearAllFilters()"
+     x-on:showcase:open-search.window="openSearchSheet()">
 
     <!-- Main Content (API 載入後顯示) -->
     <div x-cloak>
@@ -89,6 +90,7 @@
                                placeholder="{{ t('showcase.placeholder.search') }}"
                                :placeholder="pills.length ? '' : t('showcase.placeholder.search')"
                                x-model="search"
+                               x-ref="videoSearchInput"
                                data-recent-input x-bind="recentInput"
                                @input.debounce.300ms="onSearchChange()"
                                @keydown.backspace="onSearchBackspace($event)">
@@ -130,6 +132,7 @@
                         <input type="text"
                                :placeholder="actressPills.length ? '' : t('showcase.search.actress')"
                                x-model="actressSearch"
+                               x-ref="actressSearchInput"
                                @input.debounce.300ms="onActressSearchChange()"
                                @keydown.backspace="onActressSearchBackspace($event)">
                     </div>
