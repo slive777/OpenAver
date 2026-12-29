@@ -33,6 +33,7 @@ function makeHarness({ withPywebview } = { withPywebview: false }) {
   }
 
   const fakeThis = Object.assign({}, stateScan(), {
+    configReadState: 'ok',
     showDragOverlay: true,
     handleDragTimeout(...args) {
       dragTimeoutCalls++;

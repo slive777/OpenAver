@@ -8,6 +8,7 @@ import {
     applyServerLocalFields, buildLocalPatch, localDiff, mergeLocalIntoForm,
     combineSaveOutcome, resolveLocalMachine,
 } from '@/settings/local-machine.js';
+import { probeConfigReadable } from '@/shared/config-probe.js';
 
 // 同時啟用來源數上限（前端鏡像；後端真理來源 core/source_config.py:MAX_ENABLED_SOURCES）
 const MAX_ENABLED_SOURCES = 10;
@@ -152,6 +153,9 @@ export function stateConfig() {
         pendingRewriteCount: 0,
 
         configFirstLoadDone: false,
+        configReadState: 'idle',
+        configUnreadable: false,
+        configRetrying: false,
 
         // ===== Dirty Check State =====
         savedState: null,
@@ -694,18 +698,32 @@ export function stateConfig() {
             }
         },
 
+        _showLoadFailed() {
+            this.configUnreadable = true;
+            this.cancelServerModeChange();
+        },
+
+        async retryConfigLoad() {
+            if (this.configRetrying) return;
+            this.configRetrying = true;
+            const ok = await probeConfigReadable();
+            if (ok && this.configUnreadable) {
+                location.reload();
+                return;
+            }
+            this.configRetrying = false;
+        },
+
         async loadConfig() {
             const serverModeRevision = this._serverModeRevision;
             let configApplied = false;
-            let configSettledTimer = null;
             let revealScheduled = false;
             const firstLoadTimer = this.configFirstLoadDone ? null : setTimeout(() => {
-                this.configFirstLoadDone = true; // 首次載入絕對上限
+                this._showLoadFailed();
             }, Math.max(0, 8000 - performance.now()));
             const revealAfterHeader = () => {
                 if (this.configFirstLoadDone || revealScheduled) return;
                 revealScheduled = true;
-                clearTimeout(configSettledTimer);
                 void (async () => {
                     try {
                         if (this.$nextTick) await this.$nextTick();
@@ -720,6 +738,7 @@ export function stateConfig() {
             };
             // 鎖定表單（載入期間不可操作）
             this._configLoading = true;
+            this.configReadState = 'reading';
             this.modelAutoLoad = { attempted: {}, inflight: {}, seeded: {} };
             // 清空快照（載入期間不判定 dirty）
             this.savedState = null;
@@ -736,15 +755,8 @@ export function stateConfig() {
                 await this._loadCoverBadgeRules();
                 naming.ready = true;
 
-                let result;
-                try {
-                    const resp = await fetch('/api/config');
-                    result = await resp.json();
-                } finally {
-                    if (!this.configFirstLoadDone) {
-                        configSettledTimer = setTimeout(revealAfterHeader, 600);
-                    }
-                }
+                const resp = await fetch('/api/config');
+                const result = await resp.json();
                 if (result.success) {
                     this.cfWindowProxyRestartNeeded = result.cf_window_proxy_restart_needed === true;
                     const config = result.data;
@@ -871,7 +883,7 @@ export function stateConfig() {
                     let j = null;
                     if (loadedServerMode) {
                         try {
-                            const r = await fetch('/api/config/general/lan-port');
+                            const r = await fetch('/api/config/general/lan-port', { signal: AbortSignal.timeout(3000) });
                             j = await r.json();
                         } catch (_e) {
                             j = null;
@@ -881,7 +893,7 @@ export function stateConfig() {
                     // 114a-T5: 存取密碼保護 —— GET 無 loopback 限制，無論 serverMode 開關都嘗試讀取
                     // （spec §2.6：PIN 設定與已通行裝置在 server_mode 關閉時仍要保留、仍要顯示）
                     try {
-                        const authResp = await fetch('/api/access/settings');
+                        const authResp = await fetch('/api/access/settings', { signal: AbortSignal.timeout(3000) });
                         const authResult = await authResp.json();
                         if (authResult.success) {
                             this.accessAuthEnabled = authResult.enabled;
@@ -902,7 +914,6 @@ export function stateConfig() {
                         this.serverMode = loadedServerMode;
                         this.$dispatch('settings:server-mode-changed');
                     }
-                    revealAfterHeader();
 
                     // Sources（61c-2）：讀 config.sources 段填入 unified scope。
                     // FIELD-NAME TRAP：後端用 display_name_key / display_name_raw；
@@ -934,6 +945,10 @@ export function stateConfig() {
                     // 解鎖表單（config hydrate 完成）
                     this._configLoading = false;
                     configApplied = true;
+                    this.configReadState = 'ok';
+                    this.configUnreadable = false;
+                    clearTimeout(firstLoadTimer);
+                    revealAfterHeader();
 
                     // 命名區膠囊 hydrate（95a-T8）：
                     // - filename：namingConfigReady 翻 true 觸發 #filenameFormat host 的
@@ -963,14 +978,16 @@ export function stateConfig() {
             } finally {
                 this._configLoading = false;
                 if (!configApplied) {
-                    clearTimeout(configSettledTimer);
+                    clearTimeout(firstLoadTimer);
+                    this.configReadState = 'failed';
+                    this.savedState = null;
+                    this._showLoadFailed();
                     try {
                         if (this.$nextTick) await this.$nextTick();
                         await new Promise((resolve) => requestAnimationFrame(resolve));
                     } catch (e) {
                         console.error('設定頁首次顯示失敗:', e);
                     }
-                    clearTimeout(firstLoadTimer);
                     this.configFirstLoadDone = true;  // finally：失敗也要出現
                 }
             }
@@ -1024,8 +1041,16 @@ export function stateConfig() {
             };
         },
 
+        _invalidLengthField() {
+            const bad = (value) => value !== undefined && !Number.isInteger(value);
+            if (bad(this.form.maxTitleLength)) return { id: 'maxTitleLength', label: window.t('settings.scraper.max_title_length_label') };
+            if (bad(this.form.maxFilenameLength)) return { id: 'maxFilenameLength', label: window.t('settings.scraper.max_filename_length_label') };
+            return null;
+        },
+
         // 168c-T4：伺服器 + 這台電腦各存各的；互不阻擋。
         async saveConfig() {
+            if (this.configReadState === 'reading' || this.configReadState === 'failed') return;
             const localChanged = this.localMachineState === 'ready'
                 && localDiff(this.form, this._localSaved).length > 0;
             const patch = localChanged ? buildLocalPatch(this.form) : null;
@@ -1040,6 +1065,7 @@ export function stateConfig() {
                 this.savedState.viewerPlayer = this._localSaved.viewerPlayer;
                 this.savedState.closeAction = this._localSaved.closeAction;
             }
+            if (localOk && this._invalidLengthField()) return;
             const key = combineSaveOutcome({ serverOk, localChanged, localOk });
             let msg = null;
             switch (key) {
@@ -1056,6 +1082,12 @@ export function stateConfig() {
         },
 
         async _saveServerConfig() {
+            const badLength = this._invalidLengthField();
+            if (badLength) {
+                this.showToast(window.t('settings.toast.number_required', { field: badLength.label }), 'error');
+                this.$dispatch('settings:reveal-field', { id: badLength.id });
+                return false;
+            }
             let saved = false;  // PUT 成功即 true（回傳給 saveConfig 包裝）
             try {
                 // 先載入現有設定

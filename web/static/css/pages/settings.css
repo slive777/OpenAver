@@ -15,6 +15,28 @@ form#settingsForm:not([data-config-ready]) {
     visibility: hidden;
 }
 
+#settings-components .settings-load-failed {
+    padding: 3rem 2rem;
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+#settings-components .settings-load-failed > i {
+    font-size: 3.5rem;
+    opacity: 0.5;
+    margin-bottom: 1rem;
+    display: block;
+}
+
+#settings-components .settings-load-failed p {
+    margin: 0.5rem 0 0;
+    font-size: 0.875rem;
+}
+
+#settings-components .settings-load-failed .btn {
+    margin-top: 1.25rem;
+}
+
 /* Modern Card Styling（theme.css 未納入 #settings-components scope）*/
 #settings-components .card {
     border: 1px solid var(--stroke-default);

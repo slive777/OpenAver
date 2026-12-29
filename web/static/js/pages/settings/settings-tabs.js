@@ -101,6 +101,17 @@ export function settingsTabs() {
             }));
         },
 
+        revealField(id) {
+            const field = document.getElementById(id);
+            const tab = tabOfEl(field);
+            if (!isTab(tab)) return;
+            this.selectSettingsTab(tab);
+            this.$nextTick(() => whenRendered(field, () => {
+                field.scrollIntoView({ block: 'center' });
+                field.focus();
+            }));
+        },
+
         syncFromHash() {
             const next = resolveSettingsTab({ hash: currentHash(), stored: this.settingsTab, panelOf });
             if (next !== this.settingsTab) {
