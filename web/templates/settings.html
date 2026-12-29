@@ -11,7 +11,7 @@
 
 {% block content %}
 <div id="settings-components" class="page-layer" x-data="settings" data-lan-ip="{{ lan_ip or '' }}" data-shell-mode="{{ shell_mode or '' }}">
-    <div class="settings-header">
+    <div class="settings-header" x-show="!configUnreadable">
         <!-- 81b-T1: 左 cluster 包標題 + 膠囊 + 連線 inline 區塊；flex 樣式由 T2 補 -->
         <div class="settings-header-left">
             <!-- Server Mode Toggle (80a-T3) — 81b-T1: 從 actions 末尾搬到標題側 -->
@@ -192,13 +192,26 @@
 
     <!-- 64b-1: .settings-tab-bar 整段移除（6 個 .settings-tab button）；nav icon-only 嵌 header 由 64b-2 重建 -->
 
+    <div class="settings-load-failed" x-show="configUnreadable" x-cloak>
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        <h2>{{ t('settings.load_failed.title') }}</h2>
+        <p>{{ t('settings.load_failed.body') }}</p>
+        <button type="button"
+                class="btn btn-outline btn-primary btn-sm"
+                @click="retryConfigLoad()"
+                :disabled="configRetrying">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+            <span>{{ t('settings.load_failed.retry') }}</span>
+        </button>
+    </div>
+
     <!-- 靜態 inert：HTML 渲染即生效，Alpine boot 前保護 -->
     <!-- Alpine boot 後由 :inert binding 接管 -->
     <!-- 64b-1: form wraps all 3 sections (replaces 6-panel layout). -->
-    <form id="settingsForm" @submit.prevent="saveConfig" inert :inert="_configLoading" :data-config-ready="configFirstLoadDone">
+    <form id="settingsForm" @submit.prevent="saveConfig" inert :inert="_configLoading" :data-config-ready="configFirstLoadDone" x-show="!configUnreadable">
 
         <!-- 190a-T1: 五分頁外殼（獨立元件 settingsTabs；卡以 data-settings-panel 歸屬分頁） -->
-        <div class="settings-tabs-wrap" x-data="settingsTabs" @hashchange.window="syncFromHash()" @invalid.capture="revealInvalid($event)">
+        <div class="settings-tabs-wrap" x-data="settingsTabs" @hashchange.window="syncFromHash()" @invalid.capture="revealInvalid($event)" @settings:reveal-field.window="revealField($event.detail.id)">
         <div role="tablist" class="settings-tabs">
             <button type="button" role="tab" class="settings-tab" id="settingsTabSources"
                     aria-controls="settingsPanelSources"

@@ -578,6 +578,11 @@
         "confirm": "關閉並清除"
       }
     },
+    "load_failed": {
+      "title": "讀不到設定",
+      "body": "OpenAver 可能還沒開好，或網路斷了。你的設定沒有變。",
+      "retry": "重試"
+    },
     "toast": {
       "load_current_failed": "載入現有設定失敗",
       "config_saved": "設定已儲存",
@@ -587,7 +592,8 @@
       "local_failed_server_failed": "伺服器與這台電腦的設定都儲存失敗",
       "save_failed": "儲存失敗: {error}",
       "reset_done": "已恢復預設設定",
-      "reset_failed": "重置失敗: {error}"
+      "reset_failed": "重置失敗: {error}",
+      "number_required": "「{field}」要填數字"
     },
     "header": {
       "font_size_prefix": "字體大小",
