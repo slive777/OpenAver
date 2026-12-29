@@ -716,9 +716,9 @@
                     </div>
                     <!-- T7: Sample Images 縮圖列 -->
                     <div class="sample-strip"
-                         x-show="displayMode === 'detail' && !isScrapeAllProcessing && (current().sample_images || []).length > 0"
+                         x-show="displayMode === 'detail' && !isOrganizing() && (current().sample_images || []).length > 0"
                          x-cloak>
-                        <template x-for="(url, idx) in (isScrapeAllProcessing ? [] : (current().sample_images || []))" :key="url">
+                        <template x-for="(url, idx) in (isOrganizing() ? [] : (current().sample_images || []))" :key="url">
                             <!-- FE-JS-01: preview || raw 的 || 刻意；''＝這格無代理，必須落回原址，不准改 ?? -->
                             <button class="sample-thumb-btn"
                                     @click="openSampleGallery((current().sample_images || []).map((u, i) => '/api/proxy-image?url=' + encodeURIComponent(current().preview_sample_images?.[i] || u)), idx)"
@@ -1233,11 +1233,12 @@
                         </button>
                         <button class="btn btn-sm btn-success join-item" id="btnScrapeAll" type="button"
                             x-show="listMode === 'file'"
-                            @click="scrapeAll()"
-                            :disabled="isScrapeAllProcessing"
-                            title="{{ t('search.filelist.scrape_all_title') }}">
+                            @click="isScrapeAllProcessing ? stopScrapeAll() : scrapeAll()"
+                            :disabled="isScrapeAllProcessing && scrapeStopRequested"
+                            :title="isScrapeAllProcessing ? t('search.filelist.stop') : t('search.filelist.scrape_all_title')">
                             <span x-show="!isScrapeAllProcessing"><i class="bi bi-folder-plus"></i> {{ t('search.filelist.scrape_all') }}</span>
-                            <span x-show="isScrapeAllProcessing" class="loading loading-spinner loading-sm"></span>
+                            <span x-show="isOrganizing()"><i class="bi bi-stop-fill"></i> {{ t('search.filelist.stop') }}</span>
+                            <span x-show="isScrapeAllProcessing && scrapeStopRequested" class="loading loading-spinner loading-sm"></span>
                         </button>
                     </div>
                 </div>
@@ -1256,7 +1257,7 @@
 
                 <!-- 批次整理進度條 -->
                 <div class="batch-progress" id="scrapeProgress"
-                     x-show="scrapeProgress.isProcessing">
+                     x-show="scrapeProgress.isProcessing && !scrapeStopRequested">
                     <div class="batch-progress-bar">
                         <div class="batch-progress-fill" id="scrapeProgressBar"></div>
                     </div>

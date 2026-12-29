@@ -346,6 +346,7 @@ export function searchStateFileList() {
         // 兩者都不依賴這個 gate 是否存在）。
         const removingCurrent = index === this.currentFileIndex;
 
+        this.fileList[index]._removedByUser = true;
         this.fileList.splice(index, 1);
 
         if (this.fileList.length === 0) {

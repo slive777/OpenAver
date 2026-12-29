@@ -24,6 +24,8 @@ function collectPrefetchCovers(files) {
 
 // T4: 追蹤正在批次翻譯的片索引（從 core.js 搬移）
 const batchTranslatingIndices = new Set();
+let scrapeRun = null;
+const singleRunning = new Set();
 
 /**
  * 批次翻譯（調用 /api/translate-batch）— 從 core.js 搬移
@@ -89,6 +91,33 @@ export function buildOrganizeMetadata(file) {
 
 export function searchStateBatch() {
     return {
+    isOrganizing() {
+        return this.isScrapeAllProcessing && !this.scrapeStopRequested;
+    },
+
+    stopScrapeAll() {
+        if (!scrapeRun || this.scrapeStopRequested) return;
+        this.scrapeStopRequested = true;
+        scrapeRun.remaining = scrapeRun.files.filter(f =>
+            !scrapeRun.sent.has(f)
+            && !scrapeRun.touched.has(f)
+            && !f._removedByUser
+            && organizeState(f) === 'ready'
+        ).length;
+    },
+
+    _batchMaySend(file) {
+        return !this.scrapeStopRequested
+            && this.fileList.includes(file)
+            && !scrapeRun.touched.has(file)
+            && organizeState(file) === 'ready';
+    },
+
+    _dropBatchTurn(file) {
+        if (!singleRunning.has(file)) file.isScraping = false;
+        this.scrapeProgress.processed++;
+    },
+
     isBatchTranslating(index) {
         return batchTranslatingIndices.has(index);
     },
@@ -519,18 +548,29 @@ export function searchStateBatch() {
     },
 
     async scrapeAll() {
+        if (this.isScrapeAllProcessing) return;
+
         // CD-106-5 snapshot 點 (2)：整理觸發時存目前檢視檔的候選 index（迴圈前，僅一次）
         if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
             this.fileList[this.currentFileIndex].selectedCandidateIndex = this.currentIndex;
         }
 
-        const scrapableFiles = this.fileList.filter(f => organizeState(f) === 'ready' && !f.scraped);
+        const scrapableFiles = this.fileList.filter(f => organizeState(f) === 'ready' && !f.scraped && !f.has_nfo);
+        const skipped = this.fileList.filter(f => f.has_nfo && !f.scraped).length;
         // 只填標題、沒番號的檔不整理；整批只彙整成一則提示
         const needsNumberFiles = this.fileList.filter(f => organizeState(f) === 'needs_number' && !f.scraped);
 
         if (scrapableFiles.length === 0) {
-            if (needsNumberFiles.length > 0) {
+            if (needsNumberFiles.length > 0 && skipped > 0) {
+                this.showToast(
+                    window.t('search.toast.number_required')
+                        + window.t('search.toast.scrape_skipped_suffix', { count: skipped }),
+                    'info',
+                );
+            } else if (needsNumberFiles.length > 0) {
                 this.showToast(window.t('search.toast.number_required'), 'info');
+            } else if (skipped > 0) {
+                this.showToast(window.t('search.toast.scrape_only_skipped', { count: skipped }), 'info');
             } else {
                 this.showToast(window.t('search.toast.no_scrapable_files'), 'info');
             }
@@ -541,6 +581,13 @@ export function searchStateBatch() {
         }
 
         this.isScrapeAllProcessing = true;
+        this.scrapeStopRequested = false;
+        scrapeRun = {
+            files: scrapableFiles,
+            sent: new Set(),
+            touched: new Set(scrapableFiles.filter(f => singleRunning.has(f))),
+            remaining: 0,
+        };
 
         // T2b: 初始化 scrape progress
         this.scrapeProgress.total = scrapableFiles.length;
@@ -556,10 +603,13 @@ export function searchStateBatch() {
         let successCount = 0;
         let failCount = 0;
         let duplicateCount = 0;
+        let stopped = false;
+        let remaining = 0;
 
         for (const [pos, file] of scrapableFiles.entries()) {
-            // 批次進行中使用者可能清掉後面某張空白卡的標題／番號：輪到時再判一次，不再可整理就不送出
-            if (organizeState(file) !== 'ready') {
+            if (this.scrapeStopRequested) break;
+            // 批次進行中使用者可能清掉後面某張空白卡的標題／番號、移除、或單片處理過：輪到時再判一次
+            if (!this._batchMaySend(file)) {
                 this.scrapeProgress.processed++;
                 continue;
             }
@@ -589,9 +639,12 @@ export function searchStateBatch() {
                     const tr = await this.translateWithOllama(metadata.title, 'translate', metadata, 'title', left);
                     if (tr.success) metadata.translated_title = tr.result;
                 }
+                if (!this._batchMaySend(file)) { this._dropBatchTurn(file); continue; } // 翻完片名再問
 
                 await this._autoTranslateSummary(metadata, left);
+                if (!this._batchMaySend(file)) { this._dropBatchTurn(file); continue; } // 送出前最後一問
                 const prefetchCovers = collectPrefetchCovers(scrapableFiles.slice(pos + 1));
+                scrapeRun.sent.add(file);
                 const result = await window.SearchFile.scrapeFile(file, metadata, prefetchCovers, left - 1);
                 if (result.duplicate) {
                     file.scrapeStatus = 'duplicate';
@@ -651,14 +704,27 @@ export function searchStateBatch() {
             });
         }
 
+        stopped = this.scrapeStopRequested;
+        remaining = scrapeRun.remaining;
         this.isScrapeAllProcessing = false;
+        this.scrapeStopRequested = false;
         this.scrapeProgress.isProcessing = false;
+        scrapeRun = null;
 
         const scrapeType = (failCount > 0) ? 'warning' : 'success';
-        if (duplicateCount > 0) {
-            this.showToast(window.t('search.toast.scrape_complete_dup', { success: successCount, failed: failCount, duplicate: duplicateCount }), scrapeType, 4000);
+        const skippedSuffix = skipped > 0
+            ? window.t('search.toast.scrape_skipped_suffix', { count: skipped })
+            : '';
+        if (stopped) {
+            let msg = window.t('search.toast.scrape_stopped', { success: successCount, remaining });
+            if (failCount > 0) msg += window.t('search.toast.scrape_stopped_failed', { failed: failCount });
+            if (duplicateCount > 0) msg += window.t('search.toast.scrape_stopped_duplicate', { duplicate: duplicateCount });
+            msg += skippedSuffix;
+            this.showToast(msg, scrapeType, 4000);
+        } else if (duplicateCount > 0) {
+            this.showToast(window.t('search.toast.scrape_complete_dup', { success: successCount, failed: failCount, duplicate: duplicateCount }) + skippedSuffix, scrapeType, 4000);
         } else {
-            this.showToast(window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }), scrapeType, 4000);
+            this.showToast(window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }) + skippedSuffix, scrapeType, 4000);
         }
     },
 
@@ -684,6 +750,8 @@ export function searchStateBatch() {
 
         file.isScraping = true;
         file.scrapeStatus = null;
+        singleRunning.add(file);
+        scrapeRun?.touched.add(file);
 
         try {
             const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
@@ -695,6 +763,10 @@ export function searchStateBatch() {
             }
 
             await this._autoTranslateSummary(metadata);
+            if (file._removedByUser) {
+                file.isScraping = false;
+                return;
+            }
             const result = await window.SearchFile.scrapeFile(file, metadata);
             if (result.duplicate) {
                 this.duplicateTarget = result.duplicate_target || '';
@@ -757,9 +829,10 @@ export function searchStateBatch() {
                     .find(b => b.offsetParent !== null);
                 window.SearchAnimations?.playOrganizeFail?.(btn);
             });
+        } finally {
+            singleRunning.delete(file);
+            file.isScraping = false;
         }
-
-        file.isScraping = false;
     }
     };
 }

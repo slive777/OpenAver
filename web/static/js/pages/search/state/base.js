@@ -144,6 +144,7 @@ export function searchStateBase() {
         isLoadingFavorite: false,
         searchingFileDirection: null,  // 'next' | 'prev' — for searchForFile btn spinner
         isScrapeAllProcessing: false,  // scrapeAll spinner
+        scrapeStopRequested: false,    // 停止批次整理旗標（不寫進 saveState）
 
         // ===== T2b: Scrape Progress State =====
         scrapeProgress: {
