@@ -10170,12 +10170,6 @@ const RULES = [
   },
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
-    pattern: 'this._hasActiveFilterForCurrentTab()',
-    scope: { anchor: /const _scrollHandler = \(\) => \{/, braceBalanced: true },
-    note: '[lint-guard 162c-test_scroll_collapse_checks_empty_search] 手機搜尋中往下捲 → scroll handler 須檢查啟用中篩選，否則工具列被收起但篩選仍在、使用者以為那就是全庫 — 遷自 test_showcase_mobile_search.py',
-  },
-  {
-    file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
     pattern: 'actressSearch',
     scope: { anchor: /_hasActiveFilterForCurrentTab\s*\(\s*\)\s*\{/, braceBalanced: true },
     note: '[lint-guard 162c-test_scroll_collapse_checks_actress_search] 女優牆手機搜尋後往下捲 → 判準須含 actressSearch，否則工具列被收、搜尋框不見但篩選仍在 — 遷自 test_showcase_mobile_search.py',

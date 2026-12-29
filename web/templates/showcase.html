@@ -93,6 +93,7 @@
                                x-ref="videoSearchInput"
                                data-recent-input x-bind="recentInput"
                                @input.debounce.300ms="onSearchChange()"
+                               @keydown.enter="onSearchSheetEnter($event)"
                                @keydown.backspace="onSearchBackspace($event)">
                     </div>
                     {% include '_recent_searches.html' %}
@@ -134,6 +135,7 @@
                                x-model="actressSearch"
                                x-ref="actressSearchInput"
                                @input.debounce.300ms="onActressSearchChange()"
+                               @keydown.enter="onSearchSheetEnter($event)"
                                @keydown.backspace="onActressSearchBackspace($event)">
                     </div>
 

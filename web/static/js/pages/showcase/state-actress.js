@@ -174,6 +174,7 @@ export function stateActress() {
         filteredActressCount: 0,        // mirror _filteredActresses.length
         paginatedActresses: [],         // CD-9：全量 = _filteredActresses，不分頁
         actressSearch: '',              // 女優搜尋框（獨立於 search）
+        _appliedActressSearch: null,
         actressSort: 'recent',          // 預設排序（184：最近常收）
         actressOrder: 'desc',           // 預設降冪
         actressPage: 1,
@@ -507,6 +508,7 @@ export function stateActress() {
         },
 
         applyActressFilterAndSort() {
+            this._appliedActressSearch = this.actressSearch;
             var filtered = this._computeFilteredActresses();
             // 2. Sort
             var sort = this.actressSort;
@@ -835,6 +837,7 @@ export function stateActress() {
         },
 
         onActressSearchChange() {
+            if (this._pillPopoverEnabled === false && this.actressSearch === this._appliedActressSearch && this.actressSearch === this._persistedShowcase?.actressSearch) return;
             this._animateActressFilter();
         },
 
@@ -1054,9 +1057,6 @@ export function stateActress() {
             this.closeLightbox();
             this.actressSearch = '';
             this.addActressPill(dim, value);
-            // 116b-T4：手機上剛從燈箱產生的 pill 必須看得見（toolbar 預設收合）。
-            // 桌機無副作用：.mobile-toolbar-open 只在 ≤480px 有樣式、navbar 鈕 lg:hidden。
-            Alpine.store('ui').toolbarOpen = true;
         },
 
         // TASK-116b-T1: 女優 pill 顯示文字（CD-116b-11）——op 切換符號、單位由顯示層補回
@@ -1196,14 +1196,9 @@ export function stateActress() {
         //      而且是「有時候能點、有時候不能」的形狀。
         //   ② 它第二行是 closeLightbox()。燈箱本來就沒開，呼叫它會白跑一遍 timeline
         //      kill / overflow-hidden 移除 / _setLightboxIndex(-1) 延遲清理。
-        //
-        // toolbarOpen 與燈箱那支一致（owner 2026-08-22 拍板）：手機工具列預設收合，
-        // 剛產生的 pill 若看不見就刪不掉。桌機無副作用（.mobile-toolbar-open 只在
-        // ≤480px 有樣式）。
         _onActressCardMetadataClick(dim, value) {
             this.actressSearch = '';
             this.addActressPill(dim, value);
-            Alpine.store('ui').toolbarOpen = true;
         },
 
         _allInfoChips() {

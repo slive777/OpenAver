@@ -1,7 +1,7 @@
 /**
- * state-search-sheet.js — Showcase ESM（230-T1）
+ * state-search-sheet.js — Showcase ESM（230-T1／T2）
  *
- * 手機搜尋列展開時同步聚焦當前牆搜尋框。mergeState 分片，不帶 init()（FE-ALPINE-05）。
+ * 手機搜尋列展開時同步聚焦當前牆搜尋框；Enter 收起與收起收尾（CD-5、CD-6）。mergeState 分片，不帶 init()（FE-ALPINE-05）。
  */
 export function stateSearchSheet() {
     return {
@@ -11,6 +11,26 @@ export function stateSearchSheet() {
             if (!el) return;
             el.focus({ preventScroll: true });
             if (el.value) el.select();
+        },
+
+        // 手機按 Enter 只負責收起；套用交給 onSearchSheetClosed（CD-6）
+        onSearchSheetEnter(event) {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (this._pillPopoverEnabled) return;
+            Alpine.store('ui').toolbarOpen = false;
+        },
+
+        // 搜尋列收起的唯一收尾點（CD-5），只在手機做
+        onSearchSheetClosed() {
+            if (this._pillPopoverEnabled !== false) return;
+            const active = globalThis.document?.activeElement;
+            if (active?.closest?.('.showcase-toolbar')) active.blur();
+            if (this.showFavoriteActresses) {
+                if (this._appliedActressSearch !== null && this.actressSearch !== this._appliedActressSearch) this.onActressSearchChange();
+                return;
+            }
+            if (this._appliedSearch !== null && this.search !== this._appliedSearch) this.onSearchChange();
+            if (this.search.trim() !== '' && this.search === this._appliedSearch && this.filteredCount > 0) this.recentRecord?.(this.search);
         },
     };
 }

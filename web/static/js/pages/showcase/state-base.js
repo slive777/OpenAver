@@ -396,6 +396,11 @@ export function stateBase() {
 
             this.restoreState();        // M2c: 先恢復狀態
             this._placeInit?.();        // 227d：讀紀錄（網址改寫之前）
+            // 230-T2：誰開／關搜尋列都走這裡；要在第一個 await 之前（載入中收起也要收鍵盤）
+            this.$watch('$store.ui.toolbarOpen', (open) => {
+                this._rebaseScrollCollapse?.();
+                if (!open) this.onSearchSheetClosed?.();
+            });
             var actressInitStarted = false;
             var actressLoad;            // 227d：放回要等這一次
             if (this.showFavoriteActresses) {
@@ -523,23 +528,16 @@ export function stateBase() {
                 if (this._pillMq.matches) this._teardownPillEditors();
             }
 
-            // T1: Mobile scroll-to-collapse — 往下滾超過 50px（相對 toolbar 展開當下 Y）自動收合
-            // （≤480px，**沒有任何啟用中篩選時**）
+            // T1/230-T2: Mobile scroll-to-collapse（≤480px；有沒有篩選都收，CD-7）— 往下捲超過 50px 自動收合。
+            // 基準取打開後第一個 scroll 事件的 Y，往上捲時基準跟著走，頂端彈跳的負值當 0。
             let _toolbarOpenY = null
             const COLLAPSE_THRESHOLD = 50
             const _scrollHandler = () => {
                 if (!window.matchMedia('(max-width: 480px)').matches) return
                 const isOpen = Alpine.store('ui').toolbarOpen
                 if (!isOpen) { _toolbarOpenY = null; return }
-                if (_toolbarOpenY === null) _toolbarOpenY = window.scrollY
-                // 115 PR#131 P3／129-T1a：改用 _hasActiveFilterForCurrentTab()（含 pills、分頁感知），
-                // 與 showcaseHasSearch 同一個判準。兩者必須同步，否則自相矛盾：navbar 那顆鈕在
-                // showcaseHasSearch 為真時變成 ✕，按下去是 clear-search 全清、**不再是展開工具列**
-                // （base.html:502-505）。手機上只用 pill 篩選（沒打字）時，若這裡仍只看文字欄位，
-                // 捲動就會把裝著 pill 的工具列收掉，而唯一的重新開啟入口已經變成「全部清掉」——
-                // 使用者再也無法只移除其中一枚 pill。
-                // （actressSearch 來自 state-actress.js merge，pills 來自本檔）
-                if (this._hasActiveFilterForCurrentTab()) return
+                const baseY = Math.max(0, window.scrollY)
+                if (_toolbarOpenY === null || baseY < _toolbarOpenY) _toolbarOpenY = baseY
                 if (window.scrollY - _toolbarOpenY > COLLAPSE_THRESHOLD) {
                     Alpine.store('ui').toolbarOpen = false
                     _toolbarOpenY = null  // reset: 下次 reopen 從新基準計，防 stale baseline 立即再收
@@ -547,6 +545,10 @@ export function stateBase() {
             }
             window.addEventListener('scroll', _scrollHandler, { passive: true })
             this._scrollHideHandler = _scrollHandler
+            // 丟掉基準，由下一個 scroll 事件重取：開／關與程式移動捲動位置後呼叫（CD-7）
+            this._rebaseScrollCollapse = () => {
+                _toolbarOpenY = null
+            }
 
             // T2/115-T7／129-T1a：有效搜尋（含 pill）時 header icon 切換為 X。五個 $watch 與 init
             // 同步都呼叫同一個 _hasActiveFilterForCurrentTab()（CD-12／CD-129-1：不寫兩份判準）。

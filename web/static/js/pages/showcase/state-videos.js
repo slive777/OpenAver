@@ -49,6 +49,7 @@ export function stateVideos() {
     let tableRestorePending = false;
     return {
         _randomSeed: null,     // 227d：影片隨機排序的種子
+        _appliedSearch: null,  // 230-T2：上次套用的字（null＝還沒套用過）
 
         // --- 99a-T2: 揭露 applyCellFocal 供 F1 grid template @load / $watch 呼叫（load-gated，
         // aspect-aware object-position；取代舊 focalStyle 的 reactive :style binding，見 98b-T6 姊妹
@@ -240,6 +241,8 @@ export function stateVideos() {
 
         // --- 互動邏輯 ---
         onSearchChange() {
+            // 晚到的 debounce／箭頭：字套過也存過就不重套（CD-6）
+            if (this._pillPopoverEnabled === false && this.search === this._appliedSearch && this.search === this._persistedShowcase?.search) return;
             // B8: 透過 _animateFilter 觸發篩選動畫
             this._animateFilter();
             // TASK-115-T8：改走單一判斷點（CD-8），無 pill 時行為逐位元組不變
@@ -1052,6 +1055,7 @@ export function stateVideos() {
 
         // opts.reorder＝使用者主動重排（換條件／排序）；沒帶就沿用牆上順序（見下方 keepOrder）。
         applyFilterAndSort(skipPagination, opts = {}) {
+            this._appliedSearch = this.search;
             _setFilteredVideos(this._computeFilteredVideos());
             this.filteredCount = _filteredVideos.length;
 
