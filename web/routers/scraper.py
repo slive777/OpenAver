@@ -238,13 +238,13 @@ def get_scrape_cover(token: str):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
-def _post_ingest_after_scrape(target_file, db_sync_status, path_mappings) -> None:
+def _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, *, skip_translate: bool = False) -> None:
     """整理入庫後排 AI 後處理（189a-T5）：只在片庫追蹤夾內（有 DB 列）才叫；失敗不影響整理結果。"""
     if db_sync_status != "synced":
         return
     try:
         post_ingest.run_after_ingest(
-            to_file_uri(target_file, path_mappings), route="scrape_single", skip_faces=True,
+            to_file_uri(target_file, path_mappings), route="scrape_single", skip_faces=True, skip_translate=skip_translate,
         )
     except Exception:
         logger.warning("scrape_single: 入庫後 AI 掛勾排程失敗（不影響整理結果）", exc_info=True)
@@ -465,7 +465,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
             except Exception:
                 logger.warning("scrape_single: 首刮 focal 排程失敗（不影響整理結果）", exc_info=True)
         _media_probe_after_scrape(target_file, db_sync_status, path_mappings)
-        _post_ingest_after_scrape(target_file, db_sync_status, path_mappings)
+        _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, skip_translate=metadata.get('_titleEdited') is True)
 
     return {**result, "db_sync_status": db_sync_status}
 

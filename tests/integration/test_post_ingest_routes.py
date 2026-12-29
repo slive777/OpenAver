@@ -260,3 +260,88 @@ def test_scrape_single_returns_200_while_translation_blocked(client, mocker, mon
         release.set()
     t.join(5)
     assert "[post_ingest] route=scrape_single" in caplog.text
+
+
+@pytest.mark.parametrize("edited", [True, False], ids=["title_edited", "not_edited"])
+def test_scrape_single_title_edited_skips_post_ingest_translate(
+    client, tmp_path, monkeypatch, edited
+):
+    """手改含假名片名（_titleEdited=True）整理後不被背景翻譯蓋掉；未標記仍照舊翻譯。"""
+    import xml.etree.ElementTree as ET
+    from core.database import VideoRepository
+    from core.database.connection import init_db
+
+    db_path = tmp_path / "f1_title_edited.db"
+    init_db(db_path)
+    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    video = lib / "ABC-001.mp4"
+    video.write_bytes(b"fake-video")
+
+    cfg = {
+        "scraper": {
+            "folder_format": "{num}",
+            "filename_format": "{num} {title}",
+            "suffix_keywords": [],
+            "external_manager": "off",
+            "max_title_length": 50,
+            "max_filename_length": 120,
+            "create_folder": True,
+        },
+        "gallery": {"directories": [str(lib)], "path_mappings": {}},
+        "translate": {"enabled": True, "provider": "ollama"},
+        "general": {"locale": "zh-TW"},
+        "ai_services": {"image_similar": {"enabled": False}, "tags": {"enabled": False}},
+    }
+    monkeypatch.setattr("web.routers.scraper.load_config", lambda: cfg)
+    monkeypatch.setattr("core.db_inflow.load_config", lambda: cfg)
+    monkeypatch.setattr(post_ingest, "load_config", lambda: cfg)
+    monkeypatch.setattr("core.organizer.download_image", lambda *a, **k: False)
+    monkeypatch.setattr("web.routers.scraper._media_probe_after_scrape", lambda *a, **k: None)
+    monkeypatch.setattr("web.routers.scraper.maybe_submit_video_focal", lambda *a, **k: None)
+
+    calls = []
+
+    class _FakeTranslateService:
+        async def translate_single(self, text, *a, **k):
+            calls.append(text)
+            return "機器翻的片名"
+
+        async def translate_or_raise(self, text, *a, **k):
+            calls.append(text)
+            return "機器翻的片名"
+
+    monkeypatch.setattr(post_ingest, "create_translate_service", lambda *a, **k: _FakeTranslateService())
+
+    manual_title = "あおいの手改片名"
+    metadata = {"number": "ABC-001", "title": manual_title, "actors": ["A"], "cover": ""}
+    if edited:
+        metadata["_titleEdited"] = True
+
+    resp = client.post("/api/scrape-single", json={
+        "file_path": str(video),
+        "number": "ABC-001",
+        "metadata": metadata,
+    })
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["success"] is True, body
+    assert body["db_sync_status"] == "synced", body
+
+    for lane in list(post_ingest._LANES.values()):
+        lane.queue.join()
+
+    row = VideoRepository(db_path).get_by_path(to_file_uri(body["new_filename"], {}))
+    assert row is not None
+    nfo_title = ET.parse(body["nfo_path"]).getroot().findtext("title")
+
+    if edited:
+        assert row.title == manual_title
+        assert nfo_title == f"[ABC-001]{manual_title}"
+        assert calls == []
+    else:
+        assert row.title == "機器翻的片名"
+        assert nfo_title == "[ABC-001]機器翻的片名"
+        assert calls == [manual_title]

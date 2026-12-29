@@ -16,7 +16,7 @@ test('file_chinese_title_gate_follows_candidate_actors', () => {
         const state = {
             ...searchStateResultCard(), listMode: 'file', fileList: [file], currentFileIndex: 0, currentIndex: 0,
             appConfig: { translate: { enabled: true } }, hasJapanese: () => true,
-            isBatchTranslating: () => false, current: () => file.searchResults[state.currentIndex] || { title: 'テスト' },
+            current: () => file.searchResults[state.currentIndex] || { title: 'テスト' },
         };
         assert.equal(!!state.canTranslate(), before);
         file.searchResults = [{ title: 'テスト', actors: [actor] }, { title: 'テスト', actors: [] }];
