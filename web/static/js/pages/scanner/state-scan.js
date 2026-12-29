@@ -86,6 +86,7 @@ export function stateScan() {
 
         // ===== T7b: EventSource 管理 =====
         eventSource: null,
+        _generateStarting: false,
 
         // ===== Computed Properties =====
         strmMappingVisible() {
@@ -854,8 +855,8 @@ export function stateScan() {
 
         // ===== T7b: Generate Flow =====
         async generate() {
-            // 互斥鎖定：generating 時不可再次執行
-            if (this.isGenerating) return;
+            // 互斥鎖定：generating 或存檔等待中不可再次執行
+            if (this.isGenerating || this._generateStarting) return;
             if (this.configReadState !== 'ok') return;
 
             if (this.directories.length === 0) {
@@ -868,7 +869,13 @@ export function stateScan() {
             // output_path 編輯）。後者不會設 configDirty，若不納入 gate，readonly/輸出路徑的
             // 編輯不會存檔，generate 會用舊的持久化設定 → readonly 路徑永遠不執行（PR#91 ①）。
             if (this.configDirty || this.isFolderDirty) {
-                const saved = await this.saveConfig();
+                this._generateStarting = true;
+                let saved;
+                try {
+                    saved = await this.saveConfig();
+                } finally {
+                    this._generateStarting = false;
+                }
                 if (!saved) return;
             }
 

@@ -12,6 +12,7 @@
  *   路徑 B（tab close）：onBeforeUnload → [原生提示] → pagehide 事件 → cleanup
  */
 var _handlers = { beforeLeave: null, onBeforeUnload: null, cleanup: null };
+var _registered = null;
 var _cleanedUp = false;
 
 // beforeunload：只做 save + 原生提示，不做 cleanup
@@ -42,6 +43,13 @@ if (e.persisted) return;
 _doCleanup();
 });
 
+// bfcache 還原時不重跑 module init，把離頁清掉的 handlers 整組掛回（_registered 不清掉供再次來回）
+window.addEventListener('pageshow', function (e) {
+if (!e.persisted || !_registered) return;
+_handlers = _registered;
+_cleanedUp = false;
+});
+
 function registerPage(handlers) {
 _cleanedUp = false;
 _handlers = {
@@ -49,6 +57,7 @@ _handlers = {
     onBeforeUnload: handlers.onBeforeUnload || null,
     cleanup: handlers.cleanup || null,
 };
+_registered = _handlers;
 }
 
 /**
