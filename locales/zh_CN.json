@@ -243,7 +243,6 @@
       "network_error": "网络错误，请重试",
       "no_translation_needed": "当前视频无需翻译",
       "translate_failed_generic": "翻译失败",
-      "no_japanese_title": "没有需要翻译的日文标题",
       "number_not_recognized": "无法从文件名识别番号",
       "number_parse_unavailable": "无法连接，请手动输入番号",
       "path_inaccessible": "无法访问此文件路径（权限不足或未挂载）"

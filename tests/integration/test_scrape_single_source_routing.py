@@ -49,8 +49,15 @@ class TestScrapeSingleSourceRouting:
     """端點 mock-and-assert-call：合法番號走 smart_search、非法格式走 search_jav。"""
 
 
-    def test_uncensored_mode_passed_through_to_smart_search(self, client, mocker):
+    def test_uncensored_mode_passed_through_to_smart_search(
+        self, client, tmp_path, monkeypatch, mocker
+    ):
         """邊界 5：is_uncensored_mode_effective 回 True → smart_search 收到 True。"""
+        from core.database.connection import init_db
+
+        db_path = tmp_path / "test_scrape_source_routing.db"
+        init_db(db_path)
+        monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
         mocker.patch(
             "web.routers.scraper.is_uncensored_mode_effective",
             return_value=True,

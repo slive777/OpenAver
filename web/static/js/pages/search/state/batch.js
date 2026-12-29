@@ -4,7 +4,7 @@
  */
 import { isCloudTranslateProvider, translateAllSummary } from '../../../shared/translate-provider.js';
 import { isDetailEmpty, shouldAutoJump } from '../batch-search-rules.js';
-import { organizeState, skipAutoTranslate, shouldAutoTranslateSummary } from '../blank-card-rules.js';
+import { organizeState, shouldAutoTranslateTitle, shouldAutoTranslateSummary } from '../blank-card-rules.js';
 import { sameAfterNormalize } from '../../showcase/lb-plot-logic.js';
 
 const DMM_BATCH_SIZE = 50;
@@ -22,37 +22,8 @@ function collectPrefetchCovers(files) {
     return items;
 }
 
-// T4: 追蹤正在批次翻譯的片索引（從 core.js 搬移）
-const batchTranslatingIndices = new Set();
-
-/**
- * 批次翻譯（調用 /api/translate-batch）— 從 core.js 搬移
- * @param {Array<string>} titles - 日文標題列表
- * @returns {Promise<Array<string>>} 繁體中文翻譯列表
- */
-async function translateBatchHelper(titles) {
-    try {
-        const resp = await fetch('/api/translate-batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                titles: titles,
-                batch_size: 1
-            })
-        });
-
-        if (!resp.ok) {
-            throw new Error(`HTTP ${resp.status}`);
-        }
-
-        const data = await resp.json();
-        return data.translations || [];
-
-    } catch (error) {
-        console.error('[Progressive] 批次翻譯失敗:', error);
-        return [];
-    }
-}
+let scrapeRun = null;
+const singleRunning = new Set();
 
 // CD-106-5/CD-106-8: 純函式，讀 per-file selectedCandidateIndex（未設 fallback 0）
 // T7: date 隨候選 raw 直通，不再正規化——picker 產生的已是合法 YYYY-MM-DD、scraper 契約
@@ -89,16 +60,63 @@ export function buildOrganizeMetadata(file) {
 
 export function searchStateBatch() {
     return {
-    isBatchTranslating(index) {
-        return batchTranslatingIndices.has(index);
+    scrapeConfirm: { open: false, kind: '', action: null, file: null },
+
+    _askBeforeLeavingList(action) {
+        if (!this.isOrganizing()) return false;
+        if (this.sampleGalleryOpen) this.closeSampleGallery?.();
+        if (this.lightboxOpen) this.closeLightbox?.();
+        if (this.wishlistLightboxOpen) this.closeWishlistLightbox?.();
+        this.scrapeConfirm = { open: true, kind: 'stop', action, file: null };
+        return true;
     },
 
-    _addBatchTranslatingIndex(index) {
-        batchTranslatingIndices.add(index);
+    cancelScrapeConfirm() {
+        this.scrapeConfirm = { open: false, kind: this.scrapeConfirm.kind, action: null, file: null };
     },
 
-    _deleteBatchTranslatingIndex(index) {
-        batchTranslatingIndices.delete(index);
+    acceptScrapeConfirm() {
+        if (!this.scrapeConfirm.open) return;
+        const { kind, action, file } = this.scrapeConfirm;
+        this.cancelScrapeConfirm();
+        if (kind === 'stop') {
+            this.stopScrapeAll();
+            action?.();
+        } else if (kind === 'redo') {
+            const index = this.fileList.indexOf(file);
+            if (index >= 0) this.scrapeSingle(index, { redoConfirmed: true });
+        }
+    },
+
+    _holdSourcePick(el) {
+        return this._askBeforeLeavingList(() => el.click());
+    },
+
+    isOrganizing() {
+        return this.isScrapeAllProcessing && !this.scrapeStopRequested;
+    },
+
+    stopScrapeAll() {
+        if (!scrapeRun || this.scrapeStopRequested) return;
+        this.scrapeStopRequested = true;
+        scrapeRun.remaining = scrapeRun.files.filter(f =>
+            !scrapeRun.sent.has(f)
+            && !scrapeRun.touched.has(f)
+            && !f._removedByUser
+            && organizeState(f) === 'ready'
+        ).length;
+    },
+
+    _batchMaySend(file) {
+        return !this.scrapeStopRequested
+            && this.fileList.includes(file)
+            && !scrapeRun.touched.has(file)
+            && organizeState(file) === 'ready';
+    },
+
+    _dropBatchTurn(file) {
+        if (!singleRunning.has(file)) file.isScraping = false;
+        this.scrapeProgress.processed++;
     },
 
     _dbSyncCoverSrc(file, fromEl) {
@@ -185,10 +203,6 @@ export function searchStateBatch() {
         } else if (syncStatus === 'failed') {
             this.showToast(window.t('search.toast.db_sync_failed'), 'warning', 2000);
         }
-    },
-
-    async translateBatch(titles) {
-        return translateBatchHelper(titles);
     },
 
     async translateWithOllama(text, mode, metadata = {}, kind = 'title', batchRemaining) {
@@ -508,6 +522,15 @@ export function searchStateBatch() {
         ts.total = 0;
     },
 
+    async _autoTranslateTitle(file, metadata, batchRemaining) {
+        const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
+        if (!this.appConfig?.translate?.enabled || chineseFromFile || !metadata.title) return;
+        if (shouldAutoTranslateTitle(metadata, true, this.hasJapanese(metadata.title), chineseFromFile)) {
+            const tr = await this.translateWithOllama(metadata.title, 'translate', metadata, 'title', batchRemaining);
+            if (tr.success) metadata.translated_title = tr.result;
+        }
+    },
+
     async _autoTranslateSummary(metadata, batchRemaining) {
         try {
             if (!shouldAutoTranslateSummary(metadata, this.appConfig?.translate?.enabled, this.hasJapanese(metadata._summary))) return;
@@ -519,18 +542,30 @@ export function searchStateBatch() {
     },
 
     async scrapeAll() {
+        if (this.isScrapeAllProcessing) return;
+        this._commitOpenEdits?.();
+
         // CD-106-5 snapshot 點 (2)：整理觸發時存目前檢視檔的候選 index（迴圈前，僅一次）
         if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
             this.fileList[this.currentFileIndex].selectedCandidateIndex = this.currentIndex;
         }
 
-        const scrapableFiles = this.fileList.filter(f => organizeState(f) === 'ready' && !f.scraped);
+        const scrapableFiles = this.fileList.filter(f => organizeState(f) === 'ready' && !f.scraped && !f.has_nfo);
+        const skipped = this.fileList.filter(f => f.has_nfo && !f.scraped).length;
         // 只填標題、沒番號的檔不整理；整批只彙整成一則提示
         const needsNumberFiles = this.fileList.filter(f => organizeState(f) === 'needs_number' && !f.scraped);
 
         if (scrapableFiles.length === 0) {
-            if (needsNumberFiles.length > 0) {
+            if (needsNumberFiles.length > 0 && skipped > 0) {
+                this.showToast(
+                    window.t('search.toast.number_required')
+                        + window.t('search.toast.scrape_skipped_suffix', { count: skipped }),
+                    'info',
+                );
+            } else if (needsNumberFiles.length > 0) {
                 this.showToast(window.t('search.toast.number_required'), 'info');
+            } else if (skipped > 0) {
+                this.showToast(window.t('search.toast.scrape_only_skipped', { count: skipped }), 'info');
             } else {
                 this.showToast(window.t('search.toast.no_scrapable_files'), 'info');
             }
@@ -541,6 +576,13 @@ export function searchStateBatch() {
         }
 
         this.isScrapeAllProcessing = true;
+        this.scrapeStopRequested = false;
+        scrapeRun = {
+            files: scrapableFiles,
+            sent: new Set(),
+            touched: new Set(scrapableFiles.filter(f => singleRunning.has(f))),
+            remaining: 0,
+        };
 
         // T2b: 初始化 scrape progress
         this.scrapeProgress.total = scrapableFiles.length;
@@ -556,16 +598,22 @@ export function searchStateBatch() {
         let successCount = 0;
         let failCount = 0;
         let duplicateCount = 0;
+        let stopped = false;
+        let remaining = 0;
 
         for (const [pos, file] of scrapableFiles.entries()) {
-            // 批次進行中使用者可能清掉後面某張空白卡的標題／番號：輪到時再判一次，不再可整理就不送出
-            if (organizeState(file) !== 'ready') {
+            if (this.scrapeStopRequested) break;
+            // 批次進行中使用者可能清掉後面某張空白卡的標題／番號、移除、或單片處理過：輪到時再判一次
+            if (!this._batchMaySend(file)) {
                 this.scrapeProgress.processed++;
                 continue;
             }
             const left = scrapableFiles.length - pos;
             const index = this.fileList.indexOf(file);
             let dbSyncResult = null;
+
+            if (index === this.currentFileIndex) this._commitOpenEdits?.();
+            if (!this._batchMaySend(file)) { this.scrapeProgress.processed++; continue; }
 
             this.currentFileIndex = index;
             this.searchResults = file.searchResults;
@@ -582,16 +630,13 @@ export function searchStateBatch() {
             file.isScraping = true;
 
             try {
-                const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
-                const appConfig = this.appConfig;
-                if (appConfig?.translate?.enabled && !chineseFromFile &&
-                    metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {
-                    const tr = await this.translateWithOllama(metadata.title, 'translate', metadata, 'title', left);
-                    if (tr.success) metadata.translated_title = tr.result;
-                }
+                await this._autoTranslateTitle(file, metadata, left);
+                if (!this._batchMaySend(file)) { this._dropBatchTurn(file); continue; } // 翻完片名再問
 
                 await this._autoTranslateSummary(metadata, left);
+                if (!this._batchMaySend(file)) { this._dropBatchTurn(file); continue; } // 送出前最後一問
                 const prefetchCovers = collectPrefetchCovers(scrapableFiles.slice(pos + 1));
+                scrapeRun.sent.add(file);
                 const result = await window.SearchFile.scrapeFile(file, metadata, prefetchCovers, left - 1);
                 if (result.duplicate) {
                     file.scrapeStatus = 'duplicate';
@@ -651,18 +696,32 @@ export function searchStateBatch() {
             });
         }
 
+        stopped = this.scrapeStopRequested;
+        remaining = scrapeRun.remaining;
         this.isScrapeAllProcessing = false;
+        this.scrapeStopRequested = false;
         this.scrapeProgress.isProcessing = false;
+        scrapeRun = null;
 
         const scrapeType = (failCount > 0) ? 'warning' : 'success';
-        if (duplicateCount > 0) {
-            this.showToast(window.t('search.toast.scrape_complete_dup', { success: successCount, failed: failCount, duplicate: duplicateCount }), scrapeType, 4000);
+        const skippedSuffix = skipped > 0
+            ? window.t('search.toast.scrape_skipped_suffix', { count: skipped })
+            : '';
+        if (stopped) {
+            let msg = window.t('search.toast.scrape_stopped', { success: successCount, remaining });
+            if (failCount > 0) msg += window.t('search.toast.scrape_stopped_failed', { failed: failCount });
+            if (duplicateCount > 0) msg += window.t('search.toast.scrape_stopped_duplicate', { duplicate: duplicateCount });
+            msg += skippedSuffix;
+            this.showToast(msg, scrapeType, 4000);
+        } else if (duplicateCount > 0) {
+            this.showToast(window.t('search.toast.scrape_complete_dup', { success: successCount, failed: failCount, duplicate: duplicateCount }) + skippedSuffix, scrapeType, 4000);
         } else {
-            this.showToast(window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }), scrapeType, 4000);
+            this.showToast(window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }) + skippedSuffix, scrapeType, 4000);
         }
+        if (this.scrapeConfirm.open && this.scrapeConfirm.kind === 'stop') this.acceptScrapeConfirm();
     },
 
-    async scrapeSingle(index) {
+    async scrapeSingle(index, { redoConfirmed = false } = {}) {
         const file = this.fileList[index];
         const state = file ? organizeState(file) : 'none';
         if (state === 'needs_number') {
@@ -672,6 +731,22 @@ export function searchStateBatch() {
         if (state !== 'ready') {
             this.showToast(window.t('search.toast.no_search_results'), 'info');
             return;
+        }
+        if (file.has_nfo && !redoConfirmed) {
+            this.scrapeConfirm = { open: true, kind: 'redo', action: null, file };
+            return;
+        }
+        if (this.listMode === 'file' && index === this.currentFileIndex) {
+            this._commitOpenEdits?.();
+            const recheckState = organizeState(file);
+            if (recheckState === 'needs_number') {
+                this.showToast(window.t('search.toast.number_required'), 'info');
+                return;
+            }
+            if (recheckState !== 'ready') {
+                this.showToast(window.t('search.toast.no_search_results'), 'info');
+                return;
+            }
         }
 
         // CD-106-5 snapshot 點 (2)：LOAD-BEARING — 用 this.currentFileIndex（目前檢視檔），
@@ -684,17 +759,17 @@ export function searchStateBatch() {
 
         file.isScraping = true;
         file.scrapeStatus = null;
+        singleRunning.add(file);
+        scrapeRun?.touched.add(file);
 
         try {
-            const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
-            const appConfig = this.appConfig;
-            if (appConfig?.translate?.enabled && !chineseFromFile &&
-                metadata.title && this.hasJapanese(metadata.title) && !skipAutoTranslate(metadata)) {
-                const tr = await this.translateWithOllama(metadata.title, 'translate', metadata);
-                if (tr.success) metadata.translated_title = tr.result;
-            }
+            await this._autoTranslateTitle(file, metadata);
 
             await this._autoTranslateSummary(metadata);
+            if (file._removedByUser) {
+                file.isScraping = false;
+                return;
+            }
             const result = await window.SearchFile.scrapeFile(file, metadata);
             if (result.duplicate) {
                 this.duplicateTarget = result.duplicate_target || '';
@@ -757,9 +832,10 @@ export function searchStateBatch() {
                     .find(b => b.offsetParent !== null);
                 window.SearchAnimations?.playOrganizeFail?.(btn);
             });
+        } finally {
+            singleRunning.delete(file);
+            file.isScraping = false;
         }
-
-        file.isScraping = false;
     }
     };
 }

@@ -76,7 +76,11 @@ export function searchPage() {
         searchStateLbxFavs(),
         recentSearchState({
             getText: (s) => s.searchQuery,
-            pick: (s, w) => { s.searchQuery = w; s.doSearch(w); },
+            pick: (s, w) => {
+                const go = () => { s.searchQuery = w; s.doSearch(w); };
+                if (s._askBeforeLeavingList?.(go)) return;
+                go();
+            },
             isBlocked: (s) => s.imgThumbSrc !== '',
         }),
         stateLightboxPop({
@@ -201,6 +205,7 @@ export function searchPage() {
 
                 // 6. Watch state 變化並自動儲存
                 this.setupAutoSave();
+                window.addEventListener?.('pagehide', () => this.stopScrapeAll?.());
 
                 // 7. 接入 page lifecycle（取代 cleanupSearchBeforeLeave + beforeunload）
                 if (window.__registerPage) {
@@ -217,6 +222,7 @@ export function searchPage() {
                             return this.isScrapeAllProcessing ? window.t('search.leave_warning.organizing') : null;
                         },
                         cleanup: () => {
+                            this.stopScrapeAll?.();
                             this.cleanupForNavigation();  // 關 SSE + abort fallback + requestId++
                             this.imgSearchCleanup();      // 193：圖片查詢／逐部查詢中止、object URL 回收
                             this._lightboxGeneration++;   // B19: invalidate pending $nextTick lightbox callbacks

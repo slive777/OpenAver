@@ -346,6 +346,7 @@ export function searchStateFileList() {
         // 兩者都不依賴這個 gate 是否存在）。
         const removingCurrent = index === this.currentFileIndex;
 
+        this.fileList[index]._removedByUser = true;
         this.fileList.splice(index, 1);
 
         if (this.fileList.length === 0) {
@@ -371,6 +372,7 @@ export function searchStateFileList() {
     },
 
     async setFileList(paths) {
+        if (this._askBeforeLeavingList?.(() => this.setFileList(paths))) return;
         // 呼叫過濾 API
         const setFileListSignal = this._getAbortSignal('setFileList');  // T4.3
         // Codex PR#112 P2(第3輪 revert 第2輪): file-list 替換取代任何 pending 拖檔解析——
@@ -557,7 +559,9 @@ export function searchStateFileList() {
 
     handleFileDrop(files) {                    // 維持同步，main.js:56 的 listener 契約不變
         if (!files || files.length === 0) return;
-        this._resolveAndSearchDroppedFile(files[0]);   // fire-and-forget，不 await
+        const file = files[0];
+        if (this._askBeforeLeavingList?.(() => this.handleFileDrop([file]))) return;
+        this._resolveAndSearchDroppedFile(file);   // fire-and-forget，不 await
     },
 
     async _resolveAndSearchDroppedFile(file) {

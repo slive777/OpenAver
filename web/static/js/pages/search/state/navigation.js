@@ -62,6 +62,7 @@ export function searchStateNavigation() {
         this.editingActors = false;
         this.editingNumber = false;
         this.editingMaker = false;
+        this.addingTag = false;
     },
 
     /**
@@ -265,6 +266,7 @@ export function searchStateNavigation() {
         // rescrape 彈窗開啟時鎖所有快捷鍵（番號 input 可編輯，箭頭鍵須留給游標；
         // Escape 由 _rescrape_modal 的 @keydown.escape.window 自理，不在此重複關閉）
         if (this.rescrapeOpen) return;
+        if (this.scrapeConfirm?.open) return;
 
         // T8: Sample Gallery 鍵盤導航（最高優先：gallery 疊在 lightbox 之上，ESC 先關 gallery）
         if (this.sampleGalleryOpen) {
@@ -385,6 +387,7 @@ export function searchStateNavigation() {
 
         // rescrape 彈窗開啟時鎖所有快捷輸入（比照 handleKeydown）
         if (this.rescrapeOpen) return;
+        if (this.scrapeConfirm?.open) return;
 
         // 水平方向映射（owner 拍板，Opus 審核修正）：滾輪是「方向指令」隱喻（同 ArrowLeft/
         // ArrowRight/scrollbar），不是觸控 detectSwipe 的「拖內容」隱喻——刻意與

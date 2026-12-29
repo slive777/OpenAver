@@ -243,7 +243,6 @@
       "network_error": "Network error, please retry",
       "no_translation_needed": "No translation needed for this title",
       "translate_failed_generic": "Translation failed",
-      "no_japanese_title": "No Japanese title to translate",
       "number_not_recognized": "Could not recognize the ID from the filename",
       "number_parse_unavailable": "Cannot connect; please enter the ID manually",
       "path_inaccessible": "Cannot access this file path (permission denied or not mounted)"

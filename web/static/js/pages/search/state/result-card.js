@@ -4,7 +4,7 @@
  */
 import { openLocal } from '@/shared/open-local.js';
 import { playVideo } from '@/shared/play-video.js';
-import { isCloudTranslateProvider, translateFailureToastKey } from '@/shared/translate-provider.js';
+import { translateFailureToastKey } from '@/shared/translate-provider.js';
 import { sameAfterNormalize } from '@/showcase/lb-plot-logic.js';
 import { parseActorsInput } from '@/shared/parse-actors-input.js';
 
@@ -28,28 +28,39 @@ function candidateChanged(ctx, c, sourceKey) {
     return c !== ctx[sourceKey];
 }
 
+let titleTranslateTarget = null;
+
 const INLINE_EDIT_FIELDS = {
     title: {
         editing: 'editingTitle',
         buffer: 'editedTitleValue',
         source: '_editSourceTitle',
+        initial: '_editInitialTitle',
         ref: 'titleInput',
         read: (ctx, c) => c.title || '',
-        write: (ctx, c, raw) => { c.title = raw.trim(); c._titleEdited = true; },
+        write: (ctx, c, raw) => {
+            c.title = raw.trim();
+            if (String(raw ?? '').trim() !== String(ctx._editInitialTitle ?? '').trim()) c._titleEdited = true;
+        },
     },
     chineseTitle: {
         editing: 'editingChineseTitle',
         buffer: 'editedChineseTitleValue',
         source: '_editSourceChineseTitle',
+        initial: '_editInitialChineseTitle',
         ref: 'chineseTitleInput',
         // 空白卡只讀 translated_title：chineseTitleText() 空時回 '-'，會把 '-' 預填進編輯框
         read: (ctx, c) => c._blank ? (c.translated_title || '') : (ctx.chineseTitleText() || ''),
-        write: (ctx, c, raw) => { c.translated_title = raw.trim(); c._chineseTitleEdited = true; },
+        write: (ctx, c, raw) => {
+            c.translated_title = raw.trim();
+            if (String(raw ?? '').trim() !== String(ctx._editInitialChineseTitle ?? '').trim()) c._chineseTitleEdited = true;
+        },
     },
     actors: {
         editing: 'editingActors',
         buffer: 'editedActorsValue',
         source: '_editSourceActors',
+        initial: '_editInitialActors',
         ref: 'actorsInput',
         read: (ctx, c) => (c.actors || []).join(', '),
         // 刻意不 .trim()：交給 parseActorsInput 逐段 trim。也刻意沒有 _xxxEdited 旗標。
@@ -87,6 +98,7 @@ function startInlineEdit(ctx, name) {
     const f = INLINE_EDIT_FIELDS[name];
     const c = ctx.current();
     ctx[f.buffer] = f.read(ctx, c);
+    if (f.initial) ctx[f.initial] = ctx[f.buffer];
     ctx[f.editing] = true;
     ctx[f.source] = c;
     ctx.$nextTick(() => {
@@ -214,8 +226,11 @@ export function searchStateResultCard() {
                !c.translated_title &&
                !c._blank &&
                c.title &&
-               this.hasJapanese(c.title) &&
-               !this.isBatchTranslating(this.currentIndex);
+               this.hasJapanese(c.title);
+    },
+
+    isCurrentFileOrganizing() {
+        return this.listMode === 'file' && !!this.fileList[this.currentFileIndex]?.isScraping;
     },
 
     canTranslateSummary() {
@@ -238,9 +253,24 @@ export function searchStateResultCard() {
 
     // ===== T1c: Title Edit Methods =====（實作見檔頭的 INLINE_EDIT_FIELDS）
 
-    startEditTitle() { startInlineEdit(this, 'title'); },
+    startEditTitle() {
+        if (titleTranslateTarget === this.current()) titleTranslateTarget = null;
+        startInlineEdit(this, 'title');
+    },
     confirmEditTitle() { confirmInlineEdit(this, 'title'); },
     cancelEditTitle() { cancelInlineEdit(this, 'title'); },
+
+    _commitOpenEdits() {
+        for (const name of ['title', 'chineseTitle', 'actors']) {
+            const f = INLINE_EDIT_FIELDS[name];
+            if (!this[f.editing]) continue;
+            if (String(this[f.buffer] ?? '').trim() === String(this[f.initial] ?? '').trim()) {
+                cancelInlineEdit(this, name);
+            } else {
+                confirmInlineEdit(this, name);
+            }
+        }
+    },
 
     startEditChineseTitle() { startInlineEdit(this, 'chineseTitle'); },
     confirmEditChineseTitle() { confirmInlineEdit(this, 'chineseTitle'); },
@@ -298,103 +328,36 @@ export function searchStateResultCard() {
     },
 
     /**
-     * 核心翻譯邏輯（從 core.js._translateWithAI 搬移）
-     * 雲端模式（Gemini／OpenAI／Claude）：只翻譯當前片
-     * Ollama 模式：批次翻譯從當前位置開始的 1 片
+     * 核心翻譯邏輯：只翻當前這筆
      */
     async _translateWithAILogic() {
-        // === 雲端模式（Gemini／OpenAI／Claude）：只翻譯當前片 ===
-        if (isCloudTranslateProvider(this.appConfig?.translate?.provider)) {
-            let currentResult = null;
+        let currentResult = null;
 
-            if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
-                const results = this.fileList[this.currentFileIndex].searchResults || [];
-                currentResult = results[this.currentIndex];
-            } else {
-                currentResult = this.searchResults[this.currentIndex];
-            }
-
-            if (!currentResult || !currentResult.title || !this.hasJapanese(currentResult.title)) {
-                throw new Error(window.t('search.error.no_translation_needed'));
-            }
-
-            const result = await this.translateWithOllama(currentResult.title, 'translate', currentResult);
-
-            if (result.success && result.result) {
-                // 41d-T5: 用 captured currentResult ref 避免 await 期間切檔 race
-                // currentResult 在 L158/L160 已捕獲為 searchResults 元素的 object reference，
-                // 直接賦值即更新原陣列元素，無需 re-index this.fileList[this.currentFileIndex]
-                currentResult.translated_title = result.result;
-                this.saveState();
-            } else {
-                const err = new Error(result.error || window.t('search.error.translate_failed_generic'));
-                err.reason = result.reason;
-                throw err;
-            }
-
-            return;  // 雲端模式結束
-        }
-
-        // === Ollama 模式：批次翻譯 1 片 ===
-        const batch = [];
-        const batchMeta = [];
-
-        if (this.listMode === 'file') {
-            for (let fi = this.currentFileIndex; fi < this.fileList.length && batch.length < 1; fi++) {
-                const file = this.fileList[fi];
-                const results = file.searchResults || [];
-
-                for (let ri = 0; ri < results.length && batch.length < 1; ri++) {
-                    const result = results[ri];
-                    if (result.title && this.hasJapanese(result.title) && !result.translated_title) {
-                        batch.push(result);
-                        batchMeta.push({ fileIndex: fi, resultIndex: ri });
-                    }
-                }
-            }
+        if (this.listMode === 'file' && this.fileList[this.currentFileIndex]) {
+            const results = this.fileList[this.currentFileIndex].searchResults || [];
+            currentResult = results[this.currentIndex];
         } else {
-            for (let i = this.currentIndex; i < this.searchResults.length && batch.length < 1; i++) {
-                const result = this.searchResults[i];
-                if (result.title && this.hasJapanese(result.title) && !result.translated_title) {
-                    batch.push(result);
-                    batchMeta.push({ resultIndex: i });
-                }
-            }
+            currentResult = this.searchResults[this.currentIndex];
         }
 
-        if (batch.length === 0) {
-            throw new Error(window.t('search.error.no_japanese_title'));
+        if (!currentResult || !currentResult.title || !this.hasJapanese(currentResult.title)) {
+            throw new Error(window.t('search.error.no_translation_needed'));
         }
 
-        if (this.listMode !== 'file') {
-            batchMeta.forEach(meta => {
-                this._addBatchTranslatingIndex(meta.resultIndex);
-            });
-        }
+        titleTranslateTarget = currentResult;
+        const result = await this.translateWithOllama(currentResult.title, 'translate', currentResult);
 
-        const titles = batch.map(r => r.title);
-        const translations = await this.translateBatch(titles);
-
-        if (translations && translations.length > 0) {
-            translations.forEach((trans, i) => {
-                if (!trans) return;
-                const meta = batchMeta[i];
-
-                if (this.listMode === 'file') {
-                    this.fileList[meta.fileIndex].searchResults[meta.resultIndex].translated_title = trans;
-                } else {
-                    this.searchResults[meta.resultIndex].translated_title = trans;
-                    this._deleteBatchTranslatingIndex(meta.resultIndex);
-                }
-            });
-
+        if (result.success && result.result) {
+            if (titleTranslateTarget !== currentResult) return;
+            // 41d-T5: 用 captured currentResult ref 避免 await 期間切檔 race
+            // currentResult 在上方已捕獲為 searchResults 元素的 object reference，
+            // 直接賦值即更新原陣列元素，無需 re-index this.fileList[this.currentFileIndex]
+            currentResult.translated_title = result.result;
             this.saveState();
-        }
-
-        if (this.listMode !== 'file') {
-            batchMeta.forEach(meta => {
-                this._deleteBatchTranslatingIndex(meta.resultIndex);
-            });
+        } else {
+            const err = new Error(result.error || window.t('search.error.translate_failed_generic'));
+            err.reason = result.reason;
+            throw err;
         }
     },
 

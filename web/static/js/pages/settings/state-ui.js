@@ -62,12 +62,14 @@ export function stateUI() {
 
         // Dirty check modal — 不儲存直接離開
         dirtyCheckDiscard() {
-            this.savedState = null;  // 防止殘留
+            this.dirtyCheckModalOpen = false;
+            const snapshot = this.savedState;
+            this.savedState = null;  // 暫時清空以放行 __leavePage，放行後同步還原供 bfcache 使用
             // T3(40b): 透過 lifecycle API 執行 cleanup 再跳轉
             // __leavePage 回傳 false 表示 cleanup 阻止導航（例如仍有進行中請求）
-            if (window.__leavePage) {
-                if (!window.__leavePage(this.pendingNavigationUrl)) return;
-            }
+            const allowed = !window.__leavePage || window.__leavePage(this.pendingNavigationUrl);
+            this.savedState = snapshot;
+            if (!allowed) return;
             window.location.href = this.pendingNavigationUrl;
         },
 

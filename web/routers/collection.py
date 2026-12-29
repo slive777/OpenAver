@@ -25,7 +25,7 @@ from core.nfo_updater import update_nfo_user_tags
 from core.path_utils import CURRENT_ENV, reverse_path_mapping, to_file_uri, uri_to_fs_path
 from core.pick_tier import tier_value, value_tier
 from core.scraper import extract_number, is_number_format
-from core.user_tags_write import apply_user_tags
+from core.user_tags_write import apply_user_tags, read_sidecar_user_tags
 
 logger = get_logger(__name__)
 
@@ -806,6 +806,7 @@ def post_user_tags(request: UserTagsRequest) -> dict:
             title=Path(local_fs_path).stem,
             mtime=mtime,
             size_bytes=size_bytes,
+            user_tags=read_sidecar_user_tags(local_fs_path),
         )
         try:
             repo.upsert(stub)

@@ -6762,9 +6762,11 @@ const RULES = [
   // ==== 162c：自 tests/unit/test_frontend_lint.py／frontend_contracts／散落三檔 搬入（按批分子區段）====
   // ---- 162c-B01 起 ----
   // 162c: TestSettingsCleanupBypassGuard
-  // units 1/3/5 與 gate 共覆蓋同一字面 → 只留 gate min=2（涵蓋 4+6；1/3/5 收據記共覆蓋）
+  // 下方三條 discard_gates_on_leave_page_return 分別守：儲存並離開時以 !__leavePage 擋跳轉、兩條離頁路徑皆呼叫 __leavePage（min=2）、不儲存離開時以 !allowed 擋跳轉。
   { file: 'web/static/js/pages/settings/state-ui.js', kind: 'required-string', pattern: 'window.location.href', count: 2, note: '[lint-guard 162c-test_dirty_check_discard_has_location_fallback] 使用者在沒有 __leavePage 的環境按「放棄修改並離開」→ 缺 location.href fallback 就按了沒反應、離不開設定頁 — 遷自 test_frontend_lint.py' },
-  { file: 'web/static/js/pages/settings/state-ui.js', kind: 'structure-count', pattern: 'if (!window.__leavePage(this.pendingNavigationUrl)) return;', min: 2, note: '[lint-guard 162c-test_dirty_check_discard_gates_on_leave_page_return] 使用者按「放棄修改並離開」／「儲存並離開」而 cleanup 回報不可離開 → 缺 !__leavePage gate 仍照跳、請求被丟 (test_dirty_check_save_gates_on_leave_page_return) — 遷自 test_frontend_lint.py' },
+  { file: 'web/static/js/pages/settings/state-ui.js', kind: 'structure-count', pattern: 'if (!window.__leavePage(this.pendingNavigationUrl)) return;', min: 1, note: '[lint-guard 162c-test_dirty_check_discard_gates_on_leave_page_return] 使用者按「儲存並離開」而 cleanup 回報不可離開 → 缺 !__leavePage gate 仍照跳、請求被丟 (test_dirty_check_save_gates_on_leave_page_return) — 遷自 test_frontend_lint.py' },
+  { file: 'web/static/js/pages/settings/state-ui.js', kind: 'structure-count', pattern: 'window.__leavePage(this.pendingNavigationUrl)', min: 2, note: '[lint-guard 162c-test_dirty_check_discard_gates_on_leave_page_return] 使用者按「儲存並離開」或「不儲存離開」→ 未經 __leavePage 統一離頁流程，清理或離頁攔截會被略過' },
+  { file: 'web/static/js/pages/settings/state-ui.js', kind: 'required-string', pattern: 'if (!allowed) return;', note: '[lint-guard 162c-test_dirty_check_discard_gates_on_leave_page_return] 使用者按「不儲存離開」而 __leavePage 回報不可離開 → 沒照回傳值擋住跳轉，頁面仍照跳、進行中的作業被丟' },
 
   // 162c: TestShowcaseKeyboardGuard
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: 'e.preventDefault()', scope: /\/\/ 4\. Sample Gallery 開啟時的快捷鍵[\s\S]*?return;/, note: '[lint-guard 162c-test_sample_gallery_keyboard_has_prevent_default] 使用者在劇照瀏覽按方向鍵/Esc → 沒擋預設行為時背景頁面跟著捲動、Esc/方向鍵誤作用 — 遷自 test_frontend_lint.py' },

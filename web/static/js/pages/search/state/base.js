@@ -110,6 +110,9 @@ export function searchStateBase() {
         _editSourceActors: null,
         _editSourceNumber: null,
         _editSourceMaker: null,
+        _editInitialTitle: '',
+        _editInitialChineseTitle: '',
+        _editInitialActors: '',
         // TASK-106 Codex PR#116 P2: date picker 的 stale-candidate 身分守衛捕獲欄位（與
         // title/chineseTitle/actors 同源 pattern，見上方 Codex PR#115 P2 段落理由）。
         _editSourceDate: null,
@@ -144,6 +147,7 @@ export function searchStateBase() {
         isLoadingFavorite: false,
         searchingFileDirection: null,  // 'next' | 'prev' — for searchForFile btn spinner
         isScrapeAllProcessing: false,  // scrapeAll spinner
+        scrapeStopRequested: false,    // 停止批次整理旗標（不寫進 saveState）
 
         // ===== T2b: Scrape Progress State =====
         scrapeProgress: {
