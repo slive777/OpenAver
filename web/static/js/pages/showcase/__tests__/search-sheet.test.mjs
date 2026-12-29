@@ -294,3 +294,60 @@ test('late or loading re-apply keeps the page while unsaved text still saves', (
         assert.equal(actressAnimateCalls, 0);
     }
 });
+
+function makeKeywordContext(overrides) {
+    uiStore = { toolbarOpen: false };
+    const input = makeInput('');
+    const ctx = makeComponent(Object.assign({
+        _pillPopoverEnabled: false,
+        showFavoriteActresses: false,
+        search: '',
+        _appliedSearch: '',
+        pills: [],
+        filteredCount: 2,
+        page: 2,
+        $refs: { videoSearchInput: input },
+        $nextTick: (fn) => fn(),
+        saveState() { this._persistedShowcase = { search: this.search }; },
+        recentRecord() {},
+    }, overrides));
+    return { ctx, input };
+}
+
+test('editing a keyword condition keeps the other typed word as a keyword', () => {
+    // 框裡另有字：那串變成 keyword，點到的字進框裡，其他條件不動
+    const { ctx, input } = makeKeywordContext({
+        search: 'bbb',
+        _appliedSearch: 'bbb',
+        pills: [{ dim: 'keyword', value: 'aaa' }, { dim: 'tag', value: 'ttt' }],
+    });
+    ctx.editKeywordCondition('aaa');
+    assert.equal(ctx.search, 'aaa');
+    assert.deepEqual(ctx.pills, [{ dim: 'tag', value: 'ttt' }, { dim: 'keyword', value: 'bbb' }]);
+    assert.equal(uiStore.toolbarOpen, true);
+    assert.equal(input.calls.select, 1);
+
+    // 框裡的字和另一枚 keyword 同字：不重複
+    const dup = makeKeywordContext({
+        search: 'BBB',
+        _appliedSearch: 'BBB',
+        pills: [{ dim: 'keyword', value: 'aaa' }, { dim: 'keyword', value: 'bbb' }],
+    }).ctx;
+    dup.editKeywordCondition('aaa');
+    assert.deepEqual(dup.pills, [{ dim: 'keyword', value: 'bbb' }]);
+});
+
+test('moving a keyword into the box leaves the wall alone and closing does not reapply', () => {
+    let animateCalls = 0;
+    const { ctx } = makeKeywordContext({
+        pills: [{ dim: 'keyword', value: 'aaa' }],
+        _animateFilter() { animateCalls += 1; },
+        _reconcileHeroCard() {},
+    });
+    ctx.editKeywordCondition('aaa');
+    ctx.onSearchSheetClosed();
+    assert.equal(animateCalls, 0);
+    assert.equal(ctx.page, 2);
+    assert.equal(ctx._persistedShowcase.search, 'aaa');
+    assert.deepEqual(ctx.pills, []);
+});

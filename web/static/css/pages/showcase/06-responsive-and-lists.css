@@ -498,6 +498,50 @@ body.similar-mobile-active [data-picker-ghost] {
     }
 }
 
+/* 230-T3（CD-9）：手機條件列。>480 不顯示。z 80 低於搜尋列背板 85／工具列 90／燈箱 1000 */
+.showcase-conditions {
+    display: none;
+}
+
+@media (max-width: 480px) {
+    .showcase-conditions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem;
+        position: sticky;
+        top: var(--mobile-topbar-height);
+        z-index: 80;
+        padding: 0.25rem var(--layer-inset-mobile);
+        background: var(--bg-header);
+        backdrop-filter: blur(var(--fluent-blur));
+        -webkit-backdrop-filter: blur(var(--fluent-blur));
+        border-bottom: 1px solid var(--border-light);
+    }
+
+    .showcase-conditions-count {
+        margin-right: 0.25rem;
+        color: var(--text-secondary);
+        font-size: 0.8125rem;
+        white-space: nowrap;
+    }
+
+    .showcase-conditions button.filter-pill-value {
+        min-height: 32px;
+        border: none;
+        padding: 0;
+        font: inherit;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+    }
+
+    .showcase-conditions .filter-pill-remove {
+        min-width: 32px;
+        min-height: 32px;
+    }
+}
+
 /* ==================== Detail Table Mode ==================== */
 
 /* Table Wrapper */
