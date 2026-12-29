@@ -3,6 +3,7 @@ import { copyText } from '@/shared/clipboard.js';
 import { copyItemList } from '@/shared/drilldown-copy.js';
 import { strmMappingVisible } from '@/shared/strm-mapping-visible.js';
 import { dirPath } from '@/shared/dir-path.js';
+import { probeConfigReadable } from '@/shared/config-probe.js';
 
 let _dragTimeoutHandle = null;
 
@@ -19,6 +20,9 @@ export function stateScan() {
         shellMode: '',
         config: {},
         configDirty: false,
+        configReadState: 'idle',
+        configUnreadable: false,
+        configRetrying: false,
 
         // ===== Folder Dirty Check =====
         folderSnapshot: null,
@@ -294,7 +298,24 @@ export function stateScan() {
         },
 
         // ===== Config Methods =====
+        async retryConfigLoad() {
+            if (this.configRetrying) return;
+            this.configRetrying = true;
+            const ok = await probeConfigReadable();
+            if (ok && this.configUnreadable) {
+                location.reload();
+                return;
+            }
+            this.configRetrying = false;
+        },
+
         async loadConfig() {
+            const firstLoadTimer = this.configReadState === 'idle'
+                ? setTimeout(() => {
+                    this.configUnreadable = true;
+                }, Math.max(0, 8000 - performance.now()))
+                : null;
+            this.configReadState = 'reading';
             this.folderSnapshot = null;
 
             try {
@@ -310,13 +331,22 @@ export function stateScan() {
 
                     // 建立快照
                     this.folderSnapshot = JSON.stringify(this.directories);
+                    this.configReadState = 'ok';
+                    this.configUnreadable = false;
                 }
             } catch (e) {
                 console.error('載入設定失敗:', e);
+            } finally {
+                clearTimeout(firstLoadTimer);
+                if (this.configReadState !== 'ok') {
+                    this.configReadState = 'failed';
+                    this.configUnreadable = true;
+                }
             }
         },
 
         async saveConfig() {
+            if (this.configReadState !== 'ok') return false;
             try {
                 const latestResp = await fetch('/api/config');
                 const latest = await latestResp.json();
@@ -327,6 +357,7 @@ export function stateScan() {
                 const body = latest.data;
                 body.gallery = body.gallery || {};
                 body.gallery.directories = this.directories;
+                const sentDirectories = JSON.stringify(this.directories);
 
                 const resp = await fetch('/api/config', {
                     method: 'PUT',
@@ -337,7 +368,7 @@ export function stateScan() {
                 if (result.success) {
                     this.config = body;
                     this.configDirty = false;
-                    this.folderSnapshot = JSON.stringify(this.directories);
+                    this.folderSnapshot = sentDirectories;
                     this.showToast(window.t('scanner.toast.config_saved'), 'success');
                     window.dispatchEvent(new CustomEvent('media-probe-refresh'));
                     return true;
@@ -485,6 +516,7 @@ export function stateScan() {
         },
 
         addFolderPath(folderPath) {
+            if (this.configReadState !== 'ok') return; // 桌面拖放走這裡
             if (!this.directories.some(d => dirPath(d) === folderPath)) {
                 this.directories.push({ path: folderPath, readonly: false, output_path: '' });
                 this.configDirty = true;
@@ -503,6 +535,7 @@ export function stateScan() {
         },
 
         addManualPath() {
+            if (this.configReadState !== 'ok') return;
             const path = this.manualPath.trim();
             if (!path) return;
 
@@ -541,6 +574,7 @@ export function stateScan() {
             clearTimeout(_dragTimeoutHandle);
             _dragTimeoutHandle = null;
             if (this.showDragOverlay) this.showDragOverlay = false;
+            if (this.configReadState !== 'ok') return;
             // 桌面版由 pywebview 端的 window.handleFolderDrop 接手（見 main.js），這裡不插手
             if (typeof window.pywebview !== 'undefined' && window.pywebview.api) return;
             this.showToast(window.t('scanner.toast.browse_dir_fallback'), 'info');
@@ -552,6 +586,7 @@ export function stateScan() {
             if (dir) this.openForgetConfirm(dir.readonly ? 'readonly_off' : 'readonly_on', idx);
         },
         async openForgetConfirm(kind, idx) {
+            if (this.configReadState !== 'ok') return;
             const path = this.directories[idx]?.path;
             if (!path || this.forgetConfirmBusy) return;
             try {
@@ -821,6 +856,7 @@ export function stateScan() {
         async generate() {
             // 互斥鎖定：generating 時不可再次執行
             if (this.isGenerating) return;
+            if (this.configReadState !== 'ok') return;
 
             if (this.directories.length === 0) {
                 this.showToast(window.t('scanner.toast.no_folder'), 'info');
@@ -923,9 +959,6 @@ export function stateScan() {
                         // T10: 掃描完成後檢查缺失 NFO/封面
                         this.checkMissing();
                         window.dispatchEvent(new CustomEvent('media-probe-refresh'));
-
-                        // 更新資料夾快照（generate 成功視為儲存）
-                        this.folderSnapshot = JSON.stringify(this.directories);
                     } else if (data.type === 'error') {
                         this.eventSource.close();
                         this.eventSource = null;

@@ -1149,6 +1149,11 @@
   },
   "scanner": {
     "page_title": "片庫管理",
+    "load_failed": {
+      "title": "讀不到片庫資料夾",
+      "body": "OpenAver 可能還沒開好，或網路斷了。你加過的資料夾都還在。",
+      "retry": "重試"
+    },
     "toast": {
       "folder_already_added": "此資料夾已在列表中",
       "copy_path_failed": "複製失敗，路徑：{path}",

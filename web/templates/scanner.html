@@ -22,7 +22,7 @@
      @keydown.escape.window="dirtyCheckModalOpen && dirtyCheckCancel(); missingConfirmModalOpen && cancelLargeMissingEnrich(); deleteAliasGroupModalOpen && cancelDeleteAliasGroupModal(); deleteTagAliasGroupModalOpen && cancelDeleteTagAliasGroupModal(); copyFailModalOpen && closeCopyFailModal();
      forgetConfirmModalOpen && forgetConfirmCancel();">
     <!-- Drag Overlay (must be inside x-data scope) -->
-    <div class="drag-overlay" id="dragOverlay" :class="{ active: showDragOverlay }">
+    <div class="drag-overlay" id="dragOverlay" :class="{ active: showDragOverlay && configReadState === 'ok' }">
         <div class="drag-overlay-content">
             <i class="bi bi-folder-plus"></i>
             <p>{{ t('scanner.drag_overlay.hint') }}</p>
@@ -40,17 +40,24 @@
             <div class="title">
                 <i class="bi bi-folder"></i> <span>{{ t('scanner.folder.section_title') }}</span>
             </div>
-            <div class="actions">
-                <button id="btnSelectFolder" class="btn-icon" @click="selectFolder()" title="{{ t('scanner.folder.select_title') }}">
+            <div class="actions" x-show="!configUnreadable">
+                <button id="btnSelectFolder" class="btn-icon" @click="selectFolder()" :disabled="configReadState !== 'ok'" title="{{ t('scanner.folder.select_title') }}">
                     <i class="bi bi-folder-plus"></i>
                 </button>
-                <button class="btn-icon" @click="toggleManualInput()" title="{{ t('scanner.folder.manual_title') }}">
+                <button class="btn-icon" @click="toggleManualInput()" :disabled="configReadState !== 'ok'" title="{{ t('scanner.folder.manual_title') }}">
                     <i class="bi bi-keyboard"></i>
                 </button>
             </div>
         </div>
 
-        <div class="avlist-card-body">
+        <div class="folder-empty folder-load-failed" x-show="configUnreadable" x-cloak>
+            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+            <p>{{ t('scanner.load_failed.title') }}</p>
+            <p>{{ t('scanner.load_failed.body') }}</p>
+            <button type="button" class="btn btn-outline btn-primary btn-sm mt-4" @click="retryConfigLoad()" :disabled="configRetrying">{{ t('scanner.load_failed.retry') }}</button>
+        </div>
+
+        <div class="avlist-card-body" x-show="!configUnreadable">
             <!-- Manual Input (hidden by default) -->
             <div class="manual-input" x-cloak :style="{ display: manualInputVisible ? 'flex' : 'none' }">
                 <input type="text" class="input input-bordered input-sm" id="manualPath"
@@ -65,7 +72,7 @@
             <!-- Folder List -->
             <div class="folder-list">
                 <!-- Empty State -->
-                <div x-show="directories.length === 0" class="folder-empty">
+                <div x-show="configReadState === 'ok' && directories.length === 0" x-cloak class="folder-empty">
                     <i class="bi bi-folder-plus"></i>
                     <p>{{ t('scanner.folder.empty_line1') }}</p>
                     <p>{{ t('scanner.folder.empty_line2') }}</p>
@@ -100,10 +107,10 @@
         </div>
 
         <!-- Output Info -->
-        <div class="output-info">
+        <div class="output-info" x-show="!configUnreadable">
             <div class="path">
                 <i class="bi bi-file-earmark-code"></i>
-                {{ t('scanner.folder.output_prefix') }} <code x-text="outputPathDisplay"></code>
+                {{ t('scanner.folder.output_prefix') }} <code x-show="configReadState === 'ok'" x-text="outputPathDisplay"></code>
             </div>
             <a href="/settings#gallery" class="settings-link">
                 <i class="bi bi-gear"></i> {{ t('scanner.folder.settings_link') }}
@@ -123,10 +130,10 @@
         </div>
 
         <!-- Action Buttons -->
-        <div class="action-section">
+        <div class="action-section" x-show="!configUnreadable">
             <button class="btn-hero btn-hero-primary" id="btnGenerate"
                     @click="generate()"
-                    x-bind:disabled="isBusy"
+                    x-bind:disabled="isBusy || configReadState !== 'ok'"
                     x-html="generateButtonText"><i class="bi bi-play-fill"></i> {{ t('scanner.stats.generate_idle') }}</button>
             <!-- Done Actions (hidden until complete) -->
             <div id="doneActions" class="done-actions" x-cloak :style="{ display: doneActionsVisible ? 'flex' : 'none' }">
