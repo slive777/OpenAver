@@ -2620,15 +2620,8 @@
     },
     "update_modal": {
       "trigger_btn": "更新",
-      "title": "即将打开安装窗口",
-      "client_title": "即将更新这台电脑的 OpenAver",
-      "client_case_a_body": "更新的是这台电脑上的 OpenAver，不是服务器。点击确认后会在这台电脑打开终端运行安装，请先关闭 OpenAver，安装完成后再自行重新打开。",
-      "client_case_b_body": "这台电脑的 OpenAver 不是安装在默认位置。\n安装程序会先把新版本安装到默认目录，安装期间不需要先关闭当前的 OpenAver。\n\n安装完成后，请依次操作：\n1. 关闭 OpenAver\n2. 删除旧安装目录中的 python 文件夹\n3. 将新版本的所有文件复制覆盖回这台电脑原本的安装位置\n\n不需要重新安装或重新设置，直接覆盖文件即可使用。",
-      "case_a_body": "安装程序打开后，请按屏幕提示先关闭 OpenAver，再继续更新。",
-      "case_b_body": "您目前未安装在默认位置。\n安装程序会先将新版本安装到默认目录，安装期间无需先关闭当前的 OpenAver。\n\n安装完成后，请依次操作：\n1. 关闭 OpenAver\n2. 删除旧安装目录中的 python 文件夹\n3. 将新版本的所有文件复制覆盖回原来的安装位置\n\nOpenAver 不需要重新安装或重新设置，直接覆盖文件即可使用。",
       "cancel_btn": "取消",
       "confirm_btn": "确认更新",
-      "toast_success": "安装窗口已打开，请按屏幕提示完成更新",
       "toast_error": "启动安装程序失败，请手动执行安装脚本"
     }
   },

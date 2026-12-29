@@ -838,23 +838,16 @@
             @click.self="!updateLoading && cancelUpdate()"
             @keydown.escape.window="!updateLoading && cancelUpdate()">
         <div class="modal-box fluent-modal-box">
-            <h3 class="fluent-modal-title" x-show="!_bridgeMode">{{ t('help.update_modal.title') }}</h3>
-            <h3 class="fluent-modal-title" x-show="_bridgeMode" x-cloak>{{ t('help.update_modal.client_title') }}</h3>
-            <!-- 情況 A：預設路徑 -->
-            <p x-show="!_bridgeMode && isDefaultPath" class="fluent-modal-body text-sm">
-                {{ t('help.update_modal.case_a_body') }}
-            </p>
-            <!-- 情況 B：非預設路徑（whitespace-pre-line 保留換行） -->
-            <p x-show="!_bridgeMode && !isDefaultPath" class="fluent-modal-body text-sm whitespace-pre-line">
-                {{ t('help.update_modal.case_b_body') }}
-            </p>
-            <!-- 168c-T5：client 模式（這台電腦）的 A／B -->
-            <p x-show="_bridgeMode && isDefaultPath" x-cloak class="fluent-modal-body text-sm">
-                {{ t('help.update_modal.client_case_a_body') }}
-            </p>
-            <p x-show="_bridgeMode && !isDefaultPath" x-cloak class="fluent-modal-body text-sm whitespace-pre-line">
-                {{ t('help.update_modal.client_case_b_body') }}
-            </p>
+            <h3 class="fluent-modal-title" x-show="!_bridgeMode" x-text="window.t('help.update_modal.confirm_title', { version: latestVersion })"></h3>
+            <h3 class="fluent-modal-title" x-show="_bridgeMode" x-cloak x-text="window.t('help.update_modal.confirm_title_client', { version: latestVersion })"></h3>
+            <div class="fluent-modal-body text-sm space-y-2">
+                <div x-show="showPathLine()" x-cloak>
+                    <p>{{ t('help.update_modal.confirm_path') }}</p>
+                    <p class="break-all" x-text="installPath"></p>
+                </div>
+                <p>{{ t('help.update_modal.confirm_auto') }}</p>
+                <p x-show="lanEnabled" x-cloak>{{ t('help.update_modal.confirm_lan') }}</p>
+            </div>
             <div class="modal-action fluent-modal-actions">
                 <button type="button" class="btn btn-ghost btn-sm"
                         @click="cancelUpdate()"

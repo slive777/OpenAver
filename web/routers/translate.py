@@ -13,6 +13,7 @@ import asyncio
 import threading
 import httpx
 
+from core import busy_gate
 from core.config import load_config
 from core.cloud_translate import TranslateError, failure_category
 from core.translate_service import create_translate_service
@@ -31,6 +32,7 @@ class TranslateRequest(BaseModel):
     actors: Optional[List[str]] = None
     number: Optional[str] = None
     kind: Literal["title", "plot"] = "title"
+    batch_remaining: Optional[int] = Field(default=None, ge=0)
 
 
 class BatchTranslateRequest(BaseModel):
@@ -83,6 +85,7 @@ def reset_translate_service():
 
 
 @router.post("/translate")
+@busy_gate.holds_batch("organize")
 async def translate_title(request: TranslateRequest) -> dict:
     """翻譯或優化標題（支援 Ollama/Gemini）"""
     import re

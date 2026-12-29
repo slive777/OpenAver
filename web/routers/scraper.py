@@ -16,10 +16,10 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Any, Dict, List, Literal, Optional
 
-from core import cover_prefetch, cover_upload, dmm_prefetched
+from core import busy_gate, cover_prefetch, cover_upload, dmm_prefetched
 from core.actress_photo import CONTENT_TYPE_MAP
 from core.database import VideoRepository, organize_failures
 from core.db_inflow import try_inflow_upsert
@@ -129,6 +129,7 @@ class ScrapeRequest(BaseModel):
     cover_upload_token: Optional[str] = None
     # 227b-T6：批次整理時順便預抓下幾部封面
     prefetch_covers: Optional[list] = None
+    batch_remaining: Optional[int] = Field(default=None, ge=0)
 
 
 # 唯讀來源 guard 的錯誤訊息（單一真理來源；sync helper 與 batch async loop 共用）。
@@ -265,6 +266,7 @@ def _media_probe_after_scrape(target_file, db_sync_status, path_mappings) -> Non
 
 
 @router.post("/scrape-single")
+@busy_gate.holds_batch("organize")
 def scrape_single(request: ScrapeRequest) -> dict:
     """
     單檔刮削 API
@@ -475,6 +477,7 @@ class BatchEnrichRequest(BaseModel):
     write_cover: bool = True
     write_extrafanart: bool = False
     overwrite_existing: bool = False
+    batch_remaining: Optional[int] = Field(default=None, ge=0)
 
 
 class RescrapePreviewRequest(BaseModel):
@@ -1122,6 +1125,12 @@ def _context_with_dmm(outcomes) -> contextvars.Context:
         return contextvars.copy_context()
 
 
+async def _hold_batch_stream(stream, remaining):
+    with busy_gate.batch_hold("enrich", remaining):
+        async for chunk in stream:
+            yield chunk
+
+
 @router.post("/batch-enrich")
 async def batch_enrich_endpoint(request: BatchEnrichRequest):
     """批次 enrich — SSE streaming，最多 20 筆，按 file_path 去重"""
@@ -1193,6 +1202,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                 # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
                 canonical = coerce_to_file_uri(item.file_path, _ro_mappings)
                 if is_path_readonly(canonical, _ro_prefixes, _ro_writable):
+                    @busy_gate.registered("enrich", ("error", "生成失敗"))
                     def _do_readonly(itm=item, uri=canonical, es=effective_source, el=effective_lang):
                         # P2 review round 3 (FIX#4): same db_to_sidecar rejection as
                         # enrich_single_endpoint's readonly branch (see that branch's
@@ -1347,7 +1357,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
 
                     _en_ctx = _context_with_dmm(dmm.outcomes)
                     _enrich = functools.partial(
-                        enrich_single,
+                        busy_gate.registered("enrich", _readonly_enrich_failure("App 正在關閉", "error"))(enrich_single),
                         file_path=item.file_path,
                         number=item.number,
                         mode=_mode,
@@ -1404,4 +1414,4 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
             )
             raise
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(_hold_batch_stream(event_generator(), request.batch_remaining), media_type="text/event-stream")

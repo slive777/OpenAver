@@ -216,7 +216,7 @@ function detectSuffixes(filename, keywords) {
 /**
  * scrapeFile - Pure API call helper (used by Alpine methods)
  */
-async function scrapeFile(file, metadata, prefetchCovers) {
+async function scrapeFile(file, metadata, prefetchCovers, batchRemaining) {
     const body = {
         file_path: file.path,
         number: metadata.number,
@@ -224,6 +224,9 @@ async function scrapeFile(file, metadata, prefetchCovers) {
     };
     if (prefetchCovers?.length) {
         body.prefetch_covers = prefetchCovers;
+    }
+    if (batchRemaining !== undefined) {
+        body.batch_remaining = batchRemaining;
     }
     // 封面上傳 token 只隨「採用的空白卡」送出；有結果的卡一律不帶（避免舊上傳圖蓋掉站方封面）
     if (metadata?.manual_entry === true && file.blankCard?._coverUploadToken) {

@@ -35,7 +35,7 @@ import pywebview_api
 from tray import CMD_QUIT, DesktopLifecycle, NativeTrayIcon
 from core import client_settings
 from core.proxy_policy import current_settings
-from windows import app_icon, cf_boot, cf_shell, cf_windows, health_probe, native_context_menu, restart, shell_boot, shell_sync, startup_boot, update_notice
+from windows import app_icon, cf_boot, cf_shell, cf_windows, health_probe, native_context_menu, restart, shell_boot, shell_sync, startup_boot, update_channel, update_notice
 from windows.health_probe import (
     CLIENT_HOST,
     PROBE_CANCELLED,
@@ -1000,6 +1000,7 @@ def _run_client_mode(logger):
     def startup(w):
         _arm_page_marks(boot_state)
         _attach_window_state(w, saved, lifecycle, logger)
+        update_channel.start(APP_DIR, quit_startup)
         update_notice.start_background_check()
         _start_boot_worker(boot_worker)
 
@@ -1100,6 +1101,7 @@ def main():
     def startup(w):
         _arm_page_marks(boot_state)
         _attach_window_state(w, saved, lifecycle, logger)
+        update_channel.start(APP_DIR, quit_startup)
         _start_boot_worker(_local_boot_worker, w, boot_state, logger,
                            cf_set, cf_supported, cf_agent_box, quit_startup, backend)
 

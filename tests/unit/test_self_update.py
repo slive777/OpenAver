@@ -1,4 +1,6 @@
 """core/self_update.py 單元測試（168c-T1）。不連網、不存 GitHub 檔案。"""
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -66,10 +68,22 @@ def test_installer_argv_matches_official_scripts():
 def test_launch_installer_win32_uses_new_console(monkeypatch, platform, kwargs):
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(subprocess, "CREATE_NEW_CONSOLE", 16, raising=False)
+    monkeypatch.setenv("OPENAVER_TEST_INHERITED", "kept")
     with mock.patch("core.self_update.subprocess.Popen") as popen:
         self_update.launch_installer()
     # win32 開新主控台；darwin 單純 Popen
-    popen.assert_called_once_with(self_update.installer_argv(platform), **kwargs)
+    assert popen.call_count == 1
+    call_args, call_kwargs = popen.call_args
+    assert call_args == (self_update.installer_argv(platform),)
+    keys = sorted(call_kwargs)
+    assert keys == ["creationflags", "env"]
+    flags = call_kwargs["creationflags"]
+    assert flags == kwargs["creationflags"]
+    env = call_kwargs["env"]
+    target_val = env.get("OPENAVER_UPDATE_TARGET")
+    inherited_val = env.get("OPENAVER_TEST_INHERITED")
+    assert target_val == str(self_update.install_dir())
+    assert inherited_val == "kept"
 
 
 @pytest.mark.parametrize("platform,exe,home,expected", [
@@ -81,3 +95,27 @@ def test_is_default_install(monkeypatch, platform, exe, home, expected):
     monkeypatch.setattr(sys, "executable", exe)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path(home)))
     assert self_update.is_default_install() is expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="需要 bash")
+def test_mac_installer_command_keeps_install_path_intact(monkeypatch, tmp_path):
+    root = r"""/Users/x/My 中文 'a' "b" \n $HOME `id` !/OpenAver"""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "executable", root + "/python/bin/python3")
+    with mock.patch("core.self_update.subprocess.Popen") as popen:
+        self_update.launch_installer()
+    script = popen.call_args.args[0][2]
+    prefix = 'tell application "Terminal" to do script "'
+    assert script.startswith(prefix) and script.endswith('"')
+    body = script[len(prefix):-1]
+    assert re.fullmatch(r'(?:[^"\\]|\\["\\])*', body)
+    command = re.sub(r'\\(.)', r'\1', body)
+    fake = "curl(){ printf %s 'printf %s \"$OPENAVER_UPDATE_TARGET\"'; }\n"
+    out = subprocess.run(
+        ["bash", "-c", fake + command],
+        capture_output=True,
+        encoding="utf-8",
+        env={"PATH": os.environ["PATH"]},
+        cwd=tmp_path,
+    )
+    assert out.stdout == root

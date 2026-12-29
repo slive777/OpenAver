@@ -3,7 +3,9 @@
 純 Python；不 import web／webview。httpx／subprocess／sys／Path 一律屬性存取，
 讓既有 ``mock.patch("web.app.subprocess.Popen")``、``monkeypatch.setattr(sys, ...)`` 繼續命中。
 """
+import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -90,19 +92,22 @@ def is_default_install() -> bool:
         return True
 
 
-def installer_argv(platform=None) -> list:
+def installer_argv(platform=None, target=None) -> list:
     platform = sys.platform if platform is None else platform
     if platform == "win32":
         return ["powershell.exe", "-ExecutionPolicy", "Bypass", "-NoProfile",
                 "-Command", f"irm {INSTALL_PS1_URL} | iex"]
-    return ["osascript", "-e",
-            "tell application \"Terminal\" to do script "
-            f"\"curl -fsSL {INSTALL_SH_URL} | bash\""]
+    env = "" if target is None else f"OPENAVER_UPDATE_TARGET={shlex.quote(target)} "
+    command = f"curl -fsSL {INSTALL_SH_URL} | {env}bash"
+    literal = command.replace("\\", "\\\\").replace('"', '\\"')
+    return ["osascript", "-e", f'tell application "Terminal" to do script "{literal}"']
 
 
 def launch_installer() -> None:
     """開外部終端機跑官方安裝腳本。Popen 例外往外丟。"""
+    target = str(install_dir())
     if sys.platform == "win32":
-        subprocess.Popen(installer_argv("win32"), creationflags=subprocess.CREATE_NEW_CONSOLE)
+        subprocess.Popen(installer_argv("win32"), creationflags=subprocess.CREATE_NEW_CONSOLE,
+                         env={**os.environ, "OPENAVER_UPDATE_TARGET": target})
     else:
-        subprocess.Popen(installer_argv(sys.platform))
+        subprocess.Popen(installer_argv(sys.platform, target))

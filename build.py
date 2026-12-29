@@ -655,7 +655,8 @@ Option 2: Manual Install
 - Internet connection (required on first run to fetch metadata)
 
 [Upgrading]
-- Delete %USERPROFILE%\\OpenAver\\python\\ before extracting a new version
+- To upgrade, click "Update" on the app's Help page, or keep OpenAver open and run the one-line install command again. No need to delete folders or copy files yourself.
+- Only if you upgrade by extracting the ZIP yourself: Delete %USERPROFILE%\\OpenAver\\python\\ before extracting a new version. Delete only python, not app (your library and settings are inside).
 - Your settings and logs are preserved automatically
 
 [Startup Scripts]
@@ -722,7 +723,8 @@ Telegram: https://t.me/+J-U2l96gv0FjZTBl
 - 網路連線（首次執行需連線外部服務取得資料）
 
 [升級注意]
-- 升級前請先刪除 %USERPROFILE%\\OpenAver\\python\\ 資料夾
+- 一般升級：在 App「說明」頁按「更新」；或先開著 OpenAver，再跑一次上面的安裝指令。不用自己刪資料夾，也不用複製檔案
+- 只有自己解壓縮包升級時才需要：升級前請先刪除 %USERPROFILE%\\OpenAver\\python\\ 資料夾（只刪 python，不要刪 app，片庫和設定在裡面）
 - 設定檔和記錄檔會自動保留
 
 [啟動腳本說明]

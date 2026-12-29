@@ -56,6 +56,7 @@ from core.source_settings import is_source_enabled, is_uncensored_mode_effective
 from core.metatube.state import metatube_state as _mt_startup_state
 from core.access_auth import ensure_schema, load_snapshot, snapshot, verify_ticket
 from core import media_probe, source_reachability
+from core import busy_gate
 from core import self_update
 from core.platform_info import is_headless_server, is_synology
 from core.desktop_env import desktop_kind
@@ -363,6 +364,44 @@ app = FastAPI(
 _VersionedMount = NoCacheStaticFiles if STATIC_CACHE_CONTROL == "no-cache" else VersionedStaticFiles
 app.mount(STATIC_PREFIX, _VersionedMount(directory=STATIC_DIR), name="static_versioned")
 app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
+
+BUSY_ROUTES: dict[tuple[str, str], str] = {
+    ("POST", "/api/scrape-single"): "organize",
+    ("POST", "/api/enrich-single"): "enrich",
+    ("POST", "/api/batch-enrich"): "enrich",
+    ("POST", "/api/scraper/fetch-samples"): "images",
+    ("GET", "/api/gallery/generate"): "scan",
+    ("GET", "/api/gallery/jellyfin-update"): "images",
+    ("POST", "/api/gallery/forget-source"): "scan",
+    ("POST", "/api/collection/fix-numbers/apply"): "scan",
+    ("POST", "/api/config/switch-external-manager"): "switch",
+    ("POST", "/api/config/rewrite-strm"): "switch",
+}
+
+
+class BusyGateMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        kind = None
+        if scope["type"] == "http":
+            kind = BUSY_ROUTES.get((scope["method"], scope["path"]))
+        if kind is None:
+            await self.app(scope, receive, send)
+            return
+        if not busy_gate.try_enter(kind):
+            response = JSONResponse({"success": False, "reason": "closing"}, status_code=503)
+            await response(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            busy_gate.leave(kind)
+
+
+# 忙碌閘必須最內層（被 403／PIN 擋掉的請求不登記）、必須純 ASGI（BaseHTTPMiddleware 的 call_next 在串流開始時就返回，登記會提早放掉）
+app.add_middleware(BusyGateMiddleware)
 app.add_middleware(GZipMiddleware, compresslevel=GZIP_COMPRESS_LEVEL, exclude_content_types=GZIP_EXCLUDED_CONTENT_TYPES)
 
 # 模板引擎
@@ -1133,11 +1172,17 @@ async def check_update():
 
 
 @app.get("/api/install-context")
-async def get_install_context():
+async def get_install_context(request: Request):
     """取得安裝路徑資訊，供 Help 頁更新 modal 分流使用（僅 desktop App）。"""
     if not (_is_windows_desktop() or _is_mac_desktop()):
         raise HTTPException(status_code=403, detail="此功能僅限桌面應用程式使用")
-    return {"is_default_path": self_update.is_default_install()}
+    context = {
+        "is_default_path": self_update.is_default_install(),
+        "lan": bool(load_config().get("general", {}).get("server_mode", False)),
+    }
+    if _is_loopback_host(request.client.host if request.client else None):
+        context["install_path"] = str(self_update.install_dir())
+    return context
 
 
 @app.post("/api/trigger-update")
@@ -1182,6 +1227,9 @@ async def trigger_update(request: Request):
             denied, str(client_host), str(origin),
         )
         raise HTTPException(status_code=403, detail="此功能僅限桌面應用程式使用")
+    busy_kind = busy_gate.current()
+    if busy_kind is not None:
+        return JSONResponse({"success": False, "reason": "busy", "busy": busy_kind}, status_code=409)
     try:
         self_update.launch_installer()
     except Exception as e:

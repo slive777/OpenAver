@@ -192,7 +192,11 @@ export function stateBatch() {
                         resp = await fetch('/api/batch-enrich', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ items: batch, mode: 'fill_missing' }),
+                            body: JSON.stringify({
+                                items: batch,
+                                mode: 'fill_missing',
+                                batch_remaining: items.length - this.missingEnrichOffset - batch.length,
+                            }),
                             signal: controller.signal,
                         });
                     } catch (fetchErr) {

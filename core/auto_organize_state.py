@@ -26,6 +26,8 @@ import threading
 import time
 from typing import Literal
 
+from core import busy_gate
+
 _lock = threading.Lock()
 _running: bool = False
 _current_number: str | None = None
@@ -47,13 +49,15 @@ def _now() -> float:
 
 
 def enter_cron(trigger: Literal["schedule", "run_now"], now: float | None = None) -> bool:
-    """cron 進場。``trigger='run_now'`` 只被『另一輪已在跑』擋下。"""
+    """cron 進場。``trigger='run_now'`` 只被『另一輪已在跑』或『忙碌閘已關』擋下。"""
     global _running, _current_number, _abort_requested
     now = now if now is not None else _now()
     with _lock:
         if _running:
             return False
         if trigger == "schedule" and now - _last_manual_at < _MANUAL_QUIET_WINDOW_S:
+            return False
+        if not busy_gate.try_enter("organize"):
             return False
         _running = True
         _abort_requested = False
@@ -64,9 +68,12 @@ def enter_cron(trigger: Literal["schedule", "run_now"], now: float | None = None
 def exit_cron() -> None:
     global _running, _current_number, _abort_requested
     with _lock:
+        was_running = _running
         _running = False
         _current_number = None
         _abort_requested = False
+        if was_running:
+            busy_gate.leave("organize")
 
 
 def set_current_number(number: str) -> None:

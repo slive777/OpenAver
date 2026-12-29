@@ -42,6 +42,7 @@ def _make_fakebin(
     mv_log: Path | None = None,
     curl_serves: Path | None = None,
     curl_release: tuple[str, Path] | None = None,
+    curl_http_error: str | None = None,
 ) -> None:
     fakebin.mkdir(parents=True, exist_ok=True)
     for stale in fakebin.iterdir():
@@ -121,6 +122,15 @@ def _make_fakebin(
             f"\"https://dl.invalid/OpenAver-v{tag}-Linux-x86_64.tar.gz\"}}]}}\\n'; exit 0\n"
             "fi\n"
             f'case " $* " in *" https://dl.invalid/"*) cp "{tarball}" "$out"; exit 0 ;; esac\n'
+        )
+    if curl_http_error is not None:
+        serve += (
+            'for a in "$@"; do\n'
+            '  case "$a" in\n'
+            '    *api.github.com*)\n'
+            f'      printf "{{}}\\n{curl_http_error}"; exit 22 ;;\n'
+            "  esac\n"
+            "done\n"
         )
     _write_exec(
         fakebin / "curl",
@@ -784,3 +794,14 @@ def test_interrupt_signal_during_swap_is_ignored_and_swap_completes(tmp_path: Pa
     for item in ("app", "python"):
         assert NEW_VER in next((root / item).rglob("version.py" if item == "app" else "python3")).read_text(encoding="utf-8")
     assert (root / "openaver").resolve().is_file() and not list(root.glob(".prev*"))
+
+
+def test_rate_limit_message_says_wait(tmp_path: Path) -> None:
+    proc, _home = _run_install(
+        tmp_path,
+        fakebin_opts={"glibc": "2.28", "curl_http_error": "403"},
+    )
+    out = _combined(proc)
+    assert proc.returncode != 0, out
+    assert "暫時限制" in out, out
+    assert "檢查網路" not in out, out

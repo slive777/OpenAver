@@ -11,6 +11,7 @@ import threading
 import time
 from urllib.parse import urlparse
 import webview
+import core.busy_gate as busy_gate
 import core.client_connect as client_connect
 import core.client_settings as client_settings
 import core.self_update as self_update
@@ -1066,7 +1067,8 @@ class Api:
         refused = _not_client()
         if refused:
             return refused
-        return {"ok": True, "is_default_path": self_update.is_default_install(), "current_version": VERSION}
+        return {"ok": True, "is_default_path": self_update.is_default_install(),
+                "current_version": VERSION, "install_path": str(self_update.install_dir())}
 
     def update_run(self):
         """開外部終端機跑官方安裝腳本（不關窗、不重啟、不退出殼）"""
@@ -1075,6 +1077,9 @@ class Api:
         refused = _not_client()
         if refused:
             return refused
+        busy_kind = busy_gate.current()
+        if busy_kind is not None:
+            return {"ok": False, "reason": "busy", "busy": busy_kind}
         try:
             self_update.launch_installer()
         except Exception as e:

@@ -502,6 +502,20 @@ def _clear_dmm_probe_cache():
     yield
 
 
+# 忙碌閘是模組全域狀態，漏放會讓後面的更新測試收到 409。
+# 只重設已載入的模組，不主動 import（守衛自測會把本 conftest 複製到暫存 repo 跑）。
+@pytest.fixture(autouse=True)
+def _reset_busy_gate():
+    import sys as _sys
+    mod = _sys.modules.get("core.busy_gate")
+    if mod is not None:
+        mod.reset()
+    yield
+    mod = _sys.modules.get("core.busy_gate")
+    if mod is not None:
+        mod.reset()
+
+
 # ============ TASK-174-T2：漏 mock 的全域防線（avbase）====
 #
 # 外連防線只攔 Python `socket`，`curl_cffi`（libcurl 在 C 層連線）不在範圍（BE-TEST-43）。
