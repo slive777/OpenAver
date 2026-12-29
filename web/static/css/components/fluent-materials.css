@@ -440,6 +440,14 @@
     }
 }
 
+/* 230-T7（CD-15）：1024～1132 側欄展開時 Rule 13b 的中欄太窄打不了字，沿用 769～1023 的排法
+   （搜尋框填滿、按鈕靠右）。同特異度 (0,1,0)，必須留在 Rule 13b 之後靠來源順序勝出。 */
+@media (min-width: 1024px) and (max-width: 1132.98px) {
+    .showcase-toolbar {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+}
+
 /* ==========================================================================
    A-T5: Glass panel — dim-scoped override
    Panel role: large reading surfaces (Settings / Help / Scanner / Search).
