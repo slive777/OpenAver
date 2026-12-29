@@ -28,8 +28,10 @@ from core.focal_trigger import maybe_submit_video_focal
 from core.media_probe_trigger import maybe_submit_media_probe
 from core.enricher import enrich_single, fetch_samples_only, resolve_nfo_cover_paths
 from core.enrich_contract import did_enrich_something, enrich_success, should_preserve_cover
+from core.nfo_updater import update_nfo_user_tags
 from core.organizer import fetch_cover_for_prefetch, organize_file
-from core.path_utils import to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
+from core.path_utils import normalize_path, to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
+from core.user_tags_write import hold_nfo_write, read_sidecar_user_tags
 from core.scraper import (
     search_jav, search_jav_single_source, access_error_info, search_jav_first_with,
     search_javlib_versions, fetch_javlib_by_detail_url, internal_nfo_carriers,
@@ -265,6 +267,63 @@ def _media_probe_after_scrape(target_file, db_sync_status, path_mappings) -> Non
         logger.warning("scrape_single: 入庫後 media probe 排程失敗（不影響整理結果）", exc_info=True)
 
 
+def _collect_initial_user_tags(file_path: str, incoming: Any, path_mappings: dict) -> List[str]:
+    """整理前收集舊列、舊 sidecar NFO 與前端傳入的 user_tags，必要時補寫回舊列。"""
+    front = list(incoming) if isinstance(incoming, list) and all(isinstance(t, str) for t in incoming) else []
+    with hold_nfo_write():
+        old_uri = ""
+        old_row = None
+        row_tags: List[str] = []
+        repo = None
+        try:
+            repo = VideoRepository()
+            old_uri = to_file_uri(file_path, path_mappings)
+            old_row = repo.get_by_path(old_uri)
+            row_tags = list(old_row.user_tags or []) if old_row else []
+        except Exception:
+            logger.warning("scrape_single: 整理前讀取舊列 user_tags 失敗，改以 NFO／前端值繼續", exc_info=True)
+            old_row = None
+            row_tags = []
+        try:
+            nfo_tags = read_sidecar_user_tags(normalize_path(file_path))
+        except ValueError:
+            nfo_tags = []
+        initial = list(dict.fromkeys([*row_tags, *nfo_tags, *front]))
+        if old_row and (set(initial) - set(row_tags)):
+            try:
+                repo.update_user_tags(old_uri, initial)
+            except Exception:
+                logger.warning("scrape_single: 整理前補寫舊列 user_tags 失敗", exc_info=True)
+    return initial
+
+
+def _settle_user_tags_and_upsert(
+    file_path: str,
+    target_file: str,
+    nfo_path: Optional[str],
+    initial: List[str],
+    path_mappings: dict,
+) -> str:
+    """收尾 user_tags（讀舊列到入庫全程持有 NFO 寫入鎖，勿在內層呼叫 apply_user_tags）。"""
+    with hold_nfo_write():  # 收尾：讀舊列到入庫
+        try:
+            repo = VideoRepository()
+            old_uri = to_file_uri(file_path, path_mappings)
+            new_uri = to_file_uri(target_file, path_mappings)
+            old_row = repo.get_by_path(old_uri)
+            new_row = repo.get_by_path(new_uri) if new_uri != old_uri else None
+            base = old_row.user_tags if old_row else initial
+            new_tags = list(new_row.user_tags or []) if new_row else []
+            final = list(dict.fromkeys([*base, *new_tags]))
+            if final != initial and nfo_path:
+                update_nfo_user_tags(nfo_path, final)
+            if new_row and new_row.user_tags != final:
+                repo.update_user_tags(new_uri, final)
+        except Exception:
+            logger.warning("scrape_single: 收尾 user_tags 失敗，仍繼續入庫", exc_info=True)
+        return try_inflow_upsert(target_file, old_file_path=file_path)
+
+
 @router.post("/scrape-single")
 @busy_gate.holds_batch("organize")
 def scrape_single(request: ScrapeRequest) -> dict:
@@ -333,6 +392,10 @@ def scrape_single(request: ScrapeRequest) -> dict:
 
     logger.debug(f"[scraper] cover URL: {metadata.get('cover', 'NO COVER')}")
 
+    # 整理前收集既有 user_tags（舊列／舊 NFO／前端聯集），鎖外執行整理
+    initial = _collect_initial_user_tags(file_path, metadata.get('user_tags'), path_mappings)
+    metadata['user_tags'] = initial
+
     # 執行整理（scraper_config 已包含 suffix_keywords，organize_file 自行偵測）
     cover_prefetch.submit(request.prefetch_covers, fetch_cover_for_prefetch)
     result = organize_file(file_path, metadata, scraper_config, uploaded_cover=uploaded_cover)
@@ -354,32 +417,17 @@ def scrape_single(request: ScrapeRequest) -> dict:
         except Exception:
             logger.warning(f"scrape_single: clear_on_success 失敗（{number}）", exc_info=True)
 
-    # scrape 成功後：若 metadata 含 user_tags，寫入 DB（與現有值取聯集）
-    if result.get('success') and metadata.get('user_tags'):
-        try:
-            user_tags = metadata['user_tags']
-            new_filename = result.get('new_filename', '')
-            if new_filename:
-                # TASK-91b-T1（axis-B 子形狀 ii，forward-map 式）：new_filename 是
-                # organize_file 產出的裸本機路徑，需帶 path_mappings 落 mapped DB
-                # 命名空間，否則 get_by_path miss、既有 user_tags 靜默遺失。
-                path_uri = to_file_uri(new_filename, path_mappings)
-                repo = VideoRepository()
-                existing = repo.get_by_path(path_uri)
-                existing_user_tags = existing.user_tags if existing else []
-                merged = existing_user_tags + [t for t in user_tags if t not in existing_user_tags]
-                repo.update_user_tags(path_uri, merged)
-        except Exception:
-            logger.warning("scrape_single: DB upsert user_tags 失敗，result 仍回傳", exc_info=True)
-
-    # in-flow upsert：整理成功後條件式寫入 DB（只在 Scanner 追蹤目錄內才執行）
+    # in-flow upsert：整理成功後在鎖內收尾 user_tags 並條件式寫入 DB（只在 Scanner 追蹤目錄內才執行）
     db_sync_status = "not_linked"
     if result.get("success"):
         target_file = result.get("new_filename")
         if target_file:
-            db_sync_status = try_inflow_upsert(
+            db_sync_status = _settle_user_tags_and_upsert(
+                file_path,
                 target_file,
-                old_file_path=file_path,
+                result.get("nfo_path"),
+                initial,
+                path_mappings,
             )
         else:
             logger.warning("scrape_single: organize_file 回傳缺 new_filename，skip in-flow upsert")
@@ -397,9 +445,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
         # ——分析檔與 expected URI 同源，免除任何推導證明，且順手修正「焦點對 A
         # 算、render 卻裁 B」的既有隱性錯誤。
         #
-        # ⚠️ 致命細節 1：必須自建 focal_repo，不可重用上面 :186 的 `repo`——那個
-        # 綁在 `if result.get('success') and metadata.get('user_tags'):` 分支內，
-        # 無 user_tags 的正常刮削路徑走到此處 `repo` 未綁定，誤用會 UnboundLocalError。
+        # ⚠️ 致命細節 1：focal 區塊自建 focal_repo，獨立於 _settle_user_tags_and_upsert。
         # ⚠️ 致命細節 2：`VideoRepository()`/`get_by_path()`/`uri_to_local_fs_path()`
         # 都在 maybe_submit_video_focal 內部 try/except 的保護邊界外，此區塊必須
         # 自帶 try/except，否則任何例外會把已成功的刮削請求打成 500（CD-99b-7）。

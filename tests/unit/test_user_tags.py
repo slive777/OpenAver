@@ -339,16 +339,22 @@ def test_scrape_single_wsl_mapped_dir_user_tags_uses_mapped_namespace(monkeypatc
     unmapped_uri = to_file_uri(new_filename)
     assert mapped_uri != unmapped_uri
 
-    existing_video = MagicMock()
-    existing_video.user_tags = ["★5"]
+    stored_tags = {mapped_uri: ["★5"]}
 
     def _get_by_path(path_uri):
-        if path_uri == mapped_uri:
-            return existing_video
+        if path_uri in stored_tags:
+            v = MagicMock()
+            v.user_tags = list(stored_tags[path_uri])
+            return v
         return None
+
+    def _update_user_tags(path_uri, tags, **_kwargs):
+        stored_tags[path_uri] = list(tags)
+        return True
 
     mock_repo = MagicMock()
     mock_repo.get_by_path.side_effect = _get_by_path
+    mock_repo.update_user_tags.side_effect = _update_user_tags
 
     fake_result = {
         'success': True,
@@ -379,7 +385,9 @@ def test_scrape_single_wsl_mapped_dir_user_tags_uses_mapped_namespace(monkeypatc
         })
 
     assert resp.status_code == 200
-    mock_repo.get_by_path.assert_called_once_with(mapped_uri)
+    assert mock_repo.get_by_path.call_count >= 1
+    for c in mock_repo.get_by_path.call_args_list:
+        assert c[0] == (mapped_uri,), f"get_by_path 應只查 {mapped_uri!r}，實際: {c}"
     mock_repo.update_user_tags.assert_called_once()
     call_args = mock_repo.update_user_tags.call_args
     assert call_args[0][0] == mapped_uri, (
@@ -388,6 +396,355 @@ def test_scrape_single_wsl_mapped_dir_user_tags_uses_mapped_namespace(monkeypatc
     )
     merged = call_args[0][1]
     assert set(merged) == {"★5", "時間印"}, f"既有 tags 應與新值聯集，實際: {merged}"
+
+
+# ── 229b-T1: CD-9 整理時標籤跟著走 ─────────────────────────────────────────────
+
+def _read_nfo_tags(nfo_path) -> list[str]:
+    import xml.etree.ElementTree as ET
+    root = ET.parse(str(nfo_path)).getroot()
+    return [el.text.strip() for el in root.findall("user_tag") if el.text and el.text.strip()]
+
+
+def _write_seed_nfo(video_path: Path, tags: list[str]) -> Path:
+    nfo = video_path.with_suffix(".nfo")
+    tag_xml = "".join(f"<user_tag>{t}</user_tag>" for t in tags)
+    nfo.write_text(f"<movie><title>t</title>{tag_xml}</movie>", encoding="utf-8")
+    return nfo
+
+
+def _setup_scrape_env(tmp_path, monkeypatch, db_path, kind: str, path_mappings=None):
+    """建立 CD-9 測試共用的目錄、影片檔與 config monkeypatch。"""
+    lib = tmp_path / "lib"
+    out = tmp_path / "out"
+    lib.mkdir(exist_ok=True)
+    out.mkdir(exist_ok=True)
+    mappings = path_mappings if path_mappings is not None else {}
+
+    if kind == "same":
+        video = lib / "ABC-001.mp4"
+        create_folder = False
+    elif kind == "inlib":
+        video = lib / "ABC-001.mp4"
+        create_folder = True
+    elif kind == "outlib":
+        video = out / "ABC-001.mp4"
+        create_folder = True
+    else:
+        raise ValueError(f"unknown kind: {kind}")
+
+    video.write_bytes(b"fake-video")
+    cfg = {
+        "scraper": {
+            "folder_format": "{num}",
+            "filename_format": "{num}",
+            "download_cover": True,
+            "suffix_keywords": [],
+            "external_manager": "off",
+            "max_title_length": 50,
+            "max_filename_length": 120,
+            "create_folder": create_folder,
+        },
+        "gallery": {
+            "directories": [str(lib)],
+            "path_mappings": mappings,
+        },
+    }
+    monkeypatch.setattr("web.routers.scraper.load_config", lambda: cfg)
+    monkeypatch.setattr("web.routers.collection.load_config", lambda: cfg)
+    monkeypatch.setattr("core.db_inflow.load_config", lambda: cfg)
+    monkeypatch.setattr("web.routers.collection.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.scraper._post_ingest_after_scrape", lambda *a, **k: None)
+    monkeypatch.setattr("web.routers.scraper._media_probe_after_scrape", lambda *a, **k: None)
+    return video, lib, out, mappings
+
+
+def _post_scrape(video: Path):
+    from fastapi.testclient import TestClient
+    from web.app import app
+    client = TestClient(app)
+    resp = client.post("/api/scrape-single", json={
+        "file_path": str(video),
+        "number": "ABC-001",
+        "metadata": {"number": "ABC-001", "title": "T", "cover": "http://example.invalid/c.jpg"},
+    })
+    assert resp.status_code == 200
+    return resp.json()
+
+
+@pytest.mark.parametrize("case", ["db_only", "nfo_only", "db_read_raises"])
+def test_scrape_single_keeps_preexisting_user_tags(tmp_path, monkeypatch, _t6_isolated_failure_db, case):
+    """整理／重做時，只在 DB、只在舊 NFO、或 DB 讀丟例外時既有標籤都跟著走。"""
+    from core.database import VideoRepository
+    import core.path_utils as path_utils_module
+
+    db_path = _t6_isolated_failure_db
+    repo = VideoRepository(db_path)
+
+    if case == "db_only":
+        monkeypatch.setattr(path_utils_module, "CURRENT_ENV", "wsl")
+        mappings = {str(tmp_path): "//NAS/share"}
+        video, _, _, mappings = _setup_scrape_env(tmp_path, monkeypatch, db_path, "outlib", mappings)
+        mapped_uri = to_file_uri(str(video), mappings)
+        assert mapped_uri != to_file_uri(str(video))
+        repo.upsert(_make_video(path=mapped_uri, user_tags=["A"]))
+    elif case == "nfo_only":
+        video, _, _, mappings = _setup_scrape_env(tmp_path, monkeypatch, db_path, "inlib")
+        _write_seed_nfo(video, ["A"])
+    else:
+        video, _, _, mappings = _setup_scrape_env(tmp_path, monkeypatch, db_path, "inlib")
+        _write_seed_nfo(video, ["A"])
+        real_repo_cls = VideoRepository
+
+        class _FailingReadRepo(real_repo_cls):
+            def get_by_path(self, path_uri):
+                raise RuntimeError("boom")
+
+        monkeypatch.setattr("web.routers.scraper.VideoRepository", _FailingReadRepo)
+
+    monkeypatch.setattr("core.organizer.download_image", lambda *a, **k: False)
+    body = _post_scrape(video)
+    assert body["success"] is True, body
+    nfo_tags = _read_nfo_tags(body["nfo_path"])
+    assert "A" in nfo_tags
+    if case == "nfo_only":
+        new_row = repo.get_by_path(to_file_uri(body["new_filename"], mappings))
+        assert new_row is not None
+        assert "A" in new_row.user_tags
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "same",
+        "inlib",
+        "outlib",
+        "outlib_new_path",
+        "inlib_step2_union",
+        "same_no_row",
+        "inlib_inflow_failed",
+    ],
+)
+def test_scrape_single_respects_tag_edits_made_mid_organize(
+    tmp_path, monkeypatch, _t6_isolated_failure_db, case
+):
+    """整理途中回報成功的加／刪標籤不會被收尾或入庫蓋掉。"""
+    from core.database import VideoRepository
+    from web.routers.collection import UserTagsRequest, post_user_tags
+
+    db_path = _t6_isolated_failure_db
+    repo = VideoRepository(db_path)
+
+    kind_map = {
+        "same": "same",
+        "inlib": "inlib",
+        "outlib": "outlib",
+        "outlib_new_path": "outlib",
+        "inlib_step2_union": "inlib",
+        "same_no_row": "same",
+        "inlib_inflow_failed": "inlib",
+    }
+    video, _, _, mappings = _setup_scrape_env(tmp_path, monkeypatch, db_path, kind_map[case])
+    old_uri = to_file_uri(str(video), mappings)
+
+    if case in ("same", "inlib", "outlib", "outlib_new_path", "inlib_inflow_failed"):
+        repo.upsert(_make_video(path=old_uri, user_tags=["A"]))
+    elif case == "inlib_step2_union":
+        repo.upsert(_make_video(path=old_uri, user_tags=["A"]))
+        _write_seed_nfo(video, ["B"])
+    elif case == "same_no_row":
+        _write_seed_nfo(video, ["A"])
+
+    hook_called = []
+    mid_results = []
+    inflow_nfo_tags = []
+
+    def _mid_hook(*_a, **_k):
+        hook_called.append(True)
+        if case in ("same", "inlib", "outlib"):
+            mid_results.append(
+                post_user_tags(UserTagsRequest(file_path=str(video), add=["B"], remove=["A"]))
+            )
+        elif case == "outlib_new_path":
+            new_target = video.parent / "ABC-001" / "ABC-001.mp4"
+            mid_results.append(
+                post_user_tags(UserTagsRequest(file_path=str(new_target), add=["B"]))
+            )
+        elif case == "inlib_step2_union":
+            mid_results.append(
+                post_user_tags(UserTagsRequest(file_path=str(video), add=["C"]))
+            )
+        elif case == "same_no_row":
+            mid_results.append(
+                post_user_tags(UserTagsRequest(file_path=str(video), add=["B"]))
+            )
+            mid_results.append(
+                post_user_tags(UserTagsRequest(file_path=str(video), remove=["A"]))
+            )
+        elif case == "inlib_inflow_failed":
+            mid_results.append(
+                post_user_tags(UserTagsRequest(file_path=str(video), add=["B"]))
+            )
+        return False
+
+    monkeypatch.setattr("core.organizer.download_image", _mid_hook)
+
+    if case == "inlib_inflow_failed":
+        def _failing_inflow(target_file, old_file_path=None):
+            nfo = Path(target_file).with_suffix(".nfo")
+            inflow_nfo_tags.append(_read_nfo_tags(nfo) if nfo.exists() else [])
+            return "failed"
+
+        monkeypatch.setattr("web.routers.scraper.try_inflow_upsert", _failing_inflow)
+
+    body = _post_scrape(video)
+    assert body["success"] is True, body
+    assert hook_called == [True]
+    assert mid_results and all(r.get("success") is True for r in mid_results), mid_results
+
+    nfo_tags = _read_nfo_tags(body["nfo_path"])
+    new_uri = to_file_uri(body["new_filename"], mappings)
+
+    if case == "same":
+        assert nfo_tags == ["B"]
+        assert repo.get_by_path(new_uri).user_tags == ["B"]
+    elif case == "inlib":
+        assert nfo_tags == ["B"]
+        assert repo.get_by_path(new_uri).user_tags == ["B"]
+    elif case == "outlib":
+        assert nfo_tags == ["B"]
+        assert repo.get_by_path(old_uri).user_tags == ["B"]
+        assert repo.get_by_path(new_uri) is None
+    elif case == "outlib_new_path":
+        assert set(nfo_tags) == {"A", "B"}
+        assert set(repo.get_by_path(new_uri).user_tags) == {"A", "B"}
+    elif case == "inlib_step2_union":
+        assert set(nfo_tags) == {"A", "B", "C"}
+        assert set(repo.get_by_path(new_uri).user_tags) == {"A", "B", "C"}
+    elif case == "same_no_row":
+        assert nfo_tags == ["B"]
+        assert repo.get_by_path(new_uri).user_tags == ["B"]
+    elif case == "inlib_inflow_failed":
+        assert inflow_nfo_tags and set(inflow_nfo_tags[0]) == {"A", "B"}
+        assert set(nfo_tags) == {"A", "B"}
+
+
+def test_first_tag_on_unindexed_video_keeps_nfo_tags(tmp_path, monkeypatch, _t6_isolated_failure_db):
+    """未進片庫但已有 NFO 的片貼第一個標籤時保留舊 NFO 標籤，後續移除並整理不會復活。"""
+    from core.database import VideoRepository
+    from web.routers.collection import UserTagsRequest, post_user_tags
+
+    db_path = _t6_isolated_failure_db
+    repo = VideoRepository(db_path)
+    video, _, _, mappings = _setup_scrape_env(tmp_path, monkeypatch, db_path, "inlib")
+    nfo = _write_seed_nfo(video, ["A"])
+    old_uri = to_file_uri(str(video), mappings)
+
+    res_add = post_user_tags(UserTagsRequest(file_path=str(video), add=["B"]))
+    assert res_add["success"] is True, res_add
+    assert set(repo.get_by_path(old_uri).user_tags) == {"A", "B"}
+    assert set(_read_nfo_tags(nfo)) == {"A", "B"}
+
+    res_rem = post_user_tags(UserTagsRequest(file_path=str(video), remove=["A"]))
+    assert res_rem["success"] is True, res_rem
+
+    monkeypatch.setattr("core.organizer.download_image", lambda *a, **k: False)
+    body = _post_scrape(video)
+    assert body["success"] is True, body
+    assert _read_nfo_tags(body["nfo_path"]) == ["B"]
+    assert repo.get_by_path(to_file_uri(body["new_filename"], mappings)).user_tags == ["B"]
+
+
+def test_scrape_single_holds_nfo_lock_while_settling_tags(tmp_path, monkeypatch, _t6_isolated_failure_db):
+    """收尾讀舊列到入庫全程持有 hold_nfo_write，兩個時點貼標籤都必須等鎖。"""
+    import threading
+    import web.routers.collection as collection_mod
+    import web.routers.scraper as scraper_mod
+    from core.database import VideoRepository
+
+    db_path = _t6_isolated_failure_db
+    real_repo_cls = VideoRepository
+    real_repo = real_repo_cls(db_path)
+    video, _, _, mappings = _setup_scrape_env(tmp_path, monkeypatch, db_path, "same")
+    old_uri = to_file_uri(str(video), mappings)
+    nfo_path = video.with_suffix(".nfo")
+    real_repo.upsert(_make_video(path=old_uri, user_tags=["A"]))
+
+    real_apply = collection_mod.apply_user_tags
+    current_event: dict[str, threading.Event] = {}
+
+    def _spy_apply(*a, **k):
+        ev = current_event.get("ev")
+        if ev is not None:
+            ev.set()
+        return real_apply(*a, **k)
+
+    monkeypatch.setattr(collection_mod, "apply_user_tags", _spy_apply)
+
+    observations = []
+    threads = []
+    post_results = []
+
+    def _probe(tag: str):
+        snap_tags = list(real_repo.get_by_path(old_uri).user_tags)
+        snap_nfo = nfo_path.read_bytes() if nfo_path.exists() else None
+        ev = threading.Event()
+        current_event["ev"] = ev
+
+        def _worker():
+            post_results.append(
+                collection_mod.post_user_tags(
+                    collection_mod.UserTagsRequest(file_path=str(video), add=[tag])
+                )
+            )
+
+        t = threading.Thread(target=_worker)
+        threads.append(t)
+        t.start()
+        arrived = ev.wait(timeout=2)
+        t.join(timeout=0.5)
+        after_tags = list(real_repo.get_by_path(old_uri).user_tags)
+        after_nfo = nfo_path.read_bytes() if nfo_path.exists() else None
+        observations.append((arrived, t.is_alive(), snap_tags == after_tags and snap_nfo == after_nfo))
+
+    armed = {"value": False}
+    real_organize = scraper_mod.organize_file
+
+    def _wrap_organize(*a, **k):
+        res = real_organize(*a, **k)
+        armed["value"] = True
+        return res
+
+    class _ProbingRepo(real_repo_cls):
+        def get_by_path(self, path_uri):
+            if armed["value"] and path_uri == old_uri:
+                armed["value"] = False
+                row = super().get_by_path(path_uri)
+                _probe("C")
+                return row
+            return super().get_by_path(path_uri)
+
+    real_inflow = scraper_mod.try_inflow_upsert
+
+    def _wrap_inflow(*a, **k):
+        _probe("D")
+        return real_inflow(*a, **k)
+
+    monkeypatch.setattr("core.organizer.download_image", lambda *a, **k: False)
+    monkeypatch.setattr(scraper_mod, "organize_file", _wrap_organize)
+    monkeypatch.setattr(scraper_mod, "VideoRepository", _ProbingRepo)
+    monkeypatch.setattr(scraper_mod, "try_inflow_upsert", _wrap_inflow)
+
+    body = _post_scrape(video)
+    for t in threads:
+        t.join(timeout=10)
+
+    assert body["success"] is True, body
+    assert all(r.get("success") is True for r in post_results), post_results
+    assert len(observations) == 2, observations
+    assert observations == [(True, True, True), (True, True, True)], observations
+    assert {"C", "D"}.issubset(set(real_repo.get_by_path(old_uri).user_tags))
+    assert {"C", "D"}.issubset(set(_read_nfo_tags(body["nfo_path"])))
 
 
 # ── NFO updater ───────────────────────────────────────────────────────────────

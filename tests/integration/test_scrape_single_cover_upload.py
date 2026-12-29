@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from core import cover_upload
+from core.database.connection import init_db
 
 _SCRAPER_CFG = {
     "create_folder": True, "folder_format": "{num}", "filename_format": "{num} {title}",
@@ -16,6 +17,9 @@ _SCRAPER_CFG = {
 
 @pytest.fixture
 def env(tmp_path, monkeypatch, mocker):
+    db_path = tmp_path / "test_scrape_cover_upload.db"
+    init_db(db_path)
+    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
     root = tmp_path / "data"
     monkeypatch.setattr("core.cover_upload.get_data_root", lambda: root)
     videos = tmp_path / "videos"

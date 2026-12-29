@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, List
 
 from core.logger import get_logger
+from core.nfo_updater import parse_nfo
 from core.readonly_paths import resolve_owning_output_root
 from core.video_nfo_locate import locate_readonly_nfo
 
@@ -26,6 +27,23 @@ def hold_nfo_write():
     """持有 NFO 寫入鎖（與 apply_user_tags 同一把 _LOCK）；不可重入，勿在內層再呼叫 apply_user_tags。"""
     with _LOCK:
         yield
+
+
+def read_sidecar_user_tags(video_fs_path: str) -> List[str]:
+    """讀取影片旁 sidecar NFO 的 <user_tag>（無鎖、永不往外拋）。"""
+    if not video_fs_path:
+        return []
+    try:
+        nfo_path = Path(video_fs_path).with_suffix(".nfo")
+        if not nfo_path.exists():
+            return []
+        _, root = parse_nfo(str(nfo_path))
+        if root is None:
+            return []
+        return [el.text.strip() for el in root.findall("user_tag") if el.text and el.text.strip()]
+    except Exception as e:
+        logger.warning("[user-tags] 讀取 sidecar NFO 失敗（忽略）: %s", e)
+        return []
 
 
 @dataclass
