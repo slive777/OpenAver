@@ -147,6 +147,8 @@ export function searchStateSearchFlow() {
             if (!query) return;
         }
 
+        if (this._askBeforeLeavingList?.(() => this.doSearch(query, opts))) return;
+
         // 2. 取消現有搜尋（圖片逐部查詢先停；穩定畫面上不呼叫 cancelSearch，否則 snapshot 會抓到被清空的 pageState）
         this.imgSearchStopLookup?.();
         if (this._isSearchInFlight()) this.cancelSearch();

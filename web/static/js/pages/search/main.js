@@ -76,7 +76,11 @@ export function searchPage() {
         searchStateLbxFavs(),
         recentSearchState({
             getText: (s) => s.searchQuery,
-            pick: (s, w) => { s.searchQuery = w; s.doSearch(w); },
+            pick: (s, w) => {
+                const go = () => { s.searchQuery = w; s.doSearch(w); };
+                if (s._askBeforeLeavingList?.(go)) return;
+                go();
+            },
             isBlocked: (s) => s.imgThumbSrc !== '',
         }),
         stateLightboxPop({

@@ -91,6 +91,38 @@ export function buildOrganizeMetadata(file) {
 
 export function searchStateBatch() {
     return {
+    scrapeConfirm: { open: false, kind: '', action: null, file: null },
+
+    _askBeforeLeavingList(action) {
+        if (!this.isOrganizing()) return false;
+        if (this.sampleGalleryOpen) this.closeSampleGallery?.();
+        if (this.lightboxOpen) this.closeLightbox?.();
+        if (this.wishlistLightboxOpen) this.closeWishlistLightbox?.();
+        this.scrapeConfirm = { open: true, kind: 'stop', action, file: null };
+        return true;
+    },
+
+    cancelScrapeConfirm() {
+        this.scrapeConfirm = { open: false, kind: this.scrapeConfirm.kind, action: null, file: null };
+    },
+
+    acceptScrapeConfirm() {
+        if (!this.scrapeConfirm.open) return;
+        const { kind, action, file } = this.scrapeConfirm;
+        this.cancelScrapeConfirm();
+        if (kind === 'stop') {
+            this.stopScrapeAll();
+            action?.();
+        } else if (kind === 'redo') {
+            const index = this.fileList.indexOf(file);
+            if (index >= 0) this.scrapeSingle(index, { redoConfirmed: true });
+        }
+    },
+
+    _holdSourcePick(el) {
+        return this._askBeforeLeavingList(() => el.click());
+    },
+
     isOrganizing() {
         return this.isScrapeAllProcessing && !this.scrapeStopRequested;
     },
@@ -726,9 +758,10 @@ export function searchStateBatch() {
         } else {
             this.showToast(window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }) + skippedSuffix, scrapeType, 4000);
         }
+        if (this.scrapeConfirm.open && this.scrapeConfirm.kind === 'stop') this.acceptScrapeConfirm();
     },
 
-    async scrapeSingle(index) {
+    async scrapeSingle(index, { redoConfirmed = false } = {}) {
         const file = this.fileList[index];
         const state = file ? organizeState(file) : 'none';
         if (state === 'needs_number') {
@@ -737,6 +770,10 @@ export function searchStateBatch() {
         }
         if (state !== 'ready') {
             this.showToast(window.t('search.toast.no_search_results'), 'info');
+            return;
+        }
+        if (file.has_nfo && !redoConfirmed) {
+            this.scrapeConfirm = { open: true, kind: 'redo', action: null, file };
             return;
         }
 

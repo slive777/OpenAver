@@ -414,7 +414,7 @@
                         variant='action',
                         icon='bi-stars',
                         extra_classes='search-auto-pill',
-                        attrs='x-show="isComposing() || canReopenSourcePick()" x-cloak @click="openRescrape(null, \'search\'); rescrapeNumber = (searchQuery || \'\').trim()" :title="t(\'search.auto_pill.tooltip\')"'
+                        attrs='x-show="isComposing() || canReopenSourcePick()" x-cloak @click="_holdSourcePick($el) || openRescrape(null, \'search\'); rescrapeNumber = (searchQuery || \'\').trim()" :title="t(\'search.auto_pill.tooltip\')"'
                     ) }}
                     <button type="submit" id="btnSubmit" class="btn-icon active" title="{{ t('search.action.search') }}">
                         <i class="bi bi-arrow-right"></i>
@@ -570,7 +570,7 @@
                 variant='action',
                 icon='bi-sliders',
                 extra_classes='state-page-action',
-                attrs='x-show="!activeMaker()" @click="openRescrape(null, \'search\'); rescrapeNumber = (currentQuery || \'\').trim()"'
+                attrs='x-show="!activeMaker()" @click="_holdSourcePick($el) || openRescrape(null, \'search\'); rescrapeNumber = (currentQuery || \'\').trim()"'
             ) }}
             <p class="empty-explainer-line"
                x-show="pageState === 'error' && errorKind === 'no_data' && (currentMode === 'exact' || currentMode === 'prefix')"
@@ -1312,7 +1312,7 @@
                             </button>
 
                             <!-- Scrape failed -->
-                            <button x-show="file.scrapeStatus === 'failed'"
+                            <button x-show="file.scrapeStatus === 'failed' && !file.isScraping"
                                     @click.stop="scrapeSingle(i)"
                                     class="btn btn-sm btn-error btn-scrape-single"
                                     title="{{ t('search.filelist.retry') }}">
@@ -1488,6 +1488,31 @@
        無 ✓/✗ 預覽 commit（spec US5）。開窗入口為搜尋列「自動」膠囊（.search-auto-pill 的 @click → openRescrape(null,'search')，74a US1）。 #}
     {% include '_rescrape_modal.html' %}
     {% include '_browse_dir_modal.html' %}
+
+    <!-- 整理中換清單／重做確認 Modal (229b-T3) -->
+    <dialog class="modal fluent-modal"
+            :class="{ 'modal-open': scrapeConfirm.open }"
+            @click.self="cancelScrapeConfirm()"
+            @keydown.escape.window="scrapeConfirm.open && cancelScrapeConfirm()">
+        <div class="modal-box fluent-modal-box">
+            <h3 class="fluent-modal-title" x-show="scrapeConfirm.kind === 'stop'">
+                <i class="bi bi-exclamation-triangle"></i> {{ t('search.stop_confirm.title') }}
+            </h3>
+            <h3 class="fluent-modal-title" x-show="scrapeConfirm.kind === 'redo'">
+                <i class="bi bi-exclamation-triangle"></i> {{ t('search.redo_confirm.title') }}
+            </h3>
+            <p class="py-2" x-show="scrapeConfirm.kind === 'stop'">{{ t('search.stop_confirm.body') }}</p>
+            <p class="py-2" x-show="scrapeConfirm.kind === 'redo'">{{ t('search.redo_confirm.body') }}</p>
+            <div class="modal-action" x-show="scrapeConfirm.kind === 'stop'">
+                <button type="button" class="btn btn-sm" @click="cancelScrapeConfirm()">{{ t('search.stop_confirm.keep') }}</button>
+                <button type="button" class="btn btn-sm btn-primary" @click="acceptScrapeConfirm()">{{ t('search.stop_confirm.stop') }}</button>
+            </div>
+            <div class="modal-action" x-show="scrapeConfirm.kind === 'redo'">
+                <button type="button" class="btn btn-sm" @click="cancelScrapeConfirm()">{{ t('common.action.cancel') }}</button>
+                <button type="button" class="btn btn-sm btn-primary" @click="acceptScrapeConfirm()">{{ t('search.redo_confirm.confirm') }}</button>
+            </div>
+        </div>
+    </dialog>
 </div>
 {% endblock %}
 

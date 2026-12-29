@@ -99,6 +99,7 @@ export function searchStateImageSearch() {
             this.imgSearchAbortQuery();
             return;
         }
+        if (this._askBeforeLeavingList?.(() => this.imgSearchOnClear())) return; // ✕ 先問
         this._abortControllers.imgSearchLookup?.abort();
         this.clearAll();
         this._imgSearchDropSession();
@@ -211,6 +212,7 @@ export function searchStateImageSearch() {
             this.showToast(window.t('search.image.too_large'), 'error');
             return;
         }
+        if (this._askBeforeLeavingList?.(() => this.imgSearchStart(file))) return;
         if (this.imgSearchSession && !this.imgSearchActive && !this.imgSearchHeld) {
             this._imgSearchDropSession();
         }
