@@ -23,7 +23,7 @@ const TREE_SIDE = 200; // 樹卡水平置中時扣掉的側欄寬
 const TREE_MAX_W = 560;
 const PRESS = [0.3, 0.66, 1.16, 1.3, 2.16, 2.68, 3.16]; // 游標按下的七個時間點（POC press）
 const GLYPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789-_';
-const N_ROWS = 6; // 樹卡的列數（資料夾 2、檔案 3、「和預覽一樣」1）
+const N_ROWS = 7; // 樹卡的列數（資料夾 3、檔案 3、「和預覽一樣」1）
 const PILL_PEEK = 12; // step 2: headroom above the first source pill = mark outset 4px (--hs-mark-pad in help-stage.css) + 8px
 // mark hosts, same order as the mk array of stateOf (= DOM order)
 const MARKS = ['.hs-org-prev:not(.hs-org-prev--nfo)', '.hs-org-pill--bus', '.hs-org-pill--res', '.hs-org-tname'];

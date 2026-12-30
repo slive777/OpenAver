@@ -71,8 +71,8 @@ def normalize_external_manager(value) -> str:
 
 class ScraperConfig(BaseModel):
     create_folder: bool = True
-    folder_layers: List[str] = ["{actor}"]
-    folder_format: str = "{actor}"
+    folder_layers: List[str] = ["{actor}", "{num}"]
+    folder_format: str = "{actor}/{num}"
     filename_format: str = "{num} {title}"
     nfo_title_format: str = "[{num}]{title}"
     download_cover: bool = True

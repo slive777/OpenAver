@@ -321,6 +321,8 @@ def _resolve_movie_dir(
 
     parts = _folder_parts(format_data, config)
     base_leaf = sanitize_filename(format_data['number'])
+    if parts and parts[-1] == base_leaf:
+        parts = parts[:-1]
     n = 1
     while True:
         leaf = base_leaf if n == 1 else f"{base_leaf}-{n}"

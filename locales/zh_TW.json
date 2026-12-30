@@ -2386,7 +2386,7 @@
       "fallback_unknown_day": "未知日",
       "fallback_empty": "空則消失",
       "default_filename": "檔名：<code>[{num}][{maker}] {title}{suffix}</code>",
-      "default_folder": "資料夾：<code>{actor}</code>",
+      "default_folder": "資料夾：<code>{actor}/{num}</code>",
       "fallback_folder_rule": "資料夾層級會使用 fallback 值（如「未知女優」），避免路徑為空",
       "fallback_filename_rule": "檔名不使用 fallback，變數為空時直接省略"
     },
