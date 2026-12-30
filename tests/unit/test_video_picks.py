@@ -183,7 +183,7 @@ def test_upgrade_survives_grouping_error(tmp_path, monkeypatch):
         raise RuntimeError("grouping boom")
 
     with monkeypatch.context() as m:
-        m.setattr("core.version_group.resolve_works_bulk", _boom)
+        m.setattr("core.version_group.group_works", _boom)
         init_db(db_path)
 
     ratings = _read_ratings(db_path)
@@ -526,11 +526,12 @@ def test_startup_realigns_copies_written_by_old_build(tmp_path, monkeypatch, tem
 
 
 def test_upgrade_ignores_mismatched_part_number(tmp_path):
-    """舊庫分段片第二段被猜成 MKX-200 時，升級只記卡片番號 n:ABC-123，不讓 DEF 跟著亮。"""
-    from core.version_group import work_best_rating
+    """舊庫分段片第二段被猜成 MKX-200（且目錄含 %20）時，升級只記卡片番號 n:ABC-123，不讓 DEF 跟著亮。"""
+    from core.path_utils import uri_to_local_fs_path
+    from core.version_group import group_works, work_best_rating
 
     db_path = tmp_path / "upgrade_suffix.db"
-    d_abc = tmp_path / "abc"
+    d_abc = tmp_path / "mix%20dl"
     d_def = tmp_path / "def"
     d_abc.mkdir()
     d_def.mkdir()
@@ -541,14 +542,22 @@ def test_upgrade_ignores_mismatched_part_number(tmp_path):
     u_def2 = to_file_uri(str(d_def / "DEF-456-cd2_MKX200.mp4"))
 
     _prepare_legacy_db(db_path, [
-        (Video(path=u_abc1, number="ABC-123", title="abc1", nfo_mtime=100.0), 3),
+        (Video(path=u_abc1, number="ABC-123", title="abc1", nfo_mtime=100.0), 0),
         (Video(path=u_abc2, number="MKX-200", title="abc2", nfo_mtime=0.0), 3),
         (Video(path=u_def1, number="DEF-456", title="def1", nfo_mtime=100.0), 0),
         (Video(path=u_def2, number="MKX-200", title="def2", nfo_mtime=0.0), 0),
     ])
 
+    def _works_by_member(all_rows):
+        out = {}
+        for work in group_works(all_rows, lambda v: uri_to_local_fs_path(v.path, {})):
+            for v in work.versions:
+                for m in v.members:
+                    out[m.path] = work
+        return out
+
     repo = VideoRepository(db_path)
-    works = resolve_works_bulk(repo, [u_abc1, u_def1], {})
+    works = _works_by_member(repo.get_all())
     assert {m.path for v in works[u_abc1].versions for m in v.members} == {u_abc1, u_abc2}
     assert {m.path for v in works[u_def1].versions for m in v.members} == {u_def1, u_def2}
 
@@ -556,10 +565,11 @@ def test_upgrade_ignores_mismatched_part_number(tmp_path):
 
     assert _read_picks(db_path) == {"n:ABC-123": 3}
 
-    works_after = resolve_works_bulk(repo, [u_abc1, u_def1], {})
+    works_after = _works_by_member(repo.get_all())
     assert work_best_rating(works_after[u_abc1]) == 3
     assert work_best_rating(works_after[u_def1]) == 0
     ratings = _read_ratings(db_path)
     assert ratings[u_abc1] == 3
+    assert ratings[u_abc2] == 0
     assert ratings[u_def1] == 0
     assert ratings[u_def2] == 0

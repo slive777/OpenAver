@@ -89,35 +89,32 @@ def _keep_highest(picked: dict, ident: str, rating: int) -> None:
     picked[ident] = max(rating, picked.get(ident, 0))
 
 
-def _card_idents(db_path, paths: list[str]) -> dict[str, set[str]]:
-    """將有星列透過作品分組對應到該卡顯示的番號身分集合（空集合不放入）；失敗回 {}。"""
-    from core.config import load_config
-    from core.database.video import VideoRepository
-    from core.version_group import group_number, resolve_works_bulk
+def _card_idents(conn) -> dict[str, str]:
+    """整庫讀一次、用影片牆同一支 group_works 分組，回 {路徑: 那張卡番號的身分}；失敗回 {}。
+
+    走升級自己的連線（交易內）；不套路徑對應：同一個資料夾的列在庫裡寫法相同就會分在一起。
+    """
+    from core.database.video import Video
+    from core.path_utils import uri_to_local_fs_path
+    from core.version_group import group_number, group_works
 
     try:
-        path_mappings = load_config().get("gallery", {}).get("path_mappings", {}) or {}
-        works = resolve_works_bulk(VideoRepository(db_path), paths, path_mappings)
-        out: dict[str, set[str]] = {}
-        for path in paths:
-            work = works.get(path)
-            if work is None:
-                continue
-            idents = {
-                pick_ident(n, None)
-                for v in work.versions
-                for n in (group_number(v),)
-                if number_ident(n)
-            }
-            if idents:
-                out[path] = idents
-        return out
+        cursor = conn.execute("SELECT * FROM videos ORDER BY id")
+        columns = [col[0] for col in cursor.description]
+        videos = [Video.from_row(row, columns) for row in cursor]
+        return {
+            member.path: pick_ident(number, None)
+            for work in group_works(videos, lambda v: uri_to_local_fs_path(v.path, {}))
+            for version in work.versions
+            if number_ident(number := group_number(version))
+            for member in version.members
+        }
     except Exception as e:
         logger.warning("[video_picks] 升級分組失敗，退回依列自身番號或位置記精選: %s", e)
         return {}
 
 
-def upgrade(conn, db_path) -> None:
+def upgrade(conn) -> None:
     """一次性將既有 videos.user_rating 升級搬入 video_picks（獨立 BEGIN IMMEDIATE 交易）。"""
     if _is_upgraded(conn):
         return
@@ -132,11 +129,9 @@ def upgrade(conn, db_path) -> None:
         ).fetchall()
         picked: dict[str, int] = {}
         if rows:
-            card_map = _card_idents(db_path, [p for p, _, _ in rows])
+            card_of = _card_idents(conn)
             for path, number, rating in rows:
-                idents = card_map.get(path) or {pick_ident(number, path)}
-                for ident in idents:
-                    _keep_highest(picked, ident, rating)
+                _keep_highest(picked, card_of.get(path) or pick_ident(number, path), rating)
         if picked:
             conn.executemany(
                 "INSERT OR REPLACE INTO video_picks (ident, rating) VALUES (?, ?)",

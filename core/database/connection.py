@@ -503,5 +503,5 @@ def init_db(db_path: Path = None) -> None:
 
     picks.create_table(cursor)
     conn.commit()
-    picks.upgrade(conn, db_path)
+    picks.upgrade(conn)
     conn.close()
