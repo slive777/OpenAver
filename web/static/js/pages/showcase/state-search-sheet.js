@@ -69,16 +69,22 @@ export function stateSearchSheet() {
             this.$nextTick(() => this.$refs.videoSearchInput?.select());
         },
 
-        // 搜尋列收起的唯一收尾點（CD-5），只在手機做
-        onSearchSheetClosed() {
-            if (this._pillPopoverEnabled !== false) return;
-            const active = globalThis.document?.activeElement;
-            if (active?.closest?.('.showcase-toolbar')) active.blur();
+        // 把當下這面牆還沒套用的字套掉（載入中為 null 不套）
+        _applyPendingSearch() {
             if (this.showFavoriteActresses) {
                 if (this._appliedActressSearch !== null && this.actressSearch !== this._appliedActressSearch) this.onActressSearchChange();
                 return;
             }
             if (this._appliedSearch !== null && this.search !== this._appliedSearch) this.onSearchChange();
+        },
+
+        // 搜尋列收起的唯一收尾點（CD-5），只在手機做
+        onSearchSheetClosed() {
+            if (this._pillPopoverEnabled !== false) return;
+            const active = globalThis.document?.activeElement;
+            if (active?.closest?.('.showcase-toolbar')) active.blur();
+            this._applyPendingSearch();
+            if (this.showFavoriteActresses) return;
             if (this.search.trim() !== '' && this.search === this._appliedSearch && this.filteredCount > 0) this.recentRecord?.(this.search);
         },
     };

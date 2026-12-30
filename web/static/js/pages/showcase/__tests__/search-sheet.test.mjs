@@ -351,3 +351,52 @@ test('moving a keyword into the box leaves the wall alone and closing does not r
     assert.equal(ctx._persistedShowcase.search, 'aaa');
     assert.deepEqual(ctx.pills, []);
 });
+
+test('toggleOrder applies pending search text once before sorting', () => {
+    const order = [];
+    const c = makeComponent({
+        _pillPopoverEnabled: false,
+        showFavoriteActresses: false,
+        mode: 'table',
+        sort: 'date',
+        order: 'asc',
+        page: 1,
+        search: 'new',
+        _appliedSearch: '',
+        onSearchChange() {
+            order.push('apply');
+            this._appliedSearch = this.search;
+        },
+        applyFilterAndSort() { order.push('sort'); },
+        updatePagination() {},
+        saveState() {},
+    });
+    c.toggleOrder();
+    assert.deepEqual(order, ['apply', 'sort']);
+
+    order.length = 0;
+    c.toggleOrder();
+    assert.deepEqual(order, ['sort']);
+
+    // 桌機：有待套用文字也不在排序前先套
+    order.length = 0;
+    const d = makeComponent({
+        _pillPopoverEnabled: true,
+        showFavoriteActresses: false,
+        mode: 'table',
+        sort: 'date',
+        order: 'asc',
+        page: 1,
+        search: 'desk',
+        _appliedSearch: '',
+        onSearchChange() {
+            order.push('apply');
+            this._appliedSearch = this.search;
+        },
+        applyFilterAndSort() { order.push('sort'); },
+        updatePagination() {},
+        saveState() {},
+    });
+    d.toggleOrder();
+    assert.deepEqual(order, ['sort']);
+});

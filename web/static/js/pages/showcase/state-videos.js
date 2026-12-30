@@ -750,6 +750,8 @@ export function stateVideos() {
          * @param {Function} changeFn - 執行 data change 的函數
          */
         _sortWithFlip(changeFn) {
+            // 僅手機先套用未落地的搜尋字；桌機晚到的 debounce 會照常重套，先套反而套兩次（資料卡會停在半透明）
+            if (this._pillPopoverEnabled === false) this._applyPendingSearch?.();
             this._returnVoid?.();
             var savedPage = this.page;
             var grid = null;
