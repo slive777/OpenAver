@@ -767,7 +767,7 @@ _TOOLS: list[dict] = [
             "⚠️ side effect：一次呼叫可改動多部影片的精選等級，批次改等級無一鍵復原。"
             "精選是獨立欄位（user_rating），不是 user_tags 裡的 ★ 標籤——兩者互不影響、不會互相覆蓋。"
             "分集片（-cd1/-cd2 等）與多版本作品，精選會寫入該作品全部檔案（含每一段）。"
-            "精選認番號：同番號的所有檔一起變，別的資料夾裡的也算（沒番號的片才認檔案位置）。事前要知道會動到哪些檔，用 POST /api/collection/sql 依番號查 videos。"
+            "精選認番號：同番號的所有檔一起變，別的資料夾裡的也算（沒番號的片才認檔案位置）。事前要知道會動到哪些檔，用 POST /api/collection/sql 執行 SELECT path, number FROM videos WHERE UPPER(TRIM(number)) = UPPER(TRIM('SONE-205'))（庫裡番號的大小寫可能不一致，直接用 number = 比對會漏檔）。"
         ),
         "method": "POST",
         "path": "/api/user-rating",
