@@ -1709,8 +1709,8 @@ class VideoRepository:
         finally:
             conn.close()
 
-    def set_pick_works(self, works: list[list[tuple]], value: int) -> list[str]:
-        """依作品成員快照寫入精選主表與副本（單一連線、一次 commit）；回 affected_paths。"""
+    def set_pick_works(self, works: list[tuple[list, list[tuple]]], value: int) -> list[str]:
+        """依卡片番號與成員快照寫入精選主表與副本（單一連線、一次 commit）；回 affected_paths。"""
         conn = self._get_connection()
         try:
             affected = picks.write_works(conn, works, value)
@@ -1735,7 +1735,7 @@ class VideoRepository:
         cursor = conn.cursor()
         try:
             results: dict[str, bool] = {}
-            works: list[list[tuple]] = []
+            works: list[tuple[list, list[tuple]]] = []
             for path in paths:
                 row = cursor.execute(
                     "SELECT number FROM videos WHERE path = ?",
@@ -1745,7 +1745,7 @@ class VideoRepository:
                     results[path] = False
                 else:
                     results[path] = True
-                    works.append([(row[0], path)])
+                    works.append(([row[0]], [(row[0], path)]))
             if works:
                 picks.write_works(conn, works, value)
             conn.commit()

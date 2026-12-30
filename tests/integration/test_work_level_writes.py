@@ -465,3 +465,114 @@ def test_unpick_uses_snapshot_when_members_mutated_mid_request(
     finally:
         conn.close()
     assert picks == {"n:BBB-222": 2}
+
+
+def test_part_with_mismatched_suffix_number_does_not_leak_pick(tmp_path, monkeypatch):
+    """分段片第二段無 NFO 被檔尾標記猜成 MKX-200 時，精選只認卡片顯示的番號，不波及別部片。"""
+    import sqlite3
+    from core.gallery_scanner import VideoScanner
+    from core.version_group import resolve_works_bulk
+    from web.app import app
+
+    scanner = VideoScanner()
+    abc2_name = "ABC-123-cd2_MKX200.mp4"
+    def2_name = "DEF-456-cd2_MKX200.mp4"
+    ghi_name = "GHI-789_MKX200.mp4"
+    guessed_abc2 = scanner.find_num_from_filename(abc2_name)
+    guessed_def2 = scanner.find_num_from_filename(def2_name)
+    guessed_ghi = scanner.find_num_from_filename(ghi_name)
+    assert guessed_abc2 == "MKX-200"
+    assert guessed_def2 == "MKX-200"
+    assert guessed_ghi == "MKX-200"
+
+    db_path = tmp_path / "picks_suffix_leak.db"
+    init_db(db_path)
+    video_dir = tmp_path / "videos"
+    d_abc = video_dir / "abc"
+    d_def = video_dir / "def"
+    d_ghi = video_dir / "ghi"
+    for d in (d_abc, d_def, d_ghi):
+        d.mkdir(parents=True)
+
+    files = {
+        "abc1": d_abc / "ABC-123-cd1_MKX200.mp4",
+        "abc2": d_abc / abc2_name,
+        "def1": d_def / "DEF-456-cd1_MKX200.mp4",
+        "def2": d_def / def2_name,
+        "ghi": d_ghi / ghi_name,
+    }
+    for f in files.values():
+        f.write_bytes(b"fake-video")
+    uris = {k: to_file_uri(str(f)) for k, f in files.items()}
+
+    repo = VideoRepository(db_path)
+    repo.upsert_batch([
+        Video(path=uris["abc1"], number="ABC-123", title="abc1", nfo_mtime=100.0),
+        Video(path=uris["abc2"], number=guessed_abc2, title="abc2", nfo_mtime=0.0),
+        Video(path=uris["def1"], number="DEF-456", title="def1", nfo_mtime=100.0),
+        Video(path=uris["def2"], number=guessed_def2, title="def2", nfo_mtime=0.0),
+        Video(path=uris["ghi"], number=guessed_ghi, title="ghi", nfo_mtime=0.0),
+    ])
+
+    works = resolve_works_bulk(repo, [uris["abc1"], uris["def1"], uris["ghi"]], {})
+    assert {m.path for v in works[uris["abc1"]].versions for m in v.members} == {uris["abc1"], uris["abc2"]}
+    assert {m.path for v in works[uris["def1"]].versions for m in v.members} == {uris["def1"], uris["def2"]}
+
+    cfg = {
+        "gallery": {
+            "directories": [str(video_dir)],
+            "path_mappings": {},
+            "min_size_mb": 0,
+            "thumbnail_width": 400,
+        },
+        "scraper": {"video_extensions": [".mp4", ".mkv"], "image_extensions": [".jpg"]},
+    }
+    monkeypatch.setattr("web.routers.collection.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.collection.load_config", lambda: cfg)
+    monkeypatch.setattr("web.routers.showcase.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.showcase.load_config", lambda: cfg)
+    client = TestClient(app)
+
+    def _read_picks():
+        conn = sqlite3.connect(str(db_path))
+        try:
+            return dict(conn.execute("SELECT ident, rating FROM video_picks").fetchall())
+        finally:
+            conn.close()
+
+    def _card_state():
+        r = client.get("/api/showcase/videos")
+        assert r.status_code == 200
+        by_path = {v["path"]: (v["number"], v["user_rating"]) for v in r.json()["videos"]}
+        return (
+            by_path[uris["abc1"]],
+            by_path[uris["def1"]],
+            by_path[uris["ghi"]],
+        )
+
+    assert _card_state() == (("ABC-123", 0), ("DEF-456", 0), ("MKX-200", 0))
+
+    resp = client.post("/api/user-rating", json={"file_path": uris["abc1"], "tier": "gold"})
+    assert resp.status_code == 200 and resp.json()["success"] is True
+    assert _read_picks() == {"n:ABC-123": 3}
+    assert _card_state() == (("ABC-123", 3), ("DEF-456", 0), ("MKX-200", 0))
+
+    resp = client.post("/api/user-rating", json={"file_path": uris["abc1"], "tier": "none"})
+    assert resp.status_code == 200 and resp.json()["success"] is True
+    assert _read_picks() == {}
+    assert _card_state() == (("ABC-123", 0), ("DEF-456", 0), ("MKX-200", 0))
+
+    resp = client.post("/api/user-rating", json={"file_path": uris["ghi"], "tier": "gold"})
+    assert resp.status_code == 200 and resp.json()["success"] is True
+    assert _read_picks() == {"n:MKX-200": 3}
+    assert _card_state() == (("ABC-123", 0), ("DEF-456", 0), ("MKX-200", 3))
+
+    resp = client.post("/api/user-rating", json={"file_path": uris["abc1"], "tier": "gold"})
+    assert resp.status_code == 200 and resp.json()["success"] is True
+    assert _read_picks() == {"n:MKX-200": 3, "n:ABC-123": 3}
+    assert _card_state() == (("ABC-123", 3), ("DEF-456", 0), ("MKX-200", 3))
+
+    resp = client.post("/api/user-rating", json={"file_path": uris["abc1"], "tier": "none"})
+    assert resp.status_code == 200 and resp.json()["success"] is True
+    assert _read_picks() == {"n:MKX-200": 3}
+    assert _card_state() == (("ABC-123", 0), ("DEF-456", 0), ("MKX-200", 3))

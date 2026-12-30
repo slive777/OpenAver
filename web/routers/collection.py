@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from core.config import load_config
 from core.database import Video, VideoRepository, get_connection, get_db_path
 from core.logger import get_logger
-from core.version_group import member_paths, reread_work_user_tags, representative_paths, resolve_work, resolve_works_bulk
+from core.version_group import group_number, member_paths, reread_work_user_tags, representative_paths, resolve_work, resolve_works_bulk
 from core.nfo_updater import update_nfo_user_tags
 from core.path_utils import CURRENT_ENV, reverse_path_mapping, to_file_uri, uri_to_fs_path
 from core.pick_tier import tier_value, value_tier
@@ -940,9 +940,10 @@ def post_user_rating(request: UserRatingRequest) -> dict:
       查無一律回報 `not_found`，不建 stub 列（CD-123-8）。
     - 單筆 `ok` ＝ 該路徑解析得到作品（否則 `reason: not_found`）；`changed` ＝ 命中的**作品數**
       （同一作品的多個輸入只算 1，去重鍵用 `tuple(member_paths(work))`）。
-    - 重複作品：以 `tuple(member_paths(work))` 去重，成員 `(m.number, m.path)` 取自解析出的
-      `Work` 物件，整批交給 `set_pick_works`（一部都沒解析到就不呼叫，`affected_paths=[]`）；
-      回報端不去重（`results` 與輸入 1:1）。
+    - 重複作品：以 `tuple(member_paths(work))` 去重，每部送
+      `([group_number(v) for v in work.versions], [(m.number, m.path) ...])`
+      給 `set_pick_works`（一部都沒解析到就不呼叫，`affected_paths=[]`）；
+      精選身分只取卡片顯示番號，不用成員各自的番號；回報端不去重（`results` 與輸入 1:1）。
     - **不寫 NFO**（spec §4.6，跟 `post_user_tags()` 不同，刻意不同步）。
     """
     has_picked = request.picked is not None
@@ -1005,8 +1006,8 @@ def post_user_rating(request: UserRatingRequest) -> dict:
             canonical = canonical_of[raw]
             resolved[raw] = works.get(canonical) if canonical else None
 
-        # 4. 以作品去重，成員 (number, path) 取自解析出的 Work 快照，交給 set_pick_works
-        unique_works: list[list[tuple]] = []
+        # 4. 以作品去重，送 (各版卡片番號, 成員快照) 給 set_pick_works
+        unique_works: list[tuple[list, list[tuple]]] = []
         seen_works: set[tuple] = set()
         for work in resolved.values():
             if work is None:
@@ -1014,11 +1015,14 @@ def post_user_rating(request: UserRatingRequest) -> dict:
             key = tuple(member_paths(work))
             if key not in seen_works:
                 seen_works.add(key)
-                unique_works.append([
-                    (m.number, m.path)
-                    for v in work.versions
-                    for m in v.members
-                ])
+                unique_works.append((
+                    [group_number(v) for v in work.versions],
+                    [
+                        (m.number, m.path)
+                        for v in work.versions
+                        for m in v.members
+                    ],
+                ))
         affected_paths = repo.set_pick_works(unique_works, value) if unique_works else []
 
         # 5. 組回應（逐 raw_path 回報，1:1 對應輸入；changed 只計作品去重後的成功數）

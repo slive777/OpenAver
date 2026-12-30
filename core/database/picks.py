@@ -89,11 +89,11 @@ def _keep_highest(picked: dict, ident: str, rating: int) -> None:
     picked[ident] = max(rating, picked.get(ident, 0))
 
 
-def _loose_numbers(db_path, paths: list[str]) -> dict[str, set[str]]:
-    """將沒番號的有星列透過作品分組對應到該卡的番號身分集合；失敗回 {}。"""
+def _card_idents(db_path, paths: list[str]) -> dict[str, set[str]]:
+    """將有星列透過作品分組對應到該卡顯示的番號身分集合（空集合不放入）；失敗回 {}。"""
     from core.config import load_config
     from core.database.video import VideoRepository
-    from core.version_group import resolve_works_bulk
+    from core.version_group import group_number, resolve_works_bulk
 
     try:
         path_mappings = load_config().get("gallery", {}).get("path_mappings", {}) or {}
@@ -104,16 +104,16 @@ def _loose_numbers(db_path, paths: list[str]) -> dict[str, set[str]]:
             if work is None:
                 continue
             idents = {
-                pick_ident(m.number, m.path)
+                pick_ident(n, None)
                 for v in work.versions
-                for m in v.members
-                if number_ident(m.number)
+                for n in (group_number(v),)
+                if number_ident(n)
             }
             if idents:
                 out[path] = idents
         return out
     except Exception as e:
-        logger.warning("[video_picks] 升級分組失敗，未定番號列退回記位置: %s", e)
+        logger.warning("[video_picks] 升級分組失敗，退回依列自身番號或位置記精選: %s", e)
         return {}
 
 
@@ -131,16 +131,10 @@ def upgrade(conn, db_path) -> None:
             "SELECT path, number, user_rating FROM videos WHERE user_rating > 0"
         ).fetchall()
         picked: dict[str, int] = {}
-        loose: list[tuple[str, int]] = []
-        for path, number, rating in rows:
-            if number_ident(number):
-                _keep_highest(picked, pick_ident(number, path), rating)
-            else:
-                loose.append((path, rating))
-        if loose:
-            loose_map = _loose_numbers(db_path, [p for p, _ in loose])
-            for path, rating in loose:
-                idents = loose_map.get(path) or {pick_ident(None, path)}
+        if rows:
+            card_map = _card_idents(db_path, [p for p, _, _ in rows])
+            for path, number, rating in rows:
+                idents = card_map.get(path) or {pick_ident(number, path)}
                 for ident in idents:
                     _keep_highest(picked, ident, rating)
         if picked:
@@ -156,26 +150,28 @@ def upgrade(conn, db_path) -> None:
         raise
 
 
-def write_works(conn, works: list[list[tuple]], value: int) -> list[str]:
-    """依呼叫端傳入的作品成員快照寫入 video_picks 並一次 UPDATE 同步副本（不 commit）。"""
+def write_works(conn, works: list[tuple[list, list[tuple]]], value: int) -> list[str]:
+    """依卡片番號與成員快照寫入 video_picks 並一次 UPDATE 同步副本（不 commit）。
+
+    每部作品為 (numbers, members)：numbers 是各版本卡片顯示的番號（group_number），
+    members 是 [(number, path)]；只用 numbers 算身分，避免成員被檔尾標記誤猜的番號污染精選表。
+    """
     # ranker-invalidate-ok: 精選不是排序特徵
     if not works:
         return []
     put: set[str] = set()
     drop: set[str] = set()
     all_member_paths: list[str] = []
-    for work in works:
-        nums: set[str] = set()
+    for numbers, members in works:
+        shown = {pick_ident(n, None) for n in numbers if number_ident(n)}
         places: set[str] = set()
-        for number, path in work:
+        for _, path in members:
             all_member_paths.append(path)
-            if number_ident(number):
-                nums.add(pick_ident(number, path))
             places.add(pick_ident(None, path))
         if value <= 0:
-            drop |= nums | places
-        elif nums:
-            put |= nums
+            drop |= shown | places
+        elif shown:
+            put |= shown
             drop |= places
         else:
             put |= places
