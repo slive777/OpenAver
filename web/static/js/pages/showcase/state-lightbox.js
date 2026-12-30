@@ -994,7 +994,8 @@ export function stateLightbox() {
                 var data = await resp.json();
                 if (data.success !== true) throw new Error('API failed');
                 if (data.results?.[0]?.ok !== true) throw new Error('not_found');
-                // 成功：樂觀更新已是最終狀態，什麼都不做
+                // 成功：依後端回傳的 affected_paths 同步牆上其他同番號作品
+                this.applyPickToWall(data.affected_paths, newValue);
             } catch (e) {
                 writeWorkFields(dicts, { user_rating: oldValue }, this.paginatedVideos, this.currentLightboxVideo);
                 // CD-123-15 在動畫層的同一個坑：回滾發生在 await 之後，燈箱裡那顆星是**常駐節點**，

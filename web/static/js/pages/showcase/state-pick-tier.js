@@ -14,14 +14,22 @@ export function statePickTier() {
             if (rank === 3) return window.t('showcase.pick.next_aria', { tier: window.t('showcase.pick.tier.gold'), next: window.t('showcase.pick.tier.silver') });
             return window.t('showcase.pick.next_aria', { tier: window.t('showcase.pick.tier.silver'), next: window.t('showcase.pick.tier.bronze') });
         },
-        applyVrPick({ path, value }) {
-            var work = _allVideos.find((w) => sameWork(w, { path }));
-            if (!work && this.currentLightboxVideo && sameWork(this.currentLightboxVideo, { path })) {
-                work = this.currentLightboxVideo;
+        applyPickToWall(paths, value) {
+            if (!Array.isArray(paths) || paths.length === 0) return false;
+            var matches = (w) => paths.some((p) => sameWork(w, { path: p }));
+            var targets = _allVideos.filter(matches);
+            if (this.currentLightboxVideo && matches(this.currentLightboxVideo)) {
+                targets.push(this.currentLightboxVideo);
             }
-            if (!work) return;
-            var dicts = versionsOf(work).slice();
-            writeWorkFields(dicts, { user_rating: value }, this.paginatedVideos, this.currentLightboxVideo);
+            if (targets.length === 0) return false;
+            targets.forEach((w) => {
+                writeWorkFields(versionsOf(w).slice(), { user_rating: value }, this.paginatedVideos, this.currentLightboxVideo);
+            });
+            return true;
+        },
+        applyVrPick({ path, value, affected_paths }) {
+            var paths = [path].concat(Array.isArray(affected_paths) ? affected_paths : []);
+            if (!this.applyPickToWall(paths, value)) return;
             if (!this.lightboxOpen && !this._pickHasInFlight() && this._pickFilterStale()) this.applyFilterAndSort();
         },
     };
