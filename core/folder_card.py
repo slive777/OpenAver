@@ -15,6 +15,7 @@ from core.nfo_read import nfo_first_text
 from core.nfo_updater import parse_nfo
 from core.path_utils import to_file_uri, uri_to_local_fs_path
 from core.version_group import group_works, work_key
+from core.video_extensions import is_apple_double
 
 logger = get_logger(__name__)
 
@@ -88,3 +89,36 @@ def check_db_folder(repo, fs_path: str, path_mappings: dict = None) -> FolderChe
         return uri_to_local_fs_path(r.path, path_mappings)
 
     return FolderCheck(is_single_card(rows_to_check, fs_path_of), db_rows)
+
+
+def check_disk_folder(repo, video_path: str, extensions: set, path_mappings: dict = None) -> FolderCheck:
+    folder = os.path.dirname(video_path)
+    video_name = os.path.basename(video_path)
+    with os.scandir(folder) as entries:
+        neighbors = [
+            entry.path
+            for entry in entries
+            if entry.name != video_name
+            and os.path.splitext(entry.name)[1].lower() in extensions
+            and not is_apple_double(entry.name)
+            and not entry.is_dir()
+        ]
+    if not neighbors:
+        return FolderCheck(True, [])
+
+    prefix = folder_uri_prefix(folder, path_mappings)
+    db_by_path = {r.path: r for r in repo.get_by_folder_uri_prefix(prefix)}
+
+    target_row = temp_row(video_path, path_mappings)
+    rows = [target_row]
+    members = [db_by_path[target_row.path]] if target_row.path in db_by_path else []
+    for path in neighbors:
+        row = db_by_path.get(to_file_uri(path, path_mappings))
+        rows.append(row if row is not None else temp_row(path, path_mappings))
+        if row is not None:
+            members.append(row)
+
+    def fs_path_of(r):
+        return uri_to_local_fs_path(r.path, path_mappings)
+
+    return FolderCheck(is_single_card(rows, fs_path_of), members)

@@ -945,7 +945,7 @@
       "actor_avatars_help": "片中查得到資料的女優會自動加入女優收藏。\nEmby 裡已經有的片，要對該片「刷新 metadata」才會出現頭像。\nEmby 已經有頭像的女優，之後換照片不會更新。",
       "actor_avatars_help_aria": "抓取女優頭像說明",
       "download_sample_images_label": "下載劇照",
-      "download_sample_images_hint": "整理時自動下載劇照至 extrafanart/ 子目錄（需啟用「建立資料夾」）",
+      "download_sample_images_hint": "整理時自動下載劇照至 extrafanart/ 子目錄（需啟用「建立資料夾」）；資料夾裡有別部片時不下載",
       "strm_mapping": {
         "title": "播放端路徑替換",
         "short_hint": "唯讀資料夾的 .strm 要給另一台機器播放時才需要設定。",

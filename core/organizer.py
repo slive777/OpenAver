@@ -20,12 +20,14 @@ from urllib.parse import urlparse
 
 from core.atomic_write import atomic_move
 from core.write_failure import ArtifactWriteError, artifact_write, landing_is_strict
-from core.config import STEM_IMAGE_MODES
+from core.config import STEM_IMAGE_MODES, load_config
+from core.database import VideoRepository
+from core.folder_card import check_disk_folder, disk_sample_uris, sync_sample_images
 from core.cover_attributes import effective_tags, existing_marker_kinds, filename_marker_kinds, filename_marker_spans, marker_kinds_in_text
 from core.nfo_read import nfo_merged_tags
 from core.nfo_utils import sanitize_nfo_bytes, strip_illegal_xml_chars
 from core.plot_nfo import resolve_plot_pair
-from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS
+from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS, get_video_extensions
 from core import cover_prefetch
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.image_codec import decode_image_payload, looks_like_image
@@ -1350,6 +1352,44 @@ def _acquire_cover(base_stem: str, ext_mode: str, metadata: Dict[str, Any],
     return cover_path if cover_ok else None
 
 
+def _download_organize_samples(target_path: str, metadata: Dict[str, Any], config: dict) -> None:
+    if not (config.get('download_sample_images') and config.get('create_folder')):
+        return
+    sample_images = metadata.get('sample_images', [])
+    if not sample_images:
+        return
+
+    try:
+        app_config = load_config()
+        path_mappings = app_config.get('gallery', {}).get('path_mappings', {})
+        extensions = set(DEFAULT_VIDEO_EXTENSIONS) | get_video_extensions(app_config)
+        repo = VideoRepository()
+        check = check_disk_folder(repo, target_path, extensions, path_mappings)
+        if not check.ok:
+            logger.info("資料夾非單卡（含別部片或認不出番號），跳過劇照下載: %s", target_path)
+            return
+
+        extrafanart_dir = os.path.join(os.path.dirname(target_path), 'extrafanart')
+        os.makedirs(extrafanart_dir, exist_ok=True)
+        # 逐張 index 配對（不用裸 zip，長度不等不得截斷下載張數）
+        sample_previews = metadata.get('preview_sample_images') or []
+        for i, url in enumerate(sample_images, 1):
+            try:
+                still_path = os.path.join(extrafanart_dir, f'fanart{i}.jpg')
+                if os.path.exists(still_path):
+                    continue
+                pv = sample_previews[i - 1] if i - 1 < len(sample_previews) else ''
+                if pv:
+                    download_image(url, still_path, fallback_url=pv)
+                else:
+                    download_image(url, still_path)
+            except Exception as e:
+                logger.warning(f"extrafanart {i} 下載失敗: {e}")
+        sync_sample_images(repo, check.rows, disk_sample_uris(extrafanart_dir, path_mappings))
+    except Exception as e:
+        logger.warning("整理劇照處理失敗，跳過下載 (%s): %s", target_path, e)
+
+
 def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在其中加 containment 防線，加的是「呼叫一個新的小函式」，不得讓本函式本身更複雜（見 plan-110b）
     file_path: str,
     metadata: Dict[str, Any],
@@ -1595,29 +1635,6 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             if imgs.get('poster_path'):
                 result['poster_path'] = imgs['poster_path']
 
-        # extrafanart 下載（download_sample_images 控制，需 create_folder=True 才有 per-video 目錄）
-        # create_folder=False 時多片共用同一資料夾，fanart1.jpg 會互相覆蓋，故禁用
-        if config.get('download_sample_images') and config.get('create_folder'):
-            sample_images = metadata.get('sample_images', [])
-            if sample_images:
-                extrafanart_dir = os.path.join(target_dir, 'extrafanart')
-                # 同上：逐張 index 配對（不用裸 zip，長度不等不得截斷下載張數）
-                sample_previews = metadata.get('preview_sample_images') or []
-                try:
-                    os.makedirs(extrafanart_dir, exist_ok=True)
-                    for i, url in enumerate(sample_images, 1):
-                        try:
-                            dest = os.path.join(extrafanart_dir, f'fanart{i}.jpg')
-                            pv = sample_previews[i - 1] if i - 1 < len(sample_previews) else ''
-                            if pv:
-                                download_image(url, dest, fallback_url=pv)
-                            else:
-                                download_image(url, dest)
-                        except Exception as e:
-                            logger.warning(f"extrafanart {i} 下載失敗: {e}")
-                except Exception as e:
-                    logger.warning(f"extrafanart 目錄建立失敗: {e}")
-
         # 生成 NFO（檔名跟隨影片命名）
         nfo_path = os.path.join(target_dir, filename_base + '.nfo')
         tags = metadata.get('tags', [])
@@ -1656,6 +1673,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             from core.actor_avatars import on_nfo_written
             on_nfo_written(nfo_path, config)
 
+        _download_organize_samples(target_path, metadata, config)
         result['used_fallbacks'] = used_fallbacks
         result['success'] = True
 
