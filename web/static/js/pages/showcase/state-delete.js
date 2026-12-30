@@ -29,6 +29,7 @@ export function stateDelete() {
         // 198b-T7b：多版本作品只移除目前這一版——彈窗要寫明是哪一版；others ＝ 同作品其餘版本的 path。
         _pendingDeleteVersionLabel: '',
         _pendingDeleteOthers: [],
+        _pendingDeleteHasPick: false,
         _deleteLoading: false,
 
         // --- 71-T7: Delete Video 三段路徑（鏡像 openRemoveActressModal / cancel / confirm）---
@@ -36,6 +37,7 @@ export function stateDelete() {
             if (!this.currentLightboxVideo?.path) return;
             this._pendingDeletePath = this.currentLightboxVideo.path;
             this._pendingDeleteNumber = this.currentLightboxVideo.number || '';
+            this._pendingDeleteHasPick = (this.currentLightboxVideo.user_rating || 0) > 0;
             this._pendingDeleteParts = this.currentLightboxVideo.part_tokens || [];
             this._pendingDeleteSig = this._pendingDeleteParts.length >= 2
                 ? (this.currentLightboxVideo.member_sig || '')
@@ -58,6 +60,7 @@ export function stateDelete() {
             this._pendingDeleteSig = '';
             this._pendingDeleteVersionLabel = '';
             this._pendingDeleteOthers = [];
+            this._pendingDeleteHasPick = false;
         },
 
         async confirmDeleteVideo() {
@@ -150,6 +153,7 @@ export function stateDelete() {
                 this._pendingDeleteSig = '';
                 this._pendingDeleteVersionLabel = '';
                 this._pendingDeleteOthers = [];
+                this._pendingDeleteHasPick = false;
             }
         },
 
