@@ -17,6 +17,7 @@ from core.cover_attributes import version_kinds
 from core.media_probe import RESOLUTION_TIERS
 from core.multipart_group import VideoGroup, folder_uri_prefix, group_rows
 from core.path_utils import uri_to_fs_path, uri_to_local_fs_path
+from core.pick_ident import number_ident
 from core.pick_tier import best
 
 T = TypeVar("T")
@@ -31,7 +32,7 @@ class Work(Generic[T]):
 
 
 def _key_for(fs_path: str, number: Optional[str]) -> Tuple[str, ...]:
-    num = (number or "").strip().upper()
+    num = number_ident(number)
     if not num:
         return ("path", fs_path)
     return ('num', os.path.dirname(fs_path), num)

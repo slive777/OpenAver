@@ -504,7 +504,7 @@ _TOOLS: list[dict] = [
                 "label": "TEXT — 廠牌",
                 "tags": "TEXT — 標籤 JSON array",
                 "user_tags": "TEXT — 用戶自訂標籤 JSON array",
-                "user_rating": "INTEGER — 精選等級（0=未精選 / 1=銅 / 2=銀 / 3=金；每列是一個版本；整部作品＝各版本取最高；只由 POST /api/user-rating 寫入）",
+                "user_rating": "INTEGER — 精選等級（0=未精選 / 1=銅 / 2=銀 / 3=金）；依番號（沒番號依檔案位置）決定；整部作品取各列最高；只由 POST /api/user-rating 寫入",
                 "sample_images": "TEXT — 劇照 JSON array",
                 "duration": "INTEGER — 片長（分鐘）",
                 "size_bytes": "INTEGER — 檔案大小",
@@ -767,6 +767,7 @@ _TOOLS: list[dict] = [
             "⚠️ side effect：一次呼叫可改動多部影片的精選等級，批次改等級無一鍵復原。"
             "精選是獨立欄位（user_rating），不是 user_tags 裡的 ★ 標籤——兩者互不影響、不會互相覆蓋。"
             "分集片（-cd1/-cd2 等）與多版本作品，精選會寫入該作品全部檔案（含每一段）。"
+            "精選認番號：同番號的所有檔一起變，別的資料夾裡的也算（沒番號的片才認檔案位置）。事前要知道會動到哪些檔，用 POST /api/collection/sql 依番號查 videos。"
         ),
         "method": "POST",
         "path": "/api/user-rating",
@@ -786,6 +787,7 @@ _TOOLS: list[dict] = [
             "tier": "string — 本次設定的目標等級（gold/silver/bronze/none）",
             "results": "[{path, ok, reason?}] — 逐路徑回報，與輸入 1:1 對應；reason 目前只有 not_found",
             "changed": "integer — 成功命中的作品數（同一作品的多個輸入去重後計數；分集片去重後計數）。注意：本來就已是目標等級的片也算命中，不代表這麼多片的星真的變了",
+            "affected_paths": "[string] — 畫面上等級會跟著變的檔：帶同一身分的所有列（含別的資料夾）＋該作品全部成員。混合作品裡沒番號那段也在清單中，但它那一列的 user_rating 是 0",
         },
         "side_effect": True,
         "confirmation_required": True,

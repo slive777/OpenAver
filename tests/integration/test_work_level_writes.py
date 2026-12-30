@@ -129,7 +129,7 @@ def test_pick_and_unpick_apply_to_every_version_of_the_work(tmp_path, monkeypatc
 
     repo.set_user_rating_bulk(list(uris.values()), 0)
     assert repo.set_user_rating_bulk([uris["ltx"]], 1) == {uris["ltx"]: True}
-    assert _ratings(repo, uris) == {"uhd": 0, "c": 0, "ltx": 1}
+    assert _ratings(repo, uris) == {"uhd": 1, "c": 1, "ltx": 1}
 
     resp = client.post("/api/user-rating", json={"file_path": uris["c"], "picked": False})
     assert resp.status_code == 200
@@ -246,3 +246,227 @@ def test_ai_tag_reply_carries_work_user_tags_and_marks_only_current_version(tmp_
     assert repo.get_ai_tagged_at(uris["c"]) is not None
     assert repo.get_ai_tagged_at(uris["uhd"]) is None
     assert repo.get_ai_tagged_at(uris["ltx"]) is None
+
+
+def test_pick_across_folders_normalizes_number_and_reports_affected_paths(tmp_path, monkeypatch):
+    """兩個資料夾、番號只差大小寫與空白 → 點星/改銀/改銅/取消同步兩列並回 affected_paths。"""
+    import sqlite3
+    from web.app import app
+
+    db_path = tmp_path / "picks_cross_folder.db"
+    init_db(db_path)
+    d1 = tmp_path / "folder_a"
+    d2 = tmp_path / "folder_b"
+    d1.mkdir()
+    d2.mkdir()
+    p1 = d1 / "SSIS-001.mp4"
+    p2 = d2 / "ssis-001.mp4"
+    p1.write_bytes(b"fake-video")
+    p2.write_bytes(b"fake-video")
+    u1 = to_file_uri(str(p1))
+    u2 = to_file_uri(str(p2))
+
+    repo = VideoRepository(db_path)
+    repo.upsert(Video(path=u1, number="SSIS-001", title="a"))
+    repo.upsert(Video(path=u2, number=" ssis-001 ", title="b"))
+
+    # 確認插入後兩列的 number 字串真的不同
+    conn = sqlite3.connect(str(db_path))
+    try:
+        nums = {p: n for p, n in conn.execute("SELECT path, number FROM videos").fetchall()}
+    finally:
+        conn.close()
+    assert nums[u1] != nums[u2]
+    assert nums[u1].strip().upper() == nums[u2].strip().upper()
+
+    cfg = {"gallery": {"path_mappings": {}}}
+    monkeypatch.setattr("web.routers.collection.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.collection.load_config", lambda: cfg)
+    client = TestClient(app)
+
+    def _sql_ratings():
+        r = client.post("/api/collection/sql", json={"sql": "SELECT path, user_rating FROM videos"})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["success"] is True
+        return {row[0]: row[1] for row in body["rows"]}
+
+    for tier, expected in (("gold", 3), ("silver", 2), ("bronze", 1), ("none", 0)):
+        resp = client.post("/api/user-rating", json={"file_path": u1, "tier": tier})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["success"] is True
+        assert _sql_ratings() == {u1: expected, u2: expected}
+        assert set(data["affected_paths"]) == {u1, u2}
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute("SELECT ident, rating FROM video_picks").fetchall()
+    finally:
+        conn.close()
+    assert rows == []
+
+
+def test_mixed_work_pick_records_number_only(tmp_path, monkeypatch):
+    """混合作品點星只記 n:；展示卡分數＝各列最大值；別的資料夾取消同番號 → 兩邊 0、卡片 0。"""
+    import sqlite3
+    from core.version_group import resolve_works_bulk
+    from web.app import app
+
+    db_path = tmp_path / "picks_mixed.db"
+    init_db(db_path)
+    video_dir = tmp_path / "videos"
+    d_mix = video_dir / "mix"
+    d_other = video_dir / "other"
+    d_mix.mkdir(parents=True)
+    d_other.mkdir(parents=True)
+
+    f_cd1 = d_mix / "ABC-123-cd1.mp4"
+    f_cd2 = d_mix / "ABC-123-cd2.mp4"
+    f_other = d_other / "ABC-123.mp4"
+    for f in (f_cd1, f_cd2, f_other):
+        f.write_bytes(b"fake-video")
+
+    u_cd1 = to_file_uri(str(f_cd1))
+    u_cd2 = to_file_uri(str(f_cd2))
+    u_other = to_file_uri(str(f_other))
+
+    repo = VideoRepository(db_path)
+    repo.upsert(Video(path=u_cd1, number="ABC-123", title="cd1"))
+    repo.upsert(Video(path=u_cd2, number=None, title="cd2"))
+    repo.upsert(Video(path=u_other, number="ABC-123", title="other"))
+
+    # 先確認 cd1 和 cd2 真的在同一張卡
+    w = resolve_works_bulk(repo, [u_cd1], {})[u_cd1]
+    assert w is not None
+    card_paths = {m.path for v in w.versions for m in v.members}
+    assert {u_cd1, u_cd2}.issubset(card_paths)
+
+    cfg = {
+        "gallery": {
+            "directories": [str(video_dir)],
+            "path_mappings": {},
+            "min_size_mb": 0,
+            "thumbnail_width": 400,
+        },
+        "scraper": {"video_extensions": [".mp4", ".mkv"], "image_extensions": [".jpg"]},
+    }
+    monkeypatch.setattr("web.routers.collection.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.collection.load_config", lambda: cfg)
+    monkeypatch.setattr("web.routers.showcase.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.showcase.load_config", lambda: cfg)
+    client = TestClient(app)
+
+    resp = client.post("/api/user-rating", json={"file_path": u_cd1, "tier": "silver"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["success"] is True
+
+    r_sql = client.post(
+        "/api/collection/sql",
+        json={"sql": "SELECT path, user_rating FROM videos"},
+    )
+    assert r_sql.status_code == 200
+    sql_map = {row[0]: row[1] for row in r_sql.json()["rows"]}
+    assert sql_map[u_cd1] == 2
+    assert sql_map[u_other] == 2
+    assert sql_map[u_cd2] == 0
+    assert set(data["affected_paths"]) == {u_cd1, u_cd2, u_other}
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        picks = dict(conn.execute("SELECT ident, rating FROM video_picks").fetchall())
+    finally:
+        conn.close()
+    assert picks == {"n:ABC-123": 2}
+
+    # showcase 卡片分數 == SQL 各列最大值
+    r_show = client.get("/api/showcase/videos")
+    assert r_show.status_code == 200
+    card = next(v for v in r_show.json()["videos"] if v["path"] == u_cd1)
+    assert card["user_rating"] == max(sql_map[u_cd1], sql_map[u_cd2]) == 2
+
+    # 另一資料夾取消同番號 → 兩邊副本都 0、卡片 0
+    resp2 = client.post("/api/user-rating", json={"file_path": u_other, "tier": "none"})
+    assert resp2.status_code == 200
+    assert resp2.json()["success"] is True
+
+    r_sql2 = client.post(
+        "/api/collection/sql",
+        json={"sql": "SELECT path, user_rating FROM videos"},
+    )
+    sql_map2 = {row[0]: row[1] for row in r_sql2.json()["rows"]}
+    assert sql_map2 == {u_cd1: 0, u_cd2: 0, u_other: 0}
+
+    r_show2 = client.get("/api/showcase/videos")
+    assert r_show2.status_code == 200
+    card2 = next(v for v in r_show2.json()["videos"] if v["path"] == u_cd1)
+    assert card2["user_rating"] == 0
+
+
+@pytest.mark.parametrize("mutation_kind", ["change_number", "delete_one", "delete_all"])
+def test_unpick_uses_snapshot_when_members_mutated_mid_request(
+    tmp_path, monkeypatch, mutation_kind
+):
+    """resolve_works_bulk 後、寫入前，同伴列被改番號 Y 或被刪 → 取消只刪 X 與成員位置，不動 Y。"""
+    import sqlite3
+    import web.routers.collection as collection_mod
+    from web.app import app
+
+    db_path = tmp_path / f"picks_mid_{mutation_kind}.db"
+    init_db(db_path)
+    f1 = tmp_path / "AAA-111-A.mp4"
+    f2 = tmp_path / "AAA-111-B.mp4"
+    f1.write_bytes(b"fake-video")
+    f2.write_bytes(b"fake-video")
+    u1 = to_file_uri(str(f1))
+    u2 = to_file_uri(str(f2))
+
+    repo = VideoRepository(db_path)
+    repo.upsert(Video(path=u1, number="AAA-111", title="a"))
+    repo.upsert(Video(path=u2, number="AAA-111", title="b"))
+
+    cfg = {"gallery": {"path_mappings": {}}}
+    monkeypatch.setattr("web.routers.collection.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.collection.load_config", lambda: cfg)
+    client = TestClient(app)
+
+    # 先把 X（AAA-111）與 Y（BBB-222）都種成金星
+    assert client.post("/api/user-rating", json={"file_path": u1, "tier": "gold"}).json()["success"] is True
+    f_y = tmp_path / "BBB-222.mp4"
+    f_y.write_bytes(b"fake-video")
+    u_y = to_file_uri(str(f_y))
+    repo.upsert(Video(path=u_y, number="BBB-222", title="y"))
+    assert client.post("/api/user-rating", json={"file_path": u_y, "tier": "silver"}).json()["success"] is True
+
+    real_resolve = collection_mod.resolve_works_bulk
+
+    def _wrapped_resolve(*args, **kwargs):
+        out = real_resolve(*args, **kwargs)
+        conn = sqlite3.connect(str(db_path))
+        try:
+            if mutation_kind == "change_number":
+                conn.execute("UPDATE videos SET number = 'BBB-222' WHERE path = ?", (u2,))
+            elif mutation_kind == "delete_one":
+                conn.execute("DELETE FROM videos WHERE path = ?", (u2,))
+            else:
+                conn.execute("DELETE FROM videos WHERE path IN (?, ?)", (u1, u2))
+            conn.commit()
+        finally:
+            conn.close()
+        return out
+
+    monkeypatch.setattr(collection_mod, "resolve_works_bulk", _wrapped_resolve)
+    resp = client.post("/api/user-rating", json={"file_path": u1, "tier": "none"})
+    assert resp.status_code == 200
+    assert resp.json()["success"] is True
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        picks = dict(conn.execute("SELECT ident, rating FROM video_picks").fetchall())
+    finally:
+        conn.close()
+    assert "n:AAA-111" not in picks
+    assert f"p:{u1}" not in picks
+    assert f"p:{u2}" not in picks
+    assert picks == {"n:BBB-222": 2}

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from core.data_root import get_data_root
 from core.logger import get_logger
+from core.database import picks
 from core.database.version_tracker import _RevisionTrackingConnection
 
 logger = get_logger(__name__)
@@ -29,6 +30,7 @@ def get_connection(db_path: Path = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path), factory=_RevisionTrackingConnection)
     # 啟用 WAL 模式以提升並發效能
     conn.execute("PRAGMA journal_mode=WAL")
+    picks.register_functions(conn)
     return conn
 
 
@@ -463,9 +465,8 @@ def init_db(db_path: Path = None) -> None:
     if 'has_plot' not in existing_cols:
         cursor.execute("ALTER TABLE videos ADD COLUMN has_plot INTEGER DEFAULT NULL")
     _migrate_videos_db_only_columns(cursor, existing_cols)  # 198a-T2a CD-198a-3；200b-T2 封面簽章兩欄
-    # Migration: 加入 user_rating 欄位（videos，spec-123 精選標記；0=未精選，>0=已精選。
-    # 只由 set_user_rating()/set_user_rating_bulk() 與 repath() 分支 3 的 max() 合併寫入，
-    # 其餘動態 UPDATE builder 一律 pop 排除，見 video.py CD-123-3/-4）
+    # Migration: 加入 user_rating 欄位（video_picks 精選主表副本；0=未精選／1=銅／2=銀／3=金。
+    # 由 picks.write_works 與一次性升級寫入；upsert 與 repath 動態欄位一律排除）
     if 'user_rating' not in existing_cols:
         cursor.execute("ALTER TABLE videos ADD COLUMN user_rating INTEGER NOT NULL DEFAULT 0")
 
@@ -493,5 +494,7 @@ def init_db(db_path: Path = None) -> None:
     if 'face_model' not in existing_actress_cols:
         cursor.execute("ALTER TABLE actresses ADD COLUMN face_model TEXT DEFAULT ''")
 
+    picks.create_table(cursor)
     conn.commit()
+    picks.upgrade(conn, db_path)
     conn.close()
