@@ -357,9 +357,9 @@ class VideoRepository:
         self.db_path = db_path or connection.get_db_path()
         self._columns_cache: Optional[List[str]] = None
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def _get_connection(self, read_only: bool = False) -> sqlite3.Connection:
         """取得資料庫連線"""
-        return connection.get_connection(self.db_path)
+        return connection.get_connection(self.db_path, read_only=read_only)
 
     def _get_columns(self) -> List[str]:
         """取得欄位名稱列表（動態從 PRAGMA table_info 取得，確保與 SELECT * 順序一致）"""
@@ -2202,7 +2202,7 @@ class VideoRepository:
 
     def get_media_probe_view(self, path: str):
         """單列視圖；無列 → None；未讀過 → status=NULL 的 view。"""
-        conn = self._get_connection()
+        conn = self._get_connection(read_only=True)
         try:
             row = conn.execute(
                 f"SELECT {_MEDIA_PROBE_SELECT_COLS} FROM videos WHERE path = ?",

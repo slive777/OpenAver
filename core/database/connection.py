@@ -22,14 +22,20 @@ def get_db_path() -> Path:
     return db_dir / "openaver.db"
 
 
-def get_connection(db_path: Path = None) -> sqlite3.Connection:
-    """取得資料庫連線，啟用 WAL 模式"""
+def get_connection(db_path: Path = None, read_only: bool = False) -> sqlite3.Connection:
+    """取得資料庫連線，啟用 WAL 模式。
+
+    read_only=True 的只讀連線不裝精選副本 trigger，所以用 query_only 擋住寫入——要寫 videos 的一律用預設連線。
+    """
     if db_path is None:
         db_path = get_db_path()
 
     conn = sqlite3.connect(str(db_path), factory=_RevisionTrackingConnection)
     # 啟用 WAL 模式以提升並發效能
     conn.execute("PRAGMA journal_mode=WAL")
+    if read_only:
+        conn.execute("PRAGMA query_only=ON")
+        return conn
     picks.register_functions(conn)
     picks.install_copy_triggers(conn)
     return conn
