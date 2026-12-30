@@ -244,7 +244,7 @@ export function stateVideos() {
             // 晚到的 debounce／箭頭：字套過也存過就不重套（CD-6）
             if (this._pillPopoverEnabled === false && this.search === this._appliedSearch && this.search === this._persistedShowcase?.search) return;
             // B8: 透過 _animateFilter 觸發篩選動畫
-            this._animateFilter();
+            this._animateFilter({ toTop: this.search !== this._appliedSearch && this.search !== '' });
             // TASK-115-T8：改走單一判斷點（CD-8），無 pill 時行為逐位元組不變
             // （_reconcileHeroCard 的「無 pill 分支」就是這裡原本的 if/else）。
             this._reconcileHeroCard();
@@ -263,7 +263,7 @@ export function stateVideos() {
             // 折疊必須在寫入新 pill 之前（CD-221c-3）：keyword 會先附加到 pills 尾端
             if (FOLD_SEARCH_DIMS.includes(dim)) this._foldSearchText(value);
             this.pills = [...this.pills, { dim: dim, value: value }];  // value 存原始字面（CD-3）
-            this._animateFilter();
+            this._animateFilter(opts);
             this._reconcileHeroCard();
         },
 
@@ -477,13 +477,13 @@ export function stateVideos() {
 
         // 唯一寫入者：一律建構全新物件、非 range 不帶 value2 鍵（避免沿用同一物件在 op 之間
         // 切換時殘留 value2，被 pill-filter.js 的 serializePills 靜默寫出——plan §8.1 陷阱）。
-        _setReleasePill(pill) {
+        _setReleasePill(pill, opts) {
             var next = this.pills.filter(function (p) { return p.dim !== 'release'; });
             var built = { dim: 'release', op: pill.op, value: pill.value };
             if (pill.op === 'range') built.value2 = pill.value2;    // 非 range 不帶 value2 鍵
             next.push(built);
             this.pills = next;
-            this._animateFilter();      // ⚠ 不是 applyFilterAndSort()（CD-124a-14，saveState 只在 _animateFilter 裡）
+            this._animateFilter(opts);      // ⚠ 不是 applyFilterAndSort()（CD-124a-14，saveState 只在 _animateFilter 裡）
             this._reconcileHeroCard();
         },
 
@@ -518,8 +518,10 @@ export function stateVideos() {
             if (opts && opts.fresh) this._startFreshFilters();
             var month = dateStr.slice(0, 7);
             var same = this.pills.some(function (p) { return p.dim === 'release' && p.op === '=' && p.value === month; });
-            if (!same) this._foldSearchText(month);      // 同值＝沒新增：不清，仍照常委派（動畫 1 次，與今天相同）
-            this._setReleasePill({ dim: 'release', op: '=', value: month });
+            // 同值＝沒新增條件，重篩會重洗並跳回第 1 頁
+            if (same) return;
+            this._foldSearchText(month);
+            this._setReleasePill({ dim: 'release', op: '=', value: month }, opts);
         },
 
         // ── TASK-198a-T4：解析度 pill 浮層狀態機（無輸入欄：點一顆即套用並關閉；
@@ -559,11 +561,11 @@ export function stateVideos() {
 
         // 唯一寫入者：一律建構全新物件、整包取代同維度（恆 0/1 枚），不帶 value2。
         // 同 key（resolution::4K）只改 op 時 keyed x-for 沿用 DOM，靠新物件＋重新賦值陣列才會重繪 chip（FE-ALPINE-20）。
-        _setResolutionPill(pill) {
+        _setResolutionPill(pill, opts) {
             var next = this.pills.filter(function (p) { return p.dim !== 'resolution'; });
             next.push({ dim: 'resolution', op: pill.op, value: pill.value });
             this.pills = next;
-            this._animateFilter();      // ⚠ 不是 applyFilterAndSort()（saveState 只在 _animateFilter 裡）
+            this._animateFilter(opts);      // ⚠ 不是 applyFilterAndSort()（saveState 只在 _animateFilter 裡）
             this._reconcileHeroCard();
         },
 
@@ -572,8 +574,10 @@ export function stateVideos() {
             if (tierRank(tier) < 0) return;
             if (opts && opts.fresh) this._startFreshFilters();
             var same = this.pills.some(function (p) { return p.dim === 'resolution' && p.op === '=' && p.value === tier; });
-            if (!same) this._foldSearchText(tier);      // 同值＝沒新增：不清（同 _setReleasePillFromDate）
-            this._setResolutionPill({ dim: 'resolution', op: '=', value: tier });
+            // 同值＝沒新增條件，重篩會重洗並跳回第 1 頁
+            if (same) return;
+            this._foldSearchText(tier);
+            this._setResolutionPill({ dim: 'resolution', op: '=', value: tier }, opts);
         },
 
         // ── TASK-201-T6a：精選 pill 浮層狀態機（照 _toggleResolutionEditor 一組的手勢）──
@@ -746,6 +750,7 @@ export function stateVideos() {
          * @param {Function} changeFn - 執行 data change 的函數
          */
         _sortWithFlip(changeFn) {
+            this._returnVoid?.();
             var savedPage = this.page;
             var grid = null;
             var positionMap = null;
@@ -799,24 +804,32 @@ export function stateVideos() {
          * B8/B15: 篩選動畫共用 helper — flip-guard → capture → change → Flip filter
          * onSearchChange() 和 searchFromMetadata() 共用
          */
-        _animateFilter() {
+        _animateFilter(opts) {
+            var action = this._returnBefore?.('video', opts) ?? null;
+            var restoring = action?.type === 'restore';
             var grid = null;
             var state = null;
+
+            if (restoring) {
+                this._getActiveGrid()?.classList.remove('flip-guard');
+                ++this._animGeneration;
+            }
 
             // Step 0: capture（僅 grid mode，且僅影片模式）
             //
             // 影片與女優篩選各自處理動畫；此 helper 只處理影片牆。
-            if (this.mode === 'grid' && !this.showFavoriteActresses) {
+            if (this.mode === 'grid' && !this.showFavoriteActresses && !restoring) {
                 grid = this._getActiveGrid();
                 if (grid) {
                     grid.classList.add('flip-guard');
                     void grid.offsetHeight;  // force reflow
-                    state = window.ShowcaseAnimations?.captureFlipState?.(grid) || null;
+                    state = action?.type === 'top' ? null : (window.ShowcaseAnimations?.captureFlipState?.(grid) || null);
                 }
             }
 
             // Step 1: data change
             this.applyFilterAndSort(false, { resetPage: true, reorder: true });
+            this._returnAfter?.('video', action);
             this.saveState();
 
             // Step 2: animate
@@ -851,6 +864,7 @@ export function stateVideos() {
          * @param {number} [targetPage] - 目標頁碼（goToPage 用，prevPage/nextPage 不傳）
          */
         _animatePageChange(direction, targetPage) {
+            this._returnVoid?.();
             // 清理可能殘留的 flip-guard（sort/filter 動畫被翻頁打斷時）
             var grid = document.querySelector('.showcase-grid');
             if (grid) grid.classList.remove('flip-guard');

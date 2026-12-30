@@ -395,6 +395,7 @@ export function stateBase() {
             }
 
             this.restoreState();        // M2c: 先恢復狀態
+            this._returnSync?.();       // 230-T4：記下初始條件狀態（_placeInit 之前）
             this._placeInit?.();        // 227d：讀紀錄（網址改寫之前）
             // 230-T2：誰開／關搜尋列都走這裡；要在第一個 await 之前（載入中收起也要收鍵盤）
             this.$watch('$store.ui.toolbarOpen', (open) => {
@@ -596,8 +597,8 @@ export function stateBase() {
 
         // 129-T1a / CD-129-1：分頁感知的「是否有啟用中篩選」判準——只看當前分頁。
         // 影片牆看 search/pills，女優牆看 actressSearch/actressPills，互不干涉。
-        _hasActiveFilterForCurrentTab() {
-            if (this.showFavoriteActresses) {
+        _hasActiveFilterForCurrentTab(wall) {
+            if (wall ? wall === 'actress' : this.showFavoriteActresses) {
                 return this.actressSearch !== '' || this.actressPills.length > 0;
             }
             return this.search !== '' || this.pills.length > 0;
