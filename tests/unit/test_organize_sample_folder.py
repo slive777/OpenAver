@@ -155,9 +155,9 @@ def test_other_work_in_same_folder_downloads_nothing(tmp_path, monkeypatch, case
                 "get_by_folder_uri_prefix",
                 lambda self, prefix: (_ for _ in ()).throw(RuntimeError("db boom")),
             )
-            res_b = organize_file(str(src_b), _make_metadata("SSIS-001", "WorkB", 2), org_cfg)
+            res_b = organize_file(str(src_b), _make_metadata("SSIS-001", "WorkB", 3), org_cfg)
     else:
-        res_b = organize_file(str(src_b), _make_metadata("SSIS-001", "WorkB", 2), org_cfg)
+        res_b = organize_file(str(src_b), _make_metadata("SSIS-001", "WorkB", 3), org_cfg)
 
     assert res_b["success"] is True, f"整理 B 失敗: {res_b.get('error')}"
     assert len(sample_dests) == 0, f"B 不應下載劇照，實際下載: {sample_dests}"
