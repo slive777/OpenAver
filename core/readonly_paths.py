@@ -306,6 +306,7 @@ def _resolve_movie_dir(
     slot: leaf = sanitize_filename(number), incrementing a numeric suffix until
     a candidate is free in the DB, on disk, and within this run's own
     allocations.
+    層級最後一段已逐字等於番號葉名時拿掉那一段，不重複加。
     """
     if existing and existing.output_dir and is_path_under_dir(existing.output_dir, output_uri):
         movie_dir_uri = existing.output_dir
