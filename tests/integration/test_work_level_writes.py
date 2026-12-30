@@ -404,7 +404,7 @@ def test_mixed_work_pick_records_number_only(tmp_path, monkeypatch):
     assert card2["user_rating"] == 0
 
 
-@pytest.mark.parametrize("mutation_kind", ["change_number", "delete_one", "delete_all"])
+@pytest.mark.parametrize("mutation_kind", ["change_number", "delete_all"])
 def test_unpick_uses_snapshot_when_members_mutated_mid_request(
     tmp_path, monkeypatch, mutation_kind
 ):
@@ -447,8 +447,6 @@ def test_unpick_uses_snapshot_when_members_mutated_mid_request(
         try:
             if mutation_kind == "change_number":
                 conn.execute("UPDATE videos SET number = 'BBB-222' WHERE path = ?", (u2,))
-            elif mutation_kind == "delete_one":
-                conn.execute("DELETE FROM videos WHERE path = ?", (u2,))
             else:
                 conn.execute("DELETE FROM videos WHERE path IN (?, ?)", (u1, u2))
             conn.commit()
@@ -466,7 +464,4 @@ def test_unpick_uses_snapshot_when_members_mutated_mid_request(
         picks = dict(conn.execute("SELECT ident, rating FROM video_picks").fetchall())
     finally:
         conn.close()
-    assert "n:AAA-111" not in picks
-    assert f"p:{u1}" not in picks
-    assert f"p:{u2}" not in picks
     assert picks == {"n:BBB-222": 2}

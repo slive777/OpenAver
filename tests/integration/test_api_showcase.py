@@ -55,8 +55,8 @@ def showcase_setup(tmp_path):
             mtime=0.0,
         ),
     ])
-    # user_rating 只由 set_user_rating()/set_user_rating_bulk() 寫入（upsert 排除該欄位，
-    # CD-123-3）——vid1 精選、vid2 維持預設 0（未精選），驗證 _serialize_video 無條件輸出。
+    # user_rating 由 core/database/picks.py 寫入（upsert 不寫該欄位）——
+    # vid1 精選、vid2 維持預設 0（未精選），驗證 _serialize_video 無條件輸出。
     repo.set_user_rating(vid1_uri, 3)
 
     config = {

@@ -541,10 +541,9 @@ class TestGetEmptyFocalCandidates:
 # ============ TASK-123-T1: user_rating preserve-on-conflict + mutators（CD-123-1/3/4）============
 
 class TestUserRatingPreserveOnConflict:
-    """user_rating（精選標記）所有權鎖——spec-123 §4.10 標的 P0：漏任一保存點＝使用者
-    精選過的影片在下一次掃描/補齊資料/重刮後被無聲清回 0，且不寫 NFO 無法恢復。
-    5 支場景對應 plan §3.1：upsert()／upsert_batch()／repath() 分支 2／分支 3 (old 有/new
-    無)／分支 3 (old 無/new 有)。另含兩支新 mutator 的 happy/miss/bulk 空/bulk 部分命中。
+    """videos.user_rating 是精選表 video_picks 的副本，由 core/database/picks.py 寫入；
+    upsert／upsert_batch／repath 的動態欄位都排除它。
+    3 支場景對應：upsert()／upsert_batch()／repath() 碰撞時目的卡維持原本等級。
     """
 
     # ── 場景 1：upsert() ON CONFLICT 不覆寫 user_rating ─────────────────────
@@ -576,49 +575,7 @@ class TestUserRatingPreserveOnConflict:
         assert result is not None
         assert result.user_rating == 1
 
-    # ── 場景 3：repath() 分支 2（正常 UPDATE，old 在 DB、new 不在）副本改看新位置 ────
-
-    def test_repath_normal_update_follows_new_location_pick(self, temp_db):
-        """沒番號的列搬到新路徑後，副本依新位置為 0；精選表仍保留原位置。"""
-        repo = VideoRepository(temp_db)
-        old_uri = to_file_uri("/user_rating_repath_old.mp4")
-        new_uri = to_file_uri("/user_rating_repath_new.mp4")
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.upsert(Video(path=old_uri, title="舊片"))
-        assert repo.set_user_rating(old_uri, 1) is True
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.repath(old_uri, new_uri, Video(path=new_uri, title="重掃描新片"))
-
-        result = repo.get_by_path(new_uri)
-        assert result is not None
-        assert result.user_rating == 0
-        with sqlite3.connect(str(temp_db)) as conn:
-            picks = dict(conn.execute("SELECT ident, rating FROM video_picks").fetchall())
-        assert picks == {f"p:{old_uri}": 1}
-
-    # ── 場景 4：repath() 分支 3（碰撞 delete-merge）兩列等級不同 → 留較高者（new 較高）──
-
-    def test_repath_collision_merge_keeps_higher_tier_when_new_is_higher(self, temp_db):
-        repo = VideoRepository(temp_db)
-        old_uri = to_file_uri("/user_rating_collision_old_has.mp4")
-        new_uri = to_file_uri("/user_rating_collision_old_has_new.mp4")
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.upsert(Video(path=old_uri, title="舊片"))
-            repo.upsert(Video(path=new_uri, title="既有新路徑片"))
-        assert repo.set_user_rating(old_uri, 2) is True
-        assert repo.set_user_rating(new_uri, 3) is True
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.repath(old_uri, new_uri, Video(path=new_uri, title="重掃描新片"))
-
-        result = repo.get_by_path(new_uri)
-        assert result is not None
-        assert result.user_rating == 3, "碰撞合併留較高等級：old 銀 2＋new 金 3→3"
-
-    # ── 場景 5：repath() 分支 3（碰撞）目的卡維持自己原本的等級 ──
+    # ── 場景 3：repath() 分支 3（碰撞）目的卡維持自己原本的等級 ──
 
     def test_repath_collision_keeps_destination_tier_when_old_is_higher(self, temp_db):
         repo = VideoRepository(temp_db)

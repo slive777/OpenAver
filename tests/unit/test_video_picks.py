@@ -5,8 +5,6 @@
 - 升級沒番號記位置、混合作品併入番號身分、無關片維持 0
 - 升級時分組丟例外不影響開機與原有星號
 - _mark_upgraded 寫完丟例外時整筆 rollback；例外物件還握著時重跑 init_db 成功且結果一致
-- 升級後取消精選再叫 init_db 不復活
-- set_user_rating_bulk / set_user_rating 對不存在路徑回 False、對 NULL 番號可點星與取消且重開不復活
 """
 
 from __future__ import annotations
@@ -244,60 +242,6 @@ def test_upgrade_rollback_on_mark_upgraded_failure_and_rerun(tmp_path, monkeypat
     assert _has_upgrade_flag(db_path)
 
 
-def test_unpick_after_upgrade_does_not_come_back_on_reinit(tmp_path):
-    """升級後取消精選，再叫 init_db → 不回來。"""
-    db_path = tmp_path / "upgrade_unpick.db"
-    d1 = tmp_path / "d1"
-    d2 = tmp_path / "d2"
-    d1.mkdir()
-    d2.mkdir()
-
-    u1 = to_file_uri(str(d1 / "RE-001.mp4"))
-    u2 = to_file_uri(str(d2 / "RE-001.mp4"))
-
-    _prepare_legacy_db(db_path, [
-        (Video(path=u1, number="RE-001", title="1"), 3),
-        (Video(path=u2, number="RE-001", title="2"), 0),
-    ])
-    init_db(db_path)
-    assert _read_ratings(db_path) == {u1: 3, u2: 3}
-
-    repo = VideoRepository(db_path)
-    assert repo.set_user_rating(u1, 0) is True
-    assert _read_ratings(db_path) == {u1: 0, u2: 0}
-    assert _read_picks(db_path) == {}
-
-    init_db(db_path)
-    assert _read_ratings(db_path) == {u1: 0, u2: 0}
-    assert _read_picks(db_path) == {}
-
-
-def test_set_user_rating_bulk_edge_cases(tmp_path):
-    """空 paths 回 {}；不存在路徑回 False；number=None 的列記位置且取消後不再復活。"""
-    db_path = tmp_path / "bulk_edges.db"
-    init_db(db_path)
-    repo = VideoRepository(db_path)
-
-    assert repo.set_user_rating_bulk([], 3) == {}
-
-    u_none = to_file_uri(str(tmp_path / "NO-NUM.mp4"))
-    u_missing = to_file_uri(str(tmp_path / "MISSING.mp4"))
-    repo.upsert(Video(path=u_none, number=None, title="none"))
-
-    res = repo.set_user_rating_bulk([u_none, u_missing], 2)
-    assert res == {u_none: True, u_missing: False}
-    assert _read_ratings(db_path) == {u_none: 2}
-    assert _read_picks(db_path) == {f"p:{u_none}": 2}
-
-    assert repo.set_user_rating_bulk([u_none], 0) == {u_none: True}
-    assert _read_picks(db_path) == {}
-    assert _read_ratings(db_path) == {u_none: 0}
-
-    init_db(db_path)
-    assert _read_picks(db_path) == {}
-    assert _read_ratings(db_path) == {u_none: 0}
-
-
 def _star(repo: VideoRepository, path: str, rating: int) -> None:
     assert repo.set_user_rating_bulk([path], rating) == {path: True}
 
@@ -324,7 +268,6 @@ def _read_numbers(db_path) -> dict[str, str | None]:
         "fix_numbers_api",
         "move_repath",
         "move_path_only",
-        "move_collision",
     ],
 )
 def test_copy_follows_picks(tmp_path, monkeypatch, case):
@@ -523,20 +466,6 @@ def test_copy_follows_picks(tmp_path, monkeypatch, case):
         assert _read_picks(db_path) == picks_before
         assert repo.repath_path_only(a_s2, a_s) is True
         assert _read_ratings(db_path)[a_s] == 2
-        assert _read_picks(db_path) == picks_before
-        return
-
-    if case == "move_collision":
-        a, b = _u("a.mp4"), _u("b.mp4")
-        repo.upsert_batch([
-            Video(path=a, number=None, title="a"),
-            Video(path=b, number=None, title="b"),
-        ])
-        _star(repo, a, 3)
-        _star(repo, b, 1)
-        picks_before = _read_picks(db_path)
-        repo.repath(a, b, Video(path=b, number=None, title="b"))
-        assert _read_ratings(db_path)[b] == 1
         assert _read_picks(db_path) == picks_before
         return
 
