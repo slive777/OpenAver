@@ -39,7 +39,7 @@ register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.u
 const { stateVideos } = await import('../state-videos.js');
 const { stateLightbox } = await import('../state-lightbox.js');
 const { stateActress } = await import('../state-actress.js');
-const { stateBase, _setVideos, _setVideosReady } = await import('../state-base.js');
+const { stateBase, _setVideos, _setVideosReady, _setActresses } = await import('../state-base.js');
 const { statePlace } = await import('../state-place.js');
 const { stateReturn } = await import('../state-return.js');
 
@@ -177,5 +177,134 @@ test('a superseded restore never scrolls and toTop does not stick', async () => 
         c.addPill('tag', 'B');
         await flush();
         assert.deepEqual(scrolls, []);
+    }
+});
+
+function makeActresses() {
+    return ['A1', 'A2', 'A3', 'B1', 'B2', 'B3'].map((name) => ({ name }));
+}
+
+function makeActressWall(overrides = {}) {
+    const actresses = makeActresses();
+    const { c } = makeComponent({
+        showFavoriteActresses: true,
+        actressSort: 'name',
+        actressOrder: 'asc',
+        actressPage: 1,
+        perPage: 10,
+        actressSearch: '',
+        ...overrides,
+    });
+    _setActresses(actresses);
+    c.applyActressFilterAndSort();
+    c._returnSync();
+    const origQsa = globalThis.document.querySelectorAll;
+    globalThis.document.querySelectorAll = (sel) => {
+        if (sel === '.actress-grid > .actress-card') {
+            return c.paginatedActresses.map((a, i) => ({
+                getBoundingClientRect: () => ({ top: i * 100 + 50 - window.scrollY, height: 90 }),
+            }));
+        }
+        return origQsa(sel);
+    };
+    const restore = () => { globalThis.document.querySelectorAll = origQsa; };
+    return { c, actresses, restore };
+}
+
+test('switching back from her films restores the actress position once', async () => {
+    {
+        const { c, restore } = makeActressWall();
+        try {
+            window.scrollY = 200;
+            await c.searchActressFilms('B1', null);
+            assert.equal(c.showFavoriteActresses, false);
+            assert.deepEqual(c.pills, [{ dim: 'actress', value: 'B1' }]);
+            c.toggleOrder();
+            c.toggleActressMode();
+            await flush();
+            assert.equal(window.scrollY, 200);
+            // 2. 一次性：再切影片、再切女優 → 停在 0
+            c.toggleActressMode();
+            c.toggleActressMode();
+            await flush();
+            assert.equal(window.scrollY, 0);
+        } finally {
+            restore();
+        }
+    }
+    {
+        const { c, restore } = makeActressWall({ currentLightboxActress: null });
+        try {
+            window.scrollY = 200;
+            click(c, 'M', 'maker');
+            assert.equal(c.showFavoriteActresses, false);
+            assert.deepEqual(c.pills, [{ dim: 'maker', value: 'M' }]);
+            c.toggleActressMode();
+            await flush();
+            assert.equal(window.scrollY, 200);
+        } finally {
+            restore();
+        }
+    }
+    {
+        const { c, restore } = makeActressWall();
+        try {
+            window.scrollY = 200;
+            await c.searchActressFilms('B1', null);
+            assert.equal(c.showFavoriteActresses, false);
+            assert.deepEqual(c.pills, [{ dim: 'actress', value: 'B1' }]);
+            c.toggleActressMode();
+            scrolls.length = 0;
+            c.toggleActressMode();
+            await flush();
+            assert.equal(window.scrollY, 0);
+            assert.equal(scrolls.includes(200), false);
+        } finally {
+            restore();
+        }
+    }
+    {
+        const { c, actresses, restore } = makeActressWall({ perPage: 2, actressPage: 2 });
+        try {
+            window.scrollY = 100;
+            await c.searchActressFilms('B1', null);
+            assert.equal(c.showFavoriteActresses, false);
+            assert.deepEqual(c.pills, [{ dim: 'actress', value: 'B1' }]);
+            _setActresses(actresses.filter((a) => a.name !== 'B1'));
+            c.applyActressFilterAndSort();
+            c.toggleActressMode();
+            await flush();
+            assert.equal(c.actressPage, 2);
+            assert.equal(window.scrollY, 0);
+        } finally {
+            restore();
+        }
+    }
+});
+
+test('actress name search survives the jump to her films', async () => {
+    const { c, restore } = makeActressWall();
+    try {
+        window.scrollY = 120;
+        c.actressSearch = 'B';
+        c.onActressSearchChange();
+        await flush();
+        const namesBefore = c.paginatedActresses.map((a) => a.name);
+        assert.ok(namesBefore.length > 1);
+        window.scrollY = 180;
+        await c.searchActressFilms('B2', null);
+        assert.equal(c.showFavoriteActresses, false);
+        assert.deepEqual(c.pills, [{ dim: 'actress', value: 'B2' }]);
+        assert.equal(c.actressSearch, 'B');
+        c.toggleActressMode();
+        await flush();
+        assert.deepEqual(c.paginatedActresses.map((a) => a.name), namesBefore);
+        assert.equal(window.scrollY, 180);
+        c.actressSearch = '';
+        c.onActressSearchChange();
+        await flush();
+        assert.equal(window.scrollY, 120);
+    } finally {
+        restore();
     }
 });

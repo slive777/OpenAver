@@ -342,7 +342,7 @@ export function stateActress() {
                     if (_actresses.length === 0) {
                         self.loadActresses();
                     } else {
-                        needEntry = true;
+                        needEntry = !self._returnRestoreCross?.();
                     }
                 } else {
                     needEntry = true;
@@ -1693,6 +1693,8 @@ export function stateActress() {
                     }
                 }
 
+                if (wasActressMode) this._returnCaptureCross?.(actressName);
+
                 // 缺口 F：Chrome scroll anchoring 會在 DOM 換掉時把畫面錨到最底。
                 // 此段到第一個 await 全同步，歸零後到 DOM 換掉之間插不進捲動；
                 // 必須晚於上方 fromRect 擷取（viewport 相對座標＝ghost 飛行起點）。
@@ -1703,7 +1705,6 @@ export function stateActress() {
                     // 繞過 toggleActressMode() 直接翻旗標——CD-116b-8b 的 teardown 必須就地補上
                     this._teardownPillEditors();
                     this.showFavoriteActresses = false;
-                    this.actressSearch = '';
                 }
                 this._startFreshFilters();
                 this.pills = [{ dim: 'actress', value: actressName }];

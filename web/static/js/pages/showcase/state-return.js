@@ -8,6 +8,7 @@ import { anchorIndex } from '@/shared/place-memory.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 import { sameWork } from './work-versions.js';
 
+// 卡片動畫進行中的位移會被 getBoundingClientRect 量進去，讀取實際位置前需先取出垂直位移量。
 function cardTransformY(el) {
     if (!el || el.nodeType !== 1 || typeof window.getComputedStyle !== 'function') return 0;
     const tf = window.getComputedStyle(el).transform;
@@ -19,6 +20,7 @@ function cardTransformY(el) {
     return Number.isFinite(y) ? y : 0;
 }
 
+// 扣除卡片進行中動畫的垂直位移，取得不受動畫影響的版面位置。
 function cardLayoutRect(el) {
     const r = el.getBoundingClientRect();
     const ty = cardTransformY(el);
@@ -31,6 +33,7 @@ export function stateReturn() {
         _returnHadActress: false,
         _returnRecVideo: null,
         _returnRecActress: null,
+        _returnRecCross: null,
         _returnSeq: 0,
 
         _returnSync() {
@@ -58,12 +61,12 @@ export function stateReturn() {
             return null;
         },
 
-        _returnRecord(wall, origin) {
+        _returnMeasure(wall, origin) {
             const actress = wall === 'actress';
-            if (actress !== (this.showFavoriteActresses === true)) return;
+            if (actress !== (this.showFavoriteActresses === true)) return null;
             const cards = Array.from(actress ? document.querySelectorAll('.actress-grid > .actress-card') : this._placeCards());
             const rects = this._returnNoHover(() => cards.map((c) => cardLayoutRect(c)));
-            if (!rects.some((r) => r.height > 0)) return;
+            if (!rects.some((r) => r.height > 0)) return null;
             const list = actress ? this.paginatedActresses : this.paginatedVideos;
             let index;
             let key;
@@ -74,16 +77,33 @@ export function stateReturn() {
                 key = origin;
                 index = list.findIndex((item) => actress ? item.name === origin : sameWork(item, { path: origin }));
             }
-            if (key == null) return;
+            if (key == null) return null;
             const r = rects[index];
             const inView = !!r && r.height > 0 && r.top + r.height > 0 && r.top < window.innerHeight;
-            const rec = {
+            return {
                 key,
                 top: inView ? r.top : window.innerHeight * 0.2,
                 page: actress ? this.actressPage : this.page,
             };
-            if (actress) this._returnRecActress = rec;
+        },
+
+        _returnRecord(wall, origin) {
+            const rec = this._returnMeasure(wall, origin);
+            if (!rec) return;
+            if (wall === 'actress') this._returnRecActress = rec;
             else this._returnRecVideo = rec;
+        },
+
+        _returnCaptureCross(origin) {
+            this._returnRecCross = this._returnMeasure('actress', origin);
+        },
+
+        _returnRestoreCross() {
+            const rec = this._returnRecCross;
+            if (!rec) return false;
+            this._returnRecCross = null;
+            this._returnAfter('actress', { type: 'restore', rec });
+            return true;
         },
 
         _returnNoHover(fn) {

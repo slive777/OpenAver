@@ -579,6 +579,7 @@ export function stateLightbox() {
                 this._teardownPillEditors();
                 this.similarExitVideo = null;
                 this.actressLightboxSource = null;
+                this._returnCaptureCross?.(null);
                 window.scrollTo(0, 0);
                 this.showFavoriteActresses = false;   // [T7b-meta-switch]
             }
