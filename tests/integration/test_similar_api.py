@@ -775,6 +775,10 @@ class TestSimilarKindVrAndWorkRating:
         )
 
         assert repo.set_user_rating(cd1.path, 3) is True
+        import sqlite3
+        with sqlite3.connect(str(db_path)) as _conn:
+            _conn.execute("UPDATE videos SET user_rating = 0 WHERE path = ?", (cd2.path,))
+            _conn.commit()
         assert repo.get_by_path(cd2.path).user_rating == 0
 
         target_row = repo.get_by_path(target.path)

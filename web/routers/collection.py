@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from core.config import load_config
 from core.database import Video, VideoRepository, get_connection, get_db_path
 from core.logger import get_logger
-from core.version_group import member_paths, reread_work_user_tags, representative_paths, resolve_work, resolve_works_bulk
+from core.version_group import group_number, member_paths, reread_work_user_tags, representative_paths, resolve_work, resolve_works_bulk
 from core.nfo_updater import update_nfo_user_tags
 from core.path_utils import CURRENT_ENV, reverse_path_mapping, to_file_uri, uri_to_fs_path
 from core.pick_tier import tier_value, value_tier
@@ -938,10 +938,12 @@ def post_user_rating(request: UserRatingRequest) -> dict:
       批次版，同一資料夾只查一次 DB、只分組一次；語意與逐一 `resolve_work()` 相同），
       寫入目標 = `member_paths(work)`（全部版本、全部成員列）；
       查無一律回報 `not_found`，不建 stub 列（CD-123-8）。
-    - 單筆 `ok` ＝ 該作品全部成員列都寫入成功（`all`）；`changed` ＝ 命中的**作品數**
+    - 單筆 `ok` ＝ 該路徑解析得到作品（否則 `reason: not_found`）；`changed` ＝ 命中的**作品數**
       （同一作品的多個輸入只算 1，去重鍵用 `tuple(member_paths(work))`）。
-    - 重複路徑：寫入端去重（set 過的成員才進 `set_user_rating_bulk`），回報端不去重
-      （`results` 與輸入 1:1）。
+    - 重複作品：以 `tuple(member_paths(work))` 去重，每部送
+      `([group_number(v) for v in work.versions], [(m.number, m.path) ...])`
+      給 `set_pick_works`（一部都沒解析到就不呼叫，`affected_paths=[]`）；
+      精選身分只取卡片顯示番號，不用成員各自的番號；回報端不去重（`results` 與輸入 1:1）。
     - **不寫 NFO**（spec §4.6，跟 `post_user_tags()` 不同，刻意不同步）。
     """
     has_picked = request.picked is not None
@@ -999,36 +1001,53 @@ def post_user_rating(request: UserRatingRequest) -> dict:
             path_mappings,
         )
 
-        resolved: dict = {}  # raw_path -> member paths or None
+        resolved: dict = {}  # raw_path -> Work or None
         for raw in raw_paths:
             canonical = canonical_of[raw]
-            work = works.get(canonical) if canonical else None
-            resolved[raw] = member_paths(work) if work is not None else None
+            resolved[raw] = works.get(canonical) if canonical else None
 
-        # 4. 去重後批次寫入（只對成功解析的成員）
-        unique_targets = sorted({p for paths in resolved.values() if paths is not None for p in paths})
-        write_results = repo.set_user_rating_bulk(unique_targets, value) if unique_targets else {}
+        # 4. 以作品去重，送 (各版卡片番號, 成員快照) 給 set_pick_works
+        unique_works: list[tuple[list, list[tuple]]] = []
+        seen_works: set[tuple] = set()
+        for work in resolved.values():
+            if work is None:
+                continue
+            key = tuple(member_paths(work))
+            if key not in seen_works:
+                seen_works.add(key)
+                unique_works.append((
+                    [group_number(v) for v in work.versions],
+                    [
+                        (m.number, m.path)
+                        for v in work.versions
+                        for m in v.members
+                    ],
+                ))
+        affected_paths = repo.set_pick_works(unique_works, value) if unique_works else []
 
         # 5. 組回應（逐 raw_path 回報，1:1 對應輸入；changed 只計作品去重後的成功數）
         results = []
         changed = 0
         counted = set()
         for raw in raw_paths:
-            paths = resolved[raw]
-            if paths is None:
-                results.append({"path": raw, "ok": False, "reason": "not_found"})
-                continue
-            ok = all(write_results.get(p, False) for p in paths)
-            if not ok:
+            work = resolved[raw]
+            if work is None:
                 results.append({"path": raw, "ok": False, "reason": "not_found"})
                 continue
             results.append({"path": raw, "ok": True})
-            key = tuple(paths)
+            key = tuple(member_paths(work))
             if key not in counted:
                 counted.add(key)
                 changed += 1
 
-        return {"success": True, "picked": picked_out, "tier": tier_out, "results": results, "changed": changed}
+        return {
+            "success": True,
+            "picked": picked_out,
+            "tier": tier_out,
+            "results": results,
+            "changed": changed,
+            "affected_paths": affected_paths,
+        }
 
     except Exception as e:
         logger.error("[user-rating] 內部錯誤: %s", e)

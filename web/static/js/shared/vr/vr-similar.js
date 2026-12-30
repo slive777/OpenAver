@@ -122,8 +122,9 @@ export function createSimilar(deps) {
         return true;
     }
 
-    function syncRating({ path, value }) {
+    function syncRating({ path, value, affected_paths }) {
         if (typeof path === 'string') overrides.set(path, value);
+        if (Array.isArray(affected_paths)) affected_paths.forEach((p) => overrides.set(p, value));
     }
 
     return {

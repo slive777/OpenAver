@@ -17,6 +17,7 @@ from core.cover_attributes import version_kinds
 from core.media_probe import RESOLUTION_TIERS
 from core.multipart_group import VideoGroup, folder_uri_prefix, group_rows
 from core.path_utils import uri_to_fs_path, uri_to_local_fs_path
+from core.pick_ident import number_ident
 from core.pick_tier import best
 
 T = TypeVar("T")
@@ -31,7 +32,7 @@ class Work(Generic[T]):
 
 
 def _key_for(fs_path: str, number: Optional[str]) -> Tuple[str, ...]:
-    num = (number or "").strip().upper()
+    num = number_ident(number)
     if not num:
         return ("path", fs_path)
     return ('num', os.path.dirname(fs_path), num)
@@ -149,12 +150,16 @@ def member_paths(work: Work[T]) -> List[str]:
 
 
 def work_best_rating(work: Work[T]) -> int:
-    """整部作品全部版本、全部成員的精選等級最大值（CD-6 INV-READ）。"""
-    return best(
-        (getattr(member, "user_rating", 0) or 0)
-        for version in work.versions
-        for member in version.members
-    )
+    """整部作品精選等級最大值：忽略番號非空且與該版本卡片番號不同的成員，沒番號的成員照算。"""
+    values = []
+    for version in work.versions:
+        card = number_ident(group_number(version))
+        for member in version.members:
+            mem_num = number_ident(getattr(member, "number", None))
+            if mem_num and mem_num != card:
+                continue
+            values.append(getattr(member, "user_rating", 0) or 0)
+    return best(values)
 
 
 def resolve_work(

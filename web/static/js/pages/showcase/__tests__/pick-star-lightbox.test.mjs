@@ -65,7 +65,7 @@ const { stateLightbox } = await import('../state-lightbox.js');
 // _pickFilterStale() 讀的是 state-base.js 的模組級單例陣列（同一個 import specifier，
 // 走同一支 resolve hook，跟 state-lightbox.js 內部 `@/showcase/state-base.js` 解析到同一份
 // 模組實例）——測試用它直接佈置/清空「牆上目前顯示的清單」。
-const { _filteredVideos, _videos } = await import('@/showcase/state-base.js');
+const { _filteredVideos, _videos, _allVideos } = await import('@/showcase/state-base.js');
 // 123-T8c：_pickFilterStale() 改成呼叫 _computeFilteredVideos()（state-videos.js 的
 // 篩選那一半）直接算真實 membership，不再猜。所以測試元件必須把**真的那支 mixin** 併進來，
 // 讓述詞走 production call path，而不是在測試裡放一個更淺的 stub 版篩選器。
@@ -445,6 +445,113 @@ test('togglePickStar 減少動態: 仍換等級、不建補間、星以 gsap.set
         globalThis.document.querySelector = prevQuerySelector;
         globalThis.gsap = prevGsap;
         globalThis.window.OpenAver = prevOpenAver;
+        mock.calls.forEach((call) => call.resolve(okResp()));
+        mock.restore();
+    }
+});
+
+function proxied(raw, sets) {
+    return new Proxy(raw, {
+        set(target, key, value) {
+            sets.push([key, value]);
+            target[key] = value;
+            return true;
+        },
+    });
+}
+
+test('點星成功後同番號的另一張卡跟著變', async () => {
+    const mock = mockFetchManual();
+    _allVideos.length = 0;
+    try {
+        const rawA = { path: 'file:///m/a/SAME-001.mp4', user_rating: 0 };
+        const workA = normalizeWork198({ ...rawA, versions: [rawA] });
+        const rawB1 = { path: 'file:///m/b/SAME-001.mp4', user_rating: 0 };
+        const rawB2 = { path: 'file:///m/b/SAME-001-cd2.mp4', user_rating: 0 };
+        const workB = normalizeWork198({ ...rawB1, versions: [rawB1, rawB2] });
+        const rawC = { path: 'file:///m/c/OTHER-002.mp4', user_rating: 0 };
+        const workC = normalizeWork198({ ...rawC, versions: [rawC] });
+
+        _allVideos.push(workA, workB, workC);
+        setFilteredVideos([workA, workB, workC]);
+
+        const bSets = [];
+        const bProxy = proxied(rawB1, bSets);
+        const ratingsAtFilter = [];
+        const c = makeComponent({
+            currentLightboxVideo: workA,
+            paginatedVideos: [bProxy],
+            pills: [{ dim: 'pick', value: '1' }],
+            lightboxOpen: true,
+            applyFilterAndSort() {
+                c.applyFilterAndSortCalls++;
+                ratingsAtFilter.push([rawB1.user_rating, rawB2.user_rating]);
+            },
+        });
+
+        const p = c.togglePickStar();
+        // 回應前先關燈箱，驗證落地時先更新別張再重篩
+        c.lightboxOpen = false;
+        mock.calls[0].resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                results: [{ ok: true }],
+                affected_paths: [workA.path, rawB1.path],
+            }),
+        });
+        await p;
+
+        assert.ok(bSets.some(([k, v]) => k === 'user_rating' && v === 3), '另一部必須經卡片 Proxy 寫入');
+        assert.equal(rawB1.user_rating, 3, '另一部的第一個版本應為金');
+        assert.equal(rawB2.user_rating, 3, '另一部的其他版本應跟著變金');
+        assert.deepEqual(ratingsAtFilter, [[3, 3]], '重篩呼叫當下另一部已是新等級');
+        assert.equal(workC.user_rating, 0, '不在 affected_paths 的第三部維持原樣');
+    } finally {
+        _allVideos.length = 0;
+        mock.calls.forEach((call) => call.resolve(okResp()));
+        mock.restore();
+    }
+});
+
+test('點星失敗時同番號的另一張卡保持原樣', async () => {
+    const mock = mockFetchManual();
+    _allVideos.length = 0;
+    try {
+        const rawA = { path: 'file:///m/a/SAME-001.mp4', user_rating: 0 };
+        const workA = normalizeWork198({ ...rawA, versions: [rawA] });
+        const rawB = { path: 'file:///m/b/SAME-001.mp4', user_rating: 0 };
+        const workB = normalizeWork198({ ...rawB, versions: [rawB] });
+
+        _allVideos.push(workA, workB);
+        setFilteredVideos([workA, workB]);
+
+        const bSets = [];
+        const bProxy = proxied(rawB, bSets);
+        const c = makeComponent({
+            currentLightboxVideo: workA,
+            paginatedVideos: [bProxy],
+            lightboxOpen: true,
+        });
+
+        const p = c.togglePickStar();
+        mock.calls[0].resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                success: true,
+                results: [{ ok: false }],
+                affected_paths: [workA.path, rawB.path],
+            }),
+        });
+        await p;
+
+        assert.equal(rawB.user_rating, 0, '失敗時另一部保持原樣');
+        assert.equal(bSets.filter(([k]) => k === 'user_rating').length, 0, '失敗時不得寫入另一部');
+        assert.equal(workA.user_rating, 0, '點的那部應回滾');
+    } finally {
+        _allVideos.length = 0;
         mock.calls.forEach((call) => call.resolve(okResp()));
         mock.restore();
     }

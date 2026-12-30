@@ -224,15 +224,12 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         " ／ 284→286（feature/154-nfo-title 154a-T1）：重刮可選保留目前標題——新增 preserve_title 參數與一行 effective_title() 呼叫，鏡射既有 effective_original_title 單點插入，拆出去反而打散同一段 meta 組裝。",
     ),
     ("core/database/video.py", "VideoRepository.repath"): (
-        242,
+        232,
         "docstring 已明列四個互斥分支（self-no-op／正常 UPDATE／碰撞 delete-merge／"
         "old-not-in-DB），拆分會打散同一顆 SQL 語意單元到多個函式，可讀性不會變好"
         "（與既有 C901 noqa 理由一致）。"
-        " ／ 230→242（feature/123-user-pick-star T1）：碰撞 delete-merge 分支必須明寫 "
-        "user_rating 的合併規則（取 max(old_row, new_row)，且刻意不含傳進來的 video 物件），"
-        "否則使用者手動標記的精選會在撞號合併時被清成 0。這是「新增一個只由專用 mutator 寫的"
-        "欄位」的固有成本——該欄位每多一個，這裡就必須多一條明示的合併分支，"
-        "而把它抽成 helper 只會讓「哪些欄位在這個分支被特殊處理」這件事離 SQL 更遠。",
+        " ／ 242→232（feature/232-pick-by-number）：碰撞分支不再合併 user_rating"
+        "（副本改由連線的 TEMP trigger 照精選表填），分支變短，基準下修。",
     ),
     ("windows/tray.py", "NativeTrayIcon._run_windows"): (
         223,

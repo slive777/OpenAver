@@ -211,13 +211,11 @@ class TestBoundaryUnpickAndDuplicate:
 # 本卡 CLAUDE.md 規則明說不改該檔，這裡也沒有改它）。
 #
 # AC-14（唯讀來源零寫入）由同一組快照邏輯 ＋ 端點結構性不碰 FS 的事實覆蓋：
-# `post_user_rating()`（web/routers/collection.py:851-926）全函式 grep `open(`／
-# `write`／`shutil`／`os.remove`／`os.rename`／`Path(` 零命中；唯一的檔案 I/O 路徑
-# 是 `repo.set_user_rating_bulk()`（core/database/video.py:1177-）——純 SQLite
-# `UPDATE videos SET user_rating = ? WHERE path = ?`，沒有任何檔案系統呼叫。也就是
-# 說本檔的 nfo 快照測試同時驗掉 AC-13（NFO 不變）與 AC-14（唯讀來源零寫入，NFO 檔
-# 本身就位於「來源目錄」語境下）——沒有另外新增 AC-14 專屬測試（依本卡§B結論，
-# 端點結構上不可能寫入 FS，讀碼窮舉已可證偽）。
+# `post_user_rating()` 全函式 grep `open(`／`write`／`shutil`／`os.remove`／`os.rename`／
+# `Path(` 零命中；唯一的寫入路徑是 `repo.set_pick_works()`——透過 `picks.write_works()`
+# 寫精選主表並更新 `videos.user_rating` 副本，仍然只有 SQLite、沒有任何檔案系統呼叫。
+# 也就是說本檔的 nfo 快照測試同時驗掉 AC-13（NFO 不變）與 AC-14（唯讀來源零寫入，
+# NFO 檔本身就位於「來源目錄」語境下）——沒有另外新增 AC-14 專屬測試。
 
 class TestScenario6NfoByteIdentical:
     """精選／取消精選前後，.nfo 檔案逐位元組（含 mtime）不變（AC-13/AC-14）。"""

@@ -192,7 +192,9 @@ def test_repath_name_change_needs_confirm(env, monkeypatch):
     assert not row.cover_path and not row.nfo_mtime
     with sqlite3.connect(env['db']) as conn:
         assert conn.execute('SELECT id FROM videos WHERE path=?', (_uri(target),)).fetchone()[0] == old_id
-    assert row.user_rating == before.user_rating and row.user_tags == before.user_tags
+        picks = dict(conn.execute('SELECT ident, rating FROM video_picks').fetchall())
+    assert row.user_rating == 0 and row.user_tags == before.user_tags
+    assert picks == {'n:ABF-348': 5}
 
 
 def test_repath_touches_no_files(env, monkeypatch):

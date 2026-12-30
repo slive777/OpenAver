@@ -8,7 +8,7 @@ from datetime import datetime
 
 from core.logger import get_logger
 
-from . import connection
+from . import connection, picks
 
 logger = get_logger(__name__)
 
@@ -46,9 +46,8 @@ class Video:
     auto_focal: str = ''
     crop_mode: str = 'auto'
     focal_attempted_at: Optional[str] = None  # NULL=從未偵測過；非 NULL=偵測跑過（Codex PR#105 P2）
-    user_rating: int = 0  # 精選等級（spec-123；201-T1 等級制）：0 未精選／1 銅／2 銀／3 金；
-    # 判準恆為 > 0，只由 set_user_rating()/
-    # set_user_rating_bulk() 與 repath() 分支 3 的 max() 合併寫入（CD-123-1/3/4）
+    user_rating: int = 0  # 精選等級副本（video_picks 主表同步）：0 未精選／1 銅／2 銀／3 金；
+    # 由 picks.write_works 與一次性升級寫入，upsert 與 repath 動態欄位一律排除
     has_plot: Optional[bool] = None  # 187b：True=非空 <plot>、False=已確認沒有、None=未知
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -358,9 +357,9 @@ class VideoRepository:
         self.db_path = db_path or connection.get_db_path()
         self._columns_cache: Optional[List[str]] = None
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def _get_connection(self, read_only: bool = False) -> sqlite3.Connection:
         """取得資料庫連線"""
-        return connection.get_connection(self.db_path)
+        return connection.get_connection(self.db_path, read_only=read_only)
 
     def _get_columns(self) -> List[str]:
         """取得欄位名稱列表（動態從 PRAGMA table_info 取得，確保與 SELECT * 順序一致）"""
@@ -389,7 +388,7 @@ class VideoRepository:
             video_dict.pop('id', None)
             video_dict.pop('created_at', None)
             video_dict.pop('updated_at', None)
-            video_dict.pop('user_rating', None)  # CD-123-3：只由 set_user_rating() 寫入，排除在動態欄位外
+            video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks.write_works 與升級寫入
 
             columns = list(video_dict.keys())
             placeholders = ', '.join(['?'] * len(columns))
@@ -555,7 +554,7 @@ class VideoRepository:
             video_dict.pop('created_at', None)
             video_dict.pop('updated_at', None)
             video_dict.pop('path', None)   # path 會另外指定
-            video_dict.pop('user_rating', None)  # CD-123-3：只由 set_user_rating() 寫入，排除在動態欄位外
+            video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks.write_works 與升級寫入
 
             # cover_path 是否變動決定 auto_focal/focal_attempted_at 保留或重置
             # （Codex PR#105 P2b）。old_row 為 None 屬既有存在檢查後被並行刪除的極端
@@ -654,18 +653,12 @@ class VideoRepository:
         else:
             earliest_ca = None
 
-        # user_rating 取較高（CD-123-4：所有權宣告，明確不含 video.user_rating——
-        # video 是 ingest 造出的物件，恆為 dataclass 預設 0，納入 max() 不影響結果但會
-        # 混淆「這欄只由 mutator 寫」的意圖）
-        old_ur = old_row.user_rating if old_row else 0
-        new_ur = new_row.user_rating if new_row else 0
-        merged_rating = max(old_ur, new_ur)
-
         # 動態建 INSERT 欄位 / upsert update_clause（鏡射 upsert）
         video_dict = video.to_dict()
         video_dict.pop('id', None)
         video_dict.pop('created_at', None)
         video_dict.pop('updated_at', None)
+        video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks 寫入
 
         columns = list(video_dict.keys())
         values = list(video_dict.values())
@@ -676,8 +669,6 @@ class VideoRepository:
                 values[i] = new_uri
             elif col == 'user_tags':
                 values[i] = json.dumps(merged_tags, ensure_ascii=False)
-            elif col == 'user_rating':
-                values[i] = merged_rating
 
         # 顯式帶入 created_at
         if earliest_ca:
@@ -702,8 +693,6 @@ class VideoRepository:
             elif col == 'created_at':
                 # 碰撞分支：強制寫入較早的 created_at（DO UPDATE 也要更新）
                 update_parts.append("created_at = excluded.created_at")
-            elif col == 'user_rating':
-                update_parts.append("user_rating = excluded.user_rating")  # CD-123-4 明寫合併
             elif col == 'user_tags':
                 update_parts.append(
                     "user_tags = CASE WHEN excluded.user_tags = '[]' "
@@ -814,7 +803,7 @@ class VideoRepository:
                 video_dict.pop('id', None)
                 video_dict.pop('created_at', None)
                 video_dict.pop('updated_at', None)
-                video_dict.pop('user_rating', None)  # CD-123-3：只由 set_user_rating() 寫入，排除在動態欄位外
+                video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks.write_works 與升級寫入
 
                 columns = list(video_dict.keys())
                 placeholders_sql = ', '.join(['?'] * len(columns))
@@ -1720,35 +1709,25 @@ class VideoRepository:
         finally:
             conn.close()
 
-    def set_user_rating(self, path: str, value: int) -> bool:
-        """安全更新 user_rating 欄位（不碰其他欄位，鏡射 update_user_tags）。
-
-        值域（201-T1 等級制）：0 未精選／1 銅／2 銀／3 金；此處不驗值域，原值寫入。
-
-        不呼叫 SimilarRankerCache.invalidate()——精選不是排序特徵欄位（spec-123 §4.8）。
-
-        Returns:
-            bool: path 是否命中（rowcount > 0）。path 不存在時回 False，不拋例外。
-        """
+    def set_pick_works(self, works: list[tuple[list, list[tuple]]], value: int) -> list[str]:
+        """依卡片番號與成員快照寫入精選主表與副本（單一連線、一次 commit）；回 affected_paths。"""
         conn = self._get_connection()
-        cursor = conn.cursor()
         try:
-            cursor.execute(
-                "UPDATE videos SET user_rating = ?, updated_at = CURRENT_TIMESTAMP WHERE path = ?",
-                (value, path)
-            )
+            affected = picks.write_works(conn, works, value)
             conn.commit()
-            return cursor.rowcount > 0
+            return affected
         finally:
             conn.close()
 
+    def set_user_rating(self, path: str, value: int) -> bool:
+        """安全更新 user_rating（委派 set_user_rating_bulk，依番號／位置寫入精選主表）。"""
+        return self.set_user_rating_bulk([path], value)[path]
+
     def set_user_rating_bulk(self, paths: list[str], value: int) -> dict[str, bool]:
-        """批次版，逐路徑回報命中與否（供 T2 §4.12 逐路徑回報）。
+        """批次版：每個路徑當一部作品，逐路徑回報存在與否。
 
-        值域（201-T1 等級制）：0 未精選／1 銅／2 銀／3 金；此處不驗值域，原值寫入。
-
-        空 paths → 直接回 {}，不查詢。單一連線、逐路徑 execute、最後一次 commit。
-        不呼叫 SimilarRankerCache.invalidate()（同 set_user_rating）。
+        空 paths → 直接回 {}。同一連線逐路徑查 number，存在的（含 number 為 NULL）
+        才進 picks.write_works；不存在回 False、不寫表。
         """
         if not paths:
             return {}
@@ -1756,12 +1735,19 @@ class VideoRepository:
         cursor = conn.cursor()
         try:
             results: dict[str, bool] = {}
+            works: list[tuple[list, list[tuple]]] = []
             for path in paths:
-                cursor.execute(
-                    "UPDATE videos SET user_rating = ?, updated_at = CURRENT_TIMESTAMP WHERE path = ?",
-                    (value, path)
-                )
-                results[path] = cursor.rowcount > 0
+                row = cursor.execute(
+                    "SELECT number FROM videos WHERE path = ?",
+                    (path,),
+                ).fetchone()
+                if row is None:
+                    results[path] = False
+                else:
+                    results[path] = True
+                    works.append(([row[0]], [(row[0], path)]))
+            if works:
+                picks.write_works(conn, works, value)
             conn.commit()
             return results
         finally:
@@ -2216,7 +2202,7 @@ class VideoRepository:
 
     def get_media_probe_view(self, path: str):
         """單列視圖；無列 → None；未讀過 → status=NULL 的 view。"""
-        conn = self._get_connection()
+        conn = self._get_connection(read_only=True)
         try:
             row = conn.execute(
                 f"SELECT {_MEDIA_PROBE_SELECT_COLS} FROM videos WHERE path = ?",

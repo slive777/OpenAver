@@ -46,6 +46,8 @@ register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.u
 const { statePickTier } = await import('../state-pick-tier.js');
 const { _allVideos } = await import('@/showcase/state-base.js');
 const { normalizeWorkItem } = await import('@/showcase/work-versions.js');
+const { createPicker } = await import('../../../shared/vr/vr-pick.js');
+const { createSimilar } = await import('../../../shared/vr/vr-similar.js');
 
 function proxied(raw, sets) {
     return new Proxy(raw, {
@@ -99,4 +101,102 @@ test('PICK-U3 applyVrPick writes Proxy card and lightbox', () => {
     c.applyVrPick({ path: 'file:///m/missing.mp4', value: 3 });
     assert.equal(filterCalls.length, before);
     assert.equal(rawA.user_rating, 0);
+});
+
+test('頭盔點星成功後牆上同番號卡與相似片牆都是新等級', async () => {
+    _allVideos.length = 0;
+    try {
+        const pathCur = 'file:///m/a/SAME-001.mp4';
+        const pathOther = 'file:///m/b/SAME-001.mp4';
+        const rawCur = { path: pathCur, user_rating: 0 };
+        const workCur = normalizeWorkItem({ ...rawCur, versions: [rawCur] });
+        const rawOther = { path: pathOther, user_rating: 0 };
+        const workOther = normalizeWorkItem({ ...rawOther, versions: [rawOther] });
+        _allVideos.push(workCur, workOther);
+
+        const otherSets = [];
+        const otherProxy = proxied(rawOther, otherSets);
+        const showcase = Object.assign(statePickTier(), {
+            paginatedVideos: [otherProxy],
+            currentLightboxVideo: null,
+            lightboxOpen: false,
+            _pickHasInFlight: () => false,
+            _pickFilterStale: () => false,
+            applyFilterAndSort() {},
+        });
+
+        let similarOpen = false;
+        const opens = [];
+        const similar = createSimilar({
+            fetch: async () => ({
+                ok: true,
+                json: async () => ({
+                    results: [{
+                        video_id: 202,
+                        path: pathOther,
+                        number: 'SAME-001',
+                        title: 'Other',
+                        cover_url: 'cover://202',
+                        cover_full_url: 'full://202',
+                        actresses: ['A'],
+                        user_rating: 0,
+                        is_vr: true,
+                    }],
+                }),
+            }),
+            now: () => 1000,
+            getKey: () => ({ videoId: 101, kind: 'vr' }),
+            getPath: () => pathCur,
+            openWall: (opts) => { opens.push(opts); similarOpen = true; },
+            closeWall: () => { similarOpen = false; },
+            similarOpen: () => similarOpen,
+            stillsOpen: () => false,
+            switchTo: () => true,
+            noticeClear: () => {},
+            noticeFail: () => {},
+            trayVisible: () => true,
+            autoOk: () => true,
+            more: (n) => `+${n}`,
+        });
+
+        // 先開一次相似牆把舊等級（0）寫進快取，再關起來
+        similar.toggle();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(opens.length, 1);
+        assert.equal(opens[0].items[0].userRating, 0);
+        similar.toggle();
+
+        let vrWork = { video_id: 101, user_rating: 0, justGold: false };
+        const picker = createPicker({
+            fetch: async () => ({
+                ok: true,
+                json: async () => ({
+                    success: true,
+                    results: [{ ok: true }],
+                    affected_paths: [pathCur, pathOther],
+                }),
+            }),
+            getWork: () => vrWork,
+            getPath: () => pathCur,
+            patchWork: (patch) => { vrWork = { ...vrWork, ...patch }; },
+            onPick: (payload) => {
+                showcase.applyVrPick(payload);
+                similar.syncRating(payload);
+            },
+            onFail: () => {},
+        });
+
+        await picker.click();
+
+        assert.equal(rawOther.user_rating, 3, '牆上另一部應跟著變成金');
+        assert.ok(otherSets.some(([k, v]) => k === 'user_rating' && v === 3), '牆上另一部應經 Proxy 寫入');
+
+        similar.toggle();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(opens.at(-1).items[0].userRating, 3, '重開相似片牆後該項目應為金');
+    } finally {
+        _allVideos.length = 0;
+    }
 });

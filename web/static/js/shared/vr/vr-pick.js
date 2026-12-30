@@ -32,13 +32,13 @@ export function createPicker({
 
         try {
             let ok = false;
+            let data = {};
             try {
                 const resp = await doFetch('/api/user-rating', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ file_path: path, tier }),
                 });
-                let data = {};
                 try { data = await resp.json(); } catch { /* non-json */ }
                 ok = resp.ok && data.success === true && data.results?.[0]?.ok === true;
             } catch { ok = false; }
@@ -48,7 +48,9 @@ export function createPicker({
                     if (nextJustGold) justGoldPaths.add(path);
                     else justGoldPaths.delete(path);
                 }
-                onPick?.({ path, value });
+                onPick?.(Array.isArray(data.affected_paths)
+                    ? { path, value, affected_paths: data.affected_paths }
+                    : { path, value });
             } else {
                 if (getPath() === path && getWork().video_id === videoId) {
                     patchWork(before);
