@@ -60,20 +60,27 @@ test('test_menu_items_follow_path_samples_and_translate_gate', async () => {
     const ids = (o) => menuItems({}, o).map((i) => i.id);
 
     // (a) 全條件成立 → 依序 samples、translate、rescrape、delete
-    assert.deepEqual(ids({ sampleCount: 0, trVisible: true, hasPath: true }), ['samples', 'translate', 'advedit', 'rescrape', 'delete']);
+    assert.deepEqual(ids({ sampleCount: 0, trVisible: true, hasPath: true, hasNumber: true }), ['samples', 'translate', 'advedit', 'rescrape', 'delete']);
     // (b) 沒有對應檔 → 只剩 rescrape（即使翻譯條件成立、沒劇照）
-    assert.deepEqual(ids({ sampleCount: 0, trVisible: true, hasPath: false }), ['rescrape']);
+    assert.deepEqual(ids({ sampleCount: 0, trVisible: true, hasPath: false, hasNumber: true }), ['rescrape']);
     // (c) 已有劇照 → 不出 samples
-    assert.deepEqual(ids({ sampleCount: 3, trVisible: true, hasPath: true }), ['translate', 'advedit', 'rescrape', 'delete']);
+    assert.deepEqual(ids({ sampleCount: 3, trVisible: true, hasPath: true, hasNumber: true }), ['translate', 'advedit', 'rescrape', 'delete']);
     // (d) 翻譯條件不成立 → 不出 translate
-    assert.deepEqual(ids({ sampleCount: 0, trVisible: false, hasPath: true }), ['samples', 'advedit', 'rescrape', 'delete']);
+    assert.deepEqual(ids({ sampleCount: 0, trVisible: false, hasPath: true, hasNumber: true }), ['samples', 'advedit', 'rescrape', 'delete']);
+});
+
+// TASK-233a-T1：沒番號不出 samples
+test('test_menu_items_samples_needs_number', async () => {
+    const { menuItems } = await import('../lbx-logic.js');
+    const ids = (o) => menuItems({}, o).map((i) => i.id);
+    assert.deepEqual(ids({ sampleCount: 0, trVisible: false, hasPath: true, hasNumber: false }), ['advedit', 'rescrape', 'delete']);
 });
 
 // TASK-200a-T3：⋯ 選單「調整海報裁切」項（canFocal 閘 + 排在 rescrape 前）。
 test('test_menu_items_focal_item_follows_can_focal_and_sits_before_rescrape', async () => {
     const { menuItems } = await import('../lbx-logic.js');
     const ids = (o) => menuItems({}, o).map((i) => i.id);
-    const allOn = { sampleCount: 0, trVisible: true, hasPath: true };
+    const allOn = { sampleCount: 0, trVisible: true, hasPath: true, hasNumber: true };
 
     // (a) canFocal true → focal 出現且在 translate 與 rescrape 之間
     assert.deepEqual(ids({ ...allOn, canFocal: true }), ['samples', 'translate', 'focal', 'advedit', 'rescrape', 'delete']);

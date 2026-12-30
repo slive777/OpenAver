@@ -774,19 +774,21 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
     必須 forward-map 回映射命名空間（cover/sample 是新產生的磁碟路徑，不是自描述輸入，
     走 to_file_uri(local_path, path_mappings) 正向 pattern，非 uri-no-reverse pattern）。"""
 
-    def test_full_flow_cover_and_sample_uris_are_mapped(self, monkeypatch):
+    def test_full_flow_cover_and_sample_uris_are_mapped(self, monkeypatch, tmp_path):
         from core import path_utils
         monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
 
+        movie = tmp_path / "nas" / "dir" / "movie.mp4"
+        movie.parent.mkdir(parents=True)
+        movie.write_bytes(b"fake")
+        mappings = {str(tmp_path / "nas"): "//NAS/share"}
         scraper_data = _make_scraper_result()
 
         with (
-            patch("os.path.exists", return_value=True),
             patch("core.enricher.VideoRepository") as mock_repo_cls,
             patch("core.enricher.search_jav", return_value=scraper_data),
             patch("core.enricher.generate_nfo", return_value=True),
-            patch("core.enricher.download_image", return_value=True),
-            patch("os.makedirs"),
+            patch("core.enricher.download_image", side_effect=_t5_download_image_side_effect(_t5_jpeg_bytes())),
         ):
             mock_repo = MagicMock()
             mock_repo_cls.return_value = mock_repo
@@ -802,7 +804,7 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
                 mode="refresh_full",
                 write_extrafanart=True,
                 overwrite_existing=True,
-                path_mappings=_WSL_UNC_MAPPINGS,
+                path_mappings=mappings,
             )
 
         assert result.success is True
@@ -820,20 +822,22 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
                 f"sample_images 應 forward-map 回映射命名空間，實際: {uri!r}"
             )
 
-    def test_fetch_samples_only_sample_uris_are_mapped(self, monkeypatch):
+    def test_fetch_samples_only_sample_uris_are_mapped(self, monkeypatch, tmp_path):
         """站台2（fetch_samples_only）：_db_upsert_samples_only 用 fs_path_for_db 當 key，
         _write_extrafanart 產生的 sample uri 亦需 forward-map。"""
         from core import path_utils
         monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
 
+        movie = tmp_path / "nas" / "dir" / "movie.mp4"
+        movie.parent.mkdir(parents=True)
+        movie.write_bytes(b"fake")
+        mappings = {str(tmp_path / "nas"): "//NAS/share"}
         meta = {"sample_images": ["https://example.com/s1.jpg"], "source": "javbus"}
 
         with (
-            patch("os.path.exists", return_value=True),
             patch("core.enricher.VideoRepository") as mock_repo_cls,
             patch("core.enricher.search_jav_first_with", return_value=meta),
-            patch("core.enricher.download_image", return_value=True),
-            patch("os.makedirs"),
+            patch("core.enricher.download_image", side_effect=_t5_download_image_side_effect(_t5_jpeg_bytes())),
         ):
             mock_repo = MagicMock()
             mock_repo_cls.return_value = mock_repo
@@ -842,7 +846,7 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
             result = fetch_samples_only(
                 file_path=_WSL_UNC_URI,
                 number="SONE-205",
-                path_mappings=_WSL_UNC_MAPPINGS,
+                path_mappings=mappings,
             )
 
         assert result.success is True

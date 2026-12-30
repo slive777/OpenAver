@@ -266,6 +266,50 @@ class TestResolveMovieDir:
         # (must NOT be reverse-mapped, else next-run is_path_under_dir mismatches)
         assert output_dir_uri == existing_uri
 
+    @pytest.mark.parametrize(
+        'folder_layers,taken_rel,expected_rel',
+        [
+            (['{actor}', '{num}'], None, '演員A/IPX-123'),
+            (['{actor}', '{num}'], '演員A/IPX-123', '演員A/IPX-123-2'),
+            (['{num} {title}'], None, 'IPX-123 Title/IPX-123'),
+        ],
+    )
+    def test_resolve_movie_dir_does_not_repeat_number_leaf(
+        self, folder_layers, taken_rel, expected_rel
+    ):
+        """TASK-233a-T3: 新預設 {actor}/{num} 不重複加番號層；撞號仍 -2；{num} {title} 不拿掉。"""
+        from core.readonly_paths import _resolve_movie_dir
+
+        repo = MagicMock()
+        taken_uri = self._uri(taken_rel) if taken_rel else None
+        repo.is_output_dir_taken.side_effect = (
+            lambda uri, exclude_path: taken_uri is not None and uri == taken_uri
+        )
+        fd = self._fd('IPX-123')
+        fd['actors'] = ['演員A']
+        cfg = dict(self.BASE_CONFIG, folder_layers=folder_layers)
+
+        with patch('core.readonly_paths.Path.exists', return_value=False):
+            movie_dir, output_dir_uri = _resolve_movie_dir(
+                repo, 'file:///src/IPX-123.mp4', None,
+                self.OUTPUT_ROOT, self.OUTPUT_URI, fd, cfg,
+                set(), {},
+            )
+
+        assert str(movie_dir) == str(Path(self.OUTPUT_ROOT, expected_rel))
+        assert output_dir_uri == self._uri(expected_rel)
+
+        if folder_layers == ['{actor}', '{num}']:
+            single_cfg = dict(self.BASE_CONFIG, folder_layers=['{actor}'])
+            with patch('core.readonly_paths.Path.exists', return_value=False):
+                single_dir, single_uri = _resolve_movie_dir(
+                    repo, 'file:///src/IPX-123.mp4', None,
+                    self.OUTPUT_ROOT, self.OUTPUT_URI, fd, single_cfg,
+                    set(), {},
+                )
+            assert str(single_dir) == str(movie_dir)
+            assert single_uri == output_dir_uri
+
 
 # ---------------------------------------------------------------------------
 # T-3 tests: _write_movie_assets, _upsert_db

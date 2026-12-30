@@ -255,6 +255,7 @@ export function stateLightboxPop({
                 trVisible: this.lbTrShowOnTitle() || this.lbTrShowOnOtitle(),
                 hasPath: !!getVideo(this)?.path,
                 canFocal: !!getVideo(this)?.path && !this.lbIsBorrowed?.() && !!getVideo(this)?.has_cover,
+                hasNumber: !!getVideo(this)?.number,
             });
         },
 

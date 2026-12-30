@@ -29,7 +29,7 @@ def test_scoped_entry_reads_login_only_with_marker(case, manual, javdb_logged_in
     readonly = case.endswith('_readonly')
     mocker.patch('web.routers.scraper.resolve_owning_output_root', return_value=(MagicMock(), '/out', 'file:///out') if readonly else None)
     repo = mocker.patch('web.routers.scraper.VideoRepository').return_value
-    repo.count_videos_in_folder.return_value = 0
+    repo.get_by_folder_uri_prefix.return_value = []
     targets = {'search_auto': 'web.routers.search.smart_search', 'search_exact': 'web.routers.search.search_jav',
                'search_source': 'core.scraper.search_jav_single_source', 'stream': 'web.routers.search.smart_search',
                'preview_auto': 'web.routers.scraper.search_jav', 'preview_source': 'web.routers.scraper.search_jav_single_source',
