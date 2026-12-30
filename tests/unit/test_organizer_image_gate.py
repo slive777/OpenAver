@@ -104,6 +104,7 @@ class TestExtrafanartSkipExisting:
             raise AssertionError("既有劇照不得觸發 download_image")
 
         monkeypatch.setattr("core.enricher.download_image", _should_not_download)
+        monkeypatch.setattr("core.enricher.VideoRepository", MagicMock())
 
         result = _write_extrafanart(
             str(movie),

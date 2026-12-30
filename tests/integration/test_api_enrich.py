@@ -984,7 +984,7 @@ class TestFetchSamplesFolderPrefixPathMappingReverse:
             "gallery": {"path_mappings": _WSL_UNC_MAPPINGS},
         })
         mock_repo = mocker.patch("web.routers.scraper.VideoRepository")
-        mock_repo.return_value.count_videos_in_folder.return_value = 1
+        mock_repo.return_value.get_by_folder_uri_prefix.return_value = []
         mocker.patch(
             "web.routers.scraper.fetch_samples_only", return_value=self._ok_samples()
         )
@@ -995,8 +995,8 @@ class TestFetchSamplesFolderPrefixPathMappingReverse:
         })
 
         assert response.status_code == 200
-        mock_repo.return_value.count_videos_in_folder.assert_called_once()
-        prefix = mock_repo.return_value.count_videos_in_folder.call_args[0][0]
+        mock_repo.return_value.get_by_folder_uri_prefix.assert_called_once()
+        prefix = mock_repo.return_value.get_by_folder_uri_prefix.call_args[0][0]
         assert prefix == "file://///NAS/share/dir/", (
             f"folder_uri_prefix 應落在映射命名空間，實際: {prefix!r}"
         )

@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Literal, Optional
 from core import busy_gate, cover_prefetch, cover_upload, dmm_prefetched
 from core.actress_photo import CONTENT_TYPE_MAP
 from core.database import VideoRepository, organize_failures
+from core.folder_card import check_db_folder
 from core.db_inflow import try_inflow_upsert
 from core.ai_services import post_ingest
 from core.focal_trigger import maybe_submit_video_focal
@@ -1116,12 +1117,14 @@ def fetch_samples_endpoint(req: FetchSamplesRequest, manual: ManualParam = False
             # matches with reason=None too (FIX#2 field-for-field parity).
             return asdict(_readonly_enrich_failure("fetch_samples 處理失敗，請查閱日誌"))
 
-    # uri-no-reverse: comparison-only (DB LIKE prefix), inner kept bare per TASK-91-T3 inner/outer analysis
-    folder_uri_prefix = to_file_uri(os.path.dirname(uri_to_fs_path(req.file_path)), path_mappings) + "/"
-    repo = VideoRepository()
-    count = repo.count_videos_in_folder(folder_uri_prefix)
-    if count > 1:
-        return {"success": False, "error": "multi_video_folder", "count": count, "extrafanart_written": 0}
+    try:
+        fs_path = uri_to_local_fs_path(req.file_path, path_mappings)
+        check = check_db_folder(VideoRepository(), fs_path, path_mappings)
+    except Exception:
+        logger.exception("fetch_samples_endpoint 資料夾檢查失敗")
+        return {"success": False, "error": "fetch_samples 處理失敗，請查閱日誌"}
+    if not check.ok:
+        return {"success": False, "error": "multi_video_folder", "count": len(check.rows), "extrafanart_written": 0}
 
     try:
         result = call_with_login_scope(manual, fetch_samples_only,

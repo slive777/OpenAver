@@ -195,7 +195,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "enrich_single",
-        "description": "舊片原地補完：補齊 NFO/封面/劇照，不搬移不改名。refresh_full 搭配 overwrite_existing=true 才覆蓋既有 NFO/封面；若只想更新 DB 不覆蓋檔案，用 overwrite_existing=false（預設）。overwrite_existing=true 時必須先讓用戶確認。劇照只補缺的：extrafanart 資料夾裡已經存在的圖一律不會被覆蓋，overwrite_existing 對劇照不適用。唯讀來源已有 NFO、只缺封面，且 overwrite_existing=false、readonly_action 省略或為 ingest 時只補封面；輸出夾只有使用者自己的 movie.nfo 時不適用，會整份產出。metadata 帶番號與 DB 既有值不符會被拒絕，除非帶 allow_number_change=true；分集片（-cd1/-cd2）要逐段各自呼叫本端點，一次只吃一個 file_path。重刮（refresh_full 搭配 overwrite_existing=true；唯讀來源的片則是重刮：readonly_action=rescrape，或省略 readonly_action 但帶 metadata 時的預設，都不看 mode 與 overwrite_existing）成功後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。要改「已有 NFO 的片」的個別欄位（片名、女優、片商、系列、發行日、簡介、標籤），請改用 video_edit_field，不要帶整份 metadata 重產 NFO；本端點仍用於沒有 NFO 的片、補封面與整片重抓。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
+        "description": "舊片原地補完：補齊 NFO/封面/劇照，不搬移不改名。refresh_full 搭配 overwrite_existing=true 才覆蓋既有 NFO/封面；若只想更新 DB 不覆蓋檔案，用 overwrite_existing=false（預設）。overwrite_existing=true 時必須先讓用戶確認。劇照只補缺的：extrafanart 資料夾裡已經存在的圖一律不會被覆蓋，overwrite_existing 對劇照不適用。write_extrafanart=true 時，資料夾裡有別部片或認不出番號的檔就不下載劇照（extrafanart_written=0，success 與 NFO／封面照常；唯讀來源的片不受此限）。唯讀來源已有 NFO、只缺封面，且 overwrite_existing=false、readonly_action 省略或為 ingest 時只補封面；輸出夾只有使用者自己的 movie.nfo 時不適用，會整份產出。metadata 帶番號與 DB 既有值不符會被拒絕，除非帶 allow_number_change=true；分集片（-cd1/-cd2）要逐段各自呼叫本端點，一次只吃一個 file_path。重刮（refresh_full 搭配 overwrite_existing=true；唯讀來源的片則是重刮：readonly_action=rescrape，或省略 readonly_action 但帶 metadata 時的預設，都不看 mode 與 overwrite_existing）成功後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。要改「已有 NFO 的片」的個別欄位（片名、女優、片商、系列、發行日、簡介、標籤），請改用 video_edit_field，不要帶整份 metadata 重產 NFO；本端點仍用於沒有 NFO 的片、補封面與整片重抓。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
         "method": "POST",
         "path": "/api/enrich-single",
         "input_schema": {
@@ -358,7 +358,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "fetch_samples",
-        "description": "自動下載影片對應番號的劇照（sample images）到本機 extrafanart 資料夾，並更新 DB sample_images 欄位。僅下載劇照，不改 NFO / 封面 / 其他欄位。既有的劇照不會被取代——只補缺的那幾張；要整組換掉請由用戶自行刪除 extrafanart 資料夾後再執行。若影片所在資料夾有多於 1 個影片會拒絕執行（避免污染）。劇照來源：照使用者排的來源順序，用第一家有劇照的；每一家都沒有劇照時不算失敗，extrafanart_written 為 0；全部查無這個番號才回找不到資料。",
+        "description": "自動下載影片對應番號的劇照（sample images）到本機 extrafanart 資料夾，並更新 DB sample_images 欄位。僅下載劇照，不改 NFO / 封面 / 其他欄位。既有的劇照不會被取代——只補缺的那幾張；要整組換掉請由用戶自行刪除 extrafanart 資料夾後再執行。資料夾在影片牆上只有一張卡才執行：只有一個影片檔，或全部是同一部片（分段、多版本）且有番號（個別段認不出番號但併在同一張卡也算）；有別部片或認不出番號的檔（含整組沒番號的分段）就拒絕（避免污染）；唯讀來源寫到輸出夾，不受此限。下載後同一張卡的每個檔都更新 sample_images。劇照來源：照使用者排的來源順序，用第一家有劇照的；每一家都沒有劇照時不算失敗，extrafanart_written 為 0；全部查無這個番號才回找不到資料。",
         "method": "POST",
         "path": "/api/scraper/fetch-samples",
         "input_schema": {
@@ -376,8 +376,8 @@ _TOOLS: list[dict] = [
             "extrafanart_written": "integer — 本次成功下載的劇照數；0 也可能代表「本來就齊全、沒有缺的要補」，不必然是失敗",
             "fields_filled": "[string] — 本次補齊的欄位名",
             "source_used": "string — 使用的來源",
-            "error": "string|null — 錯誤訊息；multi_video_folder=資料夾有多片，拒絕執行",
-            "count": "integer — multi_video_folder 時，資料夾內的影片數",
+            "error": "string|null — 錯誤訊息；multi_video_folder=資料夾裡有別部片或認不出番號的檔，拒絕執行",
+            "count": "integer — multi_video_folder 時，該資料夾在資料庫登記的影片檔數（尚未掃描進庫的檔不算）",
         },
         "side_effect": True,
         "confirmation_required": True,
@@ -388,7 +388,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "batch_enrich",
-        "description": "批次補完：一次提交最多 20 筆舊片，逐筆補齊 NFO/封面/DB。結果以 SSE streaming 逐筆回傳。注意：此操作會覆寫 NFO 和封面檔案，使用 overwrite_existing=true 時不可逆，必須先讓用戶確認。劇照不在此列：既有的 extrafanart 圖一律不會被覆蓋，overwrite_existing 對劇照不適用，只補缺的那幾張。補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
+        "description": "批次補完：一次提交最多 20 筆舊片，逐筆補齊 NFO/封面/DB。結果以 SSE streaming 逐筆回傳。注意：此操作會覆寫 NFO 和封面檔案，使用 overwrite_existing=true 時不可逆，必須先讓用戶確認。劇照不在此列：既有的 extrafanart 圖一律不會被覆蓋，overwrite_existing 對劇照不適用，只補缺的那幾張。write_extrafanart=true 時，資料夾裡有別部片或認不出番號的檔就不下載劇照（extrafanart_written=0，success 與 NFO／封面照常；唯讀來源的片不受此限）。補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
         "method": "POST",
         "path": "/api/batch-enrich",
         "input_schema": {

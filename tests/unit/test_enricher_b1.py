@@ -82,7 +82,7 @@ class TestDbUpsertSampleImagesGate:
 
 
 class TestDatabaseHelpers:
-    """spec-48b §b1 — VideoRepository.update_sample_images + count_videos_in_folder"""
+    """spec-48b §b1 — VideoRepository.update_sample_images"""
 
     def _make_repo(self, tmp_path):
         """建立 in-memory DB（使用 tmp_path 確保隔離）"""

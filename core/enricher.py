@@ -23,6 +23,7 @@ from core.enrich_contract import (
     should_preserve_cover,
 )
 from core.focal_trigger import schedule_focal_after_cover_write
+from core.folder_card import check_db_folder, disk_sample_uris, sync_sample_images
 from core.logger import get_logger
 from core.nfo_read import (
     nfo_actor_names,
@@ -450,6 +451,16 @@ def _write_extrafanart(
     if not write_extrafanart or not sample_images:
         return ExtrafanartResult([], 0, 0)
 
+    try:
+        repo = VideoRepository()
+        check = check_db_folder(repo, fs_path, path_mappings)
+    except Exception as e:
+        logger.warning("檢查資料夾是否為單卡失敗，跳過劇照下載: %s", e)
+        return ExtrafanartResult([], 0, 0)
+    if not check.ok:
+        logger.info("資料夾非單卡（含別部片或認不出番號），跳過劇照下載: %s", fs_path)
+        return ExtrafanartResult([], 0, 0)
+
     parent = Path(fs_path).parent
     extrafanart_dir = parent / "extrafanart"
     os.makedirs(str(extrafanart_dir), exist_ok=True)
@@ -457,15 +468,13 @@ def _write_extrafanart(
     # CD-126-2：逐張配對用 index，**不用裸 zip()**——zip 在長度不等時會靜默截斷，
     # 等於少下載幾張圖。長度不等的正確語意是「那幾格沒有代理」，不是「少下載」。
     previews = preview_sample_images or []
-    uris: List[str] = []
     downloaded = 0
     skipped_existing = 0
     for i, url in enumerate(sample_images):
         dest = str(extrafanart_dir / f"fanart{i+1}.jpg")
-        # CD-127c-1：既有劇照永遠不被程式覆蓋。跳過的那格仍要 append——
-        # uris 是「磁碟真相」，少一格會讓 _db_upsert 把那張劇照從 DB 洗掉。
+        # CD-127c-1：既有劇照永遠不被程式覆蓋，跳過時只累計 skipped_existing；
+        # 迴圈後由 disk_sample_uris() 統一掃描磁碟真相並同步至同一張卡的每一列。
         if os.path.exists(dest):
-            uris.append(to_file_uri(dest, path_mappings))
             skipped_existing += 1
             continue
         fallback = previews[i] if i < len(previews) else ""
@@ -477,10 +486,11 @@ def _write_extrafanart(
                 else download_image(url, dest)
             )
             if ok:
-                uris.append(to_file_uri(dest, path_mappings))
                 downloaded += 1
         except Exception as e:
             logger.warning("extrafanart %d 下載失敗: %s", i + 1, e)
+    uris = disk_sample_uris(extrafanart_dir, path_mappings)
+    sync_sample_images(repo, check.rows, uris)
     return ExtrafanartResult(uris, downloaded, skipped_existing)
 
 

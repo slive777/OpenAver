@@ -7,6 +7,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
+from core.database import Video
 from core.path_utils import to_file_uri
 
 
@@ -33,7 +34,10 @@ class TestFetchSamplesEndpoint:
         with patch("web.routers.scraper.VideoRepository") as mock_repo_cls, \
              patch("web.routers.scraper.fetch_samples_only") as mock_fetch:
             mock_repo = MagicMock()
-            mock_repo.count_videos_in_folder.return_value = 3
+            mock_repo.get_by_folder_uri_prefix.return_value = [
+                Video(path=to_file_uri(f"/home/user/movies/mixed_folder/{n}.mp4"), number=n)
+                for n in ("SONE-205", "SSIS-001", "IPX-001")
+            ]
             mock_repo_cls.return_value = mock_repo
 
             resp = client.post("/api/scraper/fetch-samples", json={
