@@ -653,18 +653,12 @@ class VideoRepository:
         else:
             earliest_ca = None
 
-        # user_rating 取較高（CD-123-4：所有權宣告，明確不含 video.user_rating——
-        # video 是 ingest 造出的物件，恆為 dataclass 預設 0，納入 max() 不影響結果但會
-        # 混淆「這欄只由 mutator 寫」的意圖）
-        old_ur = old_row.user_rating if old_row else 0
-        new_ur = new_row.user_rating if new_row else 0
-        merged_rating = max(old_ur, new_ur)
-
         # 動態建 INSERT 欄位 / upsert update_clause（鏡射 upsert）
         video_dict = video.to_dict()
         video_dict.pop('id', None)
         video_dict.pop('created_at', None)
         video_dict.pop('updated_at', None)
+        video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks 寫入
 
         columns = list(video_dict.keys())
         values = list(video_dict.values())
@@ -675,8 +669,6 @@ class VideoRepository:
                 values[i] = new_uri
             elif col == 'user_tags':
                 values[i] = json.dumps(merged_tags, ensure_ascii=False)
-            elif col == 'user_rating':
-                values[i] = merged_rating
 
         # 顯式帶入 created_at
         if earliest_ca:
@@ -701,8 +693,6 @@ class VideoRepository:
             elif col == 'created_at':
                 # 碰撞分支：強制寫入較早的 created_at（DO UPDATE 也要更新）
                 update_parts.append("created_at = excluded.created_at")
-            elif col == 'user_rating':
-                update_parts.append("user_rating = excluded.user_rating")  # CD-123-4 明寫合併
             elif col == 'user_tags':
                 update_parts.append(
                     "user_tags = CASE WHEN excluded.user_tags = '[]' "

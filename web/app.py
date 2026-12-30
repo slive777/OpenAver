@@ -52,6 +52,7 @@ from core.ai_services.tagging_aliases import seed_builtin_aliases
 from core.database import init_db
 from core.database import backfill_readonly_nfo_mtime_once
 from core.database import connection as _db_connection
+from core.database import picks
 from core.source_settings import is_source_enabled, is_uncensored_mode_effective
 from core.metatube.state import metatube_state as _mt_startup_state
 from core.access_auth import ensure_schema, load_snapshot, snapshot, verify_ticket
@@ -83,6 +84,21 @@ _LIFESPAN_BOOTSTRAP_STDERR = (
 
 
 _DMM_REMINDER_KEY = "dmm_disabled_reminder"
+
+
+def _sync_pick_copies() -> None:
+    """啟動時把精選副本對齊精選表（裝回舊版寫過的列）；出任何錯都不擋啟動。"""
+    try:
+        conn = _db_connection.get_connection(_db_connection.get_db_path())
+        try:
+            changed = picks.sync_copies(conn)
+            conn.commit()
+        finally:
+            conn.close()
+        if changed:
+            logger.info("lifespan: 精選副本對齊 %d 列", changed)
+    except Exception:
+        logger.warning("lifespan: sync_pick_copies failed", exc_info=True)
 
 
 def _maybe_notify_dmm_disabled() -> None:
@@ -224,6 +240,7 @@ async def lifespan(app: FastAPI):
     # 移除 legacy clip_embedding / clip_model_id），確保 Video.from_row cls(**data)
     # 不會因 legacy schema 欄位收到未知 keyword 而 500。CD-57b-8 contract。
     init_db()
+    _sync_pick_copies()
     try:
         prime_secret_store()
     except Exception as exc:

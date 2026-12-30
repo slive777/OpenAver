@@ -576,9 +576,10 @@ class TestUserRatingPreserveOnConflict:
         assert result is not None
         assert result.user_rating == 1
 
-    # ── 場景 3：repath() 分支 2（正常 UPDATE，old 在 DB、new 不在）不覆寫 ────
+    # ── 場景 3：repath() 分支 2（正常 UPDATE，old 在 DB、new 不在）副本改看新位置 ────
 
-    def test_repath_normal_update_preserves_user_rating(self, temp_db):
+    def test_repath_normal_update_follows_new_location_pick(self, temp_db):
+        """沒番號的列搬到新路徑後，副本依新位置為 0；精選表仍保留原位置。"""
         repo = VideoRepository(temp_db)
         old_uri = to_file_uri("/user_rating_repath_old.mp4")
         new_uri = to_file_uri("/user_rating_repath_new.mp4")
@@ -592,7 +593,10 @@ class TestUserRatingPreserveOnConflict:
 
         result = repo.get_by_path(new_uri)
         assert result is not None
-        assert result.user_rating == 1
+        assert result.user_rating == 0
+        with sqlite3.connect(str(temp_db)) as conn:
+            picks = dict(conn.execute("SELECT ident, rating FROM video_picks").fetchall())
+        assert picks == {f"p:{old_uri}": 1}
 
     # ── 場景 4：repath() 分支 3（碰撞 delete-merge）兩列等級不同 → 留較高者（new 較高）──
 
@@ -614,9 +618,9 @@ class TestUserRatingPreserveOnConflict:
         assert result is not None
         assert result.user_rating == 3, "碰撞合併留較高等級：old 銀 2＋new 金 3→3"
 
-    # ── 場景 5：repath() 分支 3 兩列等級不同 → 留較高者（old 較高）──
+    # ── 場景 5：repath() 分支 3（碰撞）目的卡維持自己原本的等級 ──
 
-    def test_repath_collision_merge_keeps_higher_tier_when_old_is_higher(self, temp_db):
+    def test_repath_collision_keeps_destination_tier_when_old_is_higher(self, temp_db):
         repo = VideoRepository(temp_db)
         old_uri = to_file_uri("/user_rating_collision_new_has.mp4")
         new_uri = to_file_uri("/user_rating_collision_new_has_new.mp4")
@@ -632,7 +636,7 @@ class TestUserRatingPreserveOnConflict:
 
         result = repo.get_by_path(new_uri)
         assert result is not None
-        assert result.user_rating == 3, "碰撞合併留較高等級：old 金 3＋new 銅 1→3"
+        assert result.user_rating == 1, "碰撞後目的卡維持自己原本的銅（1）"
 
 
 class TestFocalModelColumn:

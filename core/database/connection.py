@@ -31,6 +31,7 @@ def get_connection(db_path: Path = None) -> sqlite3.Connection:
     # 啟用 WAL 模式以提升並發效能
     conn.execute("PRAGMA journal_mode=WAL")
     picks.register_functions(conn)
+    picks.install_copy_triggers(conn)
     return conn
 
 
@@ -466,7 +467,7 @@ def init_db(db_path: Path = None) -> None:
         cursor.execute("ALTER TABLE videos ADD COLUMN has_plot INTEGER DEFAULT NULL")
     _migrate_videos_db_only_columns(cursor, existing_cols)  # 198a-T2a CD-198a-3；200b-T2 封面簽章兩欄
     # Migration: 加入 user_rating 欄位（video_picks 精選主表副本；0=未精選／1=銅／2=銀／3=金。
-    # 由 picks.write_works 與一次性升級寫入；upsert 與 repath 動態欄位一律排除）
+    # 由 picks 寫入：點星、升級、連線 trigger、啟動對齊；upsert 與 repath 動態欄位一律排除）
     if 'user_rating' not in existing_cols:
         cursor.execute("ALTER TABLE videos ADD COLUMN user_rating INTEGER NOT NULL DEFAULT 0")
 

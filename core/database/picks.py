@@ -44,6 +44,33 @@ def sync_copies(conn) -> int:
     return cursor.rowcount
 
 
+def install_copy_triggers(conn) -> None:
+    """已升級的庫才在這條連線裝 TEMP trigger：新增列、番號或路徑改變後照精選表填副本。"""
+    # ranker-invalidate-ok: 精選不是排序特徵
+    found = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master"
+        " WHERE type = 'table' AND name IN ('app_meta', 'videos', 'video_picks')"
+    ).fetchone()[0]
+    if found != 3 or not _is_upgraded(conn):
+        return
+    copy_sql = (
+        "UPDATE videos SET user_rating = COALESCE("
+        "(SELECT rating FROM video_picks WHERE ident = pick_ident(NEW.number, NEW.path)), 0)"
+        " WHERE id = NEW.id;"
+    )
+    conn.execute(
+        "CREATE TEMP TRIGGER IF NOT EXISTS video_picks_copy_insert"
+        " AFTER INSERT ON main.videos"
+        f" BEGIN {copy_sql} END"
+    )
+    conn.execute(
+        "CREATE TEMP TRIGGER IF NOT EXISTS video_picks_copy_update"
+        " AFTER UPDATE OF number, path ON main.videos"
+        " WHEN NEW.number IS NOT OLD.number OR NEW.path IS NOT OLD.path"
+        f" BEGIN {copy_sql} END"
+    )
+
+
 def _is_upgraded(conn) -> bool:
     row = conn.execute(
         "SELECT 1 FROM app_meta WHERE key = ?", (_UPGRADE_KEY,)

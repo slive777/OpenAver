@@ -296,3 +296,301 @@ def test_set_user_rating_bulk_edge_cases(tmp_path):
     init_db(db_path)
     assert _read_picks(db_path) == {}
     assert _read_ratings(db_path) == {u_none: 0}
+
+
+def _star(repo: VideoRepository, path: str, rating: int) -> None:
+    assert repo.set_user_rating_bulk([path], rating) == {path: True}
+
+
+def _read_numbers(db_path) -> dict[str, str | None]:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        rows = conn.execute("SELECT path, number FROM videos").fetchall()
+        return {p: n for p, n in rows}
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "not_upgraded",
+        "rescan_batch",
+        "insert_if_ignore",
+        "renumber_batch",
+        "renumber_upsert",
+        "renumber_repath",
+        "number_lost_and_back",
+        "fix_numbers_api",
+        "move_repath",
+        "move_path_only",
+        "move_collision",
+    ],
+)
+def test_copy_follows_picks(tmp_path, monkeypatch, case):
+    """新增、重掃、改番號、改路徑後副本照現在的身分亮，精選表本身不動；未升級庫不裝 trigger。"""
+    from fastapi.testclient import TestClient
+
+    db_path = tmp_path / f"{case}.db"
+    init_db(db_path)
+    repo = VideoRepository(db_path)
+
+    def _u(rel: str) -> str:
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return to_file_uri(str(p))
+
+    if case == "not_upgraded":
+        a = _u("a.mp4")
+        repo.upsert(Video(path=a, number="OLD-1", title="a"))
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute("DELETE FROM app_meta WHERE key = 'video_picks_v1'")
+            conn.execute("UPDATE videos SET user_rating = 3 WHERE path = ?", (a,))
+            conn.commit()
+        finally:
+            conn.close()
+        repo.upsert(Video(path=a, number="NEW-1", title="a"))
+        assert _read_ratings(db_path)[a] == 3
+        return
+
+    if case == "rescan_batch":
+        ax, ay, al, bl, cx, cl = (
+            _u("a/x.mp4"),
+            _u("a/y.mp4"),
+            _u("a/l.mp4"),
+            _u("b/l.mp4"),
+            _u("c/x.mp4"),
+            _u("c/l.mp4"),
+        )
+        repo.upsert_batch([
+            Video(path=ax, number="ABC-1", title="ax"),
+            Video(path=ay, number="ABC-2", title="ay"),
+            Video(path=al, number=None, title="al"),
+            Video(path=bl, number=None, title="bl"),
+        ])
+        _star(repo, ax, 2)
+        _star(repo, ay, 3)
+        _star(repo, ay, 0)
+        _star(repo, al, 1)
+        _star(repo, bl, 3)
+        _star(repo, bl, 0)
+        picks_before = _read_picks(db_path)
+        repo.delete_by_paths([ax, ay, al, bl])
+        repo.upsert_batch([
+            Video(path=ax, number="ABC-1", title="ax"),
+            Video(path=ay, number="ABC-2", title="ay"),
+            Video(path=al, number=None, title="al"),
+            Video(path=bl, number=None, title="bl"),
+            Video(path=cx, number="abc-1 ", title="cx"),
+            Video(path=cl, number=None, title="cl"),
+        ])
+        assert _read_numbers(db_path)[cx] == "abc-1 "
+        ratings = _read_ratings(db_path)
+        assert [ratings[p] for p in (ax, ay, al, bl, cx, cl)] == [2, 0, 1, 0, 2, 0]
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case == "insert_if_ignore":
+        a, z = _u("a.mp4"), _u("z.mp4")
+        repo.upsert(Video(path=a, number="ABC-1", title="a"))
+        _star(repo, a, 2)
+        picks_before = _read_picks(db_path)
+        assert repo.insert_if_ignore(Video(path=z, number="ABC-1", title="z")) is True
+        assert _read_ratings(db_path)[z] == 2
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case in ("renumber_batch", "renumber_upsert", "renumber_repath"):
+        y, m, n = _u("y.mp4"), _u("m.mp4"), _u("n.mp4")
+        repo.upsert_batch([
+            Video(path=y, number="NEW-1", title="y"),
+            Video(path=m, number="OLD-1", title="m"),
+            Video(path=n, number="OLD-2", title="n"),
+        ])
+        _star(repo, y, 3)
+        _star(repo, m, 1)
+        _star(repo, n, 2)
+        picks_before = _read_picks(db_path)
+        if case == "renumber_batch":
+            repo.upsert_batch([
+                Video(path=m, number="NEW-1", title="m"),
+                Video(path=n, number="NONE-1", title="n"),
+            ])
+            tm, tn = m, n
+        elif case == "renumber_upsert":
+            repo.upsert(Video(path=m, number="NEW-1", title="m"))
+            repo.upsert(Video(path=n, number="NONE-1", title="n"))
+            tm, tn = m, n
+        else:
+            tm, tn = _u("m.mkv"), _u("n.mkv")
+            repo.repath(m, tm, Video(path=tm, number="NEW-1", title="m"))
+            repo.repath(n, tn, Video(path=tn, number="NONE-1", title="n"))
+        ratings = _read_ratings(db_path)
+        assert ratings[tm] == 3
+        assert ratings[tn] == 0
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case == "number_lost_and_back":
+        a, o, b = _u("a.mp4"), _u("o.mp4"), _u("b.mp4")
+        repo.upsert_batch([
+            Video(path=a, number=None, title="a"),
+            Video(path=o, number="AAA-1", title="o"),
+            Video(path=b, number="BBB-1", title="b"),
+        ])
+        _star(repo, a, 1)
+        _star(repo, o, 3)
+        _star(repo, b, 2)
+        picks_before = _read_picks(db_path)
+        repo.upsert(Video(path=a, number="AAA-1", title="a"))
+        assert _read_ratings(db_path)[a] == 3
+        assert _read_picks(db_path) == picks_before
+        repo.upsert_batch([
+            Video(path=a, number=None, title="a"),
+            Video(path=b, number=None, title="b"),
+        ])
+        ratings = _read_ratings(db_path)
+        assert ratings[a] == 1
+        assert ratings[b] == 0
+        assert _read_picks(db_path) == picks_before
+        repo.upsert_batch([
+            Video(path=a, number="AAA-1", title="a"),
+            Video(path=b, number="BBB-1", title="b"),
+        ])
+        ratings = _read_ratings(db_path)
+        assert ratings[a] == 3
+        assert ratings[b] == 2
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case == "fix_numbers_api":
+        r, a, b = _u("r.mp4"), _u("a.mp4"), _u("b.mp4")
+        repo.upsert_batch([
+            Video(path=r, number="ABC-123", title="r"),
+            Video(path=a, number="TKABC-123", title="a"),
+            Video(path=b, number="TKDEF-456", title="b"),
+        ])
+        _star(repo, r, 3)
+        _star(repo, a, 1)
+        _star(repo, b, 2)
+        picks_before = _read_picks(db_path)
+        monkeypatch.setattr("web.routers.collection.get_db_path", lambda: db_path)
+        from web.app import app
+
+        client = TestClient(app)
+        preview = client.post("/api/collection/fix-numbers/preview", json={"rules": []})
+        assert preview.status_code == 200
+        ids = [item["id"] for item in preview.json()["affected"]]
+        assert len(ids) == 2
+        applied = client.post("/api/collection/fix-numbers/apply", json={"ids": ids})
+        assert applied.status_code == 200
+        assert applied.json()["updated"] == 2
+        ratings = _read_ratings(db_path)
+        assert ratings[a] == 3
+        assert ratings[b] == 0
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case == "move_repath":
+        a_s, a_s2, b_s = _u("a/s.mp4"), _u("a/s2.mp4"), _u("b/s.mp4")
+        repo.upsert_batch([
+            Video(path=a_s, number=None, title="as"),
+            Video(path=b_s, number=None, title="bs"),
+        ])
+        _star(repo, a_s, 2)
+        _star(repo, b_s, 3)
+        picks_before = _read_picks(db_path)
+        repo.repath(a_s, a_s2, Video(path=a_s2, number=None, title="as"))
+        ratings = _read_ratings(db_path)
+        assert ratings[a_s2] == 0
+        assert ratings[b_s] == 3
+        assert _read_picks(db_path) == picks_before
+        repo.repath(a_s2, a_s, Video(path=a_s, number=None, title="as"))
+        ratings = _read_ratings(db_path)
+        assert ratings[a_s] == 2
+        assert ratings[b_s] == 3
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case == "move_path_only":
+        a_s, a_s2 = _u("a/s.mp4"), _u("a/s2.mp4")
+        repo.upsert(Video(path=a_s, number=None, title="as"))
+        _star(repo, a_s, 2)
+        picks_before = _read_picks(db_path)
+        assert repo.repath_path_only(a_s, a_s2) is True
+        assert _read_ratings(db_path)[a_s2] == 0
+        assert _read_picks(db_path) == picks_before
+        assert repo.repath_path_only(a_s2, a_s) is True
+        assert _read_ratings(db_path)[a_s] == 2
+        assert _read_picks(db_path) == picks_before
+        return
+
+    if case == "move_collision":
+        a, b = _u("a.mp4"), _u("b.mp4")
+        repo.upsert_batch([
+            Video(path=a, number=None, title="a"),
+            Video(path=b, number=None, title="b"),
+        ])
+        _star(repo, a, 3)
+        _star(repo, b, 1)
+        picks_before = _read_picks(db_path)
+        repo.repath(a, b, Video(path=b, number=None, title="b"))
+        assert _read_ratings(db_path)[b] == 1
+        assert _read_picks(db_path) == picks_before
+        return
+
+
+def test_startup_realigns_copies_written_by_old_build(tmp_path, monkeypatch, temp_config_path):
+    """裝回舊版清列重掃寫成 user_rating=0，再升回來啟動時自動對齊精選表。"""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    import core.database.connection as db_connection
+    from web.app import app
+
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    uri = to_file_uri(str(media_dir / "ABC-123.mp4"))
+
+    cfg = json.loads(temp_config_path.read_text(encoding="utf-8"))
+    cfg.setdefault("gallery", {})["directories"] = [
+        {"path": str(media_dir), "readonly": False}
+    ]
+    temp_config_path.write_text(json.dumps(cfg), encoding="utf-8")
+
+    db_path = tmp_path / "startup_realign.db"
+    monkeypatch.setattr(db_connection, "get_db_path", lambda: db_path)
+    monkeypatch.setattr("core.access_auth.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.routers.showcase.get_db_path", lambda: db_path)
+    monkeypatch.setattr("web.app._nfo_backfill_sync", lambda *a, **kw: 0)
+    monkeypatch.setattr("web.app.startup_reconnect", lambda *a, **kw: None)
+
+    init_db(db_path)
+    repo = VideoRepository(db_path)
+    repo.upsert(Video(path=uri, number="ABC-123", title="abc"))
+    _star(repo, uri, 2)
+    assert _read_picks(db_path) == {"n:ABC-123": 2}
+    assert _read_ratings(db_path)[uri] == 2
+
+    # 模擬舊版（沒有 trigger）刪列再插回
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("DELETE FROM videos WHERE path = ?", (uri,))
+        conn.execute(
+            "INSERT INTO videos (path, number, title) VALUES (?, ?, ?)",
+            (uri, "ABC-123", "abc"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    assert _read_ratings(db_path)[uri] == 0
+
+    with TestClient(app) as client:
+        resp = client.get("/api/showcase/videos")
+        assert resp.status_code == 200
+        items = resp.json().get("videos", [])
+        target = next(v for v in items if v["path"] == uri)
+        assert target["user_rating"] == 2
+        assert _read_picks(db_path) == {"n:ABC-123": 2}
