@@ -91,6 +91,9 @@ scrapers/
 ### `multipart_tokens.py`
 **段號與 VR 標記的純字串原語**：`organizer`、`organize_parts`、`multipart_group` 共用；依賴方向 `organizer → organize_parts → multipart_group → multipart_tokens`。
 
+### `folder_card.py`
+**劇照的「一張卡」判斷與同步**：補劇照、AI 寫劇照、整理時下載劇照共用——資料夾在影片牆上只有一張卡且有番號（只有一個檔直接放行）才下載，下載後同一張卡每個檔的 `sample_images` 一起更新。
+
 ### `cover_prefetch.py`
 - 批次整理時在背景先抓下幾部的封面原圖、暫存在記憶體；`organizer` 取用，取不到就照常下載（依賴方向 `organizer → cover_prefetch`）。
 
