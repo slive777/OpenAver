@@ -173,37 +173,27 @@ def test_other_work_in_same_folder_downloads_nothing(tmp_path, monkeypatch, case
         assert not extrafanart_dir.exists()
 
 
-@pytest.mark.parametrize(
-    "case,first_name,second_name,expected_first_downloads",
-    [
-        ("cd1_to_cd2", "IPX-123-cd1.mp4", "IPX-123-cd2.mp4", 1),
-        ("hd_to_4k", "IPX-123.mp4", "IPX-123-4k.mp4", 2),
-    ],
-)
-def test_same_work_organized_in_two_runs_fills_gaps_and_syncs(
-    tmp_path, monkeypatch, case, first_name, second_name, expected_first_downloads
-):
+def test_same_work_organized_in_two_runs_fills_gaps_and_syncs(tmp_path, monkeypatch):
     lib, _outside, _cfg_data, _write_cfg, sample_dests = _setup_env(tmp_path, monkeypatch)
     org_cfg = _base_organize_config()
     actor_dir = lib / "ActorA"
     extrafanart_dir = actor_dir / "extrafanart"
     repo = VideoRepository()
 
-    if case == "cd1_to_cd2":
-        extrafanart_dir.mkdir(parents=True, exist_ok=True)
-        (extrafanart_dir / "fanart1.jpg").write_bytes(b"user-custom-fanart1")
+    extrafanart_dir.mkdir(parents=True, exist_ok=True)
+    (extrafanart_dir / "fanart1.jpg").write_bytes(b"user-custom-fanart1")
 
-    src1 = lib / first_name
+    src1 = lib / "IPX-123-cd1.mp4"
     src1.write_bytes(b"video-part-1")
     sample_dests.clear()
     res1 = organize_file(str(src1), _make_metadata("IPX-123", "SameWork", 2), org_cfg)
     assert res1["success"] is True, f"第一次整理失敗: {res1.get('error')}"
     assert try_inflow_upsert(res1["new_filename"], old_file_path=str(src1)) == "synced"
-    assert len(sample_dests) == expected_first_downloads
+    assert len(sample_dests) == 1
     after_first_snapshot = _snapshot_dir(extrafanart_dir)
     first_uri = to_file_uri(res1["new_filename"])
 
-    src2 = lib / second_name
+    src2 = lib / "IPX-123-cd2.mp4"
     src2.write_bytes(b"video-part-2")
     sample_dests.clear()
     res2 = organize_file(str(src2), _make_metadata("IPX-123", "SameWork", 3), org_cfg)

@@ -22,7 +22,7 @@ class TestFetchSamplesEndpoint:
 
     邊界條件：
     - 單片資料夾 → 呼叫 fetch_samples_only()，回傳 EnrichResult dict
-    - 多片資料夾（count>1）→ success=False，error=multi_video_folder，不呼叫 fetch_samples_only()
+    - 資料夾在影片牆上不只一張卡（有別部片或認不出番號的檔）→ success=False，error=multi_video_folder，不呼叫 fetch_samples_only()
     - 空資料夾（count=0）→ 視為單片，放行
     - 缺少必填欄位 → 422
     - capabilities 揭露 fetch_samples 含 confirmation_required: true

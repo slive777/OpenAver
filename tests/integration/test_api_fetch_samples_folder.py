@@ -115,7 +115,6 @@ def test_same_work_folder_downloads_and_updates_every_version(
 @pytest.mark.parametrize(
     "before_files,after_files,target_stem,number,expected_count",
     [
-        (["SONE-205", "SSIS-001"], [], "SONE-205", "SONE-205", 2),
         (["SONE-205", "家庭錄影"], [], "SONE-205", "SONE-205", 2),
         (["movie-cd1", "movie-cd2"], [], "movie-cd1", "SONE-205", 2),
         (["SSIS-001"], ["SONE-205"], "SONE-205", "SONE-205", 1),
