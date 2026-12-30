@@ -174,6 +174,7 @@ export function stateActress() {
         filteredActressCount: 0,        // mirror _filteredActresses.length
         paginatedActresses: [],         // CD-9：全量 = _filteredActresses，不分頁
         actressSearch: '',              // 女優搜尋框（獨立於 search）
+        _appliedActressSearch: null,
         actressSort: 'recent',          // 預設排序（184：最近常收）
         actressOrder: 'desc',           // 預設降冪
         actressPage: 1,
@@ -316,6 +317,7 @@ export function stateActress() {
         // --- 44a: 女優模式核心方法 ---
 
         toggleActressMode() {
+            this._returnVoid?.();
             // CD-116b-8b：切換影片/女優模式時無條件 teardown 浮層草稿
             this._teardownPillEditors();
             if (this.lightboxOpen) this.closeLightbox();
@@ -340,7 +342,7 @@ export function stateActress() {
                     if (_actresses.length === 0) {
                         self.loadActresses();
                     } else {
-                        needEntry = true;
+                        needEntry = !self._returnRestoreCross?.();
                     }
                 } else {
                     needEntry = true;
@@ -441,6 +443,7 @@ export function stateActress() {
         },
 
         _animateActressPageChange(direction, targetPage) {
+            this._returnVoid?.();
             var grid = document.querySelector('.actress-grid');
             grid?.classList.remove('flip-guard');
             this.actressPage = targetPage;
@@ -507,6 +510,7 @@ export function stateActress() {
         },
 
         applyActressFilterAndSort() {
+            this._appliedActressSearch = this.actressSearch;
             var filtered = this._computeFilteredActresses();
             // 2. Sort
             var sort = this.actressSort;
@@ -584,9 +588,16 @@ export function stateActress() {
             }
         },
 
-        _animateActressFilter() {
+        _animateActressFilter(opts) {
+            var action = this._returnBefore?.('actress', opts) ?? null;
+            var restoring = action?.type === 'restore';
             var wasScrolled = window.scrollY > 0;
             var grid = this.showFavoriteActresses ? document.querySelector('.actress-grid') : null;
+            if (restoring) {
+                grid?.classList.remove('flip-guard');
+                ++this._animGeneration;
+                grid = null;
+            }
             var state = null;
             if (!wasScrolled && grid) {
                 grid.classList.add('flip-guard');
@@ -595,8 +606,9 @@ export function stateActress() {
             }
             this.actressPage = 1;
             this.applyActressFilterAndSort();
+            this._returnAfter?.('actress', action);
             this.saveState();   // [T3-filter-save]
-            if (this.showFavoriteActresses && wasScrolled) window.scrollTo(0, 0);
+            if (this.showFavoriteActresses && wasScrolled && !restoring) window.scrollTo(0, 0);
             if (grid) {
                 var gen = ++this._animGeneration;
                 afterAlpinePatch(() => {
@@ -614,7 +626,7 @@ export function stateActress() {
         },
 
         // CD-116b-1b：寫入 actressPills 的單一所有者（正規化 ＋ 同維度整包取代 ＋ apply）
-        _setActressPill(pill) {
+        _setActressPill(pill, opts) {
             // 單位剝離唯一落點：走既有 extractor，不得 replace/parseInt（CD-116b-1）；value/value2 對稱
             var v = pill.dim === 'height' ? normalizeHeightPillValue(pill.value) : String(pill.value);
             var v2 = pill.value2 == null || pill.value2 === ''
@@ -628,12 +640,12 @@ export function stateActress() {
                 value2: v2,
             });
             this.actressPills = next;
-            this._animateActressFilter();
+            this._animateActressFilter(opts);
         },
 
         // CD-116b-1b：降格為 adapter，簽名不變
-        addActressPill(dim, value) {
-            this._setActressPill({ dim: dim, op: '=', value: value, value2: null });
+        addActressPill(dim, value, opts) {
+            this._setActressPill({ dim: dim, op: '=', value: value, value2: null }, opts);
         },
 
         removeActressPill(dim, value) {
@@ -835,6 +847,7 @@ export function stateActress() {
         },
 
         onActressSearchChange() {
+            if (this._pillPopoverEnabled === false && this.actressSearch === this._appliedActressSearch && this.actressSearch === this._persistedShowcase?.actressSearch) return;
             this._animateActressFilter();
         },
 
@@ -1051,12 +1064,10 @@ export function stateActress() {
         // TASK-116a-T3: 燈箱三格點擊 adapter（CD-116a-6）——先關燈箱再加 pill（FE-ALPINE-04，比照 searchActressFilms() 的順序）
         _onActressMetadataClick(dim, value) {
             if (this.actressLightboxSource !== 'grid') return;   // 防禦性：markup 已用 x-show 擋掉按鈕，這裡是第二層
+            var originName = this.currentLightboxActress?.name;
             this.closeLightbox();
             this.actressSearch = '';
-            this.addActressPill(dim, value);
-            // 116b-T4：手機上剛從燈箱產生的 pill 必須看得見（toolbar 預設收合）。
-            // 桌機無副作用：.mobile-toolbar-open 只在 ≤480px 有樣式、navbar 鈕 lg:hidden。
-            Alpine.store('ui').toolbarOpen = true;
+            this.addActressPill(dim, value, { origin: originName });
         },
 
         // TASK-116b-T1: 女優 pill 顯示文字（CD-116b-11）——op 切換符號、單位由顯示層補回
@@ -1196,14 +1207,9 @@ export function stateActress() {
         //      而且是「有時候能點、有時候不能」的形狀。
         //   ② 它第二行是 closeLightbox()。燈箱本來就沒開，呼叫它會白跑一遍 timeline
         //      kill / overflow-hidden 移除 / _setLightboxIndex(-1) 延遲清理。
-        //
-        // toolbarOpen 與燈箱那支一致（owner 2026-08-22 拍板）：手機工具列預設收合，
-        // 剛產生的 pill 若看不見就刪不掉。桌機無副作用（.mobile-toolbar-open 只在
-        // ≤480px 有樣式）。
         _onActressCardMetadataClick(dim, value) {
             this.actressSearch = '';
             this.addActressPill(dim, value);
-            Alpine.store('ui').toolbarOpen = true;
         },
 
         _allInfoChips() {
@@ -1687,6 +1693,8 @@ export function stateActress() {
                     }
                 }
 
+                if (wasActressMode) this._returnCaptureCross?.(actressName);
+
                 // 缺口 F：Chrome scroll anchoring 會在 DOM 換掉時把畫面錨到最底。
                 // 此段到第一個 await 全同步，歸零後到 DOM 換掉之間插不進捲動；
                 // 必須晚於上方 fromRect 擷取（viewport 相對座標＝ghost 飛行起點）。
@@ -1697,7 +1705,6 @@ export function stateActress() {
                     // 繞過 toggleActressMode() 直接翻旗標——CD-116b-8b 的 teardown 必須就地補上
                     this._teardownPillEditors();
                     this.showFavoriteActresses = false;
-                    this.actressSearch = '';
                 }
                 this._startFreshFilters();
                 this.pills = [{ dim: 'actress', value: actressName }];

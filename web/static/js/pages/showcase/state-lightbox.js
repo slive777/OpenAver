@@ -539,6 +539,7 @@ export function stateLightbox() {
         // _animateFilter/_checkPreciseActressMatch/_clearPreciseMatch 等舊職責，未來新增
         // pill 相關行為請改 addPill 那個方法，不要在這裡加回分支。
         searchFromMetadata(value, dim) {
+            var originPath = this.lightboxOpen ? this.currentLightboxVideo?.path : null;
             this.lbxStillsReset?.();
             // F2: cancel pending delayed clear from previous close
             if (this.lightboxCloseTimer) {
@@ -578,6 +579,7 @@ export function stateLightbox() {
                 this._teardownPillEditors();
                 this.similarExitVideo = null;
                 this.actressLightboxSource = null;
+                this._returnCaptureCross?.(null);
                 window.scrollTo(0, 0);
                 this.showFavoriteActresses = false;   // [T7b-meta-switch]
             }
@@ -585,7 +587,8 @@ export function stateLightbox() {
             // TASK-124a-T2（CD-124a-6）：release 維度改走發售日入口 adapter，不經 addPill
             // （addPill 的正規化/去重路徑不適用 release 的 op/value2 結構）。
             // TASK-221c-T2（CD-221c-4）：切牆時傳 fresh，有效點擊後先重置再加 pill。
-            var opts = switchingActressWall ? { fresh: true } : undefined;
+            // TASK-230-T4：帶出發片與捲到頂意圖。
+            var opts = { toTop: true, origin: originPath, fresh: switchingActressWall };
             if (dim === 'release') {
                 this._setReleasePillFromDate(value, opts);
             } else if (dim === 'resolution') {

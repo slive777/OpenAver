@@ -158,7 +158,7 @@ test('沒有新增 pill（重複點／發售日同值／發售日解析不出／
         c.search = '199';
         click(c, '2023-05-12', 'release');
         assert.equal(c.search, '199', 'release same value');
-        assert.equal(c.animLog.length, n + 1, 'release same value');
+        assert.equal(c.animLog.length, n, 'release same value');
     }
     {
         const c = makeComponent();

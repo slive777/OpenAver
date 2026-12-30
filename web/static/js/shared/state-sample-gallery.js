@@ -23,6 +23,7 @@ export function sampleGalleryState() {
             this.sampleGalleryIndex = startIdx || 0;
             this._sgGeneration++;
             this.sampleGalleryOpen = true;
+            this._sgRevealActiveThumb();
         },
 
         closeSampleGallery() {
@@ -36,6 +37,7 @@ export function sampleGalleryState() {
             this._sgGeneration++;
             var gen = this._sgGeneration;
             this.sampleGalleryIndex = prevIdx;
+            this._sgRevealActiveThumb();
             // state-first，$nextTick 後播動畫
             var self = this;
             this.$nextTick(() => {
@@ -53,6 +55,7 @@ export function sampleGalleryState() {
             this._sgGeneration++;
             var gen = this._sgGeneration;
             this.sampleGalleryIndex = nextIdx;
+            this._sgRevealActiveThumb();
             // state-first，$nextTick 後播動畫
             var self = this;
             this.$nextTick(() => {
@@ -70,6 +73,7 @@ export function sampleGalleryState() {
             this._sgGeneration++;
             var gen = this._sgGeneration;
             this.sampleGalleryIndex = idx;
+            this._sgRevealActiveThumb();
             // state-first，$nextTick 後播動畫
             var self = this;
             this.$nextTick(() => {
@@ -81,7 +85,17 @@ export function sampleGalleryState() {
             });
         },
 
+        // 目前那張的縮圖捲進畫面；再開啟時列會留著上次的捲動位置，開啟那次也要叫
+        _sgRevealActiveThumb() {
+            this.$nextTick(() => {
+                var thumb = document.querySelector('.sg-thumb-active');
+                thumb?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            });
+        },
+
         _sgTouchStart(e) {
+            var strip = e.target?.closest?.('.sg-thumbs');
+            if (strip && strip.scrollWidth > strip.clientWidth) { this._sgTouchStartX = null; return; }
             if (e.touches && e.touches.length > 0) {
                 this._sgTouchStartX = e.touches[0].clientX;
             }

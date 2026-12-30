@@ -460,6 +460,27 @@ body.similar-mobile-active [data-picker-ghost] {
         z-index: 85;
         background: transparent;
     }
+
+    .showcase-toolbar .recent-search {
+        margin-top: 4rem;
+    }
+}
+
+/* 230-T1: 放大鏡圖示維持原尺寸與位置，用 ::before 擴大熱區至 40×40；✕ 另寫規則置於左側 */
+.navbar-search-btn {
+    position: relative;
+}
+
+.navbar-search-btn::before {
+    content: '';
+    position: absolute;
+    inset: -8px 0 -8px -24px;
+}
+
+.navbar-clear-btn {
+    width: 40px;
+    height: 40px;
+    margin-right: 2rem;
 }
 
 /* 81 (US-1 / CD-1, Codex P2 修正)：navbar 搜尋 icon 只在 ≤480px 顯示，與工具列收合 CSS 斷點對齊。
@@ -470,6 +491,54 @@ body.similar-mobile-active [data-picker-ghost] {
 @media (min-width: 481px) {
     .navbar-search-btn {
         display: none;
+    }
+
+    .navbar-clear-btn {
+        display: none;
+    }
+}
+
+/* 230-T3（CD-9）：手機條件列。>480 不顯示。z 80 低於搜尋列背板 85／工具列 90／燈箱 1000 */
+.showcase-conditions {
+    display: none;
+}
+
+@media (max-width: 480px) {
+    .showcase-conditions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem;
+        position: sticky;
+        top: var(--mobile-topbar-height);
+        z-index: 80;
+        padding: 0.25rem var(--layer-inset-mobile);
+        background: var(--bg-header);
+        backdrop-filter: blur(var(--fluent-blur));
+        -webkit-backdrop-filter: blur(var(--fluent-blur));
+        border-bottom: 1px solid var(--border-light);
+    }
+
+    .showcase-conditions-count {
+        margin-right: 0.25rem;
+        color: var(--text-secondary);
+        font-size: 0.8125rem;
+        white-space: nowrap;
+    }
+
+    .showcase-conditions button.filter-pill-value {
+        min-height: 32px;
+        border: none;
+        padding: 0;
+        font: inherit;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+    }
+
+    .showcase-conditions .filter-pill-remove {
+        min-width: 32px;
+        min-height: 32px;
     }
 }
 

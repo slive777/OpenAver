@@ -396,6 +396,7 @@ body.sidebar-collapsed .showcase-footer {
     white-space: nowrap;
     flex-shrink: 0;
     align-items: center;
+    max-width: 100%;
 }
 
 .sample-gallery .sg-thumbs::-webkit-scrollbar {

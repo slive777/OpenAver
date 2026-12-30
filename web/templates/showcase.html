@@ -18,10 +18,58 @@
      x-data="showcase"
      @keydown.window="handleKeydown($event)"
      @wheel="handleWheel($event)"
-     x-on:showcase:clear-search.window="clearAllFilters()">
+     x-on:showcase:clear-search.window="clearAllFilters()"
+     x-on:showcase:open-search.window="openSearchSheet()">
 
     <!-- Main Content (API 載入後顯示) -->
     <div x-cloak>
+
+        <!-- 230-T3：手機條件列（CD-9／CD-10）。>480 由 CSS 藏起來 -->
+        <div class="showcase-conditions" x-cloak x-show="_showConditionBar()" x-effect="syncConditionBar()">
+            <template x-if="!showFavoriteActresses">
+                <span class="showcase-conditions-count"><b x-text="filteredCount"></b> {{ t('showcase.status.pill_suffix') }}</span>
+            </template>
+            <template x-if="showFavoriteActresses">
+                <span class="showcase-conditions-count"><b x-text="filteredActressCount"></b> {{ t('showcase.status.pill_actresses_suffix') }}</span>
+            </template>
+            <template x-for="pill in (showFavoriteActresses ? [] : pills)" :key="pill.dim + '::' + normalizePillValue(pill.value)">
+                <span class="filter-pill" :class="{ 'filter-pill--typed': pill.dim === 'keyword' }">
+                    <template x-if="pill.dim === 'keyword'">
+                        <button type="button" class="filter-pill-value" @click="editKeywordCondition(pill.value)" x-text="pillLabel(pill)"></button>
+                    </template>
+                    <template x-if="pill.dim !== 'keyword'">
+                        <span class="filter-pill-value" x-text="pillLabel(pill)"></span>
+                    </template>
+                    <button type="button" class="filter-pill-remove"
+                            @click="removePill(pill.dim, pill.value)"
+                            :aria-label="pill.dim === 'pick' ? t('showcase.pick.remove_aria') : t('showcase.pill.remove_aria', { value: pillLabel(pill) })">✕</button>
+                </span>
+            </template>
+            <template x-if="!showFavoriteActresses && search !== ''">
+                <span class="filter-pill filter-pill--typed">
+                    <button type="button" class="filter-pill-value" @click="editSearchCondition()" x-text="search"></button>
+                    <button type="button" class="filter-pill-remove"
+                            @click="removeSearchCondition()"
+                            :aria-label="t('showcase.pill.remove_aria', { value: search })">✕</button>
+                </span>
+            </template>
+            <template x-for="pill in (showFavoriteActresses ? actressPills : [])" :key="pill.dim">
+                <span class="filter-pill">
+                    <span class="filter-pill-value" x-text="_actressPillDisplayText(pill)"></span>
+                    <button type="button" class="filter-pill-remove"
+                            @click="removeActressPill(pill.dim, pill.value)"
+                            :aria-label="t('showcase.pill.remove_aria', { value: _actressPillDisplayText(pill) })">✕</button>
+                </span>
+            </template>
+            <template x-if="showFavoriteActresses && actressSearch !== ''">
+                <span class="filter-pill filter-pill--typed">
+                    <button type="button" class="filter-pill-value" @click="editSearchCondition()" x-text="actressSearch"></button>
+                    <button type="button" class="filter-pill-remove"
+                            @click="removeSearchCondition()"
+                            :aria-label="t('showcase.pill.remove_aria', { value: actressSearch })">✕</button>
+                </span>
+            </template>
+        </div>
 
         <!-- Toolbar -->
         <div class="showcase-toolbar" :class="{ 'mobile-toolbar-open': $store.ui.toolbarOpen }">
@@ -89,8 +137,10 @@
                                placeholder="{{ t('showcase.placeholder.search') }}"
                                :placeholder="pills.length ? '' : t('showcase.placeholder.search')"
                                x-model="search"
+                               x-ref="videoSearchInput"
                                data-recent-input x-bind="recentInput"
                                @input.debounce.300ms="onSearchChange()"
+                               @keydown.enter="onSearchSheetEnter($event)"
                                @keydown.backspace="onSearchBackspace($event)">
                     </div>
                     {% include '_recent_searches.html' %}
@@ -130,7 +180,9 @@
                         <input type="text"
                                :placeholder="actressPills.length ? '' : t('showcase.search.actress')"
                                x-model="actressSearch"
+                               x-ref="actressSearchInput"
                                @input.debounce.300ms="onActressSearchChange()"
+                               @keydown.enter="onSearchSheetEnter($event)"
                                @keydown.backspace="onActressSearchBackspace($event)">
                     </div>
 

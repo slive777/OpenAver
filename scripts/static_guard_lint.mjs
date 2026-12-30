@@ -718,6 +718,8 @@ const RULES = [
     note: '[lint-guard:200b-T10-slice-shape] 使用者開啟編輯窗時分片不得覆蓋其他狀態。' },
   { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', pattern: /(?<![\w.])stateAdvEditData\.call\(this\)/, note: '[lint-guard:200c-T6a-main] 資料段分片須接入。' },
   { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', pattern: /(?<![\w.])statePlace\.call\(this\)/, note: '[lint-guard:227d-T1a-main] 使用者切頁回片庫要停在原位，位置分片須接入。' },
+  { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', stripLineComments: true, pattern: /(?<![\w.])stateSearchSheet\.call\(this\)/, note: '[lint-guard:230-T1-main-search-sheet] 使用者在手機點放大鏡要能直接打字，搜尋列分片須接入。' },
+  { file: 'web/static/js/pages/showcase/main.js', kind: 'required-string', stripLineComments: true, pattern: /(?<![\w.])stateReturn\.call\(this\)/, note: '[lint-guard:230-T4-main-return] 使用者清掉條件要回到剛才的位置，回程分片須接入。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit-data.js', kind: 'required-string', stripLineComments: true, scope: { anchor: /async confirmAdvEditData\(\) \{/, braceBalanced: true }, pattern: ['refreshVideoData', '_advEditBusy'], note: '[lint-guard:200c-T6a-confirm] 儲存須刷新並互斥。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit-data.js', kind: 'forbidden-string', stripLineComments: true,
     pattern: /(?<![\w.])init\s*\(/, note: '[lint-guard:200c-T6a-slice-shape] 使用者進入頁面時分片不得覆蓋初始化。' },
@@ -7964,12 +7966,22 @@ const RULES = [
     required: [
       // lg:hidden 限 class 屬性值（搬到 data-x 不算）
       /(?<![\w:-=\'"])class="[^"]*\blg:hidden\b[^"]*"/,
-      // 三字面必須落在真 @click="…" 屬性值（舊 btn.get("@click")）；整開標籤 substring 會被 data-x 餵飽
-      /(?<![\w:-=\'"])@click="[^"]*\$store\.ui\.showcaseHasSearch[^"]*"/,
-      /(?<![\w:-=\'"])@click="[^"]*showcase:clear-search[^"]*"/,
+      // 必須落在真 @click="…" 屬性值；整開標籤 substring 會被 data-x 餵飽
       /(?<![\w:-=\'"])@click="[^"]*\$store\.ui\.toolbarOpen[^"]*"/,
+      /(?<![\w:-=\'"])@click="[^"]*showcase:open-search[^"]*"/,
     ],
-    note: '[lint-guard 162c-test_navbar_search_button] 使用者在手機 showcase 點 navbar 搜尋 icon → 若 @click 的收合／清除分支缺失，icon 按了不收合工具列或有搜尋時無法一鍵清除 — 遷自 test_frontend_lint.py',
+    note: '[lint-guard 162c-test_navbar_search_button] 使用者在手機 showcase 點 navbar 搜尋 icon → 若 @click 的開關／聚焦派發缺失，icon 按了不展開工具列或游標不在搜尋框裡',
+  },
+  {
+    file: 'web/templates/base.html', kind: 'tag-scan', mode: 'class-tag',
+    tagPattern: /<button\b[^>]*(?<![\w:-])class="navbar-clear-btn[^>]*>/,
+    required: [
+      /(?<![\w:-=\'"])class="[^"]*\blg:hidden\b[^"]*"/,
+      /(?<![\w:-])x-show="\$store\.ui\.showcaseHasSearch"/,
+      /(?<![\w:-=\'"])@click="[^"]*showcase:clear-search[^"]*"/,
+      /(?<![\w:-])x-cloak(?=[\s>\/])/,
+    ],
+    note: '[lint-guard:230-T1-navbar-clear] 使用者在手機 showcase 有條件時按頂列 ✕ → 若屬性缺失，按鈕在不該出現的寬度／狀態現形或按了清不掉條件',
   },
   {
     file: 'web/templates/base.html', kind: 'structure-count',
@@ -10159,15 +10171,9 @@ const RULES = [
   },
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
-    pattern: 'this._hasActiveFilterForCurrentTab()',
-    scope: { anchor: /const _scrollHandler = \(\) => \{/, braceBalanced: true },
-    note: '[lint-guard 162c-test_scroll_collapse_checks_empty_search] 手機搜尋中往下捲 → scroll handler 須檢查啟用中篩選，否則工具列被收起但篩選仍在、使用者以為那就是全庫 — 遷自 test_showcase_mobile_search.py',
-  },
-  {
-    file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
     pattern: 'actressSearch',
-    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\(\s*\)\s*\{/, braceBalanced: true },
-    note: '[lint-guard 162c-test_scroll_collapse_checks_actress_search] 女優牆手機搜尋後往下捲 → 判準須含 actressSearch，否則工具列被收、搜尋框不見但篩選仍在 — 遷自 test_showcase_mobile_search.py',
+    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\([^)]*\)\s*\{/, braceBalanced: true },
+    note: '[lint-guard 162c-test_scroll_collapse_checks_actress_search] 女優牆只打名字篩選 → 啟用中判準須含 actressSearch，否則清除鈕不出現、回到剛才也誤判沒有條件 — 遷自 test_showcase_mobile_search.py',
   },
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
@@ -10224,13 +10230,13 @@ const RULES = [
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
     pattern: 'pills.length',
-    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\(\s*\)\s*\{/, braceBalanced: true },
+    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\([^)]*\)\s*\{/, braceBalanced: true },
     note: '[lint-guard 162c-test_init_sync_showcase_has_search_after_watchers] 用 pill 篩選時清除 ✕ 須涵蓋 pills.length，否則看著被篩過的牆卻沒有清除鈕 — 遷自 test_showcase_mobile_search.py',
   },
   {
     file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
     pattern: 'showFavoriteActresses',
-    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\(\s*\)\s*\{/, braceBalanced: true },
+    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\([^)]*\)\s*\{/, braceBalanced: true },
     note: '[lint-guard 162c-test_init_sync_showcase_has_search_after_watchers] 切換影片／女優分頁時判準須含 showFavoriteActresses，否則清除鈕不分頁化 — 遷自 test_showcase_mobile_search.py',
   },
   {
@@ -10321,9 +10327,9 @@ const RULES = [
     note: '[lint-guard 162c-test_showcase_lightbox_js_contains] 使用者開影片燈箱 → 下一部箭頭 x-show 求值 hasVisibleNext()，缺定義則 Alpine 丟 ReferenceError、箭頭消失或燈箱導航失效 — 遷自 tests/unit/test_frontend_lint.py（TestShowcaseLightboxSentinel；本地實剪驗證補回）' },
   // 甲-D（verify-mov-2：scroll 收合判準函式內須含 search 子句）
   { file: 'web/static/js/pages/showcase/state-base.js', kind: 'required-string',
-    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\(\s*\)\s*\{/, braceBalanced: true }, stripLineComments: true,
+    scope: { anchor: /_hasActiveFilterForCurrentTab\s*\([^)]*\)\s*\{/, braceBalanced: true }, stripLineComments: true,
     pattern: /this\.search\s*!==\s*''/,
-    note: '[lint-guard 162c-test_scroll_collapse_checks_empty_search] 使用者在影片牆搜尋框打字後往下捲 → 啟用中篩選判準須含 this.search !== \'\'，否則工具列被收起、字還在篩選卻看不到輸入框 — 遷自 test_showcase_mobile_search.py（本地實剪驗證補回）' },
+    note: '[lint-guard 162c-test_scroll_collapse_checks_empty_search] 影片牆只打字篩選 → 啟用中判準須含 this.search !== \'\'，否則清除鈕不出現、回到剛才也誤判沒有條件 — 遷自 test_showcase_mobile_search.py（本地實剪驗證補回）' },
   // 甲-E（Codex 第 3 輪）
   { file: 'web/static/js/pages/showcase/state-videos.js', kind: 'required-string',
     pattern: /this\.videoCount\s*=\s*_videos\.length/, stripLineComments: true,
