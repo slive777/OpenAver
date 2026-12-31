@@ -1054,10 +1054,12 @@ def fetch_samples_only(
         _empty.error = "檔案不存在"
         return _empty
 
-    meta = search_jav_first_with(number, lambda c: bool(c.get("sample_images")))
+    trace = {}
+    meta = search_jav_first_with(number, lambda c: bool(c.get("sample_images")), trace=trace)
     if not meta:
         logger.warning("[fetch_samples_only] 找不到資料: %s", number)
         _empty.error = f"找不到 {number} 的資料"
+        _empty.lookup = trace.get("lookup")
         return _empty
 
     sample_images = meta.get("sample_images", [])
@@ -1082,7 +1084,7 @@ def fetch_samples_only(
         extrafanart_written=extrafanart_res.downloaded,
         fields_filled=[],
         source_used=meta.get("source", ""),
-        reason=None,
+        reason='not_found' if not sample_images else ('error' if not extrafanart_res.uris else None),
     )
 
 

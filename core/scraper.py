@@ -5,6 +5,7 @@ Scraper 模組（向後相容層）
 包含 smart_search 等高階搜尋邏輯。
 """
 import re
+import requests
 import time  # noqa: F401  # 測試 patch 點（core.scraper.time.sleep）＋provider 延後取用
 
 from core import search_cancel
@@ -288,6 +289,13 @@ def _clear_lookup_on_hit(first_hit, source, trace):
         trace['lookup'] = None
 
 
+def _note_swallowed(trace, exc):
+    if trace is not None:
+        trace['swallowed'] = True
+        if isinstance(exc, (TimeoutError, requests.ConnectionError)):
+            trace['connect_error'] = True
+
+
 def search_jav(
     number: str, source: str = 'auto', javbus_lang: Optional[str] = None,
     surface_access_errors: bool = False, *, skip_format_check: bool = False, first_hit: bool = False, trace: Optional[dict] = None,
@@ -446,8 +454,7 @@ def search_jav(
                 # （manual_only）。型別讓 40 分鐘重現能分辨 WebViewException（死窗）
                 # vs TimeoutError（靜默死亡）vs 其他——之前藏在 DEBUG 看不到。
                 logger.info("[Search] %s 例外 %s: %s", scraper_name, type(e).__name__, e)
-                if trace is not None:
-                    trace['swallowed'] = True
+                _note_swallowed(trace, e)
                 continue
 
     if not all_data:
@@ -721,22 +728,42 @@ def prefetch_dmm(numbers: Iterable[str]) -> DmmPrefetch:
         return DmmPrefetch({}, {})
 
 
-def search_jav_first_with(number: str, accept: Callable, *, javbus_lang: Optional[str] = None):
+def search_jav_first_with(number: str, accept: Callable, *, javbus_lang: Optional[str] = None, trace: Optional[dict] = None):
     """依來源順序找到第一個符合條件的 card，否則回第一個已找到的 card。"""
     uncensored_mode = is_uncensored_mode_effective(load_config())
     search_term, sources = _first_hit_order(number, uncensored_mode)
     first_found = None
+    unreachable = False
+    asked = 0
+    unsure = False
     for sid in sources:
+        sub_trace = {} if trace is not None else None
         try:
-            card = search_jav_single_source(search_term, sid, javbus_lang, surface_access_errors=True)
+            card = search_jav_single_source(
+                search_term, sid, javbus_lang, surface_access_errors=True,
+                **({"trace": sub_trace} if sub_trace is not None else {}),
+            )
+            if sub_trace is not None:
+                asked += sub_trace.get('asked', 0)
+                if sub_trace.get('connect_error'):
+                    unreachable = True
+                if sub_trace.get('swallowed'):
+                    unsure = True
             if not card:
                 continue
             if accept(card):
                 return card
+        except (SourceBlocked, SourceUnreachable) as e:
+            unreachable = True
+            logger.debug('first-with %s miss/error: %s', sid, e)
+            continue
         except Exception as e:
+            unsure = True
             logger.debug('first-with %s miss/error: %s', sid, e)
             continue
         first_found = first_found or card
+    if trace is not None and not first_found:
+        trace['lookup'] = _first_hit_lookup_verdict({'unreachable_sources': unreachable, 'exact_empty': asked > 0 and not unsure})
     return first_found
 
 

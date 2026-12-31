@@ -358,7 +358,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "fetch_samples",
-        "description": "自動下載影片對應番號的劇照（sample images）到本機 extrafanart 資料夾，並更新 DB sample_images 欄位。僅下載劇照，不改 NFO / 封面 / 其他欄位。既有的劇照不會被取代——只補缺的那幾張；要整組換掉請由用戶自行刪除 extrafanart 資料夾後再執行。資料夾在影片牆上只有一張卡才執行：只有一個影片檔，或全部是同一部片（分段、多版本）且有番號（個別段認不出番號但併在同一張卡也算）；有別部片或認不出番號的檔（含整組沒番號的分段）就拒絕（避免污染）；唯讀來源寫到輸出夾，不受此限。下載後同一張卡的每個檔都更新 sample_images（唯讀來源只更新指定的那一檔）。劇照來源：照使用者排的來源順序，用第一家有劇照的；每一家都沒有劇照時不算失敗，extrafanart_written 為 0；全部查無這個番號才回找不到資料。",
+        "description": "自動下載影片對應番號的劇照（sample images）到本機 extrafanart 資料夾，並更新 DB sample_images 欄位。僅下載劇照，不改 NFO / 封面 / 其他欄位。既有的劇照不會被取代——只補缺的那幾張；要整組換掉請由用戶自行刪除 extrafanart 資料夾後再執行。資料夾在影片牆上只有一張卡才執行：只有一個影片檔，或全部是同一部片（分段、多版本）且有番號（個別段認不出番號但併在同一張卡也算）；有別部片或認不出番號的檔（含整組沒番號的分段）就拒絕（避免污染）；唯讀來源寫到輸出夾，不受此限。下載後同一張卡的每個檔都更新 sample_images（唯讀來源只更新指定的那一檔）。劇照來源：照使用者排的來源順序，用第一家有劇照的；每一家都沒有劇照時不算失敗，extrafanart_written 為 0；一張資料卡都沒拿到才回找不到資料（含來源連不上，看 lookup 分辨）。",
         "method": "POST",
         "path": "/api/scraper/fetch-samples",
         "input_schema": {
@@ -378,6 +378,8 @@ _TOOLS: list[dict] = [
             "source_used": "string — 使用的來源",
             "error": "string|null — 錯誤訊息；multi_video_folder=資料夾裡有別部片或認不出番號的檔，拒絕執行",
             "count": "integer — multi_video_folder 時，該資料夾在資料庫登記的影片檔數（尚未掃描進庫的檔不算）",
+            "reason": "string|null — success=true 時：not_found=拿到這片的資料但沒有任何劇照網址；error=有劇照網址但一張都沒落地；null=其他。唯讀來源沒設定輸出夾時 success=false、reason=error",
+            "lookup": "string|null — 只在一張卡都沒拿到（找不到資料）時有值：unreachable=有來源連不上；empty=問到的來源都查無；unknown=沒查出結果；其他情況 null",
         },
         "side_effect": True,
         "confirmation_required": True,

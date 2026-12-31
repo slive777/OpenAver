@@ -1060,25 +1060,18 @@ def fetch_samples_endpoint(req: FetchSamplesRequest, manual: ManualParam = False
         if not output_root:
             return asdict(_readonly_enrich_failure("未設定媒體庫輸出路徑", "error"))
         try:
-            meta = call_with_login_scope(manual, search_jav_first_with, req.number, lambda c: bool(c.get("sample_images")))
-            # P2 review round 3 (FIX#2/FIX#3): mirror core.enricher.fetch_samples_only
-            # field-for-field. That function NEVER sets `reason` (EnrichResult's
-            # dataclass default, None, on every path — success, file-not-found,
-            # meta-not-found alike) and distinguishes a TOTAL search failure
-            # (search_jav found nothing at all, enricher.py:715-718 → success=False
-            # + error) from "found metadata but it has no sample_images to
-            # download" (not an error — meta.get("sample_images", []) just
-            # defaults to [], nothing to write, success=True/extrafanart_written=0).
-            # The old `not meta or not meta.get(...)` conflated both into one
-            # success=True branch, silently swallowing total search failures.
+            trace = {}
+            meta = call_with_login_scope(manual, search_jav_first_with, req.number, lambda c: bool(c.get("sample_images")), trace=trace)
+            # 找不到任何資料卡時帶 lookup 分流（unreachable／empty／unknown）；
+            # 拿到資料但沒有任何劇照網址時回 success=True、reason='not_found'。
             if not meta:
-                return asdict(_readonly_enrich_failure(f"找不到 {req.number} 的資料"))
+                return asdict(_readonly_enrich_failure(f"找不到 {req.number} 的資料", lookup=trace.get("lookup")))
             if not meta.get("sample_images"):
                 return asdict(enrich_success(
                     nfo_written=False, cover_written=False,
                     extrafanart_written=0, fields_filled=[],
                     source_used=meta.get('source', ''),
-                    reason=None,
+                    reason='not_found',
                 ))
             fs_path = uri_to_local_fs_path(req.file_path, path_mappings)
             repo = VideoRepository()
@@ -1107,14 +1100,11 @@ def fetch_samples_endpoint(req: FetchSamplesRequest, manual: ManualParam = False
                 nfo_written=False, cover_written=False,
                 extrafanart_written=written, fields_filled=[],
                 source_used=meta.get('source', ''),
-                reason=None,
+                reason='error' if written == 0 else None,
             ))
         except Exception:
             logger.exception("fetch_samples_endpoint readonly 改道失敗")
-            # fetch_samples_only never sets reason='error' either (it has no
-            # top-level exception boundary of its own — stays the dataclass
-            # default None on every path), so this router-level catch-all
-            # matches with reason=None too (FIX#2 field-for-field parity).
+            # 端點最外層例外維持 reason=None、lookup=None。
             return asdict(_readonly_enrich_failure("fetch_samples 處理失敗，請查閱日誌"))
 
     try:
