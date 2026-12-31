@@ -13,7 +13,11 @@ from core.nfo_utils import sanitize_nfo_bytes
 logger = get_logger(__name__)
 
 
-def update_nfo_user_tags(nfo_path: str, user_tags: List[str]) -> bool:
+def update_nfo_user_tags(
+    nfo_path: str,
+    user_tags: List[str],
+    keep_except: Optional[List[str]] = None,
+) -> bool:
     """
     Surgical update — 只改 <user_tag> 元素，保留 NFO 中所有其他內容。
 
@@ -23,6 +27,8 @@ def update_nfo_user_tags(nfo_path: str, user_tags: List[str]) -> bool:
     Args:
         nfo_path: NFO 檔案路徑（native FS path）
         user_tags: 完整的 user_tags 列表（取代現有所有 <user_tag> 元素）
+        keep_except: 若非 None（含空串列），保留 NFO 中獨有且不在此排除集合與
+            user_tags 內的既有 <user_tag>（去空白、保順序、僅補回部分去重）
 
     Returns:
         True 代表寫入成功，False 代表 NFO 不存在或解析失敗。
@@ -34,11 +40,21 @@ def update_nfo_user_tags(nfo_path: str, user_tags: List[str]) -> bool:
         raw = Path(nfo_path).read_bytes()
         raw = sanitize_nfo_bytes(raw)
         root = ET.fromstring(raw)
+        old_elems = list(root.findall("user_tag"))
+        to_write = list(user_tags)
+        if keep_except is not None:
+            excluded = {t.strip() for t in user_tags} | {t.strip() for t in keep_except}
+            seen = set()
+            for el in old_elems:
+                val = el.text.strip() if el.text else ""
+                if val and val not in excluded and val not in seen:
+                    seen.add(val)
+                    to_write.append(val)
         # 移除所有現有 <user_tag>
-        for old in list(root.findall("user_tag")):
+        for old in old_elems:
             root.remove(old)
         # 新增 <user_tag>
-        for tag in user_tags:
+        for tag in to_write:
             elem = ET.SubElement(root, "user_tag")
             elem.text = tag
         tree = ET.ElementTree(root)
