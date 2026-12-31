@@ -65,6 +65,22 @@ export function stateLightboxTags() {
             this._lbTagFocusPlus();
         },
 
+        _lbTagDraftPending() {
+            return !!(this.addingLbTag && (this.newLbTagValue || '').trim());
+        },
+
+        lbAdvEditDimmerClick() {
+            if (this.lbxPressedInBox?.()) return;
+            if (this._advEditCell) return;
+            this.closeAdvEdit();
+        },
+
+        lbActressEditDimmerClick() {
+            if (this.lbxPressedInBox?.()) return;
+            if (this._actressEditCell || this.actressAliasInputOpen || this.actressAliasRemove || this.actressPrimaryPickOpen || this.actressMergeView) return;
+            this.dismissActressEdit();
+        },
+
         // 刪除 user tag — 呼叫 POST /api/user-tags {remove: [tag]}
         async removeLbUserTag(tag) {
             await this._applyUserTagsChange({ remove: [tag] });

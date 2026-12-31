@@ -240,3 +240,145 @@ test('test_focal_edit_blocks_overlay_version_tag_similar_and_switch_entries', ()
     } finally { cleanup(); }
 });
 
+test('test_backdrop_ignored_while_crop_or_tag_draft', (t) => {
+    const prevDocument = globalThis.document;
+    let below = null;
+    globalThis.document = {
+        ...prevDocument,
+        elementFromPoint: () => below,
+    };
+    t.after(() => { globalThis.document = prevDocument; });
+
+    const makeEvt = () => ({ target: { closest: () => null }, currentTarget: { style: {} }, clientX: 1, clientY: 1 });
+    const makeCard = () => {
+        const card = { clicks: 0, click() { this.clicks++; }, closest(sel) { return sel === '.av-card-preview' ? card : null; } };
+        return card;
+    };
+
+    for (const state of [
+        { _maskVisible: true, addingLbTag: false, newLbTagValue: '' },
+        { _maskVisible: false, addingLbTag: true, newLbTagValue: 'abc' },
+        { _maskVisible: false, addingLbTag: true, newLbTagValue: '  abc  ', lbxStillsActive: () => true },
+    ]) {
+        const card = makeCard();
+        let closes = 0;
+        const c = makeComponent({ ...state, closeLightbox: () => { closes++; } });
+        below = null;
+        c.handleLightboxBackdropClick(makeEvt());
+        below = card;
+        c.handleLightboxBackdropClick(makeEvt());
+        assert.equal(closes, 0, '裁切中或標籤草稿中點背板不應關燈箱');
+        assert.equal(card.clicks, 0, '裁切中或標籤草稿中點背板不應穿透點卡');
+    }
+
+    // 控制組：框內只有空白 → 點卡換片、點空白照關
+    const card = makeCard();
+    let closes = 0;
+    const ctrl = makeComponent({ _maskVisible: false, addingLbTag: true, newLbTagValue: '   ', closeLightbox: () => { closes++; } });
+    below = card;
+    ctrl.handleLightboxBackdropClick(makeEvt());
+    assert.equal(card.clicks, 1);
+    below = null;
+    ctrl.handleLightboxBackdropClick(makeEvt());
+    assert.equal(closes, 1);
+});
+
+test('test_tag_draft_blocks_prev_next', () => {
+    seed();
+    try {
+        const cNext = makeComponent({ lightboxIndex: 0, addingLbTag: true, newLbTagValue: ' abc ' });
+        const nNext = withIndexSpy(cNext);
+        cNext.nextLightboxVideo();
+        assert.equal(nNext.video, 0);
+        assert.equal(cNext.lightboxIndex, 0);
+
+        const cPrev = makeComponent({ lightboxIndex: 1, addingLbTag: true, newLbTagValue: ' abc ' });
+        const nPrev = withIndexSpy(cPrev);
+        cPrev.prevLightboxVideo();
+        assert.equal(nPrev.video, 0);
+        assert.equal(cPrev.lightboxIndex, 1);
+
+        // 控制組：清空（或僅空白）後照換
+        const ctrlNext = makeComponent({ lightboxIndex: 0, addingLbTag: true, newLbTagValue: '   ' });
+        const ncNext = withIndexSpy(ctrlNext);
+        ctrlNext.nextLightboxVideo();
+        assert.equal(ncNext.video, 1);
+        assert.equal(ctrlNext.lightboxIndex, 1);
+
+        const ctrlPrev = makeComponent({ lightboxIndex: 1, addingLbTag: false, newLbTagValue: 'abc' });
+        const ncPrev = withIndexSpy(ctrlPrev);
+        ctrlPrev.prevLightboxVideo();
+        assert.equal(ncPrev.video, 1);
+        assert.equal(ctrlPrev.lightboxIndex, 0);
+    } finally { cleanup(); }
+});
+
+test('test_edit_dimmer_ignored_while_cell_editing', (t) => {
+    const prevDocument = globalThis.document;
+    globalThis.document = {
+        ...prevDocument,
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    t.after(() => { globalThis.document = prevDocument; });
+
+    const inBoxTarget = { closest(sel) { return sel.includes('.modal-box') ? {} : null; } };
+    const baseActressEmpty = {
+        _actressEditCell: null,
+        actressAliasInputOpen: false,
+        actressAliasRemove: null,
+        actressPrimaryPickOpen: false,
+        actressMergeView: false,
+    };
+
+    // 進階編輯 1 欄
+    {
+        let closes = 0;
+        const c = makeComponent({ _advEditCell: 'data:title', closeAdvEdit: () => { closes++; } });
+        c.lbAdvEditDimmerClick();
+        assert.equal(closes, 0);
+    }
+    // 女優編輯 5 欄
+    for (const patch of [
+        { _actressEditCell: 'birth' },
+        { actressAliasInputOpen: true },
+        { actressAliasRemove: { name: 'alias' } },
+        { actressPrimaryPickOpen: true },
+        { actressMergeView: true },
+    ]) {
+        let dismisses = 0;
+        const c = makeComponent({ ...baseActressEmpty, ...patch, dismissActressEdit: () => { dismisses++; } });
+        c.lbActressEditDimmerClick();
+        assert.equal(dismisses, 0);
+    }
+    // 在框內按下不關
+    {
+        let closes = 0, dismisses = 0;
+        const c = makeComponent({
+            _advEditCell: null,
+            ...baseActressEmpty,
+            closeAdvEdit: () => { closes++; },
+            dismissActressEdit: () => { dismisses++; },
+        });
+        c.lbxPopOnPointerDown({ target: inBoxTarget });
+        c.lbAdvEditDimmerClick();
+        c.lbActressEditDimmerClick();
+        assert.equal(closes, 0);
+        assert.equal(dismisses, 0);
+    }
+    // 控制組：沒做到一半 → 各呼叫一次
+    {
+        let closes = 0, dismisses = 0;
+        const c = makeComponent({
+            _advEditCell: null,
+            ...baseActressEmpty,
+            closeAdvEdit: () => { closes++; },
+            dismissActressEdit: () => { dismisses++; },
+        });
+        c.lbAdvEditDimmerClick();
+        c.lbActressEditDimmerClick();
+        assert.equal(closes, 1);
+        assert.equal(dismisses, 1);
+    }
+});
+

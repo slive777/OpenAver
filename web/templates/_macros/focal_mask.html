@@ -1,6 +1,6 @@
                             <!-- 99a-T3：焦點裁切遮罩 overlay（亮窗＝小格保留區；窗外 box-shadow spotlight 壓暗；
                                  一律 force-detect 預覽，左右拖曳微調，✓/✗ 於 .cover-actions 提交/取消；
-                                 點窗外 = ✗）。 -->
+                                 點窗外沒反應）。 -->
                             <!-- 98b-T6：移除 x-transition.opacity——實測其 enter transition 會卡在 opacity:0
                                  (_x_transitioning 永真) 使遮罩雖 display:block 卻全透明看不見。功能性遮罩
                                  不需淡入，x-show 即時顯示更可靠（亦符 owner 克制取向）。 -->
@@ -13,8 +13,7 @@
                                  抓到 video→actress 切換會閃現一幀遮罩殘影（x-if 掛載時 _maskVisible 尚未
                                  被非同步 $watch 歸零）。詳見 showcase.html 女優分支內的 T2 待辦註解。 -->
                             <div class="lb-mask-overlay"
-                                 x-show="_maskVisible"
-                                 @click.self="cancelMask()">
+                                 x-show="_maskVisible">
                                 <!-- 99a-T5→101b-T2（CD-2/CD-4a）：窗只在偵測完成（_maskDetecting 翻 false）
                                      後才第一次渲染；首幀即全幅，隨後由收斂補間滑到偵測終值——收斂全程
                                      任何一幀都不是「先貼右裁基準」的基準幾何（無基準閃現過渡態）。 -->

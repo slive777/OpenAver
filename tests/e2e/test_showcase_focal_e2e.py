@@ -302,7 +302,7 @@ def _elem_from_point(page: Page, x: float, y: float) -> dict:
 
 
 def _pick_outside_point(overlay: dict, window_r: dict, margin: float = 10):
-    """在 overlay 內、window 外找一個安全座標（用來驗證「點外＝取消」未回歸）。
+    """在 overlay 內、window 外找一個安全座標（用來驗證窗外座標仍命中 overlay；點亮框外沒反應）。
 
     動態依當次 rect 找左右兩側的縫隙，不假設 window 固定停在某一側
     （detect resolve 後 window 可能滑到任意位置，含貼齊 overlay 左/右緣的極端值）。
@@ -450,7 +450,7 @@ def _run_render_probe(page: Page) -> dict:
 def test_hit_test_and_detect_first_render(page: Page, base_url: str) -> None:
     """
     斷言 1（hit-test）：✓/✗ 按鈕中心座標的 elementFromPoint 命中按鈕本身；
-                         窗外座標仍命中 .lb-mask-overlay（點外＝取消未回歸）。
+                         窗外座標仍命中 .lb-mask-overlay（點亮框外沒反應）。
     斷言 2（detect-first / CD-2 / CD-4a）：.lb-mask-window 在整段 _maskDetecting===true
                          期間 display:none；resolve 後第一幀為全幅（收斂進度 <=15%），隨後
                          單調收斂到偵測終值，全程無一幀等於基準幾何（無基準閃現過渡態）。
@@ -686,7 +686,7 @@ def test_hit_test_and_detect_first_render(page: Page, base_url: str) -> None:
         ox, oy = outside
         hit_outside = _elem_from_point(page, ox, oy)
         assert hit_outside["inOverlay"] and not hit_outside["inWindow"] and not hit_outside["isButton"], (
-            f"窗外座標 ({ox:.1f}, {oy:.1f}) 應仍命中 .lb-mask-overlay（點外＝取消不回歸），"
+            f"窗外座標 ({ox:.1f}, {oy:.1f}) 應仍命中 .lb-mask-overlay（點亮框外沒反應），"
             f"實際：{hit_outside}"
         )
     finally:
@@ -952,8 +952,8 @@ def test_no_face_settles_to_baseline_geometry(page: Page, base_url: str) -> None
                     斷言 2c 的容差慣例）。
     斷言②（DoD②，次要症狀）：真實 `pointerdown→pointermove→pointerup` 序列
                     （`page.mouse`，非函式呼叫模擬——繞過真實 hit-test 判定）在 no-face
-                    窗上拖曳，過程中 `_maskVisible` 全程為 `true`（未誤觸
-                    `.lb-mask-overlay` 的 `@click.self="cancelMask()"`），且窗跟手
+                    窗上拖曳，過程中 `_maskVisible` 全程為 `true`（點亮框外沒反應，`.lb-mask-overlay`
+                    沒有綁點窗外取消），且窗跟手
                     移動、無「跳變」（第一次 `pointermove` 的位移量應與滑鼠位移相稱，
                     非離散跳到別處——修前 bug 的「起手視覺位置＝全幅」會讓第一次 move
                     因 `computeMaskWinGeometry` 即時寫入正確終值而產生一次與滑鼠位移量
@@ -1105,7 +1105,7 @@ def test_no_face_settles_to_baseline_geometry(page: Page, base_url: str) -> None
                 f"實際 {actual_tx:.2f}px，地面真相 {gt_tx:.2f}px"
             )
 
-            # --- 斷言②：拖曳不誤觸「點外取消」，且跟手無跳變（真實 pointer 事件序列） ---
+            # --- 斷言②：拖曳不誤關遮罩，且跟手無跳變（真實 pointer 事件序列） ---
             rects = _get_hit_test_rects(page)
             window_r = rects["win"]
             assert window_r, "no-face 窗 rect 缺失，遮罩可能已提前關閉"
@@ -1154,8 +1154,7 @@ def test_no_face_settles_to_baseline_geometry(page: Page, base_url: str) -> None
             after_up = _read_mask_window_measurements(page)
             assert bool(after_up.get("maskVisible")), (
                 "拖曳完（pointerup）後遮罩不應被關閉（_maskVisible 應仍 true）——次要症狀："
-                "全幅窗被拖曳時起手位置與視覺不一致，可能讓 pointerup 落在跳變後的窗外"
-                "觸發 .lb-mask-overlay 的 @click.self=\"cancelMask()\""
+                "全幅窗被拖曳時起手位置與視覺不一致（點亮框外沒反應，overlay 沒有點窗外取消）"
             )
         finally:
             _cancel_mask_if_open(page)

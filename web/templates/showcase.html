@@ -2376,7 +2376,7 @@
 
     <dialog class="modal fluent-modal adv-edit-dialog" x-cloak
             :class="{ 'modal-open': advEditOpen }"
-            @click.self="closeAdvEdit()"
+            @click.self="lbAdvEditDimmerClick()"
             x-trap.inert.noscroll="advEditOpen">
         <div class="modal-box fluent-modal-box adv-edit-box">
             <header class="adv-edit-head">
@@ -2512,7 +2512,7 @@
 
     <dialog class="modal fluent-modal actress-edit-dialog" x-cloak
             :class="{ 'modal-open': actressEditOpen }"
-            @click.self="dismissActressEdit()"
+            @click.self="lbActressEditDimmerClick()"
             x-trap.inert.noscroll="actressEditOpen">
         <div class="modal-box fluent-modal-box adv-edit-box">
             <header class="adv-edit-head">
@@ -2534,7 +2534,8 @@
                     <template x-for="alias in actressAliases" :key="alias.name"><span class="adv-edit-tag"><span class="adv-edit-tag-text" x-text="alias.name"></span><button type="button" class="adv-edit-tag-x" data-actress-alias-remove @click="requestActressAliasRemove(alias)" :disabled="_actressAliasBusy || !!actressAliasRemove || actressPrimaryPickOpen" :aria-label="t('showcase.actress_edit.alias_remove', { name: alias.name })"><i class="bi bi-x" aria-hidden="true"></i></button></span></template>
                     <span class="adv-edit-data-text adv-edit-data-text--empty" x-show="actressAliasLoaded && !actressAliases.length" x-text="t('showcase.actress_edit.alias_empty')"></span>
                     <button type="button" class="adv-edit-tag-add" x-show="!actressAliasInputOpen" :disabled="!actressAliasLoaded || _actressAliasBusy || !!actressAliasRemove || actressPrimaryPickOpen" @click="startActressAliasInput()" :aria-label="t('showcase.actress_edit.alias_add')" :title="t('showcase.actress_edit.alias_add')"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
-                    <template x-if="actressAliasInputOpen"><input type="text" class="adv-edit-tag-input" x-ref="actressAliasInput" x-model="actressAliasDraft" :disabled="_actressAliasBusy" :aria-label="t('showcase.actress_edit.alias_add')" :placeholder="t('showcase.actress_edit.alias_placeholder')" @keydown.enter.prevent.stop="onActressAliasEnter($event)"></template>
+                    <template x-if="actressAliasInputOpen"><input type="text" class="adv-edit-tag-input" x-ref="actressAliasInput" x-model="actressAliasDraft" :disabled="_actressAliasBusy" :aria-label="t('showcase.actress_edit.alias_add')" :placeholder="t('showcase.actress_edit.alias_placeholder')" @keydown.escape.stop.prevent="!$event.isComposing && cancelActressAliasLayer()" @keydown.enter.prevent.stop="onActressAliasEnter($event)"></template>
+                    <button type="button" class="adv-edit-icon-btn" x-show="actressAliasInputOpen" :disabled="_actressAliasBusy" @click="cancelActressAliasLayer()" :aria-label="t('showcase.actress_edit.cancel')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                 </div>
                 <div class="adv-edit-alias-suggestions" x-show="actressAliasInputOpen && actressAliasSuggestions().length"><span x-text="t('showcase.actress_edit.alias_suggestions')"></span><template x-for="suggestion in actressAliasSuggestions()" :key="suggestion"><button type="button" class="adv-edit-tag" :disabled="_actressAliasBusy || !!actressAliasRemove" @click="changeActressAlias('POST', suggestion)" x-text="suggestion"></button></template></div>
                 <div x-show="actressAliasRemove" x-cloak><p x-text="t('showcase.actress_edit.alias_confirm', { n: actressAliasRemove?.video_count })"></p><button type="button" class="btn btn-ghost" x-ref="actressAliasCancel" :disabled="_actressAliasBusy" @click="cancelActressAliasLayer()" x-text="t('showcase.actress_edit.alias_cancel')"></button><button type="button" class="btn btn-error" :disabled="_actressAliasBusy" @click="changeActressAlias('DELETE', actressAliasRemove?.name)" x-text="t('showcase.actress_edit.alias_delete')"></button></div>
