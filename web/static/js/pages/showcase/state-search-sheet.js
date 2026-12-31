@@ -7,6 +7,7 @@ export function stateSearchSheet() {
     return {
         // 必須同步：iPhone 只在手指那一下裡叫得出鍵盤（CD-3）
         openSearchSheet() {
+            if (this.msActive) return; // 233b-T5 多選中忽略開搜尋列事件
             const el = this.showFavoriteActresses ? this.$refs.actressSearchInput : this.$refs.videoSearchInput;
             if (!el) return;
             el.focus({ preventScroll: true });

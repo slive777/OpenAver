@@ -36,7 +36,7 @@
     <div x-cloak>
 
         <!-- 230-T3：手機條件列（CD-9／CD-10）。>480 由 CSS 藏起來 -->
-        <div class="showcase-conditions" x-cloak x-show="_showConditionBar()" x-effect="syncConditionBar()">
+        <div class="showcase-conditions" x-cloak x-show="_showConditionBar()" :inert="msActive" x-effect="syncConditionBar()">
             <template x-if="!showFavoriteActresses">
                 <span class="showcase-conditions-count"><b x-text="filteredCount"></b> {{ t('showcase.status.pill_suffix') }}</span>
             </template>
@@ -2727,6 +2727,7 @@
                     <span class="footer-source-text" :title="hsNotice().offline.title || null" x-text="hsNotice().offline.text"></span>
                     <button type="button"
                             class="footer-source-toggle"
+                            :disabled="msActive"
                             :aria-pressed="hideUnreachable"
                             aria-label="{{ t('settings.gallery.hide_unreachable_sources_label') }}"
                             @click="hsSetHide(!hideUnreachable)"

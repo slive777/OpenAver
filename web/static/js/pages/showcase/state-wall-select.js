@@ -13,6 +13,7 @@ export function stateWallSelect() {
         msMarks: {},
         msCount: 0,
         _msAnchor: null,
+        _msPendingReload: null,
 
         msCanEnter() {
             return canEnterSelect({
@@ -28,6 +29,9 @@ export function stateWallSelect() {
             if (!this.msActive) {
                 if (!this.msCanEnter()) return false;
                 this.msActive = true;
+                this._teardownPillEditors?.();
+                const ui = globalThis.Alpine?.store?.('ui');
+                if (ui) ui.toolbarOpen = false;
             }
             if (path) {
                 this._msSetMany([path]);
@@ -91,6 +95,15 @@ export function stateWallSelect() {
             this.msCount = 0;
             this._msAnchor = null;
             this.msActive = false;
+            this._msApplyDeferred();
+        },
+
+        _msApplyDeferred() {
+            const pending = this._msPendingReload;
+            this._msPendingReload = null;
+            if (pending) this._reloadWallKeepLightbox?.(null, pending.opts);
+            else this._hsRefresh?.();
+            if (this._wallSetStale?.()) this.applyFilterAndSort?.();
         },
 
         wallSelectClickCapture(e) {

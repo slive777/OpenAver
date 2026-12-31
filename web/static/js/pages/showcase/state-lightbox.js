@@ -886,12 +886,9 @@ export function stateLightbox() {
         // 與真實狀態脫鉤——旗標本身就是上一輪為修別的問題而加的機制，這次不再 fix-forward
         // 同一個機制，改成直接觀察真實資料的述詞。
         //
-        // 述詞：牆上顯示的清單，與「精選」這個條件現在是否還一致？掛著精選 pill 時，
-        // _filteredVideos 裡的每一片理應都是精選的；只要有一片不是，就代表牆面已經過期。
-        _pickFilterStale() {
-            var hasPickPill = this.pills.some(function (p) { return p.dim === 'pick'; });
-            if (!hasPickPill) return false;      // 沒掛精選 pill → 永遠不重篩（CD-123-14a）
-
+        // 述詞：牆上顯示的清單，和照現在的條件重算一次的清單是否還一致？不一致就代表牆面已經過期。
+        // 精選變更後（掛著精選 pill 時）與離開多選時用它決定要不要重篩。
+        _wallSetStale() {
             // 123-T8c：算一次真實 membership 跟現況比對，**不猜**。
             //
             // 舊版是「掃 _filteredVideos 有沒有 rating 0」——那是單向的猜法，只看得到
@@ -904,11 +901,17 @@ export function stateLightbox() {
             // 所以改成直接呼叫篩選那一半（_computeFilteredVideos()，不排序不寫 state）比對
             // path 集合 —— 兩個方向都準，且沒有「其他篩選條件」的盲點。
             //
-            // 成本：一次 O(N) 篩選 + Set 比對，只在關燈箱／精選請求落地時各跑一次。
+            // 成本：一次 O(N) 篩選 + Set 比對，只在關燈箱／精選請求落地／離開多選時各跑一次。
             var next = this._computeFilteredVideos();
             if (next.length !== _filteredVideos.length) return true;
             var current = new Set(_filteredVideos.map(function (v) { return v.path; }));
             return next.some(function (v) { return !current.has(v.path); });
+        },
+
+        _pickFilterStale() {
+            var hasPickPill = this.pills.some(function (p) { return p.dim === 'pick'; });
+            if (!hasPickPill) return false;      // 沒掛精選 pill → 永遠不重篩（CD-123-14a）
+            return this._wallSetStale();
         },
 
         // 還有精選請求在路上時，樂觀值尚未確認——這時候重篩會用「可能等一下就要回滾的資料」
@@ -1398,6 +1401,7 @@ export function stateLightbox() {
                 this.toggleInfo();
             } else if (key === 'A') {
                 if (this.showFavoriteActresses) return;          // AC-5.3：女優牆整條早退
+                if (this.msActive) return; // 233b-T5 多選中不換顯示方式
                 const order = this._presentationOrder();
                 const idx = order.indexOf(this._currentPresentation());
                 this.selectPresentation(order[(idx + 1) % order.length]);
