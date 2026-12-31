@@ -162,7 +162,7 @@ scrapers/
 
 ### `nfo_updater.py`
 **NFO 寫入原語**
-- `update_nfo_user_tags(nfo_path, user_tags)` 精準取代使用者標籤；NFO 不存在時回傳 False，不建立空殼。
+- `update_nfo_user_tags(nfo_path, user_tags, keep_except=None)` 精準改寫使用者標籤；給了 `keep_except`（本次要移除的）時，NFO 裡獨有的標籤保留；NFO 不存在時回傳 False，不建立空殼。
 - `parse_nfo()` 解析 NFO，供其他模組共用。
 - `set_element_text()` 設定或新增 XML 元素文字。
 
