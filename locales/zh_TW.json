@@ -483,7 +483,7 @@
       "javdb_login_state_out": "登入 javdb",
       "javdb_login_state_ok": "javdb 已登入",
       "javdb_login_state_disabled": "javdb 登入已停用，請重新登入",
-      "javdb_login_how_used": "只在你手動查單一部片時用登入（搜尋番號、補完、重新刮削、補劇照）；批次搜尋、一鍵補完、定時整理、AI 助理都不用。",
+      "javdb_login_how_used": "只在你手動查單一部片時用登入（搜尋番號、補完、重新刮削、下載劇照）；批次搜尋、一鍵補完、定時整理、AI 助理都不用。",
       "javdb_login_banned": "javdb 暫停了這個帳號（判定查詢太頻繁），通常隔天恢復，請明天再登入。",
       "uncensored_mode_label": "無碼模式",
       "uncensored_mode_on": "無碼模式：開",
@@ -1537,7 +1537,14 @@
   },
   "showcase": {
     "wall": {
-      "menu_aria": "影片操作選單"
+      "menu_aria": "影片操作選單",
+      "pick_added": "已加入精選",
+      "pick_removed": "已取消精選",
+      "undo": "復原",
+      "undone": "已復原",
+      "samples_downloading": "正在下載劇照",
+      "samples_unreachable": "沒查到劇照（有網站連不上），稍後再試",
+      "samples_not_found": "找不到劇照"
     },
     "vr": {
       "entry_label": "VR",
@@ -2206,10 +2213,10 @@
       }
     },
     "samples": {
-      "fetch_btn": "補劇照",
+      "fetch_btn": "下載劇照",
       "fetching": "抓取中...",
-      "success": "劇照補抓完成",
-      "fetch_failed": "補抓劇照失敗，請稍後再試",
+      "success": "劇照下載完成",
+      "fetch_failed": "下載劇照失敗，請稍後再試",
       "multi_video_error": "這個資料夾裡還有別部片，或認不出番號的檔。請把這部片搬到自己的資料夾、更新片庫後再試"
     }
   },
@@ -2511,7 +2518,7 @@
       "h6_format": "番號格式範例",
       "censored_dmm": "<strong>DMM</strong>：用<strong>設定頁</strong>的來源膠囊開關（Proxy 欄位不是開關）；部分地區被拒絕連線時，才需要考慮日本 IP 代理",
       "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：直接可用",
-      "censored_javdb": "<strong>JavDB</strong>：不登入也能用（網頁版，封面中央會有 javdb 浮水印）；在設定頁登入後，只有你在畫面上對一部片操作時（搜尋一個番號、燈箱的補完、⋯ → 重新刮削、⋯ 補劇照）才用登入，封面通常沒有浮水印、是完整畫面。批次搜尋、一鍵補完、定時整理和 AI 助理一律不用登入（多半查得到，封面有浮水印；javdb 偶爾要求登入時會查不到），因為 javdb 會停用查詢太頻繁的帳號。javdb 拒絕這個登入時會停止使用、設定頁的小點變紅，到設定頁重新登入就恢復（被暫停的帳號要等隔天）。建議用另外註冊的帳號",
+      "censored_javdb": "<strong>JavDB</strong>：不登入也能用（網頁版，封面中央會有 javdb 浮水印）；在設定頁登入後，只有你在畫面上對一部片操作時（搜尋一個番號、燈箱的補完、⋯ → 重新刮削、⋯ 下載劇照）才用登入，封面通常沒有浮水印、是完整畫面。批次搜尋、一鍵補完、定時整理和 AI 助理一律不用登入（多半查得到，封面有浮水印；javdb 偶爾要求登入時會查不到），因為 javdb 會停用查詢太頻繁的帳號。javdb 拒絕這個登入時會停止使用、設定頁的小點變紅，到設定頁重新登入就恢復（被暫停的帳號要等隔天）。建議用另外註冊的帳號",
       "uncensored_d2pass": "<strong>D2Pass</strong>：涵蓋 1Pondo / Caribbeancom / 10musume 三站",
       "uncensored_heyzo": "<strong>HEYZO</strong>：獨立來源",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 專用，直接查 FC2 官方站；番號需完整的 <code>FC2-PPV-1234567</code> 格式",

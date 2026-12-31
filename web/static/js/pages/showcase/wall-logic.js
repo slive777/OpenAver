@@ -18,11 +18,26 @@ export function contextMenuSource({ button, ctrlKey }) {
     return 'keyboard';
 }
 
-export function wallMenuItems(kind) {
-    if (kind === 'card') {
-        return [{ id: 'rescrape', icon: 'bi-gear', labelKey: 'showcase.rescrape.entry_tooltip' }];
+export function wallMenuItems(kind, video) {
+    if (kind !== 'card') return [];
+    const items = [];
+    if (video) {
+        const picked = Number(video.user_rating) > 0;
+        items.push({
+            id: 'pick',
+            icon: picked ? 'bi-star-fill' : 'bi-star',
+            labelKey: picked ? 'showcase.pick.remove_aria' : 'showcase.pick.add_aria',
+        });
+        if (video.number && (video.sample_images || []).length === 0) {
+            items.push({
+                id: 'samples',
+                icon: 'bi-cloud-download',
+                labelKey: 'showcase.samples.fetch_btn',
+            });
+        }
     }
-    return [];
+    items.push({ id: 'rescrape', icon: 'bi-gear', labelKey: 'showcase.rescrape.entry_tooltip' });
+    return items;
 }
 
 function clamp(val, min, max) {
@@ -46,4 +61,47 @@ export function hitsSelection(x, y, rects) {
         }
     }
     return false;
+}
+
+export function planPick(works) {
+    const list = (works || []).map((work) => ({
+        work,
+        path: work.path,
+        prev: Number(work.user_rating) || 0,
+    }));
+    const unpicked = list.filter((it) => it.prev === 0);
+    if (unpicked.length > 0) {
+        return { mode: 'add', value: 3, items: unpicked };
+    }
+    return { mode: 'remove', value: 0, items: list };
+}
+
+export function groupByPrev(items) {
+    const groups = new Map();
+    for (const it of items || []) {
+        const key = it.prev;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(it);
+    }
+    return [...groups].map(([value, list]) => ({ value, items: list }));
+}
+
+export function splitPickResults(items, data) {
+    if (data?.success !== true) {
+        return { ok: [], failed: items.length };
+    }
+    const ok = items.filter((_, i) => data.results?.[i]?.ok === true);
+    return { ok, failed: items.length - ok.length };
+}
+
+export function classifySampleFetch({ status, data, hasStills }) {
+    if (status === 503 && data?.reason === 'closing') return { kind: 'closing', streak: 'keep' };
+    if (!data) return { kind: 'failed', streak: 'keep' };
+    const downloaded = Number(data.extrafanart_written) > 0;
+    if (data.error === 'multi_video_folder') return { kind: 'multi', streak: 'keep' };
+    if (data.lookup === 'unreachable' && !downloaded) return { kind: 'unreachable', streak: 'inc' };
+    if (downloaded || hasStills) return { kind: 'ok', streak: 'reset' };
+    if (data.lookup === 'empty' || data.reason === 'not_found') return { kind: 'not_found', streak: 'reset' };
+    if (data.success === true && data.reason === 'error') return { kind: 'failed', streak: 'reset' };
+    return { kind: 'failed', streak: 'keep' };
 }

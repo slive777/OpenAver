@@ -97,7 +97,10 @@ export function stateWallMenu() {
             }
 
             const card = target?.closest?.('[data-wall-path]');
-            const items = wallMenuItems(card ? 'card' : 'blank');
+            const video = card
+                ? (this.paginatedVideos || []).find((v) => v.path === card.getAttribute('data-wall-path'))
+                : undefined;
+            const items = wallMenuItems(card ? 'card' : 'blank', video);
             if (!items.length) {
                 this.wallMenuClose();
                 return;
@@ -159,7 +162,7 @@ export function stateWallMenu() {
             }
             if (e?.key === 'ArrowDown' || e?.key === 'ArrowUp') {
                 e.preventDefault();
-                const items = Array.from(this.$refs?.wallMenuHost?.querySelectorAll?.('[role="menuitem"]') || []);
+                const items = Array.from(this.$refs?.wallMenuHost?.querySelectorAll?.('[role="menuitem"]:not([disabled])') || []);
                 if (!items.length) return true;
                 const idx = items.indexOf(document.activeElement);
                 const nextIdx = e.key === 'ArrowDown'
@@ -198,7 +201,14 @@ export function stateWallMenu() {
             if (!path) return;
             const video = (this.paginatedVideos || []).find((v) => v.path === path);
             if (!video) return;
-            if (id === 'rescrape') {
+            if (id === 'pick') {
+                this.wallPickSingle?.(video);
+            } else if (id === 'samples') {
+                if (this._fetchSamplesLoading || !video.path || !video.number) return;
+                delete this._fetchSamplesFailed[video.path];
+                this.showToast(window.t('showcase.wall.samples_downloading'), 'info', 600000);
+                this.fetchSamples?.(video);
+            } else if (id === 'rescrape') {
                 this.openRescrape(video, 'lightbox');
             }
         },

@@ -11,9 +11,10 @@
                             class="lbx-menu-item"
                             role="menuitem"
                             :data-menu-id="item.id"
+                            :disabled="item.id === 'samples' && _fetchSamplesLoading"
                             @click.stop="wallMenuRun(item.id)">
                         <i class="bi" :class="item.icon" aria-hidden="true"></i>
-                        <span x-text="t(item.labelKey)"></span>
+                        <span x-text="t(item.id === 'samples' && _fetchSamplesLoading ? 'showcase.samples.fetching' : item.labelKey)"></span>
                     </button>
                 </template>
             </div>

@@ -799,13 +799,13 @@ const RULES = [
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="lbxMenuHas\('samples'\) && !_fetchSamplesLoading"/,
     scope: /<(?:button|span)\b[^>]*\bclass="lbx-menu-item lbx-menu-item--samples"[^>]*>/,
-    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「補劇照」項目元素本身少了 x-show 顯示條件 → 已有劇照的片、或沒有對應檔的片也看到「補劇照」，按下去重複向外站抓取或被後端拒絕',
+    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「下載劇照」項目元素本身少了 x-show 顯示條件 → 已有劇照的片、或沒有對應檔的片也看到「下載劇照」，按下去重複向外站抓取或被後端拒絕',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="lbxMenuHas\('samples'\) && _fetchSamplesLoading"/,
     scope: /<(?:button|span)\b[^>]*\bclass="lbx-menu-item lbx-menu-item--busy"[^>]*>/,
-    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「抓取中」項目元素本身少了 x-show 顯示條件 → 沒在抓取（或不該有補劇照的片）也顯示「抓取中...」',
+    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「抓取中」項目元素本身少了 x-show 顯示條件 → 沒在抓取（或不該有下載劇照的片）也顯示「抓取中...」',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
@@ -872,7 +872,7 @@ const RULES = [
     file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string',
     pattern: ['lbTrShowOnTitle()', 'lbTrShowOnOtitle()', 'sample_images', '?.path', 'canFocal', 'has_cover', 'lbIsBorrowed'],
     scope: { anchor: /lbxMenuItems\(\) \{/, braceBalanced: true },
-    note: '[lint-guard:199a-T4-menu-gates] lbxMenuItems 少了翻譯／劇照／對應檔／canFocal（has_cover＋lbIsBorrowed）條件 → 沒翻譯條件的片也看到「翻譯片名」、有劇照的片還出現「補劇照」（按下去重複向外站抓取）、沒有對應檔的片還能按「從收藏移除」、沿用版本或沒封面圖的片也看到「調整海報裁切」',
+    note: '[lint-guard:199a-T4-menu-gates] lbxMenuItems 少了翻譯／劇照／對應檔／canFocal（has_cover＋lbIsBorrowed）條件 → 沒翻譯條件的片也看到「翻譯片名」、有劇照的片還出現「下載劇照」（按下去重複向外站抓取）、沒有對應檔的片還能按「從收藏移除」、沿用版本或沒封面圖的片也看到「調整海報裁切」',
   },
 
   // ---- 207a-T1：片長去重——實際片長可信時文字區藏掉重複的「來源 xxx 分」膠囊，ⓘ 那列永遠在 ----

@@ -23,6 +23,7 @@ import { computeActorAgesMap } from '@/shared/actress-release-age.js';
 import { versionsOf, sameWork, refreshRoute, applyWorkUpdate, writeWorkFields } from './work-versions.js';
 import { nextPickValue, pickTierName } from '@/shared/pick-tier.js';
 import { actorFavsOf, lbPrefetchTarget } from './lbx-logic.js';
+import { classifySampleFetch } from '@/showcase/wall-logic.js';
 
 
 // 120a-T1：.lb-full @error 的遲到事件判定。比較對象是 Alpine :src 寫入的相對路徑
@@ -1082,24 +1083,41 @@ export function stateLightbox() {
             if (!video || !video.path || !video.number) return;
             this._fetchSamplesLoading = true;
             try {
-                const res = await fetch('/api/scraper/fetch-samples?manual=1', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ file_path: video.path, number: video.number })
-                });
-                const data = await res.json();
-                if (data.success) {
+                let status = 0;
+                let data = null;
+                try {
+                    const res = await fetch('/api/scraper/fetch-samples?manual=1', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ file_path: video.path, number: video.number })
+                    });
+                    status = res.status;
+                    data = await res.json();
+                } catch (e) {
+                    data = null;
+                }
+                let hasStills = false;
+                if (data?.success) {
                     await this.refreshVideoData(video);
+                    const updated = _allVideos.flatMap(versionsOf).find((v) => v.path === video.path) || video;
+                    hasStills = (updated.sample_images || []).length > 0;
+                }
+                const { kind } = classifySampleFetch({ status, data, hasStills });
+                if (kind === 'ok') {
                     this.showToast(window.t('showcase.samples.success'), 'success');
-                } else if (data.error === 'multi_video_folder') {
+                } else if (kind === 'multi') {
                     this.showToast(window.t('showcase.samples.multi_video_error'), 'warning');
+                } else if (kind === 'unreachable') {
+                    this.showToast(window.t('showcase.wall.samples_unreachable'), 'warning');
+                } else if (kind === 'not_found') {
+                    this.showToast(window.t('showcase.wall.samples_not_found'), 'info');
+                    this._fetchSamplesFailed[video.path] = true;
+                } else if (kind === 'closing') {
+                    this.showToast(window.t('showcase.samples.fetch_failed'), 'error');
                 } else {
                     this.showToast(window.t('showcase.samples.fetch_failed'), 'error');
                     this._fetchSamplesFailed[video.path] = true;
                 }
-            } catch (e) {
-                this.showToast(window.t('showcase.samples.fetch_failed'), 'error');
-                this._fetchSamplesFailed[video.path] = true;
             } finally {
                 this._fetchSamplesLoading = false;
             }
