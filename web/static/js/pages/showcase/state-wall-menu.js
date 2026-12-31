@@ -66,6 +66,10 @@ export function stateWallMenu() {
                 e.preventDefault();
                 return;
             }
+            if (this.lightboxOpen && target?.closest?.('.showcase-lightbox')) {
+                this._lbxContextMenu(e);
+                return;
+            }
 
             const blocked = !!(
                 this.showFavoriteActresses ||
@@ -167,6 +171,41 @@ export function stateWallMenu() {
                     }, 0);
                 }
             });
+        },
+
+        _lbxContextMenu(e) {
+            const target = e?.target;
+            if (!target.closest('.lightbox-content, .lbx-pop') || target.closest('.lbx-stills-stage')) return;
+            const verdict = contextMenuVerdict({
+                shiftKey: !!e?.shiftKey,
+                button: e?.button,
+                pointerType: e?.pointerType || this._wallPointerType,
+                inEditable: !!target.closest(EDITABLE_SEL),
+                onSelection: !!this._wallSelHit,
+                blocked: false,
+                inChrome: false,
+            });
+            if (verdict === 'native' || verdict === 'touch') return;
+            if (this._maskVisible) {
+                e.preventDefault();
+                return;
+            }
+            if (target.closest('.lbx-pop') && (this.lbxPop?.kind === 'menu' || this.lbxPop?.kind === 'actressMenu')) {
+                e.preventDefault();
+                return;
+            }
+            const moreBtn = target.closest('.showcase-lightbox')?.querySelector('[data-lbx-anchor="menu"], [data-lbx-anchor="actressMenu"]');
+            if (!moreBtn) return;
+            const kind = moreBtn.getAttribute('data-lbx-anchor');
+            e.preventDefault();
+            const source = contextMenuSource(e);
+            if (source !== 'keyboard' && !this._wallHadSel) {
+                window.getSelection?.()?.removeAllRanges?.();
+            }
+            if (source === 'ctrlclick') this._wallEatClick = true; // 233e-T3
+            const opts = { mode: 'click', anchorKey: kind };
+            if (source !== 'keyboard') opts.point = { x: e.clientX, y: e.clientY };
+            this.lbxPopOpen(kind, moreBtn, opts);
         },
 
         wallMenuKeydown(e) {

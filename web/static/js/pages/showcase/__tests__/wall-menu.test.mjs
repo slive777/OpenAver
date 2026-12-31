@@ -207,3 +207,142 @@ test('wallmenu_ctrl_click_eats_once', () => {
         assert.equal(secondClick.stopped, false, '第二次 click 不應再被阻斷');
     });
 });
+
+function makeLbxTarget({
+    inLightbox = true,
+    inContent = true,
+    inPop = false,
+    inStillsStage = false,
+    inEditable = false,
+    moreBtn = { getAttribute: (n) => (n === 'data-lbx-anchor' ? 'menu' : null) },
+} = {}) {
+    const lbEl = inLightbox ? {
+        querySelector(sel) {
+            return sel === '[data-lbx-anchor="menu"], [data-lbx-anchor="actressMenu"]' ? moreBtn : null;
+        },
+    } : null;
+    return {
+        closest(sel) {
+            if (sel === '.showcase-lightbox') return lbEl;
+            if (sel === '.lightbox-content, .lbx-pop') return (inContent || inPop) ? {} : null;
+            if (sel === '.lbx-stills-stage') return inStillsStage ? {} : null;
+            if (sel === '.lbx-pop') return inPop ? {} : null;
+            if (sel.includes('input')) return inEditable ? {} : null;
+            return null;
+        },
+    };
+}
+
+function makeLbxComp(overrides = {}) {
+    const opened = [];
+    const comp = makeComp({
+        lightboxOpen: true,
+        _maskVisible: false,
+        lbxPop: null,
+        lbxPopOpen(kind, el, opts) {
+            opened.push({ kind, el, opts });
+        },
+        ...overrides,
+    });
+    return { comp, opened };
+}
+
+test('test_lbx_contextmenu_leaves_native_places_alone', () => {
+    withGlobals(null, () => {
+        const moreBtn = { getAttribute: (n) => (n === 'data-lbx-anchor' ? 'menu' : null) };
+
+        // 正向控制：燈箱內容上右鍵應 preventDefault 並呼叫 lbxPopOpen
+        const base = makeLbxComp();
+        const baseEv = makeEvent({ target: makeLbxTarget({ moreBtn }) });
+        base.comp.wallMenuContextMenu(baseEv);
+        assert.equal(baseEv.defaultPrevented, true, '正向控制：燈箱內容右鍵應 preventDefault');
+        assert.equal(base.opened.length, 1, '正向控制：燈箱內容右鍵應呼叫 lbxPopOpen');
+        assert.equal(base.opened[0].kind, 'menu');
+        assert.equal(base.opened[0].el, moreBtn);
+        assert.deepEqual(base.opened[0].opts, { mode: 'click', anchorKey: 'menu', point: { x: 120, y: 140 } });
+
+        // 原生各格
+        const nativeCases = [
+            ['燈箱背板（content 與 pop 之外）', { inContent: false, moreBtn }],
+            ['劇照舞台（.lbx-stills-stage）', { inStillsStage: true, moreBtn }],
+            ['輸入框', { inEditable: true, moreBtn }],
+            ['畫面上沒有 ⋯ 按鈕', { moreBtn: null }],
+        ];
+        for (const [label, opts] of nativeCases) {
+            const { comp, opened } = makeLbxComp();
+            const ev = makeEvent({ target: makeLbxTarget(opts) });
+            comp.wallMenuContextMenu(ev);
+            assert.equal(ev.defaultPrevented, false, `${label} 應放行系統選單`);
+            assert.equal(opened.length, 0, `${label} 不應呼叫 lbxPopOpen`);
+        }
+
+        // Shift + 右鍵
+        const shift = makeLbxComp();
+        const shiftEv = makeEvent({ target: makeLbxTarget({ moreBtn }), shiftKey: true, button: 2 });
+        shift.comp.wallMenuContextMenu(shiftEv);
+        assert.equal(shiftEv.defaultPrevented, false, 'Shift+右鍵應放行系統選單');
+        assert.equal(shift.opened.length, 0);
+
+        // 反白字上
+        withGlobals({
+            isCollapsed: false,
+            toString: () => 'ABC',
+            getRangeAt: () => ({ getClientRects: () => [{ left: 100, top: 100, right: 200, bottom: 160 }] }),
+            removeAllRanges() {},
+        }, () => {
+            const sel = makeLbxComp();
+            const target = makeLbxTarget({ moreBtn });
+            sel.comp.wallMenuMouseDown(makeEvent({ target, clientX: 120, clientY: 140 }));
+            const ev = makeEvent({ target, clientX: 120, clientY: 140 });
+            sel.comp.wallMenuContextMenu(ev);
+            assert.equal(ev.defaultPrevented, false, '反白字上右鍵應放行系統選單');
+            assert.equal(sel.opened.length, 0);
+        });
+
+        // 觸控長按不攔、不出選單
+        const touch = makeLbxComp();
+        const touchEv = makeEvent({ target: makeLbxTarget({ moreBtn }), pointerType: 'touch' });
+        touch.comp.wallMenuContextMenu(touchEv);
+        assert.equal(touchEv.defaultPrevented, false, '觸控長按應放行');
+        assert.equal(touch.opened.length, 0);
+
+        // 裁切中：preventDefault 且不出選單
+        const crop = makeLbxComp({ _maskVisible: true });
+        const cropEv = makeEvent({ target: makeLbxTarget({ moreBtn }) });
+        crop.comp.wallMenuContextMenu(cropEv);
+        assert.equal(cropEv.defaultPrevented, true, '裁切中應 preventDefault');
+        assert.equal(crop.opened.length, 0, '裁切中不應呼叫 lbxPopOpen');
+
+        // 已在選單浮窗上右鍵：preventDefault 但不重開移位
+        const onMenu = makeLbxComp({ lbxPop: { kind: 'menu' } });
+        const onMenuEv = makeEvent({ target: makeLbxTarget({ inContent: false, inPop: true, moreBtn }) });
+        onMenu.comp.wallMenuContextMenu(onMenuEv);
+        assert.equal(onMenuEv.defaultPrevented, true, '選單浮窗上右鍵應 preventDefault');
+        assert.equal(onMenu.opened.length, 0, '選單浮窗上右鍵不應呼叫 lbxPopOpen');
+    });
+});
+
+test('test_lbx_contextmenu_ctrl_click_eats_one_click', () => {
+    withGlobals(null, () => {
+        const moreBtn = { getAttribute: (n) => (n === 'data-lbx-anchor' ? 'actressMenu' : null) };
+        const target = makeLbxTarget({ moreBtn });
+        const { comp, opened } = makeLbxComp();
+
+        comp.wallMenuPointerDown(makeEvent({ target, button: 0, pointerType: 'mouse', ctrlKey: true }));
+        const ctxEv = makeEvent({ target, button: 0, pointerType: 'mouse', ctrlKey: true });
+        comp.wallMenuContextMenu(ctxEv);
+        assert.equal(ctxEv.defaultPrevented, true, 'Ctrl+點按應攔截系統選單');
+        assert.equal(opened.length, 1, 'Ctrl+點按應呼叫 lbxPopOpen');
+        assert.equal(opened[0].kind, 'actressMenu');
+
+        const firstClick = makeEvent({ target, button: 0 });
+        comp.wallMenuClickCapture(firstClick);
+        assert.equal(firstClick.defaultPrevented, true, '緊接 Ctrl+點按的第一下 click 應 preventDefault');
+        assert.equal(firstClick.stopped, true, '緊接 Ctrl+點按的第一下 click 應 stopPropagation');
+
+        const secondClick = makeEvent({ target, button: 0 });
+        comp.wallMenuClickCapture(secondClick);
+        assert.equal(secondClick.defaultPrevented, false, '第二次 click 應放行');
+        assert.equal(secondClick.stopped, false, '第二次 click 不應被阻斷');
+    });
+});

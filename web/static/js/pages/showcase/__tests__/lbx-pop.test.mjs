@@ -188,15 +188,108 @@ test('test_pop_placement_table', async () => {
     }
 });
 
-test('test_is_outside_pop_anchor_click_is_not_outside', () => {
-    const inner = { closest: (sel) => (sel === '[data-lbx-anchor]' ? {} : null) };
-    const stranger = { closest: () => null };
-    const insidePanel = { closest: () => null };
-    const panel = { contains: (t) => t === insidePanel };
+test('test_outside_press_closes_pop_except_pop_and_own_opener', () => {
+    const prevDoc = globalThis.document;
+    const docClasses = new Set();
+    globalThis.document = {
+        ...prevDoc,
+        documentElement: {
+            classList: {
+                add(c) { docClasses.add(c); },
+                remove(c) { docClasses.delete(c); },
+                contains(c) { return docClasses.has(c); },
+            },
+        },
+    };
+    const makeClassList = () => {
+        const set = new Set();
+        return {
+            add(c) { set.add(c); },
+            remove(c) { set.delete(c); },
+            contains(c) { return set.has(c); },
+        };
+    };
+    try {
+        const insidePanel = { closest: () => null };
+        const panel = { contains: (t) => t === insidePanel };
+        const insideOwn = { closest: (sel) => (sel === '[data-lbx-anchor]' ? {} : null) };
+        const starInOwn = {
+            closest: (sel) => {
+                if (sel === '.pick-star') return {};
+                if (sel === '[data-lbx-anchor]') return {};
+                return null;
+            },
+        };
+        const ownAnchor = { contains: (t) => t === insideOwn || t === starInOwn };
+        const otherOpener = { closest: (sel) => (sel === '[data-lbx-anchor]' ? {} : null) };
 
-    assert.equal(isOutsidePop(inner, panel, '[data-lbx-anchor]'), false);
-    assert.equal(isOutsidePop(insidePanel, panel, '[data-lbx-anchor]'), false);
-    assert.equal(isOutsidePop(stranger, panel, '[data-lbx-anchor]'), true);
+        const makeComp = () => {
+            const c = popComponent();
+            c.$refs = { lbxPopHost: { querySelector: (sel) => (sel === '.lbx-pop' ? panel : null) } };
+            return c;
+        };
+
+        // 1. 按在浮窗裡 → 不收
+        let c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: insidePanel, button: 0, pointerType: 'mouse' });
+        assert.ok(c.lbxPop, '按在浮窗裡不應收掉');
+        assert.equal(c._lbxPopSwallowClick, false);
+
+        // 2. 按在自己的開鈕裡 → 不收
+        c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: insideOwn, button: 0, pointerType: 'mouse' });
+        assert.ok(c.lbxPop, '按在自己的開鈕裡不應收掉');
+        assert.equal(c._lbxPopSwallowClick, false);
+
+        // 3. 按在別的開鈕 → 收
+        c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: otherOpener, button: 0, pointerType: 'mouse' });
+        assert.equal(c.lbxPop, null, '按在別的開鈕應收掉浮窗');
+        assert.equal(c._lbxPopSwallowClick, true);
+
+        // 4. 按在自己開鈕裡的星星（.pick-star）→ 收
+        c = makeComp();
+        c.lbxPopOpen('title', ownAnchor, { mode: 'hover', anchorKey: 'title' });
+        c.lbxPopOnPointerDown({ target: starInOwn, button: 0, pointerType: 'mouse' });
+        assert.equal(c.lbxPop, null, '按在星星上應收掉浮窗');
+        assert.equal(c._lbxPopSwallowClick, true);
+
+        // 5. 有浮窗時按片名：浮窗收了，框選鎖也要上（不得被 lbxPopClose 拆掉）
+        const titleEl = { classList: makeClassList() };
+        const titleTarget = {
+            closest: (sel) => {
+                if (sel === '[data-lbx-anchor]') return {};
+                if (sel.includes('.lb-title')) return titleEl;
+                return null;
+            },
+        };
+        c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: titleTarget, button: 0, pointerType: 'mouse' });
+        assert.equal(c.lbxPop, null, '有浮窗時按片名應收掉浮窗');
+        assert.equal(c._lbxPopIsPressing, true, '有浮窗時按片名應保持框選鎖');
+        assert.equal(titleEl.classList.contains('lbx-select-target'), true);
+        assert.equal(docClasses.has('lbx-select-lock'), true);
+        c._lbxPopClearSelectLock();
+
+        // 6. 沒浮窗時按片名：一樣要上框選鎖
+        const titleEl2 = { classList: makeClassList() };
+        const titleTarget2 = {
+            closest: (sel) => (sel.includes('.lb-title') ? titleEl2 : null),
+        };
+        c = makeComp();
+        assert.equal(c.lbxPop, null);
+        c.lbxPopOnPointerDown({ target: titleTarget2, button: 0, pointerType: 'mouse' });
+        assert.equal(c._lbxPopIsPressing, true, '沒浮窗時按片名也要上框選鎖');
+        assert.equal(titleEl2.classList.contains('lbx-select-target'), true);
+        assert.equal(docClasses.has('lbx-select-lock'), true);
+        c._lbxPopClearSelectLock();
+    } finally {
+        globalThis.document = prevDoc;
+    }
 });
 
 function escEvent() {

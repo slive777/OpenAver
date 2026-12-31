@@ -57,7 +57,8 @@ class Harness:
         if FONTS.match(url): return route.fulfill(body='', content_type='text/css')
         if path.endswith('/api/client-log'): return route.fulfill(status=204, body='')
         if path.endswith('/api/config') and req.method == 'GET':
-            response = route.fetch(); config = response.json(); config['translate'] = {'enabled': True, 'provider': 'ollama'}
+            response = route.fetch(); config = response.json()
+            config['data']['translate'] = {**config['data'].get('translate', {}), 'enabled': True, 'provider': 'ollama'}
             return route.fulfill(response=response, json=config)
         if '/api/search/stream' in path:
             event = dict(type='result', success=True, mode='actress', has_more=True, data=self.data[0][:4], actress_profile=self.data[1])
@@ -160,7 +161,8 @@ def test_wishlist_display(page, base_url, data):
 
 def test_actress(page, base_url, data):
     h = Harness(page, base_url, data); h.search(); h.grid()
-    page.locator('.search-grid .hero-card').click(); expect(page.locator(LB + ' .lbx-actress-branch')).to_have_count(1)
+    hero = page.locator('.search-grid .hero-card'); expect(hero).to_be_visible(); box = hero.bounding_box()
+    hero.click(position={'x': box['width'] * .2, 'y': box['height'] * .2}); expect(page.locator(LB + ' .lbx-actress-branch')).to_have_count(1)
     assert page.locator(LB + ' .lb-video-branch, .lb-actress-urls').count() == 0
     assert page.locator(LB + ' .actress-lb-title').evaluate("e => Math.abs(e.querySelector('.lb-name').getBoundingClientRect().left - e.getBoundingClientRect().left - parseFloat(getComputedStyle(e).paddingLeft)) <= .5")
     links = page.locator(LB + ' .lbx-ap-link'); assert links.count() == 2
@@ -193,7 +195,8 @@ def test_summary(page, base_url, data, skipped):
         h.grid(); h.open(); expect(page.locator(LB + ' .lbx-plot-text')).to_have_text(ZH)
         before = len(h.requests); page.locator(LB + ' .lbx-plot-row').click()
         expect(page.locator(LB + ' .lbx-plot-pop-text')).to_have_text(ZH)
-        assert page.locator(LB + ' .lbx-pop button').count() == 0
+        btns = page.locator(LB + ' .lbx-pop button')
+        assert btns.count() == 1 and btns.first.evaluate("e => e.classList.contains('lbx-pop-close')")
         assert not [u for _, u in h.requests[before:] if '/api/' in u]
         page.keyboard.press('Escape'); page.keyboard.press('ArrowRight'); settled(page)
         page.locator(LB + ' .lbx-plot-row').click(); expect(page.locator(LB + ' .lbx-pop.is-placed')).to_have_count(0)

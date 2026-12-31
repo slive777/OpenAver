@@ -12,10 +12,10 @@
 
 import { versionsOf } from './work-versions.js';
 import { bandParts, formatRuntime, placePop, isOutsidePop, menuItems, actressMenuItems, popPlacement, hasDistinctOtitle, parseActresses, workInfoFields, orderFavoritesFirst, actorCardLines, actorSubSegments, ghostOnClose, sourceDurationPillShown } from './lbx-logic.js';
+import { placeWallMenu } from './wall-logic.js';
 
 const LBX_POP_HOVER_CLOSE_MS = 160;
 const LBX_POP_HOVER_OPEN_MS = 300;   // 滑鼠停在錨點多久才開（只用於 dwell 的錨點，199b-T3）
-const LBX_POP_ANCHOR_SEL = '[data-lbx-anchor]';
 const LBX_POP_PRESS_BOX_SEL = '.lightbox-content, .lbx-pop, .actress-picker-overlay, .modal-box';
 const LBX_POP_SELECT_SRC_SEL = '.lb-title, .lbx-otitle, .lbx-pop[data-kind="title"], .lbx-pop[data-kind="otitle"]';
 
@@ -190,23 +190,36 @@ export function stateLightboxPop({
         },
 
         // 取代現有浮層（單槽）。anchorEl 只存起來，量測延到 $nextTick。
-        lbxPopOpen(kind, anchorEl, { mode = 'click', anchorKey = '' } = {}) {
+        lbxPopOpen(kind, anchorEl, { mode = 'click', anchorKey = '', point = null } = {}) {
             if (this._navBlockedByFocalEdit?.()) return;
             window.ShowcaseAnimations?.killGhosts?.('pop');
             this._lbxPopClearTimer();
             this._lbxPopClearOpenTimer();
             const gen = ++this._lbxPopGen;
             this._lbxPopAnchorEl = anchorEl || null;
-            this.lbxPop = { kind, mode, anchorKey, placed: false, style: { left: '0px', top: '0px' } };
+            this.lbxPop = { kind, mode, anchorKey, point, placed: false, style: { left: '0px', top: '0px' } };
             this.$nextTick?.(() => this._lbxPopPlace(gen));
         },
 
         // 量完一次寫入（整包替換才會重繪）；任何量測值取不到 → 維持不可見、不 throw
         _lbxPopPlace(gen, settle = false) {
             if (gen !== this._lbxPopGen || !this.lbxPop) return;
-            const anchor = this._lbxPopAnchorEl;
             const panel = this.$refs?.[hostRef(this)]?.querySelector?.('.lbx-pop');
-            if (!panel || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
+            if (!panel) return;
+            if (this.lbxPop.point) {
+                const pos = placeWallMenu({
+                    x: this.lbxPop.point.x,
+                    y: this.lbxPop.point.y,
+                    width: panel.offsetWidth,
+                    height: panel.offsetHeight,
+                    viewportWidth: document.documentElement.clientWidth,
+                    viewportHeight: document.documentElement.clientHeight,
+                });
+                this.lbxPop = { ...this.lbxPop, placed: true, style: { left: pos.left + 'px', top: pos.top + 'px' } };
+                return;
+            }
+            const anchor = this._lbxPopAnchorEl;
+            if (!anchor || typeof anchor.getBoundingClientRect !== 'function') return;
             // 限定在燈箱內查封面（搜尋頁兩個燈箱共用 .showcase-lightbox，FE-JS-03）
             const coverEl = anchor.closest?.('.lightbox-content')?.querySelector('.lightbox-cover');
             if (!coverEl) return;
@@ -454,20 +467,21 @@ export function stateLightboxPop({
             return hasDistinctOtitle(getVideo(this));
         },
 
-        // 燈箱根節點 @pointerdown.window：點在浮層與錨點之外 → 收（不還焦點）
+        // 燈箱根節點 @pointerdown.window：點在浮層與其自己的開鈕之外 → 收（不還焦點）
         // 同一下點擊若收掉了浮層，記下來：接著的 backdrop click 只當作「收浮層」，不關燈箱（與 Esc 先收浮層一致）
         lbxPopOnPointerDown(e) {
             ensurePopPointerTracker();
             recordPopPointerPos(e);
             this._lbxPopPressTarget = e?.target ?? null;
-            this._lbxPopStartSelectLock(e);
             this._lbxPopSwallowClick = false;
-            if (!this.lbxPop) return;
-            const panel = this.$refs?.[hostRef(this)]?.querySelector?.('.lbx-pop');
-            if (isOutsidePop(e?.target, panel, LBX_POP_ANCHOR_SEL)) {
-                this.lbxPopClose();
-                this._lbxPopSwallowClick = true;
+            if (this.lbxPop) {
+                const panel = this.$refs?.[hostRef(this)]?.querySelector?.('.lbx-pop');
+                if (isOutsidePop(e?.target, panel, this._lbxPopAnchorEl)) {
+                    this.lbxPopClose();
+                    this._lbxPopSwallowClick = true;
+                }
             }
+            this._lbxPopStartSelectLock(e);
         },
 
         lbxPressedInBox() {

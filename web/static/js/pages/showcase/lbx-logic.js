@@ -56,11 +56,12 @@ export function placePop({ anchorRect, coverBottom, vw, vh, popSize, mode, align
     return { left, top, maxHeight };
 }
 
-/** isOutsidePop：pointerdown 的目標是否在浮層與其錨點之外（錨點內的點擊不算外面，免得「先收再重開」）。 */
-export function isOutsidePop(target, panelEl, anchorSel) {
+/** isOutsidePop：pointerdown 的目標是否在浮層與其自己的開鈕之外（星星在片名開鈕裡，仍視為在外）。 */
+export function isOutsidePop(target, panelEl, anchorEl) {
     if (!target || typeof target.closest !== 'function') return true;
     if (panelEl && panelEl.contains(target)) return false;
-    return !target.closest(anchorSel);
+    if (target.closest('.pick-star')) return true;
+    return !(anchorEl && typeof anchorEl.contains === 'function' && anchorEl.contains(target));
 }
 
 /**

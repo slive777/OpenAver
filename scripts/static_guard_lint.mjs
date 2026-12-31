@@ -686,7 +686,7 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', stripLineComments: true, pattern: 'ShowcaseAnimations.killGhosts();', scope: { anchor: /killLightboxAnimations: function \(options\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-kill] 換片若未清替身，舊浮層會留在畫面上。' },
   { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string', stripLineComments: true, pattern: 'createGhost', scope: { anchor: /lbxPopClose\(\{ restoreFocus = false, immediate = false \} = \{\}\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-create] 關閉浮層若未建立替身，使用者看不到淡出。' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', stripLineComments: true, pattern: 'this.lbxPopClose?.({ immediate: true })', scope: { anchor: /searchFromMetadata\([^)]*\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-search] 篩選跳轉若未立即關閉，舊浮層會拖尾。' },
-  { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string', stripLineComments: true, pattern: 'killGhosts', scope: { anchor: /lbxPopOpen\(kind, anchorEl, \{ mode = 'click', anchorKey = '' \} = \{\}\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-open] 開新浮層若未清替身，使用者會看到重疊。' },
+  { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string', stripLineComments: true, pattern: 'killGhosts', scope: { anchor: /lbxPopOpen\(kind, anchorEl, \{ mode = 'click', anchorKey = '', point = null \} = \{\}\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-open] 開新浮層若未清替身，使用者會看到重疊。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit.js', kind: 'required-string', stripLineComments: true, pattern: '/api/showcase/video/files?path=', scope: { anchor: /loadAdvEditInfo\(\) \{/, braceBalanced: true }, note: '[lint-guard:200b-T11a-endpoints] 使用者開啟編輯窗 → 缺少端點就看不到檔案現況。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit.js', kind: 'required-string', stripLineComments: true, pattern: '/api/showcase/video/thumb-regenerate', scope: { anchor: /regenAdvEditThumb\(\) \{/, braceBalanced: true }, note: '[lint-guard:200b-T14-endpoint] 縮圖重產端點必須接線。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', stripLineComments: true, pattern: [/(?<![\w:-])x-show="advEditFiles\(\)\.canRegenThumb"/, /(?<![\w:-])@click="regenAdvEditThumb\(\)"/, /(?<![\w:-]):disabled="!!_advEditBusy"/], scope: /<button\b[^>]*adv-edit-thumb-regen[^>]*>/, note: '[lint-guard:200b-T14-wired] 縮圖重產按鈕必須接線。' },
@@ -1021,7 +1021,7 @@ const RULES = [
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: "lbxPop.kind === 'plot'",
-    scope: { anchor: /<div class="lbx-pop-host"/, window: 12500 }, // 實測 anchor 到 plot template 的 kind 判斷結尾 9500 字元（隔著 verTip／title／otitle／menu／actresses／info），加約 31% 餘裕
+    scope: { anchor: /<div class="lbx-pop-host"/, window: 12932 }, // 實測 anchor 到 plot template 的 kind 判斷結尾 12683 字元（隔著 ✕／verTip／title／otitle／menu／actresses／info），保留 249 餘裕
     note: '[lint-guard:199a-T6-plot-pop-in-host] 簡介全文必須畫在浮層宿主 .lbx-pop-host 內 → 被畫進卡片內會被 overflow:hidden 裁掉，使用者點簡介列看不到全文',
   },
   {

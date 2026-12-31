@@ -400,10 +400,15 @@
 }
 
 .lbx-sg-btn:hover,
-.lbx-more-btn:hover,
-.lbx-more-btn[aria-expanded="true"] {
+.lbx-more-btn:hover {
     color: var(--text-primary);
     background: color-mix(in oklch, var(--text-primary) 8%, transparent);
+}
+
+.lbx-more-btn[aria-expanded="true"],
+.lbx-more-btn[aria-expanded="true"]:hover {
+    color: var(--text-primary);
+    background: color-mix(in oklch, var(--text-primary) 16%, transparent);
 }
 
 .lbx-sg-btn:focus-visible,
@@ -940,9 +945,43 @@ button.lbx-avatar {
 }
 
 /* 浮層內容：女優名單／作品資訊（皆 click 模式，可點） */
+.lbx-pop-close {
+    position: sticky;
+    top: 0;
+    float: right;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-left: .5rem;
+    margin-bottom: -1.75rem;
+    margin-right: -2rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    font-size: .875rem;
+    cursor: pointer;
+    transition: color var(--duration-fast) var(--ease-out),
+                background var(--duration-fast) var(--ease-out);
+}
+
+.lbx-pop-close:hover {
+    color: var(--text-primary);
+    background: color-mix(in oklch, var(--text-primary) 8%, var(--surface-2));
+}
+
+.lbx-pop-close:focus-visible {
+    outline: 2px solid var(--text-secondary);
+    outline-offset: -2px;
+}
+
 .lbx-pop[data-kind="actresses"],
 .lbx-pop[data-kind="info"] {
-    padding: .5rem .25rem;
+    padding: .5rem 2.25rem .5rem .25rem;
 }
 
 .lbx-pop-title {
@@ -1069,7 +1108,25 @@ button.lbx-avatar {
 .lbx-pop[data-kind="plot"] {
     width: min(720px, calc(100vw - 1rem));
     max-height: 15.5rem;
-    padding: .75rem 1rem;
+    padding: .75rem 2.5rem .75rem 1rem;
+}
+
+@media (pointer: coarse) {
+    .lbx-pop-close {
+        width: 2.75rem;
+        height: 2.75rem;
+        margin-bottom: -2.75rem;
+        margin-right: -3rem;
+    }
+
+    .lbx-pop[data-kind="actresses"],
+    .lbx-pop[data-kind="info"] {
+        padding-right: 3.25rem;
+    }
+
+    .lbx-pop[data-kind="plot"] {
+        padding-right: 3.5rem;
+    }
 }
 
 .lbx-plot-pop {
