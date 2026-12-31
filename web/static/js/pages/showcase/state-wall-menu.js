@@ -106,6 +106,10 @@ export function stateWallMenu() {
                 this.wallPressFire();
                 return;
             }
+            if (this.wallJobLocked?.()) {
+                e.preventDefault();
+                return;
+            }
 
             const card = target?.closest?.('[data-wall-path]');
             const path = card ? card.getAttribute('data-wall-path') : null;
@@ -220,6 +224,10 @@ export function stateWallMenu() {
             }
             if (id === 'selectAll') {
                 this.msSelectPage?.();
+                return;
+            }
+            if (id === 'batchSamples') {
+                this.wallStillsBatch?.();
                 return;
             }
             if (!path) return;

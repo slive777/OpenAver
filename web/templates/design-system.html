@@ -1126,13 +1126,23 @@
                         <div class="ds-pill-card-demo" style="display: block;">
                             <div class="ms-actionbar" style="position: static;">
                                 <span class="ms-actionbar-count">已選 3 部</span>
+                                <button type="button" class="ms-actionbar-btn" data-ms="samples" style="pointer-events: none;" tabindex="-1"><i class="bi bi-cloud-download" aria-hidden="true"></i><span class="ms-actionbar-label">下載劇照</span></button>
                                 <button type="button" class="ms-actionbar-btn" style="pointer-events: none;" tabindex="-1"><i class="bi bi-check2-all" aria-hidden="true"></i><span class="ms-actionbar-label">全選</span></button>
                                 <button type="button" class="ms-actionbar-btn" style="pointer-events: none;" tabindex="-1" aria-label="離開多選"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                            </div>
+                            <div class="ms-actionbar" style="position: static;">
+                                <span class="ms-actionbar-count">要替 120 部下載劇照</span>
+                                <button type="button" class="ms-actionbar-link" data-ms="job-start" style="pointer-events: none;" tabindex="-1">開始</button>
+                                <button type="button" class="ms-actionbar-btn" data-ms="job-cancel" style="pointer-events: none;" tabindex="-1">取消</button>
+                            </div>
+                            <div class="ms-actionbar" style="position: static;">
+                                <span class="ms-actionbar-count">下載劇照 3／120</span>
+                                <button type="button" class="ms-actionbar-btn" data-ms="job-stop" style="pointer-events: none;" tabindex="-1">停止</button>
                             </div>
                         </div>
                         <div class="ds-pill-card-meta">
                             <span class="ds-pill-card-class">多選動作列 · <code>.ms-actionbar</code></span>
-                            <p class="ds-pill-card-desc">多選時覆蓋工具列顯示已選筆數與操作按鈕</p>
+                            <p class="ds-pill-card-desc">多選時覆蓋工具列顯示已選筆數、操作按鈕、大量確認列與長跑進度列</p>
                             <code class="ds-pill-card-token">--accent · --text-primary · --radius-sm</code>
                         </div>
                     </div>

@@ -72,3 +72,10 @@
 [data-wall-path],[data-wall-path] *:not(.card-info,.card-info *){-webkit-touch-callout:none;-webkit-user-select:none!important;user-select:none!important}
 [data-wall-path] img{-webkit-user-drag:none}
 }
+.ms-actionbar-group{display:contents}
+.ms-actionbar-btn:disabled{opacity:.4;cursor:default}
+@media (min-width:481px) and (max-width:640px){.ms-actionbar-label{display:none}}
+@media (max-width:480px){
+.ms-actionbar{flex-wrap:wrap;align-content:center;row-gap:0}
+.ms-actionbar-link[data-ms="select-all"]{order:1;flex-basis:100%;min-height:1.375rem;font-size:.8125rem}
+}

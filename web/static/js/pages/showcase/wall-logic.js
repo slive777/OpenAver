@@ -22,7 +22,13 @@ export function wallMenuItems(kind, video) {
     const multi = { id: 'multi', icon: 'bi-check2-square', labelKey: 'showcase.wall.multi_select' };
     const selectAll = { id: 'selectAll', icon: 'bi-check2-all', labelKey: 'showcase.wall.select_all' };
     if (kind === 'blank') return [multi, selectAll];
-    if (kind === 'group' || kind === 'blankMulti') return [selectAll];
+    if (kind === 'group') {
+        return [
+            { id: 'batchSamples', icon: 'bi-cloud-download', labelKey: 'showcase.samples.fetch_btn' },
+            selectAll,
+        ];
+    }
+    if (kind === 'blankMulti') return [selectAll];
     if (kind !== 'card') return [];
     const items = [];
     if (video) {
@@ -130,4 +136,37 @@ export function canStartPress({ pointerType, isPrimary, msActive, onWork, onExcl
 
 export function pressMoved(start, point, slop = 10) {
     return Math.hypot(point.clientX - start.x, point.clientY - start.y) > slop;
+}
+
+const STILLS_TALLY_ORDER = ['ok', 'not_found', 'unreachable', 'multi', 'failed'];
+
+export function stillsTargets(works, got = {}) {
+    return (works || []).filter((w) => (
+        w &&
+        w.number &&
+        (w.sample_images || []).length === 0 &&
+        !got[w.path]
+    ));
+}
+
+export function stillsSummary(tally, end) {
+    let headKey = null;
+    if (end === 'halt') headKey = 'showcase.wall.stills_halted';
+    else if (end === 'closing') headKey = 'showcase.wall.job_closing';
+    else if (end === 'stopped') headKey = 'showcase.wall.job_stopped';
+
+    const parts = [];
+    for (const name of STILLS_TALLY_ORDER) {
+        const count = Number(tally?.[name]) || 0;
+        if (count > 0) parts.push([`showcase.wall.stills_${name}`, count]);
+    }
+
+    let type = 'info';
+    if (end === 'halt' || end === 'closing' || (tally?.unreachable || 0) > 0 || (tally?.failed || 0) > 0) {
+        type = 'warning';
+    } else if ((tally?.ok || 0) > 0) {
+        type = 'success';
+    }
+
+    return { headKey, parts, type };
 }

@@ -33,7 +33,7 @@ export function stateWallSelect() {
                 const ui = globalThis.Alpine?.store?.('ui');
                 if (ui) ui.toolbarOpen = false;
             }
-            if (path) {
+            if (path && !this.wallJobLocked?.()) {
                 this._msSetMany([path]);
                 this._msAnchor = path;
             }
@@ -41,6 +41,7 @@ export function stateWallSelect() {
         },
 
         _msSetMany(paths, on = true) {
+            if (this.wallJobLocked?.()) return; // 233b-T7 長跑中勾選不變
             let delta = 0;
             for (const p of paths) {
                 if (on) {
@@ -57,6 +58,7 @@ export function stateWallSelect() {
         },
 
         msToggleClick(path, shiftKey) {
+            if (this.wallJobLocked?.()) return; // 233b-T7 長跑中點卡不動連選起點
             if (shiftKey && this._msAnchor) {
                 const pagePaths = (this.paginatedVideos || []).map((v) => v.path);
                 const range = msRange(pagePaths, this._msAnchor, path);
@@ -91,11 +93,17 @@ export function stateWallSelect() {
         },
 
         msExit() {
+            if (this.wallJobLocked?.()) return; // 233b-T7 長跑中不能離開多選
             for (const k of Object.keys(this.msMarks)) delete this.msMarks[k];
             this.msCount = 0;
             this._msAnchor = null;
             this.msActive = false;
+            this.wallJobReset?.();
             this._msApplyDeferred();
+        },
+
+        wallSelectedWorks() {
+            return _filteredVideos.filter((v) => this.msMarks[v.path]);
         },
 
         _msApplyDeferred() {
@@ -126,7 +134,8 @@ export function stateWallSelect() {
         wallSelectKeydown(e) {
             if (this.msActive && e?.key === 'Escape' && !e?.isComposing) {
                 e.preventDefault();
-                this.msExit();
+                if (this.wallJob?.phase === 'confirm') this.wallJobCancel?.();
+                else if (!this.wallJob) this.msExit();
                 return true;
             }
             return false;

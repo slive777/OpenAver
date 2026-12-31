@@ -1170,7 +1170,7 @@ export function stateLightbox() {
                             this._lbPlotRefreshAfterDataChange();
                             this.lbxStillsOnDataChange?.();
                         }
-                        return;
+                        return data.video;
                     }
                     // 已渲染的卡（paginatedVideos）與燈箱（currentLightboxVideo）經 Proxy 寫；其餘寫原物件。
                     // 67-A2/CD-67-3b: 新 cover_url 的版本由 applyWorkUpdate 一併帶 _imgLoaded:false，重走 skeleton→@load→淡入。
@@ -1202,6 +1202,7 @@ export function stateLightbox() {
                         this._refreshLbFullBlurUp();
                         this._refreshLbActorAges();
                     }
+                    return data.video;
                 } else {
                     closeSplitAdvEdit();
                 }
