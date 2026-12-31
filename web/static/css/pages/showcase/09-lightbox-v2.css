@@ -290,6 +290,11 @@
     pointer-events: none;
 }
 
+.lbx-pop[data-mode="hover"][data-kind="title"]:not([data-lbx-ghost]),
+.lbx-pop[data-mode="hover"][data-kind="otitle"]:not([data-lbx-ghost]) {
+    pointer-events: auto;
+}
+
 .lbx-pop[data-mode="click"] {
     pointer-events: auto;
     overflow-y: auto;
@@ -348,6 +353,9 @@
     word-break: normal;
     overflow: hidden;
     text-overflow: ellipsis;
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
 }
 
 .lbx-meta .lbx-title-row .lb-title:focus-visible {
@@ -439,6 +447,9 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
     transition: color var(--duration-fast) var(--ease-out);
 }
 
@@ -461,16 +472,34 @@
 }
 
 .lbx-pop-text--title {
-    font-size: 1.375rem;
+    font-size: .875rem;
     font-weight: 600;
-    line-height: 1.875rem;
+    line-height: 1.4;
     color: var(--text-primary);
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
 }
 
 .lbx-pop-text--otitle {
     font-size: .78125rem;
     line-height: 1.125rem;
     color: var(--text-secondary);
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
+}
+
+:root.lbx-select-lock,
+:root.lbx-select-lock * {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+}
+
+:root.lbx-select-lock .lbx-select-target,
+:root.lbx-select-lock .lbx-select-target * {
+    -webkit-user-select: text !important;
+    user-select: text !important;
 }
 
 /* ⋯ 選單 */

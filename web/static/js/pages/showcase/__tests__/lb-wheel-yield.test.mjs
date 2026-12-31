@@ -41,13 +41,20 @@ register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.u
 
 const { shouldYieldVerticalWheel } = await import('@/shared/lbx-wheel.js');
 
-// 極小 selector 求值：逗號切多個選擇器；每個由 `.class` 與 `:not(.class)` token 組成。
+// 極小 selector 求值：逗號切多個選擇器；支援 `.class`、`[attr="val"]` 與對應的 `:not(...)`。
+function matchSimple(node, part) {
+    if (part.startsWith('.')) return node.classes.includes(part.slice(1));
+    const attr = part.match(/^\[([\w-]+)="([^"]*)"\]$/);
+    if (attr) return node.attrs?.[attr[1]] === attr[2];
+    return false;
+}
+
 function matches(node, selector) {
     return selector.split(',').some((sel) => {
-        const tokens = sel.trim().match(/:not\(\.[\w-]+\)|\.[\w-]+/g) || [];
+        const tokens = sel.trim().match(/:not\((?:\.[\w-]+|\[[\w-]+="[^"]*"\])\)|\.[\w-]+|\[[\w-]+="[^"]*"\]/g) || [];
         return tokens.length > 0 && tokens.every((tok) => (tok.startsWith(':not(')
-            ? !node.classes.includes(tok.slice(6, -1))
-            : node.classes.includes(tok.slice(1))));
+            ? !matchSimple(node, tok.slice(5, -1))
+            : matchSimple(node, tok)));
     });
 }
 
@@ -91,4 +98,16 @@ test('test_wheel_yield_actress_data_area：女優資料區只有「展開且真�
     assert.equal(shouldYieldVerticalWheel(el(['lbx-ap-chips'], expandedOverflow)), true);
     const expandedFits = el(cls, null, { overflowY: 'auto', scrollHeight: 222, clientHeight: 222 });
     assert.equal(shouldYieldVerticalWheel(el(['lbx-ap-chips'], expandedFits)), false);
+});
+
+test('test_wheel_over_title_pop_switches_video', () => {
+    const content = el(['lightbox-content']);
+    const titlePop = el(['lbx-pop'], content, { attrs: { 'data-kind': 'title' } });
+    assert.equal(shouldYieldVerticalWheel(el(['lbx-pop-text'], titlePop)), false);
+    const otitlePop = el(['lbx-pop'], content, { attrs: { 'data-kind': 'otitle' } });
+    assert.equal(shouldYieldVerticalWheel(el(['lbx-pop-text'], otitlePop)), false);
+    const infoPop = el(['lbx-pop'], content, { attrs: { 'data-kind': 'info' } });
+    assert.equal(shouldYieldVerticalWheel(el(['lbx-pop-info'], infoPop)), true);
+    const barePop = el(['lbx-pop'], content);
+    assert.equal(shouldYieldVerticalWheel(el(['lbx-pop-body'], barePop)), true);
 });

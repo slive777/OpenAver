@@ -496,3 +496,88 @@ test('test_ghost_preserves_scroll_after_append', () => {
     const handle = window.ShowcaseAnimations.createGhost(src, { parent, kind: 'pop' });
     try { assert.equal(clone.scrollTop, 37); } finally { handle.kill(); }
 });
+
+function selectorMatches(classes, selector) {
+    return selector.split(',').some((sel) => {
+        const cls = sel.trim();
+        return cls.startsWith('.') && classes.includes(cls.slice(1));
+    });
+}
+
+function makeTarget(classes) {
+    return {
+        matches: (selector) => selectorMatches(classes, selector),
+        closest: (selector) => (selectorMatches(classes, selector) ? {} : null),
+    };
+}
+
+test('test_lbx_pop_selection_keeps_hover_pop', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const prevGetSelection = globalThis.window.getSelection;
+    t.after(() => { globalThis.window.getSelection = prevGetSelection; });
+
+    const insideNode = { id: 'inside' };
+    const outsideNode = { id: 'outside' };
+    const panel = {
+        offsetWidth: 300,
+        offsetHeight: 60,
+        matches: () => false,
+        contains: (node) => node === insideNode,
+    };
+    const anchor = { matches: () => false };
+    const c = popComponent();
+    c.$refs = { lbxPopHost: { querySelector: (sel) => (sel === '.lbx-pop' ? panel : null) } };
+
+    let currentSel = {
+        isCollapsed: false,
+        rangeCount: 1,
+        anchorNode: insideNode,
+        focusNode: insideNode,
+        getRangeAt: () => ({ commonAncestorContainer: insideNode }),
+    };
+    globalThis.window.getSelection = () => currentSel;
+
+    c.lbxPopOpen('title', anchor, { mode: 'hover', anchorKey: 'title' });
+    c.lbxPopHoverEnd();
+    t.mock.timers.tick(160);
+    assert.ok(c.lbxPop, 'non-collapsed selection inside pop keeps hover pop open');
+
+    // control: non-collapsed selection outside pop still closes after 160ms
+    currentSel = {
+        isCollapsed: false,
+        rangeCount: 1,
+        anchorNode: outsideNode,
+        focusNode: outsideNode,
+        getRangeAt: () => ({ commonAncestorContainer: outsideNode }),
+    };
+    c.lbxPopHoverEnd();
+    t.mock.timers.tick(160);
+    assert.equal(c.lbxPop, null, 'selection outside pop does not keep hover pop open');
+});
+
+test('test_backdrop_press_in_box_showcase', (t) => {
+    const prevDoc = globalThis.document;
+    t.after(() => { globalThis.document = prevDoc; });
+    globalThis.document = { ...prevDoc, elementFromPoint: () => null };
+
+    const c = popComponent();
+    let closeCount = 0;
+    c.closeLightbox = () => { closeCount++; };
+    assert.equal(c.lbxPop, null);
+
+    const backdropClick = () => ({
+        target: { closest: () => null },
+        currentTarget: { style: {} },
+        clientX: 1,
+        clientY: 1,
+    });
+
+    c.lbxPopOnPointerDown({ target: makeTarget(['lb-title', 'lightbox-content']) });
+    c.handleLightboxBackdropClick(backdropClick());
+    assert.equal(closeCount, 0, 'press inside box dragged out does not close lightbox');
+
+    // control: press outside box → click closes lightbox
+    c.lbxPopOnPointerDown({ target: makeTarget(['showcase-lightbox']) });
+    c.handleLightboxBackdropClick(backdropClick());
+    assert.equal(closeCount, 1, 'press outside box still closes lightbox');
+});

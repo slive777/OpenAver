@@ -845,6 +845,7 @@ export function stateLightbox() {
                 this._lbxPopSwallowClick = false;
                 return;
             }
+            if (this.lbxPressedInBox?.()) return;
             // 如果點擊的是 lightbox-content 內部，不處理
             if (e.target.closest('.lightbox-content')) return;
             if (this.lbxStillsActive?.()) { this.closeLightbox(); return; }

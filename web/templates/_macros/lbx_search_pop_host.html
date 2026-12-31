@@ -3,7 +3,9 @@
                          :class="{'is-placed': lbxPop.placed}"
                          :data-mode="lbxPop.mode"
                          :data-kind="lbxPop.kind"
-                         :style="lbxPop.style">
+                         :style="lbxPop.style"
+                         @pointerenter="_lbxPopClearTimer()"
+                         @pointerleave="lbxPopHoverEnd()">
                         <template x-if="lbxPop.kind === 'title'">
                             <div class="lbx-pop-text lbx-pop-text--title" x-text="lbxView()?.title || t('showcase.grid.unknown_title')"></div>
                         </template>

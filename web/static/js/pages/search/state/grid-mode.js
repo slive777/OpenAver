@@ -456,6 +456,7 @@ export function searchStateGridMode() {
             this._lbxPopSwallowClick = false;
             return;
         }
+        if (this.lbxPressedInBox?.()) return;
         // T5: 對齊 showcase.js L420-446 的 Click-through 邏輯
 
         // 如果點擊的是 lightbox-content 內部，不處理（對齊 showcase）

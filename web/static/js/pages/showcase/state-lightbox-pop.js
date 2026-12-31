@@ -16,6 +16,30 @@ import { bandParts, formatRuntime, placePop, isOutsidePop, menuItems, actressMen
 const LBX_POP_HOVER_CLOSE_MS = 160;
 const LBX_POP_HOVER_OPEN_MS = 300;   // 滑鼠停在錨點多久才開（只用於 dwell 的錨點，199b-T3）
 const LBX_POP_ANCHOR_SEL = '[data-lbx-anchor]';
+const LBX_POP_PRESS_BOX_SEL = '.lightbox-content, .lbx-pop, .actress-picker-overlay, .modal-box';
+const LBX_POP_SELECT_SRC_SEL = '.lb-title, .lbx-otitle, .lbx-pop[data-kind="title"], .lbx-pop[data-kind="otitle"]';
+
+let _lastPopPointerPos = null;
+let _popPointerTrackerBound = false;
+
+function isSamePopPointerPos(a, b) {
+    if (!a || !b) return false;
+    return Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
+}
+
+function recordPopPointerPos(e) {
+    if (Number.isFinite(e?.clientX) && Number.isFinite(e?.clientY)) {
+        _lastPopPointerPos = { x: e.clientX, y: e.clientY };
+        return _lastPopPointerPos;
+    }
+    return null;
+}
+
+function ensurePopPointerTracker() {
+    if (_popPointerTrackerBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    _popPointerTrackerBound = true;
+    window.addEventListener('pointermove', recordPopPointerPos, { passive: true });
+}
 
 // 橫向溢出或 line-clamp 生效時縱向溢出才算截斷；FE-REVIEW-16：inline 元素量不到恆 0；FE-CSS-16：驗截斷看行為不看 computed display
 function isTruncated(el) {
@@ -41,6 +65,115 @@ export function stateLightboxPop({
         _lbxPopTimer: null,
         _lbxPopOpenTimer: null,
         _lbxPopSwallowClick: false,
+        _lbxPopPressTarget: null,
+        _lbxPopIsPressing: false,
+        _lbxPopSelectEl: null,
+        _lbxPopSelectCleanup: null,
+        _lbxPopSuppressPos: null,
+        _lbxPopSuppressCleanup: null,
+
+        _lbxPopIsTextPop() {
+            return !!this.lbxPop && (this.lbxPop.kind === 'title' || this.lbxPop.kind === 'otitle');
+        },
+
+        _lbxPopHasSelectionIn(el) {
+            const sel = window.getSelection?.();
+            if (!sel || sel.isCollapsed || !el) return false;
+            const inside = (node) => !!node && (node === el || !!el.contains?.(node));
+            if (inside(sel.anchorNode) || inside(sel.focusNode)) return true;
+            if (sel.rangeCount > 0 && typeof sel.getRangeAt === 'function') {
+                try {
+                    return inside(sel.getRangeAt(0)?.commonAncestorContainer);
+                } catch (_) {
+                    return false;
+                }
+            }
+            return false;
+        },
+
+        _lbxPopHasSelection() {
+            const panel = this.$refs?.[hostRef(this)]?.querySelector?.('.lbx-pop');
+            return this._lbxPopHasSelectionIn(panel);
+        },
+
+        _lbxPopIsPointerOnPopOrAnchor() {
+            const panel = this.$refs?.[hostRef(this)]?.querySelector?.('.lbx-pop');
+            const anchor = this._lbxPopAnchorEl;
+            const hovered = (el) => {
+                if (!el || typeof el.matches !== 'function') return false;
+                try { return !!el.matches(':hover'); } catch (_) { return false; }
+            };
+            return hovered(panel) || hovered(anchor);
+        },
+
+        _lbxPopShouldBlockTextOpen(el) {
+            let active = false;
+            if (el && typeof el.matches === 'function') {
+                try { active = !!el.matches(':active'); } catch (_) { active = false; }
+            }
+            return active || this._lbxPopHasSelectionIn(el);
+        },
+
+        _lbxPopClearSelectLock() {
+            this._lbxPopIsPressing = false;
+            this._lbxPopSelectEl?.classList?.remove?.('lbx-select-target');
+            this._lbxPopSelectEl = null;
+            if (typeof document !== 'undefined') document.documentElement?.classList?.remove?.('lbx-select-lock');
+            this._lbxPopSelectCleanup?.();
+        },
+
+        _lbxPopStartSelectLock(e) {
+            this._lbxPopClearSelectLock();
+            if (e?.button !== 0 || e?.pointerType === 'touch') return;
+            const src = e?.target?.closest?.(LBX_POP_SELECT_SRC_SEL);
+            if (!src) return;
+            this._lbxPopIsPressing = true;
+            this._lbxPopSelectEl = src;
+            src.classList?.add?.('lbx-select-target');
+            if (typeof document !== 'undefined') document.documentElement?.classList?.add?.('lbx-select-lock');
+            if (typeof window.addEventListener !== 'function') return;
+            const onRelease = () => {
+                this._lbxPopClearSelectLock();
+                if (this._lbxPopIsTextPop() && this.lbxPop.mode === 'hover' && !this._lbxPopIsPointerOnPopOrAnchor() && !this._lbxPopHasSelection()) {
+                    this.lbxPopHoverEnd();
+                }
+            };
+            window.addEventListener('pointerup', onRelease, { passive: true });
+            window.addEventListener('pointercancel', onRelease, { passive: true });
+            window.addEventListener('blur', onRelease);
+            this._lbxPopSelectCleanup = () => {
+                window.removeEventListener?.('pointerup', onRelease);
+                window.removeEventListener?.('pointercancel', onRelease);
+                window.removeEventListener?.('blur', onRelease);
+                this._lbxPopSelectCleanup = null;
+            };
+        },
+
+        _lbxPopArmHoverSuppress() {
+            ensurePopPointerTracker();
+            if (!_lastPopPointerPos) {
+                this._lbxPopClearHoverSuppress();
+                return;
+            }
+            this._lbxPopSuppressPos = { x: _lastPopPointerPos.x, y: _lastPopPointerPos.y };
+            if (this._lbxPopSuppressCleanup || typeof window.addEventListener !== 'function') return;
+            const onMove = (e) => {
+                const pos = recordPopPointerPos(e);
+                if (pos && !isSamePopPointerPos(pos, this._lbxPopSuppressPos)) {
+                    this._lbxPopClearHoverSuppress();
+                }
+            };
+            window.addEventListener('pointermove', onMove, { passive: true });
+            this._lbxPopSuppressCleanup = () => {
+                window.removeEventListener?.('pointermove', onMove);
+                this._lbxPopSuppressCleanup = null;
+            };
+        },
+
+        _lbxPopClearHoverSuppress() {
+            this._lbxPopSuppressPos = null;
+            this._lbxPopSuppressCleanup?.();
+        },
 
         _lbxPopClearTimer() {
             if (this._lbxPopTimer) {
@@ -87,9 +220,23 @@ export function stateLightboxPop({
                 }
             }
             const coverBottom = coverEl.getBoundingClientRect().bottom;
+            let titleMaxW = null;
+            if (this.lbxPop.kind === 'title') {
+                const actsLeft = anchor.closest?.('.lbx-title-row')?.querySelector?.('.lbx-title-acts')?.getBoundingClientRect?.().left;
+                const w = actsLeft - anchorRect.left;
+                if (Number.isFinite(w) && w > 0) titleMaxW = w;
+            }
             const isCard = this.lbxPop.kind === 'actorCard';
             if (isCard && !settle) panel.style?.removeProperty?.('--lbx-card-photo-h');
+            const prevMaxW = panel.style?.getPropertyValue?.('max-width') ?? '';
+            if (titleMaxW !== null) {
+                panel.style?.setProperty?.('max-width', titleMaxW + 'px');
+            } else {
+                panel.style?.removeProperty?.('max-width');
+            }
             const popSize = { w: panel.offsetWidth, h: panel.offsetHeight };
+            if (prevMaxW) panel.style?.setProperty?.('max-width', prevMaxW);
+            else panel.style?.removeProperty?.('max-width');
             const photo = isCard && !settle ? panel.querySelector?.('.lbx-actor-card__photo') : null;
             const photoH = photo ? photo.offsetHeight : 0;
             const shrinkMax = Math.max(0, photoH - 120);
@@ -110,6 +257,7 @@ export function stateLightboxPop({
                 ...(isCard ? { shrinkMax } : {}),
             });
             const style = { left: pos.left + 'px', top: pos.top + 'px' };
+            if (titleMaxW !== null) style.maxWidth = titleMaxW + 'px';
             const shrink = isCard && !settle ? pos.shrink || 0 : 0;
             if (shrink > 0) style['--lbx-card-photo-h'] = (photoH - shrink) + 'px';
             if (shrink > 0) {
@@ -143,6 +291,7 @@ export function stateLightboxPop({
         lbxPopClose({ restoreFocus = false, immediate = false } = {}) {
             this._lbxPopClearTimer();
             this._lbxPopClearOpenTimer();   // 關閉一律取消尚未到期的停留計時（浮層為空時也要清）
+            this._lbxPopClearSelectLock();
             this._lbxPopGen++;
             const cur = this.lbxPop;
             if (immediate) window.ShowcaseAnimations?.killGhosts?.('pop');
@@ -155,6 +304,7 @@ export function stateLightboxPop({
             }
             this.lbxPop = null;
             this._lbxPopAnchorEl = null;
+            this._lbxPopArmHoverSuppress();
             if (restoreFocus && cur.mode === 'click' && anchor && anchor.isConnected) anchor.focus?.();
         },
 
@@ -166,7 +316,17 @@ export function stateLightboxPop({
             if (this._lightboxAnimating) return;
             if (this.lbxPop && this.lbxPop.mode === 'click') return;
             if (e.type === 'pointerenter') {
+                ensurePopPointerTracker();
+                const pos = recordPopPointerPos(e);
+                if (this._lbxPopSuppressPos) {
+                    if (pos && !isSamePopPointerPos(pos, this._lbxPopSuppressPos)) {
+                        this._lbxPopClearHoverSuppress();
+                    } else {
+                        return;
+                    }
+                }
                 if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+                if ((kind === 'title' || kind === 'otitle') && e.buttons) return;
                 // hover 能力檢查只對指標；鍵盤 focus（:focus-visible）在無 hover 裝置（平板接鍵盤）上也要能開
                 if (window.matchMedia?.('(any-hover: hover)')?.matches === false) return;
             }
@@ -176,6 +336,7 @@ export function stateLightboxPop({
                 if (!visible) return;
             }
             if ((kind === 'title' || kind === 'otitle') && !isTruncated(el)) return;
+            if (this._lbxPopIsTextPop() && this._lbxPopHasSelection()) return;
             this._lbxPopClearTimer();
             const cur = this.lbxPop;
             if (cur && cur.mode === 'hover' && cur.kind === kind && cur.anchorKey === anchorKey) return;
@@ -183,6 +344,8 @@ export function stateLightboxPop({
                 this._lbxPopClearOpenTimer();
                 this._lbxPopOpenTimer = setTimeout(() => {
                     this._lbxPopOpenTimer = null;
+                    if ((kind === 'title' || kind === 'otitle') && this._lbxPopShouldBlockTextOpen(el)) return;
+                    if (this._lbxPopIsTextPop() && this._lbxPopHasSelection()) return;
                     this.lbxPopOpen(kind, el, { mode: 'hover', anchorKey });
                 }, LBX_POP_HOVER_OPEN_MS);
                 return;
@@ -197,7 +360,12 @@ export function stateLightboxPop({
             this._lbxPopClearTimer();
             this._lbxPopTimer = setTimeout(() => {
                 this._lbxPopTimer = null;
-                if (this.lbxPop && this.lbxPop.mode === 'hover') this.lbxPopClose();
+                if (!this.lbxPop || this.lbxPop.mode !== 'hover') return;
+                if (this._lbxPopIsTextPop()) {
+                    if (this._lbxPopHasSelection()) return;
+                    if (this._lbxPopIsPressing || this._lbxPopIsPointerOnPopOrAnchor()) return;
+                }
+                this.lbxPopClose();
             }, LBX_POP_HOVER_CLOSE_MS);
         },
 
@@ -289,6 +457,10 @@ export function stateLightboxPop({
         // 燈箱根節點 @pointerdown.window：點在浮層與錨點之外 → 收（不還焦點）
         // 同一下點擊若收掉了浮層，記下來：接著的 backdrop click 只當作「收浮層」，不關燈箱（與 Esc 先收浮層一致）
         lbxPopOnPointerDown(e) {
+            ensurePopPointerTracker();
+            recordPopPointerPos(e);
+            this._lbxPopPressTarget = e?.target ?? null;
+            this._lbxPopStartSelectLock(e);
             this._lbxPopSwallowClick = false;
             if (!this.lbxPop) return;
             const panel = this.$refs?.[hostRef(this)]?.querySelector?.('.lbx-pop');
@@ -296,6 +468,10 @@ export function stateLightboxPop({
                 this.lbxPopClose();
                 this._lbxPopSwallowClick = true;
             }
+        },
+
+        lbxPressedInBox() {
+            return !!this._lbxPopPressTarget?.closest?.(LBX_POP_PRESS_BOX_SEL);
         },
 
         lbxPopIs(kind, anchorKey) {
