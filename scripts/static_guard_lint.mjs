@@ -799,13 +799,13 @@ const RULES = [
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="lbxMenuHas\('samples'\) && !_fetchSamplesLoading"/,
     scope: /<(?:button|span)\b[^>]*\bclass="lbx-menu-item lbx-menu-item--samples"[^>]*>/,
-    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「補劇照」項目元素本身少了 x-show 顯示條件 → 已有劇照的片、或沒有對應檔的片也看到「補劇照」，按下去重複向外站抓取或被後端拒絕',
+    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「下載劇照」項目元素本身少了 x-show 顯示條件 → 已有劇照的片、或沒有對應檔的片也看到「下載劇照」，按下去重複向外站抓取或被後端拒絕',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: /(?<![\w:-])x-show="lbxMenuHas\('samples'\) && _fetchSamplesLoading"/,
     scope: /<(?:button|span)\b[^>]*\bclass="lbx-menu-item lbx-menu-item--busy"[^>]*>/,
-    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「抓取中」項目元素本身少了 x-show 顯示條件 → 沒在抓取（或不該有補劇照的片）也顯示「抓取中...」',
+    note: '[lint-guard:199a-T4-menu-wired] ⋯ 選單「抓取中」項目元素本身少了 x-show 顯示條件 → 沒在抓取（或不該有下載劇照的片）也顯示「抓取中...」',
   },
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
@@ -872,7 +872,7 @@ const RULES = [
     file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string',
     pattern: ['lbTrShowOnTitle()', 'lbTrShowOnOtitle()', 'sample_images', '?.path', 'canFocal', 'has_cover', 'lbIsBorrowed'],
     scope: { anchor: /lbxMenuItems\(\) \{/, braceBalanced: true },
-    note: '[lint-guard:199a-T4-menu-gates] lbxMenuItems 少了翻譯／劇照／對應檔／canFocal（has_cover＋lbIsBorrowed）條件 → 沒翻譯條件的片也看到「翻譯片名」、有劇照的片還出現「補劇照」（按下去重複向外站抓取）、沒有對應檔的片還能按「從收藏移除」、沿用版本或沒封面圖的片也看到「調整海報裁切」',
+    note: '[lint-guard:199a-T4-menu-gates] lbxMenuItems 少了翻譯／劇照／對應檔／canFocal（has_cover＋lbIsBorrowed）條件 → 沒翻譯條件的片也看到「翻譯片名」、有劇照的片還出現「下載劇照」（按下去重複向外站抓取）、沒有對應檔的片還能按「從收藏移除」、沿用版本或沒封面圖的片也看到「調整海報裁切」',
   },
 
   // ---- 207a-T1：片長去重——實際片長可信時文字區藏掉重複的「來源 xxx 分」膠囊，ⓘ 那列永遠在 ----
@@ -5809,8 +5809,8 @@ const RULES = [
       'x-show="(video.user_rating || 0) > 0"',
       'aria-hidden="true"',
     ],
-    scope: { anchor: /class="list-item"/, window: 300 },
-    note: '[123-T5] AC-4/5 list：.list-item 內、.list-number 前必須有唯讀 .pick-star-mark。anchor 改錨 .list-item（<li> 開標籤，全檔唯一，不含 payload 字面，修 Codex review BLOCKER：舊 anchor 自我參照可被殘留註解假綠）。window 實測 228，取 280。',
+    scope: { anchor: /class="list-item"/, window: 360 },
+    note: '[123-T5] AC-4/5 list：.list-item 內、.list-number 前必須有唯讀 .pick-star-mark。anchor 改錨 .list-item（<li> 開標籤，全檔唯一，不含 payload 字面，修 Codex review BLOCKER：舊 anchor 自我參照可被殘留註解假綠）。window 實測 228，取 280；233b-T4 li 增屬性調至 360。',
   },
   {
     file: 'web/templates/showcase.html',
@@ -5850,7 +5850,7 @@ const RULES = [
     kind: 'forbidden-string',
     pattern: '@click',
     scope: {
-      anchor: /(?<=<li class="list-item" @click="openLightbox\(getCurrentFilteredIndex\(index\)\)">)/,
+      anchor: /(?<=<li class="list-item" @click="openLightbox\(getCurrentFilteredIndex\(index\)\)"[^>]*>)/,
       window: 280,
     },
     note: '[123-T5] AC-6 list：.pick-star-mark 是唯讀標記，不得掛 @click（唯一切換入口在燈箱）。anchor 不能直接用 class="list-item"（同一個 <li> 開標籤自己就掛著合法的 @click="openLightbox(...)"，window 從 anchor 起點往後切一定會把這段合法 @click 也切進去、恆假紅）；改用零寬 lookbehind 錨在該 <li> 開標籤結尾的 ">" 之後，把合法 @click 排除在 window 之外。window 實測（anchor 到 </span> 結尾）164，取 190。',
@@ -11251,6 +11251,9 @@ const RULES = [
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: [/(?<![\w:-])x-data="settingsVrMode"/, '@settings:server-mode-changed.window'], note: '[lint-guard:223-T4-template] VR 元件與更新事件須接線。' },
   { file: 'web/static/js/pages/settings/state-config.js', kind: 'structure-count', pattern: /this\.\$dispatch\('settings:server-mode-changed'\)/g, count: 2, note: '[lint-guard:223-T4-dispatch] 兩種模式更新須通知 VR 元件。' },
   { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('settingsVrMode'", note: '[lint-guard:223-T4-register] 註冊 VR 元件。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-wall-path="video.path"', scope: { anchor: /:data-flip-id="video\.path"/, window: 120 }, id: '233b-T4-wall-path-card', note: '[lint-guard:233b-T4-wall-path-card] 卡片缺少 :data-wall-path="video.path" → 右鍵選單與多選找不到該影片' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-wall-path="video.path"', scope: { anchor: /class="table-row-clickable"/, window: 130 }, id: '233b-T4-wall-path-row', note: '[lint-guard:233b-T4-wall-path-row] 表格列缺少 :data-wall-path="video.path" → 右鍵選單與多選找不到該影片' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-wall-path="video.path"', scope: { anchor: /class="list-item"/, window: 130 }, id: '233b-T4-wall-path-list', note: '[lint-guard:233b-T4-wall-path-list] 清單列缺少 :data-wall-path="video.path" → 右鍵選單與多選找不到該影片' },
 ];
 
 // ---- helpers ----

@@ -42,6 +42,11 @@ import { stateHiddenSources } from '@/showcase/state-hidden-sources.js';
 import { statePlace } from '@/showcase/state-place.js';
 import { stateSearchSheet } from '@/showcase/state-search-sheet.js';
 import { stateReturn } from '@/showcase/state-return.js';
+import { stateWallMenu } from '@/showcase/state-wall-menu.js';
+import { stateWallActions } from '@/showcase/state-wall-actions.js';
+import { stateWallSelect } from '@/showcase/state-wall-select.js';
+import { stateWallJob } from '@/showcase/state-wall-job.js';
+import { stateWallTags } from '@/showcase/state-wall-tags.js';
 import { rescrapeState } from '@/shared/state-rescrape.js';
 import { frameSearchState } from '@/shared/state-frame-search.js';
 import { toastState } from '@/shared/state-toast.js';
@@ -95,6 +100,11 @@ window.showcaseState = function() {
         statePlace.call(this),
         stateSearchSheet.call(this),
         stateReturn.call(this),
+        stateWallMenu.call(this),
+        stateWallActions.call(this),
+        stateWallSelect.call(this),
+        stateWallJob.call(this),
+        stateWallTags.call(this),
         rescrapeState.call(this),
         frameSearchState.call(this),
         toastState.call(this),

@@ -64,6 +64,7 @@ export function stateVideos() {
             try {
                 const resp = await fetch('/api/showcase/videos?for=web');
                 if (!resp.ok) {
+                    if (this.msActive) return false; // 233b-T5 匯合點 3（HTTP 失敗）
                     _videos.length = 0;
                     _allVideos.length = 0;      // 195b-T4：全庫與被藏片數同步歸零
                     this.hiddenCount = 0;
@@ -76,6 +77,7 @@ export function stateVideos() {
                     return;
                 }
                 const data = await resp.json();
+                if (this.msActive) return false; // 233b-T5 匯合點 3（回應）
                 if (!data.success) {
                     _videos.length = 0;
                     _allVideos.length = 0;      // 195b-T4：全庫與被藏片數同步歸零
@@ -111,6 +113,7 @@ export function stateVideos() {
                 this.filteredCount = _filteredVideos.length;
             } catch (e) {
                 console.error('Failed to fetch videos:', e);
+                if (this.msActive) return false; // 233b-T5 匯合點 3（連不上）
                 _videos.splice(0, _videos.length);
                 _allVideos.splice(0, _allVideos.length);    // 195b-T4
                 this.hiddenCount = 0;
@@ -158,7 +161,7 @@ export function stateVideos() {
             const lbCur = this.currentLightboxVideo;
             const keepLb = this.lightboxOpen === true && !!lbCur && !!anchorPath;
             const standalone = !!this.similarExitVideo;
-            await this.fetchVideos();
+            if ((await this.fetchVideos()) === false) { this._msPendingReload = { opts }; return; }
             const bust = new Set((opts && opts.bustPaths) || []);
             if (bust.size > 0) {
                 _allVideos.forEach(function (w) {
@@ -658,6 +661,7 @@ export function stateVideos() {
         },
 
         clearAllFilters() {
+            if (this.msActive) return; // 233b-T5 多選中忽略清除事件
             // 129-T1b / CD-129-1：只清當前分頁。另一分頁的搜尋狀態原封不動保留。
             // CD-116b-8b：teardown 維持無條件（本身冪等，release-pill-state.test.mjs:871 已鎖）——
             // 兩個浮層編輯器分屬兩個分頁，但「站在 A 分頁時 B 分頁的草稿還開著」本來就不可達，
@@ -1071,6 +1075,7 @@ export function stateVideos() {
 
         // opts.reorder＝使用者主動重排（換條件／排序）；沒帶就沿用牆上順序（見下方 keepOrder）。
         applyFilterAndSort(skipPagination, opts = {}) {
+            if (this.msActive) return; // 233b-T5 匯合點 1
             this._appliedSearch = this.search;
             _setFilteredVideos(this._computeFilteredVideos());
             this.filteredCount = _filteredVideos.length;

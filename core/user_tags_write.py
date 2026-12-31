@@ -78,6 +78,7 @@ def _write_nfo(
     path_mappings: dict,
     merged: List[str],
     output_uri: str,
+    remove: List[str],
 ) -> tuple[bool, bool]:
     """兩個 NFO 分支（唯讀輸出夾／一般 sidecar）。回 (nfo_updated, nfo_exists)。"""
     nfo_updated = False
@@ -88,14 +89,14 @@ def _write_nfo(
             try:
                 nfo_path, _ = locate_readonly_nfo(video, path_mappings, output_uri)
                 if nfo_path:
-                    nfo_updated = nfo_writer(nfo_path, merged)
+                    nfo_updated = nfo_writer(nfo_path, merged, keep_except=remove)
             except Exception as e:
                 logger.warning("[user-tags] 唯讀輸出夾 NFO 寫入失敗（忽略）: %s", e)
     else:
         try:
             nfo_path = str(Path(local_fs_path).with_suffix(".nfo"))
             nfo_exists = Path(nfo_path).exists()
-            nfo_updated = nfo_writer(nfo_path, merged)
+            nfo_updated = nfo_writer(nfo_path, merged, keep_except=remove)
         except Exception as e:
             logger.warning("[user-tags] NFO 寫入失敗（忽略）: %s", e)
     return nfo_updated, nfo_exists
@@ -160,6 +161,7 @@ def apply_user_tags(
             path_mappings=path_mappings,
             merged=merged,
             output_uri=owning[2] if owning else '',
+            remove=remove,
         )
 
         # readonly_no_output 是**導出的**，不是逐個失敗分支去設的（Codex PR #179 round 2）。

@@ -23,6 +23,7 @@ import { computeActorAgesMap } from '@/shared/actress-release-age.js';
 import { versionsOf, sameWork, refreshRoute, applyWorkUpdate, writeWorkFields } from './work-versions.js';
 import { nextPickValue, pickTierName } from '@/shared/pick-tier.js';
 import { actorFavsOf, lbPrefetchTarget } from './lbx-logic.js';
+import { classifySampleFetch } from '@/showcase/wall-logic.js';
 
 
 // 120a-T1：.lb-full @error 的遲到事件判定。比較對象是 Alpine :src 寫入的相對路徑
@@ -885,12 +886,9 @@ export function stateLightbox() {
         // 與真實狀態脫鉤——旗標本身就是上一輪為修別的問題而加的機制，這次不再 fix-forward
         // 同一個機制，改成直接觀察真實資料的述詞。
         //
-        // 述詞：牆上顯示的清單，與「精選」這個條件現在是否還一致？掛著精選 pill 時，
-        // _filteredVideos 裡的每一片理應都是精選的；只要有一片不是，就代表牆面已經過期。
-        _pickFilterStale() {
-            var hasPickPill = this.pills.some(function (p) { return p.dim === 'pick'; });
-            if (!hasPickPill) return false;      // 沒掛精選 pill → 永遠不重篩（CD-123-14a）
-
+        // 述詞：牆上顯示的清單，和照現在的條件重算一次的清單是否還一致？不一致就代表牆面已經過期。
+        // 精選變更後（掛著精選 pill 時）與離開多選時用它決定要不要重篩。
+        _wallSetStale() {
             // 123-T8c：算一次真實 membership 跟現況比對，**不猜**。
             //
             // 舊版是「掃 _filteredVideos 有沒有 rating 0」——那是單向的猜法，只看得到
@@ -903,11 +901,17 @@ export function stateLightbox() {
             // 所以改成直接呼叫篩選那一半（_computeFilteredVideos()，不排序不寫 state）比對
             // path 集合 —— 兩個方向都準，且沒有「其他篩選條件」的盲點。
             //
-            // 成本：一次 O(N) 篩選 + Set 比對，只在關燈箱／精選請求落地時各跑一次。
+            // 成本：一次 O(N) 篩選 + Set 比對，只在關燈箱／精選請求落地／離開多選時各跑一次。
             var next = this._computeFilteredVideos();
             if (next.length !== _filteredVideos.length) return true;
             var current = new Set(_filteredVideos.map(function (v) { return v.path; }));
             return next.some(function (v) { return !current.has(v.path); });
+        },
+
+        _pickFilterStale() {
+            var hasPickPill = this.pills.some(function (p) { return p.dim === 'pick'; });
+            if (!hasPickPill) return false;      // 沒掛精選 pill → 永遠不重篩（CD-123-14a）
+            return this._wallSetStale();
         },
 
         // 還有精選請求在路上時，樂觀值尚未確認——這時候重篩會用「可能等一下就要回滾的資料」
@@ -1082,24 +1086,41 @@ export function stateLightbox() {
             if (!video || !video.path || !video.number) return;
             this._fetchSamplesLoading = true;
             try {
-                const res = await fetch('/api/scraper/fetch-samples?manual=1', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ file_path: video.path, number: video.number })
-                });
-                const data = await res.json();
-                if (data.success) {
+                let status = 0;
+                let data = null;
+                try {
+                    const res = await fetch('/api/scraper/fetch-samples?manual=1', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ file_path: video.path, number: video.number })
+                    });
+                    status = res.status;
+                    data = await res.json();
+                } catch (e) {
+                    data = null;
+                }
+                let hasStills = false;
+                if (data?.success) {
                     await this.refreshVideoData(video);
+                    const updated = _allVideos.flatMap(versionsOf).find((v) => v.path === video.path) || video;
+                    hasStills = (updated.sample_images || []).length > 0;
+                }
+                const { kind } = classifySampleFetch({ status, data, hasStills });
+                if (kind === 'ok') {
                     this.showToast(window.t('showcase.samples.success'), 'success');
-                } else if (data.error === 'multi_video_folder') {
+                } else if (kind === 'multi') {
                     this.showToast(window.t('showcase.samples.multi_video_error'), 'warning');
+                } else if (kind === 'unreachable') {
+                    this.showToast(window.t('showcase.wall.samples_unreachable'), 'warning');
+                } else if (kind === 'not_found') {
+                    this.showToast(window.t('showcase.wall.samples_not_found'), 'info');
+                    this._fetchSamplesFailed[video.path] = true;
+                } else if (kind === 'closing') {
+                    this.showToast(window.t('showcase.samples.fetch_failed'), 'error');
                 } else {
                     this.showToast(window.t('showcase.samples.fetch_failed'), 'error');
                     this._fetchSamplesFailed[video.path] = true;
                 }
-            } catch (e) {
-                this.showToast(window.t('showcase.samples.fetch_failed'), 'error');
-                this._fetchSamplesFailed[video.path] = true;
             } finally {
                 this._fetchSamplesLoading = false;
             }
@@ -1149,7 +1170,7 @@ export function stateLightbox() {
                             this._lbPlotRefreshAfterDataChange();
                             this.lbxStillsOnDataChange?.();
                         }
-                        return;
+                        return data.video;
                     }
                     // 已渲染的卡（paginatedVideos）與燈箱（currentLightboxVideo）經 Proxy 寫；其餘寫原物件。
                     // 67-A2/CD-67-3b: 新 cover_url 的版本由 applyWorkUpdate 一併帶 _imgLoaded:false，重走 skeleton→@load→淡入。
@@ -1181,6 +1202,7 @@ export function stateLightbox() {
                         this._refreshLbFullBlurUp();
                         this._refreshLbActorAges();
                     }
+                    return data.video;
                 } else {
                     closeSplitAdvEdit();
                 }
@@ -1193,6 +1215,7 @@ export function stateLightbox() {
 
         // --- 快捷鍵 (M4c 完整實作) ---
         handleKeydown(e) {
+            if (this.wallMenuKeydown?.(e) || this.wallSelectKeydown?.(e)) return;
             // 116b：浮層開啟時最高優先（必須在 INPUT early-return 之前——區間的 number input
             // 取得焦點時 e.target.tagName === 'INPUT'，放在後面 ESC 永遠到不了這裡）。
             // TASK-124a-T2：新增 _releaseEditor 分支（兩個 slot 依 §3.5 不變式恆不同時非
@@ -1379,6 +1402,7 @@ export function stateLightbox() {
                 this.toggleInfo();
             } else if (key === 'A') {
                 if (this.showFavoriteActresses) return;          // AC-5.3：女優牆整條早退
+                if (this.msActive) return; // 233b-T5 多選中不換顯示方式
                 const order = this._presentationOrder();
                 const idx = order.indexOf(this._currentPresentation());
                 this.selectPresentation(order[(idx + 1) % order.length]);
@@ -1405,6 +1429,7 @@ export function stateLightbox() {
          * @param {WheelEvent} event
          */
         handleWheel(event) {
+            if (this.wallMenuWheel?.(event)) return;
             // Opus 審核註記 #1：非 passive 監聽器每個 tick 都同步等 handler 跑完，
             // 第一行必須是純數值方向判斷，DOM 走訪（closest）排在其後。
             // 102d P2b（owner 拍板 2026-07-19）：軸向化——horizontal/vertical 互斥判斷，

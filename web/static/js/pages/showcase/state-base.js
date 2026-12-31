@@ -373,8 +373,11 @@ export function stateBase() {
             // 接入 page lifecycle：清理 lightbox timer 和 body class
             if (window.__registerPage) {
                 window.__registerPage({
+                    beforeLeave: () => this.wallJobBeforeLeave?.() ?? true,
+                    onBeforeUnload: () => this.wallJobUnloadMessage?.() ?? null,
                     cleanup: () => {
                         this._hsUnbindRecheck();       // 195b-T5：最前拆切回視窗 listener（後面任一行拋錯都不得漏拆）
+                        this.wallJobAbort?.();
                         this._animGeneration++;       // B13: 使 pending deferred callback 失效
                         this._lightboxGeneration++;   // B19: invalidate pending $nextTick lightbox callbacks
                         if (this.lightboxCloseTimer) clearTimeout(this.lightboxCloseTimer);  // F2: cleanup delayed clear timer
@@ -392,6 +395,7 @@ export function stateBase() {
                         if (this._pillMq && this._pillHandler) this._pillMq.removeEventListener('change', this._pillHandler);  // 116b-T2: pill 浮層桌機閘門（與 init 註冊對稱）
                     }
                 });
+                window.addEventListener?.('pagehide', () => this.wallJobAbort?.());
             }
 
             this.restoreState();        // M2c: 先恢復狀態

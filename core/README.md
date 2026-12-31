@@ -92,7 +92,7 @@ scrapers/
 **段號與 VR 標記的純字串原語**：`organizer`、`organize_parts`、`multipart_group` 共用；依賴方向 `organizer → organize_parts → multipart_group → multipart_tokens`。
 
 ### `folder_card.py`
-**劇照的「一張卡」判斷與同步**：補劇照、AI 寫劇照、整理時下載劇照共用——資料夾在影片牆上只有一張卡且有番號（只有一個檔直接放行）才下載，下載後同一張卡每個檔的 `sample_images` 一起更新。
+**劇照的「一張卡」判斷與同步**：下載劇照、AI 寫劇照、整理時下載劇照共用——資料夾在影片牆上只有一張卡且有番號（只有一個檔直接放行）才下載，下載後同一張卡每個檔的 `sample_images` 一起更新。
 
 ### `cover_prefetch.py`
 - 批次整理時在背景先抓下幾部的封面原圖、暫存在記憶體；`organizer` 取用，取不到就照常下載（依賴方向 `organizer → cover_prefetch`）。
@@ -162,7 +162,7 @@ scrapers/
 
 ### `nfo_updater.py`
 **NFO 寫入原語**
-- `update_nfo_user_tags(nfo_path, user_tags)` 精準取代使用者標籤；NFO 不存在時回傳 False，不建立空殼。
+- `update_nfo_user_tags(nfo_path, user_tags, keep_except=None)` 精準改寫使用者標籤；給了 `keep_except`（本次要移除的）時，NFO 裡獨有的標籤保留；NFO 不存在時回傳 False，不建立空殼。
 - `parse_nfo()` 解析 NFO，供其他模組共用。
 - `set_element_text()` 設定或新增 XML 元素文字。
 

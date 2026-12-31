@@ -25,6 +25,7 @@ export function statePickTier() {
             targets.forEach((w) => {
                 writeWorkFields(versionsOf(w).slice(), { user_rating: value }, this.paginatedVideos, this.currentLightboxVideo);
             });
+            this._msSyncPicked?.(); // 233b-T8 星變了重算動作列的字
             return true;
         },
         applyVrPick({ path, value, affected_paths }) {

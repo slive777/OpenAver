@@ -57,6 +57,7 @@ export function stateHiddenSources() {
 
         // 隱藏集合沒變就整段 no-op；有變才重篩並收斂燈箱。
         _hsRefresh(opts = {}) {
+            if (this.msActive) return; // 233b-T5 匯合點 2
             const before = this.hiddenSrcIdx;
             this._recomputeVisible();
             if (_sameSet(before, this.hiddenSrcIdx)) return;

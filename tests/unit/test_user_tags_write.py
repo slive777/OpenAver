@@ -9,6 +9,8 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
+import pytest
+
 from core import user_tags_write
 from core.database import Video, VideoRepository, init_db
 from core.path_utils import to_file_uri
@@ -40,6 +42,16 @@ def _make_env(tmp_path):
 def _nfo_user_tags(nfo) -> set:
     root = ET.parse(str(nfo)).getroot()
     return {e.text for e in root.findall("user_tag")}
+
+
+def _nfo_user_tags_list(nfo) -> list:
+    root = ET.parse(str(nfo)).getroot()
+    return [e.text for e in root.findall("user_tag")]
+
+
+def _nfo_with_tags(tags: list[str]) -> str:
+    body = "".join(f"<user_tag>{t}</user_tag>" for t in tags)
+    return f"<?xml version='1.0' encoding='utf-8'?>\n<movie><title>t</title>{body}</movie>\n"
 
 
 def test_concurrent_writes_both_survive_in_db_and_nfo(tmp_path, monkeypatch):
@@ -105,7 +117,7 @@ def test_nfo_write_failure_keeps_db_and_records_ran_without_raising(tmp_path):
     repo, file_uri, mp4, nfo, config = _make_env(tmp_path)
     assert nfo.exists()
 
-    def boom(path, tags):
+    def boom(path, tags, keep_except=None):
         raise OSError("locked")
 
     result = apply_user_tags(
@@ -119,3 +131,64 @@ def test_nfo_write_failure_keeps_db_and_records_ran_without_raising(tmp_path):
     assert result.nfo_updated is False
     assert result.nfo_write_blocked is True
     assert result.readonly_no_output is False
+
+
+@pytest.mark.parametrize("mode", ["normal", "readonly"])
+def test_write_keeps_nfo_only_tags_out_of_db_and_response(tmp_path, mode):
+    """資料庫 A、A，NFO A、B、B、a，加 C → NFO 保留 B、a；DB 與回應只有 A、A、C。"""
+    db_path = tmp_path / "test_user_tags_write.db"
+    init_db(db_path)
+    repo = VideoRepository(db_path)
+
+    if mode == "readonly":
+        src_dir = tmp_path / "src"
+        out_root = tmp_path / "out"
+        out_dir = out_root / "AI-001"
+        src_dir.mkdir()
+        out_dir.mkdir(parents=True)
+        mp4 = src_dir / "AI-001.mp4"
+        mp4.write_bytes(b"fake-video")
+        nfo = out_dir / "AI-001.NFO"
+        config = {
+            "gallery": {
+                "directories": [
+                    {"path": str(src_dir), "readonly": True, "output_path": str(out_root)}
+                ],
+                "path_mappings": {},
+            },
+            "scraper": {"external_manager": "jellyfin"},
+        }
+        output_dir_uri = to_file_uri(str(out_dir))
+    else:
+        mp4 = tmp_path / "AI-001.mp4"
+        mp4.write_bytes(b"fake-video")
+        nfo = mp4.with_suffix(".nfo")
+        config = _CONFIG
+        output_dir_uri = None
+
+    nfo.write_text(_nfo_with_tags(["A", "B", "B", "a"]), encoding="utf-8")
+    file_uri = to_file_uri(str(mp4))
+    repo.upsert(Video(path=file_uri, number="AI-001", title="AI-001", output_dir=output_dir_uri))
+    repo.update_user_tags(file_uri, ["A", "A"])
+
+    result = apply_user_tags(repo, file_uri, str(mp4), config, add=["C"], remove=[])
+
+    assert result.ok is True
+    assert result.nfo_updated is True
+    assert _nfo_user_tags_list(nfo) == ["A", "A", "C", "B", "a"]
+    assert result.user_tags == ["A", "A", "C"]
+    assert repo.get_by_path(file_uri).user_tags == ["A", "A", "C"]
+
+
+def test_write_does_not_revive_removed_tags(tmp_path):
+    """刪掉 B 與帶尾端空白的 'pad ' → NFO 與 DB 都只剩 A。"""
+    repo, file_uri, mp4, nfo, config = _make_env(tmp_path)
+    nfo.write_text(_nfo_with_tags(["A", "B", "pad "]), encoding="utf-8")
+    repo.update_user_tags(file_uri, ["A", "B", "pad "])
+
+    result = apply_user_tags(repo, file_uri, str(mp4), config, add=[], remove=["B", "pad "])
+
+    assert result.ok is True
+    assert result.nfo_updated is True
+    assert _nfo_user_tags_list(nfo) == ["A"]
+    assert repo.get_by_path(file_uri).user_tags == ["A"]
