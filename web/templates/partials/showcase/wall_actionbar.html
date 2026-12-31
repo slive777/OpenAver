@@ -12,7 +12,17 @@
                 <i class="bi" :class="msAllPicked ? 'bi-star-fill' : 'bi-star'" aria-hidden="true"></i>
                 <span class="ms-actionbar-label" x-text="t(msAllPicked ? 'showcase.pick.remove_aria' : 'showcase.wall.pick')"></span>
             </button>
-            {# T9：標籤插在精選與下載劇照之間 #}
+            <button type="button"
+                    class="ms-actionbar-btn"
+                    data-ms="tags"
+                    :disabled="msCount === 0"
+                    :aria-expanded="!!wallTags"
+                    :title="t('showcase.wall.tag')"
+                    :aria-label="t('showcase.wall.tag')"
+                    @click="wallTagsToggle()">
+                <i class="bi bi-tags" aria-hidden="true"></i>
+                <span class="ms-actionbar-label" x-text="t('showcase.wall.tag')"></span>
+            </button>
             <button type="button"
                     class="ms-actionbar-btn"
                     data-ms="samples"
@@ -70,5 +80,34 @@
                     x-text="t(wallJob?.phase === 'stopping' ? 'showcase.wall.job_stopping' : 'showcase.wall.job_stop')"
                     @click="wallJobStop()"></button>
         </div>
+        <template x-if="wallTags">
+            <div class="ms-tags"
+                 role="group"
+                 :aria-label="t('showcase.wall.tag_popover_aria')"
+                 :class="{ 'is-busy': !!wallJob }"
+                 @wheel.stop>
+                <input type="text"
+                       class="ms-tags-input"
+                       maxlength="20"
+                       x-model="wallTagDraft"
+                       :placeholder="t('showcase.lightbox.tag_placeholder')"
+                       :aria-label="t('showcase.lightbox.add_tag')"
+                       @keydown.enter="wallTagsSubmit($event)">
+                <div class="ms-tags-list">
+                    <template x-for="item in (wallTags?.items || [])" :key="item.tag">
+                        <button type="button"
+                                class="ms-tag-chip"
+                                :aria-pressed="item.state === 'all' ? 'true' : (item.state === 'some' ? 'mixed' : 'false')"
+                                :aria-label="item.state === 'some' ? t('showcase.wall.tag_chip_some', { tag: item.tag, count: item.have }) : item.tag"
+                                :disabled="!!wallJob"
+                                :class="{ 'is-pending': !!wallJob && wallTags?.pending === item.tag }"
+                                @click="wallTagsApply(item.tag)">
+                            <span x-text="item.tag"></span>
+                            <span class="ms-tag-count" aria-hidden="true" x-show="item.state === 'some'" x-text="item.have"></span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+        </template>
     </div>
 </template>

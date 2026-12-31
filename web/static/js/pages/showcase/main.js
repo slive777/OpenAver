@@ -46,6 +46,7 @@ import { stateWallMenu } from '@/showcase/state-wall-menu.js';
 import { stateWallActions } from '@/showcase/state-wall-actions.js';
 import { stateWallSelect } from '@/showcase/state-wall-select.js';
 import { stateWallJob } from '@/showcase/state-wall-job.js';
+import { stateWallTags } from '@/showcase/state-wall-tags.js';
 import { rescrapeState } from '@/shared/state-rescrape.js';
 import { frameSearchState } from '@/shared/state-frame-search.js';
 import { toastState } from '@/shared/state-toast.js';
@@ -103,6 +104,7 @@ window.showcaseState = function() {
         stateWallActions.call(this),
         stateWallSelect.call(this),
         stateWallJob.call(this),
+        stateWallTags.call(this),
         rescrapeState.call(this),
         frameSearchState.call(this),
         toastState.call(this),

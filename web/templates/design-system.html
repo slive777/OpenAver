@@ -1127,6 +1127,7 @@
                             <div class="ms-actionbar" style="position: static;">
                                 <span class="ms-actionbar-count">已選 3 部</span>
                                 <button type="button" class="ms-actionbar-btn" data-ms="pick" style="pointer-events: none;" tabindex="-1"><i class="bi bi-star" aria-hidden="true"></i><span class="ms-actionbar-label">精選</span></button>
+                                <button type="button" class="ms-actionbar-btn" data-ms="tags" style="pointer-events: none;" tabindex="-1"><i class="bi bi-tags" aria-hidden="true"></i><span class="ms-actionbar-label">標籤</span></button>
                                 <button type="button" class="ms-actionbar-btn" data-ms="samples" style="pointer-events: none;" tabindex="-1"><i class="bi bi-cloud-download" aria-hidden="true"></i><span class="ms-actionbar-label">下載劇照</span></button>
                                 <button type="button" class="ms-actionbar-btn" style="pointer-events: none;" tabindex="-1"><i class="bi bi-check2-all" aria-hidden="true"></i><span class="ms-actionbar-label">全選</span></button>
                                 <button type="button" class="ms-actionbar-btn" style="pointer-events: none;" tabindex="-1" aria-label="離開多選"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
@@ -1145,6 +1146,25 @@
                             <span class="ds-pill-card-class">多選動作列 · <code>.ms-actionbar</code></span>
                             <p class="ds-pill-card-desc">多選時覆蓋工具列顯示已選筆數、操作按鈕、大量確認列與長跑進度列</p>
                             <code class="ds-pill-card-token">--accent · --text-primary · --radius-sm</code>
+                        </div>
+                    </div>
+
+                    <!-- 批次標籤小窗 -->
+                    <div class="ds-pill-card">
+                        <div class="ds-pill-card-demo" style="display: block;">
+                            <div class="ms-tags" role="group" aria-label="批次標籤" style="position: static; transform: none; width: 100%; max-height: none; pointer-events: none;">
+                                <input type="text" class="ms-tags-input" placeholder="輸入標籤名稱..." aria-label="新增標籤" tabindex="-1" readonly>
+                                <div class="ms-tags-list">
+                                    <button type="button" class="ms-tag-chip" aria-pressed="false" tabindex="-1"><span>未選標籤</span></button>
+                                    <button type="button" class="ms-tag-chip" aria-pressed="mixed" aria-label="部分標籤，2 部已經有" tabindex="-1"><span>部分標籤</span><span class="ms-tag-count" aria-hidden="true">2</span></button>
+                                    <button type="button" class="ms-tag-chip" aria-pressed="true" tabindex="-1"><span>全部標籤</span></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="ds-pill-card-meta">
+                            <span class="ds-pill-card-class">批次標籤小窗 · <code>.ms-tags</code></span>
+                            <p class="ds-pill-card-desc">多選動作列展開的標籤面板，含輸入框與三態標籤 chip（未有／部分／全部）</p>
+                            <code class="ds-pill-card-token">--surface-2 · --stroke-default · --accent · --radius-pill</code>
                         </div>
                     </div>
 

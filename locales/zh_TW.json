@@ -1571,7 +1571,17 @@
       "stills_unreachable": "{count} 部沒查到（有網站連不上）",
       "stills_multi": "{count} 部因為同資料夾還有別部片，沒有下載",
       "stills_failed": "{count} 部沒下載成功",
-      "stills_no_target": "勾選的片沒有需要下載劇照的"
+      "stills_no_target": "勾選的片沒有需要下載劇照的",
+      "tag": "標籤",
+      "tag_popover_aria": "批次標籤",
+      "tag_chip_some": "{tag}，{count} 部已經有",
+      "tag_job_add": "加標籤",
+      "tag_job_remove": "拿掉標籤",
+      "job_confirm_tag_add": "要替 {count} 部加上標籤",
+      "job_confirm_tag_remove": "要從 {count} 部拿掉標籤",
+      "tag_added_count": "已替 {count} 部加上「{tag}」",
+      "tag_removed_count": "已從 {count} 部拿掉「{tag}」",
+      "tag_nfo_count": "{count} 部的 NFO 沒有更新"
     },
     "vr": {
       "entry_label": "VR",

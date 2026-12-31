@@ -58,6 +58,7 @@ export function stateWallSelect() {
             if (delta !== 0) {
                 this.msCount += delta;
                 this._msSyncPicked();
+                this.wallTagsRecount?.(); // 233b-T9 勾選變了重算標籤計數
             }
         },
 
@@ -104,6 +105,7 @@ export function stateWallSelect() {
             this._msAnchor = null;
             this.msActive = false;
             this.wallJobReset?.();
+            this.wallTagsClose?.();
             this._msApplyDeferred();
         },
 
@@ -144,7 +146,10 @@ export function stateWallSelect() {
             if (this.msActive && e?.key === 'Escape' && !e?.isComposing) {
                 e.preventDefault();
                 if (this.wallJob?.phase === 'confirm') this.wallJobCancel?.();
-                else if (!this.wallJob) this.msExit();
+                else if (!this.wallJob) {
+                    if (this.wallTags) this.wallTagsClose?.();
+                    else this.msExit();
+                }
                 return true;
             }
             return false;

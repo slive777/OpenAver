@@ -54,7 +54,7 @@ export function stateWallMenu() {
         },
 
         wallMenuClickCapture(e) {
-            if (!this._wallEatClick) return;
+            if (!this._wallEatClick) return this.wallTagsClickCapture?.(e);
             this._wallEatClick = false;
             e?.preventDefault?.();
             e?.stopPropagation?.();
@@ -228,6 +228,10 @@ export function stateWallMenu() {
             }
             if (id === 'batchPick') {
                 this.wallPickBatch?.();
+                return;
+            }
+            if (id === 'batchTags') {
+                this.wallTagsOpen?.();
                 return;
             }
             if (id === 'batchSamples') {

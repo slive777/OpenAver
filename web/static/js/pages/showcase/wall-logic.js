@@ -29,6 +29,7 @@ export function wallMenuItems(kind, video, { allPicked = false } = {}) {
                 icon: allPicked ? 'bi-star-fill' : 'bi-star',
                 labelKey: allPicked ? 'showcase.pick.remove_aria' : 'showcase.wall.pick',
             },
+            { id: 'batchTags', icon: 'bi-tags', labelKey: 'showcase.wall.tag' },
             { id: 'batchSamples', icon: 'bi-cloud-download', labelKey: 'showcase.samples.fetch_btn' },
             selectAll,
         ];
@@ -174,4 +175,39 @@ export function stillsSummary(tally, end) {
     }
 
     return { headKey, parts, type };
+}
+
+export function tagUniverse(works, isHidden) {
+    const counts = new Map();
+    for (const work of works || []) {
+        const seen = new Set();
+        for (const tag of work?.user_tags || []) {
+            if (!tag || seen.has(tag)) continue;
+            seen.add(tag);
+            if (isHidden?.(tag)) continue;
+            counts.set(tag, (counts.get(tag) || 0) + 1);
+        }
+    }
+    return [...counts.entries()]
+        .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+        .map(([tag]) => tag);
+}
+
+export function tagChips(order, works) {
+    const list = works || [];
+    const total = list.length;
+    return (order || []).map((tag) => {
+        let have = 0;
+        for (const work of list) {
+            if ((work?.user_tags || []).includes(tag)) have += 1;
+        }
+        const state = have === 0 ? 'none' : (have === total ? 'all' : 'some');
+        return { tag, have, state };
+    });
+}
+
+export function planTag(works, tag) {
+    const list = works || [];
+    const without = list.filter((w) => !(w?.user_tags || []).includes(tag));
+    return without.length ? { mode: 'add', items: without } : { mode: 'remove', items: works };
 }
