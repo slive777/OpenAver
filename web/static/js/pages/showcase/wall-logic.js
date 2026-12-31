@@ -18,12 +18,17 @@ export function contextMenuSource({ button, ctrlKey }) {
     return 'keyboard';
 }
 
-export function wallMenuItems(kind, video) {
+export function wallMenuItems(kind, video, { allPicked = false } = {}) {
     const multi = { id: 'multi', icon: 'bi-check2-square', labelKey: 'showcase.wall.multi_select' };
     const selectAll = { id: 'selectAll', icon: 'bi-check2-all', labelKey: 'showcase.wall.select_all' };
     if (kind === 'blank') return [multi, selectAll];
     if (kind === 'group') {
         return [
+            {
+                id: 'batchPick',
+                icon: allPicked ? 'bi-star-fill' : 'bi-star',
+                labelKey: allPicked ? 'showcase.pick.remove_aria' : 'showcase.wall.pick',
+            },
             { id: 'batchSamples', icon: 'bi-cloud-download', labelKey: 'showcase.samples.fetch_btn' },
             selectAll,
         ];

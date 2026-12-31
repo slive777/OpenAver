@@ -2,7 +2,17 @@
     <div class="ms-actionbar" role="toolbar" :aria-label="t('showcase.wall.actionbar_aria')">
         <div class="ms-actionbar-group" x-show="!wallJob">
             <span class="ms-actionbar-count" aria-live="polite" x-text="t('showcase.wall.selected_count', { count: msCount })"></span>
-            {# T8～T9：精選／標籤依此順序插這裡 #}
+            <button type="button"
+                    class="ms-actionbar-btn"
+                    data-ms="pick"
+                    :disabled="msCount === 0"
+                    :title="t(msAllPicked ? 'showcase.pick.remove_aria' : 'showcase.wall.pick')"
+                    :aria-label="t(msAllPicked ? 'showcase.pick.remove_aria' : 'showcase.wall.pick')"
+                    @click="wallPickBatch()">
+                <i class="bi" :class="msAllPicked ? 'bi-star-fill' : 'bi-star'" aria-hidden="true"></i>
+                <span class="ms-actionbar-label" x-text="t(msAllPicked ? 'showcase.pick.remove_aria' : 'showcase.wall.pick')"></span>
+            </button>
+            {# T9：標籤插在精選與下載劇照之間 #}
             <button type="button"
                     class="ms-actionbar-btn"
                     data-ms="samples"

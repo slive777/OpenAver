@@ -1538,10 +1538,15 @@
   "showcase": {
     "wall": {
       "menu_aria": "影片操作選單",
+      "pick": "精選",
       "pick_added": "已加入精選",
+      "pick_added_count": "已加入精選 {count} 部",
       "pick_removed": "已取消精選",
+      "pick_removed_count": "已取消精選 {count} 部",
+      "pick_failed_count": "{count} 部沒存成功",
       "undo": "復原",
       "undone": "已復原",
+      "undone_count": "已復原 {count} 部",
       "samples_downloading": "正在下載劇照",
       "samples_unreachable": "沒查到劇照（有網站連不上），稍後再試",
       "samples_not_found": "找不到劇照",

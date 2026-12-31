@@ -5,13 +5,14 @@
  */
 
 import { _videosReady, _filteredVideos } from '@/showcase/state-base.js';
-import { canEnterSelect, msRange } from '@/showcase/wall-logic.js';
+import { canEnterSelect, msRange, planPick } from '@/showcase/wall-logic.js';
 
 export function stateWallSelect() {
     return {
         msActive: false,
         msMarks: {},
         msCount: 0,
+        msAllPicked: false,
         _msAnchor: null,
         _msPendingReload: null,
 
@@ -54,7 +55,10 @@ export function stateWallSelect() {
                     delta--;
                 }
             }
-            if (delta !== 0) this.msCount += delta;
+            if (delta !== 0) {
+                this.msCount += delta;
+                this._msSyncPicked();
+            }
         },
 
         msToggleClick(path, shiftKey) {
@@ -96,10 +100,15 @@ export function stateWallSelect() {
             if (this.wallJobLocked?.()) return; // 233b-T7 長跑中不能離開多選
             for (const k of Object.keys(this.msMarks)) delete this.msMarks[k];
             this.msCount = 0;
+            this.msAllPicked = false;
             this._msAnchor = null;
             this.msActive = false;
             this.wallJobReset?.();
             this._msApplyDeferred();
+        },
+
+        _msSyncPicked() {
+            this.msAllPicked = this.msCount > 0 && planPick(this.wallSelectedWorks()).mode === 'remove';
         },
 
         wallSelectedWorks() {

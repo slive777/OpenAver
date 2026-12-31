@@ -10,6 +10,50 @@ import { planPick, groupByPrev, splitPickResults } from '@/showcase/wall-logic.j
 
 const PICK_BATCH_SIZE = 500;
 const PICK_UNDO_TOAST_MS = 6000;
+const PICK_BATCH_TOAST_MS = 8000;
+
+function showPickBatchToast(ctx, res, { mode, stopped = false, undo = false, remaining = [] }) {
+    const okCount = res?.ok?.length || 0;
+    const failCount = res?.failed || 0;
+    if (okCount === 0 && failCount === 0) return;
+
+    if (undo && okCount > 0 && failCount === 0 && !stopped) {
+        ctx.showToast(window.t('showcase.wall.undone'), 'success');
+        return;
+    }
+
+    const head = stopped ? window.t('showcase.wall.job_stopped') : '';
+    const parts = [];
+    if (okCount > 0) {
+        const okKey = undo
+            ? 'showcase.wall.undone_count'
+            : (mode === 'add' ? 'showcase.wall.pick_added_count' : 'showcase.wall.pick_removed_count');
+        parts.push(window.t(okKey, { count: okCount }));
+    }
+    if (failCount > 0) {
+        parts.push(window.t('showcase.wall.pick_failed_count', { count: failCount }));
+    }
+
+    const msg = [head, parts.join(window.t('showcase.wall.job_summary_sep'))].filter(Boolean).join('\n');
+    const type = (failCount > 0 && okCount === 0)
+        ? 'error'
+        : ((failCount > 0 || stopped) ? 'warning' : 'success');
+    const undoList = undo
+        ? ((stopped || failCount > 0) && remaining.length > 0 ? remaining : [])
+        : (okCount > 0 ? res.ok : []);
+    const action = undoList.length > 0
+        ? {
+            label: window.t('showcase.wall.undo'),
+            onClick: () => ctx.wallPickBatchUndo(undoList),
+        }
+        : undefined;
+
+    if (action) {
+        ctx.showToast(msg, type, PICK_BATCH_TOAST_MS, action);
+    } else {
+        ctx.showToast(msg, type, PICK_BATCH_TOAST_MS);
+    }
+}
 
 export function stateWallActions() {
     return {
@@ -101,6 +145,59 @@ export function stateWallActions() {
             } else if (res.failed > 0) {
                 this.showToast(window.t('showcase.pick.save_failed'), 'error');
             }
+        },
+
+        wallPickBatch() {
+            const works = this.wallSelectedWorks?.() || [];
+            const { mode, items } = planPick(works);
+            const labelKey = mode === 'add' ? 'showcase.wall.pick' : 'showcase.pick.remove_aria';
+            let res = { mode, ok: [], failed: 0 };
+            return this.wallJobStart({
+                labelKey,
+                total: items.length,
+                run: async ({ shouldStop, tick }) => {
+                    res = await this.wallPickRun(works, { shouldStop, onProgress: tick });
+                },
+                finish: ({ stopped }) => {
+                    showPickBatchToast(this, res, { mode: res.mode, stopped });
+                },
+            });
+        },
+
+        wallPickBatchUndo(ok) {
+            const list = Array.isArray(ok) ? ok : [];
+            if (list.length === 0) return false;
+            const remainingFrom = (res) => {
+                const donePaths = new Set((res?.ok || []).map((it) => it.path));
+                return list.filter((it) => !donePaths.has(it.path));
+            };
+            if (this.msActive) {
+                let res = { ok: [], failed: 0 };
+                return this.wallJobStart({
+                    labelKey: 'showcase.wall.undo',
+                    total: list.length,
+                    run: async ({ shouldStop, tick }) => {
+                        res = await this.wallPickRestore(list, { shouldStop, onProgress: tick });
+                    },
+                    finish: ({ stopped }) => {
+                        showPickBatchToast(this, res, {
+                            stopped,
+                            undo: true,
+                            remaining: remainingFrom(res),
+                        });
+                    },
+                });
+            }
+            return (async () => {
+                const res = await this.wallPickRestore(list);
+                showPickBatchToast(this, res, {
+                    stopped: false,
+                    undo: true,
+                    remaining: remainingFrom(res),
+                });
+                if (!this.lightboxOpen && !this._pickHasInFlight?.() && this._wallSetStale?.()) this.applyFilterAndSort?.();
+                return res;
+            })();
         },
 
         _wallPickRefilter() {

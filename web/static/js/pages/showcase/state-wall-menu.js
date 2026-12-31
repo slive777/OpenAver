@@ -141,7 +141,7 @@ export function stateWallMenu() {
             const y = source === 'keyboard' && rect ? rect.top + 8 : e.clientY;
             this.wallMenu = {
                 path,
-                items,
+                items: wallMenuItems(kind, video, { allPicked: this.msAllPicked }),
                 left: 0,
                 top: 0,
                 placed: false,
@@ -224,6 +224,10 @@ export function stateWallMenu() {
             }
             if (id === 'selectAll') {
                 this.msSelectPage?.();
+                return;
+            }
+            if (id === 'batchPick') {
+                this.wallPickBatch?.();
                 return;
             }
             if (id === 'batchSamples') {
