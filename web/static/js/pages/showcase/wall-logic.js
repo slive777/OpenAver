@@ -19,6 +19,10 @@ export function contextMenuSource({ button, ctrlKey }) {
 }
 
 export function wallMenuItems(kind, video) {
+    const multi = { id: 'multi', icon: 'bi-check2-square', labelKey: 'showcase.wall.multi_select' };
+    const selectAll = { id: 'selectAll', icon: 'bi-check2-all', labelKey: 'showcase.wall.select_all' };
+    if (kind === 'blank') return [multi, selectAll];
+    if (kind === 'group' || kind === 'blankMulti') return [selectAll];
     if (kind !== 'card') return [];
     const items = [];
     if (video) {
@@ -37,6 +41,7 @@ export function wallMenuItems(kind, video) {
         }
     }
     items.push({ id: 'rescrape', icon: 'bi-gear', labelKey: 'showcase.rescrape.entry_tooltip' });
+    items.push(multi);
     return items;
 }
 
@@ -92,6 +97,19 @@ export function splitPickResults(items, data) {
     }
     const ok = items.filter((_, i) => data.results?.[i]?.ok === true);
     return { ok, failed: items.length - ok.length };
+}
+
+export function canEnterSelect({ videosReady, heroPending, search, appliedSearch, actressWall }) {
+    return !!videosReady && !heroPending && !actressWall && search === appliedSearch;
+}
+
+export function msRange(pagePaths, anchor, target) {
+    const from = pagePaths.indexOf(anchor);
+    const to = pagePaths.indexOf(target);
+    if (from < 0 || to < 0) return null;
+    const start = Math.min(from, to);
+    const end = Math.max(from, to);
+    return pagePaths.slice(start, end + 1);
 }
 
 export function classifySampleFetch({ status, data, hasStills }) {

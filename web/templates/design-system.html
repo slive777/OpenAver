@@ -1097,6 +1097,7 @@
                                     <button type="button" class="lbx-menu-item" style="pointer-events: none;" tabindex="-1"><i class="bi bi-star" aria-hidden="true"></i><span>加入精選</span></button>
                                     <button type="button" class="lbx-menu-item" style="pointer-events: none;" tabindex="-1"><i class="bi bi-cloud-download" aria-hidden="true"></i><span>下載劇照</span></button>
                                     <button type="button" class="lbx-menu-item" style="pointer-events: none;" tabindex="-1"><i class="bi bi-gear" aria-hidden="true"></i><span>重新刮削</span></button>
+                                    <button type="button" class="lbx-menu-item" style="pointer-events: none;" tabindex="-1"><i class="bi bi-check2-square" aria-hidden="true"></i><span>多選</span></button>
                                 </div>
                             </div>
                         </div>
@@ -1104,6 +1105,35 @@
                             <span class="ds-pill-card-class">右鍵選單 · <code>.wall-menu</code></span>
                             <p class="ds-pill-card-desc">影片牆卡／列右鍵選單，沿用 <code>.lbx-pop</code> 材質 token 與 <code>.lbx-menu</code> 項目</p>
                             <code class="ds-pill-card-token">--surface-2 · --stroke-default · --fluent-shadow-16 · --radius-md</code>
+                        </div>
+                    </div>
+
+                    <!-- 多選勾選框 -->
+                    <div class="ds-pill-card">
+                        <div class="ds-pill-card-demo ms-mode" style="display: flex; align-items: center; gap: 1rem;">
+                            <button type="button" class="ms-check" aria-pressed="false" aria-label="未勾" style="pointer-events: none;" tabindex="-1"></button>
+                            <button type="button" class="ms-check" aria-pressed="true" aria-label="已勾" style="pointer-events: none;" tabindex="-1"></button>
+                        </div>
+                        <div class="ds-pill-card-meta">
+                            <span class="ds-pill-card-class">多選勾選框 · <code>.ms-check</code></span>
+                            <p class="ds-pill-card-desc"><code>.ms-mode</code> 內顯示未勾與已勾狀態</p>
+                            <code class="ds-pill-card-token">--accent · --surface-2 · --color-primary-content</code>
+                        </div>
+                    </div>
+
+                    <!-- 多選動作列 -->
+                    <div class="ds-pill-card">
+                        <div class="ds-pill-card-demo" style="display: block;">
+                            <div class="ms-actionbar" style="position: static;">
+                                <span class="ms-actionbar-count">已選 3 部</span>
+                                <button type="button" class="ms-actionbar-btn" style="pointer-events: none;" tabindex="-1"><i class="bi bi-check2-all" aria-hidden="true"></i><span class="ms-actionbar-label">全選</span></button>
+                                <button type="button" class="ms-actionbar-btn" style="pointer-events: none;" tabindex="-1" aria-label="離開多選"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                            </div>
+                        </div>
+                        <div class="ds-pill-card-meta">
+                            <span class="ds-pill-card-class">多選動作列 · <code>.ms-actionbar</code></span>
+                            <p class="ds-pill-card-desc">多選時覆蓋工具列顯示已選筆數與操作按鈕</p>
+                            <code class="ds-pill-card-token">--accent · --text-primary · --radius-sm</code>
                         </div>
                     </div>
 

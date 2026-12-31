@@ -97,16 +97,21 @@ export function stateWallMenu() {
             }
 
             const card = target?.closest?.('[data-wall-path]');
-            const video = card
-                ? (this.paginatedVideos || []).find((v) => v.path === card.getAttribute('data-wall-path'))
+            const path = card ? card.getAttribute('data-wall-path') : null;
+            const video = path
+                ? (this.paginatedVideos || []).find((v) => v.path === path)
                 : undefined;
-            const items = wallMenuItems(card ? 'card' : 'blank', video);
+            const kind = this.msActive
+                ? (card ? 'group' : 'blankMulti')
+                : (card ? 'card' : 'blank');
+            const items = wallMenuItems(kind, video);
             if (!items.length) {
                 this.wallMenuClose();
                 return;
             }
 
             e.preventDefault();
+            if (this.msActive && path && !this.msMarks[path]) this.msEnter?.(path);
             const source = contextMenuSource(e);
             if (source !== 'keyboard' && !this._wallHadSel) {
                 window.getSelection?.()?.removeAllRanges?.();
@@ -120,7 +125,7 @@ export function stateWallMenu() {
             const x = source === 'keyboard' && rect ? rect.left + 8 : e.clientX;
             const y = source === 'keyboard' && rect ? rect.top + 8 : e.clientY;
             this.wallMenu = {
-                path: card.getAttribute('data-wall-path'),
+                path,
                 items,
                 left: 0,
                 top: 0,
@@ -198,6 +203,14 @@ export function stateWallMenu() {
         wallMenuRun(id) {
             const path = this.wallMenu?.path;
             this.wallMenuClose();
+            if (id === 'multi') {
+                this.msEnter?.(path);
+                return;
+            }
+            if (id === 'selectAll') {
+                this.msSelectPage?.();
+                return;
+            }
             if (!path) return;
             const video = (this.paginatedVideos || []).find((v) => v.path === path);
             if (!video) return;

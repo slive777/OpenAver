@@ -1544,7 +1544,13 @@
       "undone": "已復原",
       "samples_downloading": "正在下載劇照",
       "samples_unreachable": "沒查到劇照（有網站連不上），稍後再試",
-      "samples_not_found": "找不到劇照"
+      "samples_not_found": "找不到劇照",
+      "multi_select": "多選",
+      "select_all": "全選",
+      "select_all_count": "選取全部 {count} 部",
+      "selected_count": "已選 {count} 部",
+      "actionbar_aria": "多選動作列",
+      "leave_select": "離開多選"
     },
     "vr": {
       "entry_label": "VR",

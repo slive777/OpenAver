@@ -1211,7 +1211,7 @@ export function stateLightbox() {
 
         // --- 快捷鍵 (M4c 完整實作) ---
         handleKeydown(e) {
-            if (this.wallMenuKeydown?.(e)) return;
+            if (this.wallMenuKeydown?.(e) || this.wallSelectKeydown?.(e)) return;
             // 116b：浮層開啟時最高優先（必須在 INPUT early-return 之前——區間的 number input
             // 取得焦點時 e.target.tagName === 'INPUT'，放在後面 ESC 永遠到不了這裡）。
             // TASK-124a-T2：新增 _releaseEditor 分支（兩個 slot 依 §3.5 不變式恆不同時非

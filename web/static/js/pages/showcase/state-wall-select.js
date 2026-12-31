@@ -1,0 +1,122 @@
+/**
+ * state-wall-select.js — 影片牆多選狀態與事件分片（TASK-233b-T4）
+ *
+ * mergeState 分片，不帶 init()（FE-ALPINE-05）。
+ */
+
+import { _videosReady, _filteredVideos } from '@/showcase/state-base.js';
+import { canEnterSelect, msRange } from '@/showcase/wall-logic.js';
+
+export function stateWallSelect() {
+    return {
+        msActive: false,
+        msMarks: {},
+        msCount: 0,
+        _msAnchor: null,
+
+        msCanEnter() {
+            return canEnterSelect({
+                videosReady: _videosReady,
+                heroPending: this._heroCardReconcilePending,
+                search: this.search,
+                appliedSearch: this._appliedSearch,
+                actressWall: this.showFavoriteActresses,
+            });
+        },
+
+        msEnter(path) {
+            if (!this.msActive) {
+                if (!this.msCanEnter()) return false;
+                this.msActive = true;
+            }
+            if (path) {
+                this._msSetMany([path]);
+                this._msAnchor = path;
+            }
+            return true;
+        },
+
+        _msSetMany(paths, on = true) {
+            let delta = 0;
+            for (const p of paths) {
+                if (on) {
+                    if (!this.msMarks[p]) {
+                        this.msMarks[p] = true;
+                        delta++;
+                    }
+                } else if (this.msMarks[p]) {
+                    delete this.msMarks[p];
+                    delta--;
+                }
+            }
+            if (delta !== 0) this.msCount += delta;
+        },
+
+        msToggleClick(path, shiftKey) {
+            if (shiftKey && this._msAnchor) {
+                const pagePaths = (this.paginatedVideos || []).map((v) => v.path);
+                const range = msRange(pagePaths, this._msAnchor, path);
+                if (range !== null) {
+                    this._msSetMany(range);
+                    return;
+                }
+            }
+            const next = !this.msMarks[path];
+            this._msSetMany([path], next);
+            this._msAnchor = path;
+            if (this.msCount === 0) this.msExit();
+        },
+
+        msSelectPage() {
+            if (!this.msEnter()) return;
+            this._msSetMany((this.paginatedVideos || []).map((v) => v.path));
+        },
+
+        msSelectAll() {
+            this._msSetMany(_filteredVideos.map((v) => v.path));
+        },
+
+        msShowSelectAll() {
+            const page = this.paginatedVideos || [];
+            return (
+                this.msActive &&
+                this.msCount < this.filteredCount &&
+                page.length > 0 &&
+                page.every((v) => this.msMarks[v.path])
+            );
+        },
+
+        msExit() {
+            for (const k of Object.keys(this.msMarks)) delete this.msMarks[k];
+            this.msCount = 0;
+            this._msAnchor = null;
+            this.msActive = false;
+        },
+
+        wallSelectClickCapture(e) {
+            if (!this.msActive) return;
+            const card = e?.target?.closest?.('[data-wall-path]');
+            if (!card && !e?.target?.closest?.('.hero-card')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (card) {
+                this.msToggleClick(card.getAttribute('data-wall-path'), e.shiftKey === true);
+            }
+        },
+
+        wallSelectMouseDown(e) {
+            if (this.msActive && e?.shiftKey && e?.button === 0 && e?.target?.closest?.('[data-wall-path]')) {
+                e.preventDefault();
+            }
+        },
+
+        wallSelectKeydown(e) {
+            if (this.msActive && e?.key === 'Escape' && !e?.isComposing) {
+                e.preventDefault();
+                this.msExit();
+                return true;
+            }
+            return false;
+        },
+    };
+}

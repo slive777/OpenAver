@@ -5809,8 +5809,8 @@ const RULES = [
       'x-show="(video.user_rating || 0) > 0"',
       'aria-hidden="true"',
     ],
-    scope: { anchor: /class="list-item"/, window: 300 },
-    note: '[123-T5] AC-4/5 list：.list-item 內、.list-number 前必須有唯讀 .pick-star-mark。anchor 改錨 .list-item（<li> 開標籤，全檔唯一，不含 payload 字面，修 Codex review BLOCKER：舊 anchor 自我參照可被殘留註解假綠）。window 實測 228，取 280。',
+    scope: { anchor: /class="list-item"/, window: 360 },
+    note: '[123-T5] AC-4/5 list：.list-item 內、.list-number 前必須有唯讀 .pick-star-mark。anchor 改錨 .list-item（<li> 開標籤，全檔唯一，不含 payload 字面，修 Codex review BLOCKER：舊 anchor 自我參照可被殘留註解假綠）。window 實測 228，取 280；233b-T4 li 增屬性調至 360。',
   },
   {
     file: 'web/templates/showcase.html',
@@ -11251,6 +11251,9 @@ const RULES = [
   { file: 'web/templates/settings.html', kind: 'required-string', pattern: [/(?<![\w:-])x-data="settingsVrMode"/, '@settings:server-mode-changed.window'], note: '[lint-guard:223-T4-template] VR 元件與更新事件須接線。' },
   { file: 'web/static/js/pages/settings/state-config.js', kind: 'structure-count', pattern: /this\.\$dispatch\('settings:server-mode-changed'\)/g, count: 2, note: '[lint-guard:223-T4-dispatch] 兩種模式更新須通知 VR 元件。' },
   { file: 'web/static/js/pages/settings/main.js', kind: 'required-string', pattern: "Alpine.data('settingsVrMode'", note: '[lint-guard:223-T4-register] 註冊 VR 元件。' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-wall-path="video.path"', scope: { anchor: /:data-flip-id="video\.path"/, window: 120 }, id: '233b-T4-wall-path-card', note: '[lint-guard:233b-T4-wall-path-card] 卡片缺少 :data-wall-path="video.path" → 右鍵選單與多選找不到該影片' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-wall-path="video.path"', scope: { anchor: /class="table-row-clickable"/, window: 130 }, id: '233b-T4-wall-path-row', note: '[lint-guard:233b-T4-wall-path-row] 表格列缺少 :data-wall-path="video.path" → 右鍵選單與多選找不到該影片' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ':data-wall-path="video.path"', scope: { anchor: /class="list-item"/, window: 130 }, id: '233b-T4-wall-path-list', note: '[lint-guard:233b-T4-wall-path-list] 清單列缺少 :data-wall-path="video.path" → 右鍵選單與多選找不到該影片' },
 ];
 
 // ---- helpers ----

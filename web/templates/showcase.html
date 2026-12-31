@@ -15,7 +15,10 @@
 
 {% block content %}
 <div class="showcase-container ds-gallery-composition page-layer"
+     :class="{ 'ms-mode': msActive }"
      x-data="showcase"
+     @click.capture="wallSelectClickCapture($event)"
+     @mousedown="wallSelectMouseDown($event)"
      @keydown.window="handleKeydown($event)"
      @wheel="handleWheel($event)"
      @contextmenu="wallMenuContextMenu($event)"
@@ -81,7 +84,7 @@
 
         <!-- Toolbar -->
         <div class="showcase-toolbar" :class="{ 'mobile-toolbar-open': $store.ui.toolbarOpen }">
-            <div class="toolbar-section toolbar-search">
+            <div class="toolbar-section toolbar-search" :inert="msActive">
                 <div class="spotlight-search spotlight-search--mode-toggle"
                      :class="{ 'spotlight-search--wide-actions': [!showFavoriteActresses && _isPreciseActressMatch, $store.ui.showcaseHasSearch, libAddBtnVisible()].filter(Boolean).length >= 2 }">
                     <!-- 模式切換 segmented toggle (44c-T4) -->
@@ -449,7 +452,7 @@
                 <button type="button" class="btn btn-primary btn-vr" x-init="vrDetect()" x-show="vrReady() &amp;&amp; !showFavoriteActresses" :class="{ 'active': vrActive() }" :aria-pressed="vrActive()" @click="vrToggleKeyword()" title="{{ t('showcase.vr.entry_title') }}">{{ t('showcase.vr.entry_label') }}</button>
             </div>
 
-            <div class="toolbar-section toolbar-controls" x-show="!showFavoriteActresses">
+            <div class="toolbar-section toolbar-controls" :inert="msActive" x-show="!showFavoriteActresses">
                 <div class="control-group">
                     <!-- 排序 -->
                     <div class="toolbar-dropdown-wrap" @click.outside="sortOpen = false">
@@ -540,7 +543,7 @@
             </div>
 
             <!-- 女優模式 Toolbar Controls (T3) -->
-            <div class="toolbar-section toolbar-controls" x-show="showFavoriteActresses">
+            <div class="toolbar-section toolbar-controls" :inert="msActive" x-show="showFavoriteActresses">
                 <div class="control-group">
                     <!-- 女優排序 dropdown（7 選項） -->
                     <div class="toolbar-dropdown-wrap" x-data="{ actressSortOpen: false }" @click.outside="actressSortOpen = false">
@@ -597,6 +600,7 @@
                     <!-- [+ 新增] 已搬至 search-actions-right（117b-T10） -->
                 </div>
             </div>
+            {% include 'partials/showcase/wall_actionbar.html' %}
         </div>
 
         <!-- 81-T3: 行動工具列透明 backdrop（≤480，點擊收合）。用 @click（非 @click.outside，避子元素 .stop 吃掉觸發）-->
@@ -731,7 +735,7 @@
             </div>
             <template x-for="(video, index) in paginatedVideos" :key="video.path">
                 <div class="av-card-preview"
-                     :class="{ 'missing-cover': !video.has_cover }"
+                     :class="{ 'missing-cover': !video.has_cover, 'ms-picked': msMarks[video.path] }"
                      @click="openLightbox(getCurrentFilteredIndex(index))"
                      :style="`--card-index: ${index}`"
                      :data-pick-tier="pickTierName(video.user_rating)"
@@ -774,6 +778,7 @@
                                 <span class="cover-badge" x-text="formatPartLabel(video.part_tokens)"></span>
                             </div>
                         </template>
+                        <button type="button" class="ms-check" :aria-pressed="!!msMarks[video.path]" :aria-label="video.number || video.title"></button>
                         <div class="av-card-preview-overlay">
                             <button class="btn-glass-circle"
                                     @click.stop="playVideo(video.path)"
@@ -884,8 +889,8 @@
                     </thead>
                     <tbody>
                         <template x-for="(video, index) in paginatedVideos" :key="video.path">
-                            <tr @click="openLightbox(getCurrentFilteredIndex(index))" class="table-row-clickable" :data-pick-tier="pickTierName(video.user_rating)" :data-wall-path="video.path">
-                                <td class="table-cell-index" x-text="getCurrentFilteredIndex(index) + 1"></td>
+                            <tr @click="openLightbox(getCurrentFilteredIndex(index))" class="table-row-clickable" :data-pick-tier="pickTierName(video.user_rating)" :data-wall-path="video.path" :class="{ 'ms-picked': msMarks[video.path] }">
+                                <td class="table-cell-index"><button type="button" class="ms-check" :aria-pressed="!!msMarks[video.path]" :aria-label="video.number || video.title"></button><span class="table-index-num" x-text="getCurrentFilteredIndex(index) + 1"></span></td>
                                 <!-- 123-T8b：下面兩個 <span> 之間不得留空白字元。<td> 是 inline 格式化
                                      脈絡，換行縮排會塌成一個空格（實測讓星到番號的距離變成 11.4px，而 grid
                                      只有 3px）——spec §4.2 要求「一律在番號正前方」，三種呈現必須一致。
@@ -936,7 +941,7 @@
         <div class="showcase-list-wrapper">
             <ul class="showcase-list">
                 <template x-for="(video, index) in paginatedVideos" :key="video.path">
-                    <li class="list-item" @click="openLightbox(getCurrentFilteredIndex(index))" :data-wall-path="video.path">
+                    <li class="list-item" @click="openLightbox(getCurrentFilteredIndex(index))" :data-wall-path="video.path" :class="{ 'ms-picked': msMarks[video.path] }">
                         <span class="pick-star-mark bi bi-star-fill" aria-hidden="true"
                               x-show="(video.user_rating || 0) > 0" :data-pick-tier="pickTierName(video.user_rating)"></span>
                         <span class="list-number" x-text="video.number"></span>
@@ -945,6 +950,7 @@
                         </template>
                         <span class="list-title" x-text="video.title || t('showcase.grid.unknown_title')"></span>
                         <span class="list-actor" x-show="video.actresses" x-text="`(${video.actresses})`"></span>
+                        <button type="button" class="ms-check" :aria-pressed="!!msMarks[video.path]" :aria-label="video.number || video.title"></button>
                     </li>
                 </template>
             </ul>

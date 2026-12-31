@@ -1,0 +1,31 @@
+<template x-if="msActive">
+    <div class="ms-actionbar" role="toolbar" :aria-label="t('showcase.wall.actionbar_aria')">
+        <span class="ms-actionbar-count" aria-live="polite" x-text="t('showcase.wall.selected_count', { count: msCount })"></span>
+        {# T7～T9：精選／標籤／下載劇照依此順序插這裡 #}
+        <button type="button"
+                class="ms-actionbar-btn"
+                data-ms="select-page"
+                :title="t('showcase.wall.select_all')"
+                :aria-label="t('showcase.wall.select_all')"
+                x-show="!msShowSelectAll()"
+                @click="msSelectPage()">
+            <i class="bi bi-check2-all" aria-hidden="true"></i>
+            <span class="ms-actionbar-label" x-text="t('showcase.wall.select_all')"></span>
+        </button>
+        <template x-if="msShowSelectAll()">
+            <button type="button"
+                    class="ms-actionbar-link"
+                    data-ms="select-all"
+                    x-text="t('showcase.wall.select_all_count', { count: filteredCount })"
+                    @click="msSelectAll()"></button>
+        </template>
+        <button type="button"
+                class="ms-actionbar-btn"
+                data-ms="close"
+                :title="t('showcase.wall.leave_select')"
+                :aria-label="t('showcase.wall.leave_select')"
+                @click="msExit()">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+    </div>
+</template>
