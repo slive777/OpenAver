@@ -62,7 +62,11 @@ test('wallselect_uncheck_last_leaves', () => {
         _setFilteredVideos(vids.slice(0, 2));
         _setVideosReady(true);
         const c = makeComp(vids.slice(0, 2), 2);
+        c.sortOpen = true;
+        c.modeOpen = true;
         assert.equal(c.msEnter(), true);
+        assert.equal(c.sortOpen, false);
+        assert.equal(c.modeOpen, false);
         assert.equal(c.msActive, true);
         assert.equal(c.msCount, 0);
         const e1 = makeClick(vids[0].path);

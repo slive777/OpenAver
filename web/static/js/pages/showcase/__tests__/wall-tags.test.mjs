@@ -327,8 +327,18 @@ test('walltags_undo_only_changed', async () => {
         const undoStart = qFetch.calls.length;
         const pUndo = toast.action.onClick();
         await flushTicks();
-        // 放行前量 wallJob === null
+        // 放行前量 wallJob === null，且安靜復原進行中離頁先問
         assert.equal(comp.wallJob, null);
+        const savedConfirm = globalThis.confirm;
+        let confirmCalls = 0;
+        globalThis.confirm = () => { confirmCalls += 1; return false; };
+        try {
+            assert.equal(comp.wallJobBeforeLeave(), false);
+            assert.equal(confirmCalls, 1);
+            assert.equal(comp.wallJobUnloadMessage(), 'showcase.wall.job_leave_warning');
+        } finally {
+            globalThis.confirm = savedConfirm;
+        }
         assert.equal(qFetch.calls.length, undoStart + 1);
         assert.equal(qFetch.calls[undoStart].body.file_path, w2.path);
         assert.deepEqual(qFetch.calls[undoStart].body.remove, ['X']);
@@ -345,6 +355,8 @@ test('walltags_undo_only_changed', async () => {
 
         assert.equal(qFetch.calls.length - undoStart, 2);
         assert.equal(comp.refilterCalls, 1);
+        assert.equal(comp.wallJobBeforeLeave(), true);
+        assert.equal(comp.wallJobUnloadMessage(), null);
 
         // Part B: 101 部 → 確認前 0 請求；第 1 個未放行時停止 → 恰 1 次；復原只送那 1 部
         const many = Array.from({ length: 101 }, (_, i) => makeSingleWork(100 + i, []));

@@ -189,7 +189,8 @@ export function stateWallActions() {
                 });
             }
             return (async () => {
-                const res = await this.wallPickRestore(list);
+                const run = () => this.wallPickRestore(list);
+                const res = await (this.wallQuietRun ? this.wallQuietRun(run) : run());
                 showPickBatchToast(this, res, {
                     stopped: false,
                     undo: true,

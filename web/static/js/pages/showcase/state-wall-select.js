@@ -31,6 +31,8 @@ export function stateWallSelect() {
                 if (!this.msCanEnter()) return false;
                 this.msActive = true;
                 this._teardownPillEditors?.();
+                this.sortOpen = false;
+                this.modeOpen = false;
                 const ui = globalThis.Alpine?.store?.('ui');
                 if (ui) ui.toolbarOpen = false;
             }

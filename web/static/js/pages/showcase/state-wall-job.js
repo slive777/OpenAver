@@ -14,6 +14,16 @@ export function stateWallJob() {
         _wallJobStop: false,
         _wallJobAutoStopped: false,
         _wallStillsGot: {},
+        _wallQuietRuns: 0,
+
+        async wallQuietRun(fn) {
+            this._wallQuietRuns += 1;
+            try {
+                return await fn();
+            } finally {
+                this._wallQuietRuns -= 1;
+            }
+        },
 
         wallJobStart({ labelKey, confirmKey = null, total, run, finish }) {
             if (this.wallJob || total <= 0) return false;
@@ -90,7 +100,7 @@ export function stateWallJob() {
         },
 
         wallJobBeforeLeave() {
-            if (!this.wallJob || this.wallJob.phase === 'confirm') return true;
+            if ((!this.wallJob || this.wallJob.phase === 'confirm') && this._wallQuietRuns === 0) return true;
             // eslint-disable-next-line no-alert -- batch job page-leave confirm, same pattern as search/scanner
             const ok = confirm(window.t('scanner.leave_warning.confirm', {
                 message: window.t('showcase.wall.job_leave_warning'),
@@ -101,8 +111,10 @@ export function stateWallJob() {
         },
 
         wallJobUnloadMessage() {
-            if (!this.wallJob || this.wallJob.phase === 'confirm') return null;
-            return window.t('showcase.wall.job_leave_warning');
+            if ((this.wallJob && this.wallJob.phase !== 'confirm') || this._wallQuietRuns > 0) {
+                return window.t('showcase.wall.job_leave_warning');
+            }
+            return null;
         },
 
         wallStillsBatch() {

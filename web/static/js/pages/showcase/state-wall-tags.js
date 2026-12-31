@@ -212,7 +212,8 @@ export function stateWallTags() {
                 });
             }
             return (async () => {
-                const res = await this._wallTagsSend(list, tag, op);
+                const run = () => this._wallTagsSend(list, tag, op);
+                const res = await (this.wallQuietRun ? this.wallQuietRun(run) : run());
                 showTagBatchToast(this, res, {
                     tag,
                     op,
