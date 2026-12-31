@@ -68,3 +68,7 @@
 }
 .ms-mode .showcase-conditions{opacity:.4}
 .ms-mode .footer-source-toggle:disabled{opacity:.4;cursor:default;color:var(--text-secondary);border-color:var(--stroke-default)}
+@media (pointer:coarse){
+[data-wall-path],[data-wall-path] *:not(.card-info,.card-info *){-webkit-touch-callout:none;-webkit-user-select:none!important;user-select:none!important}
+[data-wall-path] img{-webkit-user-drag:none}
+}

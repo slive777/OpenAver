@@ -123,3 +123,11 @@ export function classifySampleFetch({ status, data, hasStills }) {
     if (data.success === true && data.reason === 'error') return { kind: 'failed', streak: 'reset' };
     return { kind: 'failed', streak: 'keep' };
 }
+
+export function canStartPress({ pointerType, isPrimary, msActive, onWork, onExcluded }) {
+    return pointerType === 'touch' && isPrimary !== false && !msActive && !!onWork && !onExcluded;
+}
+
+export function pressMoved(start, point, slop = 10) {
+    return Math.hypot(point.clientX - start.x, point.clientY - start.y) > slop;
+}

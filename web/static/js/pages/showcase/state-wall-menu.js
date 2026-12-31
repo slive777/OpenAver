@@ -10,10 +10,14 @@ import {
     wallMenuItems,
     placeWallMenu,
     hitsSelection,
+    canStartPress,
+    pressMoved,
 } from '@/showcase/wall-logic.js';
 
 const EDITABLE_SEL = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
 const CHROME_SEL = '.showcase-toolbar, .showcase-conditions, .showcase-footer, .fluent-toast';
+const LONG_PRESS_MS = 500;
+const PRESS_EXCLUDE_SEL = 'button, a, .card-info';
 
 export function stateWallMenu() {
     return {
@@ -24,6 +28,7 @@ export function stateWallMenu() {
         _wallSelHit: false,
         _wallHadSel: false,
         _wallPointerType: '',
+        _wallPress: null,
 
         wallMenuMouseDown(e) {
             const sel = window.getSelection?.();
@@ -39,12 +44,13 @@ export function stateWallMenu() {
         },
 
         wallMenuPointerDown(e) {
-            this._wallEatClick = false;
+            this._wallEatClick = false; // 233b-T6 每次按下歸零
             this._wallPointerType = e?.pointerType || '';
             if (this.wallMenu && !e?.target?.closest?.('.wall-menu')) {
                 this.wallMenuClose();
                 if (e.button === 0) this._wallEatClick = true;
             }
+            this.wallPressStart(e);
         },
 
         wallMenuClickCapture(e) {
@@ -91,8 +97,13 @@ export function stateWallMenu() {
                 return;
             }
             if (verdict === 'touch') {
+                if (target?.closest?.('.card-info')) {
+                    this.wallMenuClose();
+                    return;
+                }
                 e.preventDefault();
                 this.wallMenuClose();
+                this.wallPressFire();
                 return;
             }
 
@@ -224,6 +235,52 @@ export function stateWallMenu() {
             } else if (id === 'rescrape') {
                 this.openRescrape(video, 'lightbox');
             }
+        },
+
+        wallPressStart(e) {
+            this.wallPressCancel();
+            const work = e?.target?.closest?.('[data-wall-path]');
+            if (!canStartPress({
+                pointerType: e?.pointerType,
+                isPrimary: e?.isPrimary,
+                msActive: this.msActive,
+                onWork: !!work,
+                onExcluded: !!e?.target?.closest?.(PRESS_EXCLUDE_SEL),
+            })) return;
+            const path = work.getAttribute('data-wall-path');
+            this._wallPress = {
+                id: e.pointerId,
+                path,
+                x: e.clientX,
+                y: e.clientY,
+                timer: setTimeout(() => this.wallPressFire(), LONG_PRESS_MS),
+            };
+        },
+
+        wallPressCancel() {
+            if (!this._wallPress) return;
+            clearTimeout(this._wallPress.timer);
+            this._wallPress = null;
+        },
+
+        wallPressMove(e) {
+            if (!this._wallPress || e?.pointerId !== this._wallPress.id) return;
+            if (pressMoved(this._wallPress, e)) this.wallPressCancel();
+        },
+
+        wallPressEnd(e) {
+            if (!this._wallPress || e?.pointerId !== this._wallPress.id) return;
+            this.wallPressCancel();
+        },
+
+        wallPressFire() {
+            const press = this._wallPress;
+            if (!press) return;
+            this.wallPressCancel();
+            if (!(this.paginatedVideos || []).some((v) => v.path === press.path)) return;
+            if (!this.msEnter?.(press.path)) return;
+            this._wallEatClick = true; // 233b-T6 吃掉放開那一下
+            window.getSelection?.()?.removeAllRanges?.();
         },
     };
 }
