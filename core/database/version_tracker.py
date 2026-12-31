@@ -64,17 +64,24 @@ def get_showcase_revision() -> int:
         return _revision
 
 
+_ABSENT = (False, 0, 0, 0, 0)
+
+
 def _stat_fingerprint(path: Path) -> tuple:
     try:
         st = path.stat()
         return (True, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
     except OSError:
-        return (False, 0, 0, 0, 0)
+        return _ABSENT
 
 
 def compute_db_fingerprint(db_path: Path) -> tuple:
-    wal_path = db_path.with_name(db_path.name + "-wal")
-    return (_stat_fingerprint(db_path), _stat_fingerprint(wal_path))
+    """DB 與 -wal 的檔案指紋。0 byte 的 -wal 視同不存在：光是有人在讀，SQLite 就會建出
+    空的 -wal，inode／mtime 每次不同，算進來會讓沒變的片庫被當成有變而整份重做。"""
+    wal = _stat_fingerprint(db_path.with_name(db_path.name + "-wal"))
+    if wal[3] == 0:
+        wal = _ABSENT
+    return (_stat_fingerprint(db_path), wal)
 
 
 def compute_etag(revision: int, db_fingerprint: tuple, projection: dict) -> str:
