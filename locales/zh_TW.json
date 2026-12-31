@@ -1536,6 +1536,9 @@
     "fetch_failed": "載入失敗"
   },
   "showcase": {
+    "wall": {
+      "menu_aria": "影片操作選單"
+    },
     "vr": {
       "entry_label": "VR",
       "entry_title": "只看 VR 片（等同搜尋「VR」）",

@@ -1,0 +1,22 @@
+<div class="wall-menu-host" x-ref="wallMenuHost">
+    <template x-if="wallMenu">
+        <div class="wall-menu"
+             role="menu"
+             aria-label="{{ t('showcase.wall.menu_aria') }}"
+             :class="{ 'is-placed': wallMenu.placed }"
+             :style="{ left: wallMenu.left + 'px', top: wallMenu.top + 'px' }">
+            <div class="lbx-menu">
+                <template x-for="item in wallMenu.items" :key="item.id">
+                    <button type="button"
+                            class="lbx-menu-item"
+                            role="menuitem"
+                            :data-menu-id="item.id"
+                            @click.stop="wallMenuRun(item.id)">
+                        <i class="bi" :class="item.icon" aria-hidden="true"></i>
+                        <span x-text="t(item.labelKey)"></span>
+                    </button>
+                </template>
+            </div>
+        </div>
+    </template>
+</div>

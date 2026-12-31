@@ -18,6 +18,14 @@
      x-data="showcase"
      @keydown.window="handleKeydown($event)"
      @wheel="handleWheel($event)"
+     @contextmenu="wallMenuContextMenu($event)"
+     @mousedown.window.capture="wallMenuMouseDown($event)"
+     @pointerdown.window.capture="wallMenuPointerDown($event)"
+     @click.window.capture="wallMenuClickCapture($event)"
+     @scroll.window.capture.passive="wallMenuClose()"
+     @wheel.window.passive="wallMenuWheel($event)"
+     @resize.window="wallMenuClose()"
+     @blur.window="wallMenuClose()"
      x-on:showcase:clear-search.window="clearAllFilters()"
      x-on:showcase:open-search.window="openSearchSheet()">
 
@@ -727,7 +735,8 @@
                      @click="openLightbox(getCurrentFilteredIndex(index))"
                      :style="`--card-index: ${index}`"
                      :data-pick-tier="pickTierName(video.user_rating)"
-                     :data-flip-id="video.path">
+                     :data-flip-id="video.path"
+                     :data-wall-path="video.path">
                     <div class="av-card-preview-img">
                         <!-- 67-A2: 三態（CD-67-3）。保留單一 <img> 沿用 handleCoverError 換圖；
                              淡入靠 _imgLoaded 的 .cover-loaded class（A1 CSS）；首屏前 8 張 eager+high（CD-67-5，不可 lazy+high 並存）。
@@ -875,7 +884,7 @@
                     </thead>
                     <tbody>
                         <template x-for="(video, index) in paginatedVideos" :key="video.path">
-                            <tr @click="openLightbox(getCurrentFilteredIndex(index))" class="table-row-clickable" :data-pick-tier="pickTierName(video.user_rating)">
+                            <tr @click="openLightbox(getCurrentFilteredIndex(index))" class="table-row-clickable" :data-pick-tier="pickTierName(video.user_rating)" :data-wall-path="video.path">
                                 <td class="table-cell-index" x-text="getCurrentFilteredIndex(index) + 1"></td>
                                 <!-- 123-T8b：下面兩個 <span> 之間不得留空白字元。<td> 是 inline 格式化
                                      脈絡，換行縮排會塌成一個空格（實測讓星到番號的距離變成 11.4px，而 grid
@@ -927,7 +936,7 @@
         <div class="showcase-list-wrapper">
             <ul class="showcase-list">
                 <template x-for="(video, index) in paginatedVideos" :key="video.path">
-                    <li class="list-item" @click="openLightbox(getCurrentFilteredIndex(index))">
+                    <li class="list-item" @click="openLightbox(getCurrentFilteredIndex(index))" :data-wall-path="video.path">
                         <span class="pick-star-mark bi bi-star-fill" aria-hidden="true"
                               x-show="(video.user_rating || 0) > 0" :data-pick-tier="pickTierName(video.user_rating)"></span>
                         <span class="list-number" x-text="video.number"></span>
@@ -2766,6 +2775,8 @@
             </div>
         </div>
     </div>
+
+    {% include 'partials/showcase/wall_menu.html' %}
 
     {# 進階重新刮削彈窗（62a-2）。放 showcase x-data 作用域內，使 rescrape* hook 在 showcase Alpine root 求值。 #}
     {% include '_rescrape_modal.html' %}

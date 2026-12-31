@@ -1,0 +1,40 @@
+/* 14-wall-select.css — 影片牆右鍵選單面板（TASK-233b-T2）
+ * 材質 token 照 09-lightbox-v2.css .lbx-pop，含 [data-theme="dim"] 覆寫。
+ * .lbx-menu / .lbx-menu-item 不覆寫。
+ */
+
+.wall-menu-host {
+    display: contents;
+}
+
+.wall-menu {
+    position: fixed;
+    z-index: 220;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 1rem);
+    padding: .25rem;
+    background: var(--surface-2);
+    border: 1px solid var(--stroke-default);
+    border-radius: var(--radius-md);
+    box-shadow: var(--fluent-shadow-16);
+    color: var(--text-primary);
+    font-size: .8125rem;
+    line-height: 1.4;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+[data-theme="dim"] .wall-menu {
+    border: 1px solid transparent;
+    background:
+        var(--glass-overlay-fill-gradient) padding-box,
+        var(--glass-overlay-border-gradient) border-box;
+    backdrop-filter: blur(var(--fluent-blur)) saturate(var(--glass-overlay-saturate));
+    -webkit-backdrop-filter: blur(var(--fluent-blur)) saturate(var(--glass-overlay-saturate));
+}
+
+.wall-menu.is-placed {
+    visibility: visible;
+    pointer-events: auto;
+}
