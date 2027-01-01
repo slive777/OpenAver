@@ -100,6 +100,7 @@ class ProduceResult:
     skipped_paths: list = field(default_factory=list)  # TASK-89b-T5: paths dropped by fast_scan_directory on_skip
     pruned: int = 0  # TASK-89b-T6: DB rows deleted by the DB-row-only prune below
     unlisted_paths: list = field(default_factory=list)
+    bad_name_dirs: list = field(default_factory=list)  # 亂碼影片／資料夾的上一層，一個一筆
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +123,7 @@ def _list_source_videos(
     on_unlisted: Optional[Callable[[str], None]] = None,
     is_foreign_dir: Optional[Callable[[str], bool]] = None,
     on_foreign_dir: Optional[Callable[[str], None]] = None,
+    on_bad_name: Optional[Callable[[str], None]] = None,
 ) -> list[dict]:
     """List video files under source_path. Delegates to fast_scan_directory (CD-88b-1).
 
@@ -138,7 +140,7 @@ def _list_source_videos(
     """
     fs_dir = uri_to_fs_path(source_path)  # uri-no-reverse: native config path (DirectoryConfig.path), no DB-mapped namespace
     return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip, on_unlisted=on_unlisted,
-                               is_foreign_dir=is_foreign_dir, on_foreign_dir=on_foreign_dir)
+                               is_foreign_dir=is_foreign_dir, on_foreign_dir=on_foreign_dir, on_bad_name=on_bad_name)
 
 
 def _should_skip(source_uri: str, attempted_index: dict, force: bool = False) -> bool:
@@ -466,7 +468,7 @@ def resolve_ingest_plan(
     """
     nfo_path = Path(src_fs_path).with_suffix('.nfo')
     root = None
-    if nfo_path.exists():
+    if os.path.exists(nfo_path):  # 檔名太長回 False，不拋
         _, root = parse_nfo(str(nfo_path))
     valid_nfo = root is not None
 
@@ -497,12 +499,12 @@ def resolve_ingest_plan(
             stem = Path(src_fs_path).stem
             poster_fs = next(
                 (str(p) for ext in IMAGE_EXTENSIONS
-                 if (p := src_dir / f"{stem}-poster{ext}").exists()),
+                 if os.path.exists(p := src_dir / f"{stem}-poster{ext}")),
                 None,
             )
             fanart_fs = next(
                 (str(p) for ext in IMAGE_EXTENSIONS
-                 if (p := src_dir / f"{stem}-fanart{ext}").exists()),
+                 if os.path.exists(p := src_dir / f"{stem}-fanart{ext}")),
                 None,
             )
             # CD-112-7 (T3, feature/112b; corrected per Opus review — the first
@@ -1260,6 +1262,7 @@ def produce_source(source, config, repo, *, on_progress=None, should_abort=None,
         source.path, extensions, min_size_bytes,
         on_skip=lambda p, _e: result.skipped_paths.append(p),  # noqa: B023 — result consumed synchronously, same call stack
         on_unlisted=result.unlisted_paths.append,
+        on_bad_name=result.bad_name_dirs.append,
         is_foreign_dir=scope.is_foreign_dir, on_foreign_dir=nested_roots.append,
     ) if scope.is_owner else []  # 同一路徑也設成可寫：由可寫那筆管
 

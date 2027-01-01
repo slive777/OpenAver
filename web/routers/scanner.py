@@ -32,7 +32,7 @@ from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from core import busy_gate
-from core.gallery_scanner import VideoScanner, fast_scan_directory, has_video, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
+from core.gallery_scanner import VideoScanner, fast_scan_directory, has_video, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name, storable_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
 from core.cover_layout import cover_base_stem
 from core.video_extensions import get_video_extensions, is_apple_double
 from core.gallery_generator import HTMLGenerator
@@ -185,7 +185,7 @@ def _unlisted_extension_counts(paths: list, path_mappings: dict) -> dict:
     return dict(sorted(Counter(os.path.splitext(u)[1].lower() for u in uris).items()))
 
 
-def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None, unlisted_paths: Optional[list] = None) -> Generator[str, None, None]:
+def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None, unlisted_paths: Optional[list] = None, bad_name_dirs: Optional[list] = None) -> Generator[str, None, None]:
     """在 daemon worker thread 跑 produce_source，drain 無界 queue 逐片 yield SSE。
 
     worker 例外（含 produce_source 迴圈前的 normalize/列檔/DB 拋錯，未被 producer
@@ -236,6 +236,8 @@ def _run_readonly_source(src, config, repo, summary, reachable: bool = True, sho
         _accumulate_readonly(summary, result)
         if unlisted_paths is not None:
             unlisted_paths.extend(result.unlisted_paths)
+        if bad_name_dirs is not None:
+            bad_name_dirs.extend(result.bad_name_dirs)
         yield from _yield_source_summary(result)
 
 
@@ -422,6 +424,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
         scan_error_count = 0
         long_paths: list[str] = []  # a5: Windows 長路徑收集（只在 win32 填充）
         unlisted_paths: list[str] = []
+        bad_name_dirs: list[str] = []  # 亂碼影片／資料夾的上一層，一個一筆
 
         # TASK-88c-T2: readonly 來源生成摘要（跨來源累計，迴圈前初始化避免清零）
         readonly_summary = {
@@ -455,6 +458,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     should_abort=should_abort,
                     strm_mappings_getter=lambda: load_config().get('scraper', {}).get('strm_path_mappings', {}),
                     unlisted_paths=unlisted_paths,
+                    bad_name_dirs=bad_name_dirs,
                 )
                 continue
 
@@ -496,6 +500,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     min_size_bytes,
                     on_skip=lambda p, e: skipped_paths.__setitem__(p, e),  # noqa: B023 — callback consumed synchronously within same iteration, not deferred
                     on_unlisted=unlisted_paths.append,
+                    on_bad_name=bad_name_dirs.append,
                     is_foreign_dir=scope.is_foreign_dir,
                     on_foreign_dir=nested_roots.append,
                 )
@@ -1645,6 +1650,8 @@ def browse_dir(path: Optional[str] = Query(None), expand: Optional[str] = Query(
         with os.scandir(resolved_path) as it:
             for entry in it:
                 try:
+                    if not storable_name(entry.name):  # 亂碼項目放進回應會整個 500
+                        continue
                     if entry.is_dir():
                         if is_nas_system_dir_name(entry.name):
                             continue
