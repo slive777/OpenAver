@@ -4,10 +4,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core.database import VideoRepository, init_db
+from core.config import mutate_config
+from core.database import VideoRepository, get_db_path
 from core.enricher import enrich_single
-from core.gallery_scanner import VideoScanner
 from core.path_utils import to_file_uri
+
+
+pytestmark = pytest.mark.usefixtures("app_sandbox")
 
 
 @pytest.fixture(scope="module")
@@ -16,13 +19,17 @@ def client():
     return TestClient(app)
 
 
+def _update_library():
+    from web.app import app
+    assert '"type": "done"' in TestClient(app).get("/api/gallery/generate").text
+
+
 def _setup_folder_env(tmp_path, monkeypatch, before_files, after_files=()):
     """建立獨立資料夾與 DB；before_files 先掃描，after_files 掃描後才建。"""
     folder = tmp_path / "lib"
     folder.mkdir()
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
+    db_path = get_db_path()
+    mutate_config(lambda config: config["gallery"].update(directories=[{"path": str(folder)}]))
 
     def _create(spec):
         stem, nfo_num = spec if isinstance(spec, tuple) else (spec, None)
@@ -37,7 +44,10 @@ def _setup_folder_env(tmp_path, monkeypatch, before_files, after_files=()):
 
     for spec in before_files:
         _create(spec)
-    VideoScanner().scan_to_sqlite(str(folder), db_path=db_path)
+    _update_library()
+    for spec in before_files:
+        stem = spec[0] if isinstance(spec, tuple) else spec
+        assert VideoRepository(db_path).get_by_path(to_file_uri(str(folder / f"{stem}.mp4"))) is not None
     for spec in after_files:
         _create(spec)
 
@@ -94,6 +104,8 @@ def test_same_work_folder_downloads_and_updates_every_version(
     assert data["success"] is True
     assert data["extrafanart_written"] == 2
 
+    assert (folder / "extrafanart" / "fanart1.jpg").is_file()
+    assert (folder / "extrafanart" / "fanart2.jpg").is_file()
     expected_uris = [
         to_file_uri(str(folder / "extrafanart" / "fanart1.jpg")),
         to_file_uri(str(folder / "extrafanart" / "fanart2.jpg")),
@@ -105,7 +117,7 @@ def test_same_work_folder_downloads_and_updates_every_version(
     for row in rows:
         assert row.sample_images == expected_uris
 
-    VideoScanner().scan_to_sqlite(str(folder), db_path=db_path)
+    _update_library()
     rows_after = repo.get_by_folder_uri_prefix(folder_prefix)
     assert len(rows_after) == len(before_files) + len(after_files)
     for row in rows_after:

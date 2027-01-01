@@ -293,23 +293,6 @@ def test_nfo_write_failure_leaves_db_untouched(monkeypatch, tmp_db, tmp_path):
     assert nfo.read_bytes() == before_nfo
 
 
-def test_scan_after_writeback_does_not_overwrite(monkeypatch, tmp_db, tmp_path):
-    lib = tmp_path / "lib"
-    lib.mkdir()
-    (lib / "ABC-123.mp4").write_bytes(b"fake-video")
-    (lib / "ABC-123.nfo").write_text(_SEED_NFO, encoding="utf-8")
-    VideoScanner().scan_to_sqlite(str(lib), tmp_db)
-    repo = VideoRepository(tmp_db)
-    uri = repo.get_all()[0].path
-    client = _wire(monkeypatch, tmp_db, _plain_config(lib))
-    import time
-    time.sleep(0.05)
-    assert _post(client, uri, ZH_TITLE).json()["success"] is True
-    VideoScanner().scan_to_sqlite(str(lib), tmp_db)
-    row = repo.get_by_path(uri)
-    assert (row.title, row.original_title) == (ZH_TITLE, JP_TITLE)
-
-
 # ── T3c：唯讀來源 ────────────────────────────────────────────────────────────
 
 def test_readonly_one_output_nfo_updated_source_untouched(monkeypatch, tmp_db, tmp_path):

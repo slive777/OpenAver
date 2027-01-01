@@ -11,8 +11,7 @@ Canonical Decisions enforced here:
              (see CD-89b-3). Note: TASK-118b-T9 later DID change
              get_mtime_index()'s shape (2-tuple -> 3-tuple, adds an
              extrafanart sample-image count) for the mtime/nfo_mtime
-             incremental-scan path used by web/routers/scanner.py and
-             gallery_scanner.scan_to_sqlite() — this module is unaffected
+             incremental-scan path used by web/routers/scanner.py — this module is unaffected
              because it never calls get_mtime_index() (readonly sources use
              get_attempted_index()/_should_skip() exclusively, see T9's
              Opus decision ①: readonly sources are an explicit residual,

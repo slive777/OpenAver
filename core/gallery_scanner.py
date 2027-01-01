@@ -2,9 +2,9 @@
 Gallery Scanner — 負責掃描資料夾、解析檔名與讀取 NFO 元資料。
 
 與 gallery_generator.py 的分工：scanner 專注於檔案系統遍歷、檔名解析
-（parse_filename）、NFO 讀取（parse_nfo）及寫入 SQLite（scan_to_sqlite）；
-generator 則負責靜態 HTML 的輸出。VideoScanner 是主要入口，
-核心方法為 parse_filename、parse_nfo、scan_file、scan_to_sqlite。
+（parse_filename）及 NFO 讀取（parse_nfo）；
+generator 則負責靜態 HTML 的輸出。VideoScanner 的核心方法為
+parse_filename、parse_nfo、scan_file。
 """
 
 import os
@@ -16,8 +16,6 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from core.cover_attributes import effective_tags
-from core.focal import requires_face_detection
-from core.focal_trigger import maybe_submit_video_focal
 from core.logger import get_logger
 from core.maker_mapping import load_name_mapping, load_prefix_mapping
 from core.nfo_read import (
@@ -676,246 +674,6 @@ class VideoScanner:
 
         return info
 
-    def scan_to_sqlite(self, directory: str, db_path: 'Path' = None,
-                       min_size_mb: int = 0,
-                       progress_callback: callable = None,
-                       video_extensions: set = None) -> dict:
-        """掃描目錄並寫入 SQLite
-
-        Args:
-            directory: 要掃描的資料夾路徑
-            db_path: SQLite 資料庫路徑（預設為 output/openaver.db）
-            min_size_mb: 最小檔案大小 (MB)
-            progress_callback: 進度回調函數，簽名: (current, total, filename) -> None
-            video_extensions: 影片副檔名集合（預設使用 VIDEO_EXTENSIONS）
-
-        Returns:
-            dict: {'inserted': int, 'updated': int, 'deleted': int, 'total': int}
-        """
-        from core.database import VideoRepository, Video, init_db, get_db_path
-
-        directory = Path(directory)
-        if not directory.exists():
-            raise ValueError(f"資料夾不存在: {directory}")
-
-        # 初始化資料庫
-        if db_path is None:
-            db_path = get_db_path()
-        init_db(db_path)
-
-        repo = VideoRepository(db_path)
-        min_size_bytes = min_size_mb * 1024 * 1024
-        extensions = video_extensions if video_extensions is not None else VIDEO_EXTENSIONS
-
-        # 步驟 1: 快速掃描檔案取得 mtime
-        logger.info("[*] 快速掃描目錄中...")
-        file_infos = fast_scan_directory(str(directory), extensions, min_size_bytes)
-        logger.info(f"[*] 找到 {len(file_infos)} 個影片檔案")
-
-        # 步驟 2: 從 SQLite 取得現有 mtime 索引
-        # 注意：資料庫中的 path 是 file:/// 格式
-        db_index = repo.get_mtime_index()  # {path: (mtime, nfo_mtime, sample_count, size_bytes)}
-
-        # 建立 file:/// 路徑到原始路徑的映射，以及原始路徑到 mtime 的映射
-        # scan_file 會產生 file:/// 格式的路徑（使用 core.path_utils.to_file_uri）
-
-        # 步驟 3: 比對決定需要處理的檔案
-        needs_scan = []
-        current_file_uris = set()
-
-        for file_info in file_infos:
-            fs_path = file_info['path']
-            file_uri = to_file_uri(fs_path, self.path_mappings)
-            current_file_uris.add(file_uri)
-
-            db_entry = db_index.get(file_uri)
-            if db_entry is None:
-                # 新檔案
-                needs_scan.append(file_info)
-            elif (
-                db_entry[0] != file_info['mtime']
-                or db_entry[1] != file_info.get('nfo_mtime', 0)
-                # extrafanart/ 劇照張數變更（新增/刪除）也要觸發重掃（TASK-118b-T9）。
-                # db_entry[2] 可能是 get_mtime_index() 的哨兵值（壞資料，見該函式
-                # docstring）——此時恆不等於任何真實張數，同樣會落入這個分支。
-                or db_entry[2] != file_info.get('sample_image_count', 0)
-            ):
-                # mtime、nfo_mtime 或劇照張數變更
-                needs_scan.append(file_info)
-
-        # 步驟 4: 清理已刪除的檔案（比對 file:/// 格式的路徑）
-        deleted_paths = set(db_index.keys()) - current_file_uris
-        deleted_count = repo.delete_by_paths(list(deleted_paths))
-        if deleted_count > 0:
-            logger.info(f"[*] 清理 {deleted_count} 個已刪除檔案")
-
-        # 步驟 5: 掃描並寫入
-        videos_to_upsert = []
-        total_needs_scan = len(needs_scan)
-
-        for i, file_info in enumerate(needs_scan, 1):
-            video_name = os.path.basename(file_info['path'])
-
-            # 回報進度
-            if progress_callback:
-                progress_callback(i, total_needs_scan, video_name)
-
-            logger.info(f"[{i}/{total_needs_scan}] 處理: {video_name}")
-
-            try:
-                video_info = self.scan_file(file_info['path'], None)
-                video = Video.from_video_info(video_info)
-                video.mtime = file_info['mtime']
-                video.nfo_mtime = file_info.get('nfo_mtime', 0)
-                videos_to_upsert.append(video)
-            except Exception as e:
-                logger.warning(f"  [!] 錯誤: {e}")
-
-        # 批次寫入
-        inserted, updated = repo.upsert_batch(videos_to_upsert)
-        logger.info(f"[*] 完成: 新增 {inserted}, 更新 {updated}, 刪除 {deleted_count}")
-
-        # 掃描 focal trigger（TASK-98b-T2 / Codex PR#105 P2）：與 web/routers/scanner.py
-        # 對稱——涵蓋本次掃描 in-scope 的所有空焦點無碼片，不只 upsert batch
-        # （needs_scan）。既有、未變動、auto_focal='' 的列（不在 videos_to_upsert 內）
-        # 也要補，否則「重掃一次自動補焦既有庫」形同虛設。current_file_uris 是本次
-        # 掃描的完整 DB-key URI 集合（:685-690 同一套 to_file_uri(fs_path,
-        # self.path_mappings) 推導），bulk 查詢，不另建 URI、不 N+1。
-        # focal 是純副作用（安全退化：無 focal → render 退 baseline 右裁），任何例外都
-        # 不得中止掃描——包整個 loop（含 get_empty_focal_candidates），log warning 後續
-        # 走 cleanup + return。web/routers/scanner.py 的對稱塊已在 per-directory try
-        # 內，此處為 method top-level 需自帶防護。
-        try:
-            focal_candidates = repo.get_empty_focal_candidates(list(current_file_uris))
-            for c_path, c_number, c_maker, c_cover_path in focal_candidates:
-                if requires_face_detection(c_number, c_maker):
-                    cover_fs = uri_to_local_fs_path(c_cover_path, self.path_mappings)
-                    maybe_submit_video_focal(c_number, c_maker, c_path, cover_fs, db_path=repo.db_path, cover_path_uri=c_cover_path)
-        except Exception:
-            logger.warning("[*] focal trigger 批次排程失敗（不影響掃描結果）", exc_info=True)
-
-        # §b1 AC#2: sample_images 孤兒清理 pass（CLI / 直接呼叫路徑覆蓋）
-        _run_sample_images_cleanup_pass(repo, self.path_mappings)
-
-        try:
-            from core.config import load_config
-            from core.plot_flag_backfill import run_plot_flag_backfill_pass
-            run_plot_flag_backfill_pass(repo, load_config(), self.path_mappings)
-        except Exception:
-            logger.warning("[*] has_plot backfill pass failed（不影響掃描結果）", exc_info=True)
-
-        return {
-            'inserted': inserted,
-            'updated': updated,
-            'deleted': deleted_count,
-            'total': repo.count()
-        }
-
-    def scan_directory(self, directory: str, recursive: bool = True,
-                       relative_path: bool = True,
-                       min_size_mb: int = 0,
-                       cache: Dict[str, dict] = None,
-                       progress_callback: callable = None,
-                       video_extensions: set = None) -> Tuple[List[VideoInfo], dict]:
-        """掃描資料夾
-
-        Args:
-            directory: 要掃描的資料夾路徑
-            recursive: 是否遞迴掃描子資料夾
-            relative_path: 是否使用相對路徑
-            min_size_mb: 最小檔案大小 (MB)
-            cache: 緩存字典，用於增量更新
-            progress_callback: 進度回調函數，簽名: (current, total, filename) -> None
-            video_extensions: 影片副檔名集合（預設使用 VIDEO_EXTENSIONS）
-
-        Returns:
-            Tuple[List[VideoInfo], dict]: (影片列表, 統計資訊)
-            統計資訊包含: cache_hits, cache_misses, deleted
-        """
-        directory = Path(directory)
-        if not directory.exists():
-            raise ValueError(f"資料夾不存在: {directory}")
-
-        videos = []
-        base_path = str(directory) if relative_path else None
-        min_size_bytes = min_size_mb * 1024 * 1024
-        use_cache = cache is not None
-        extensions = video_extensions if video_extensions is not None else VIDEO_EXTENSIONS
-
-        # 使用 fast_scan_directory 一次取得所有檔案資訊
-        # 這大幅減少對 NAS 的系統呼叫次數
-        logger.info("[*] 快速掃描目錄中...")
-        all_files = fast_scan_directory(str(directory), extensions, min_size_bytes)
-        logger.info(f"[*] 找到 {len(all_files)} 個影片檔案")
-
-        # 統計緩存命中
-        cache_hits = 0
-        cache_misses = 0
-        current_paths = set()
-
-        # 批次比對緩存
-        for i, file_info in enumerate(all_files, 1):
-            path_key = file_info['path']
-            file_mtime = file_info['mtime']
-            nfo_mtime = file_info.get('nfo_mtime', 0)
-            current_paths.add(path_key)
-
-            # 檢查緩存（同時比對影片和 NFO 的 mtime）
-            cached = cache.get(path_key) if use_cache else None
-            cache_valid = (cached and
-                           cached.get('mtime') == file_mtime and
-                           cached.get('nfo_mtime', 0) == nfo_mtime)
-
-            video_name = os.path.basename(path_key)
-
-            # 回報進度
-            if progress_callback:
-                progress_callback(i, len(all_files), video_name)
-
-            if cache_valid:
-                # 緩存命中，直接使用
-                info = VideoInfo.from_dict(cached['info'])
-                videos.append(info)
-                cache_hits += 1
-            else:
-                # 緩存未命中，重新解析
-                logger.info(f"[{i}/{len(all_files)}] 處理: {video_name}")
-                try:
-                    info = self.scan_file(path_key, base_path)
-                    videos.append(info)
-                    cache_misses += 1
-
-                    # 更新緩存（包含 NFO mtime）
-                    if use_cache:
-                        cache[path_key] = {
-                            'mtime': file_mtime,
-                            'nfo_mtime': nfo_mtime,
-                            'info': info.to_dict()
-                        }
-                except Exception as e:
-                    logger.warning(f"  [!] 錯誤: {e}")
-
-        # 清理已刪除檔案的緩存
-        deleted_count = 0
-        if use_cache:
-            deleted_keys = [k for k in cache.keys() if k not in current_paths]
-            for k in deleted_keys:
-                del cache[k]
-            deleted_count = len(deleted_keys)
-            if deleted_keys:
-                logger.info(f"[*] 清理 {deleted_count} 個已刪除檔案的緩存")
-
-        # 顯示緩存統計
-        if use_cache:
-            logger.info(f"[*] 緩存: 命中 {cache_hits}, 新增/更新 {cache_misses}")
-
-        stats = {
-            'cache_hits': cache_hits,
-            'cache_misses': cache_misses,
-            'deleted': deleted_count
-        }
-        return videos, stats
-
 
 def _validate_sample_images(sample_images: list, video_path: str = "", path_mappings: dict = None) -> list:
     """驗證 sample_images 中的 file:/// URI 對應磁碟檔案存在性。
@@ -966,7 +724,7 @@ def _validate_sample_images(sample_images: list, video_path: str = "", path_mapp
 def _run_sample_images_cleanup_pass(repo, path_mappings: dict = None) -> int:
     """一次性孤兒清理 pass：驗證所有 Video row 的 sample_images URI，
     不存在的剔除，寫回 DB。回傳清理的 row 數。
-    共用於 scan_to_sqlite() + generate_avlist() 兩個流程（Canonical Decision #4）。
+    供 generate_avlist() 掃描流程呼叫。
     """
     all_videos = repo.get_all()
     cleaned_count = 0
@@ -985,28 +743,3 @@ def _run_sample_images_cleanup_pass(repo, path_mappings: dict = None) -> int:
     if cleaned_count > 0:
         logger.info("cleanup pass done: %d videos had orphan sample_images cleaned", cleaned_count)
     return cleaned_count
-
-
-def main():
-    """測試用"""
-    import sys
-    from core.logger import setup_logging
-    setup_logging()
-
-    if len(sys.argv) < 2:
-        print("用法: python scanner.py <資料夾路徑>")
-        sys.exit(1)
-
-    scanner = VideoScanner()
-    videos, stats = scanner.scan_directory(sys.argv[1])
-
-    logger.info(f"\n=== 掃描結果 ({len(videos)} 部) ===")
-    logger.info(f"統計: 緩存命中 {stats['cache_hits']}, 新增/更新 {stats['cache_misses']}")
-    for v in videos[:10]:  # 只顯示前 10 部
-        logger.info(f"  {v.num or 'N/A'}: {v.title[:50]}...")
-        if v.actor:
-            logger.info(f"    演員: {v.actor}")
-
-
-if __name__ == "__main__":
-    main()
