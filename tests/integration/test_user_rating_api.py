@@ -30,14 +30,10 @@ NONEXISTENT_URI = to_file_uri("/test/lib/NONEXISTENT.mp4", {})
 
 
 @pytest.fixture
-def tmp_db(tmp_path):
+def tmp_db(app_sandbox):
     """建立臨時測試資料庫，插入少量測試資料（不含分集片，分集片場景用專屬 fixture）。"""
-    db_path = tmp_path / "test_user_rating.db"
-    init_db(db_path)
-
+    db_path = app_sandbox.db_path
     conn = sqlite3.connect(str(db_path))
-    conn.execute("PRAGMA journal_mode=WAL")
-
     conn.execute("""
         INSERT INTO videos (path, number, title, actresses, maker, tags, user_tags, duration, size_bytes, user_rating)
         VALUES
@@ -49,16 +45,6 @@ def tmp_db(tmp_path):
     conn.close()
 
     return db_path
-
-
-@pytest.fixture
-def client(tmp_db, monkeypatch):
-    """TestClient，monkeypatch get_db_path / load_config 指向 tmp DB、空 path_mappings。"""
-    monkeypatch.setattr("web.routers.collection.get_db_path", lambda: tmp_db)
-    monkeypatch.setattr("web.routers.collection.load_config", lambda: {"gallery": {"path_mappings": {}}})
-
-    from web.app import app
-    return TestClient(app)
 
 
 def _rating(db_path, path: str) -> int:
@@ -101,15 +87,15 @@ class TestScenario2BatchMultiPath:
         conn.commit()
         conn.close()
 
-        paths = [TEST_FILE_URI, TEST_FILE_URI2, third_uri]
+        # 第二部已經不在片庫：後面的照樣要存，只回報那一部
+        paths = [TEST_FILE_URI, NONEXISTENT_URI, TEST_FILE_URI2, third_uri]
         resp = client.post("/api/user-rating", json={"paths": paths, "picked": True})
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is True
-        assert len(data["results"]) == 3
         assert data["changed"] == 3
-        for r in data["results"]:
-            assert r["ok"] is True
+        assert [(r["path"], r["ok"]) for r in data["results"]] == [
+            (TEST_FILE_URI, True), (NONEXISTENT_URI, False), (TEST_FILE_URI2, True), (third_uri, True)]
         assert _rating(tmp_db, TEST_FILE_URI) > 0
         assert _rating(tmp_db, TEST_FILE_URI2) > 0
         assert _rating(tmp_db, third_uri) > 0

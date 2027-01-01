@@ -6,11 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import core.scraper as sc
-from core.database import init_db
-from core.gallery_scanner import VideoScanner
+from core.config import mutate_config
+from core.database import VideoRepository
 from core.path_utils import to_file_uri
 from core.scrapers.errors import SourceParseEmpty, SourceUnreachable
 from core.scrapers.models import Video
+
+
+pytestmark = pytest.mark.usefixtures("app_sandbox")
 
 
 @pytest.fixture(scope="module")
@@ -57,12 +60,12 @@ def _setup_sources(monkeypatch, sources, behaviors):
 def _setup_writable(tmp_path, monkeypatch, mocker, number="SONE-205"):
     folder = tmp_path / "lib"
     folder.mkdir()
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
+    mutate_config(lambda config: config["gallery"].update(directories=[{"path": str(folder)}]))
     video = folder / f"{number}.mp4"
     video.write_bytes(b"fake")
-    VideoScanner().scan_to_sqlite(str(folder), db_path=db_path)
+    from web.app import app
+    assert '"type": "done"' in TestClient(app).get("/api/gallery/generate").text
+    assert VideoRepository().get_by_path(to_file_uri(str(video))) is not None
     config = {"search": {}, "scraper": {}, "gallery": {"path_mappings": {}, "directories": []}}
     mocker.patch("web.routers.scraper.load_config", return_value=config)
     return to_file_uri(str(video))

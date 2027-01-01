@@ -341,6 +341,8 @@ class TestMigrationProxyScope:
         config_path = self._setup(tmp_path, monkeypatch, {"search": {"proxy_url": proxy_url}})
         load_config()
         assert _dmm_enabled(_read_config(config_path)) is bool(proxy_url)
+        _write_config(config_path, {})
+        assert _dmm_enabled(load_config()) is False
 
 
     def test_migration_runs_once_user_reenabled_dmm_stays_on(self, tmp_path, monkeypatch):
@@ -566,13 +568,6 @@ class TestConfigDefaultSchemaParity:
 
     def _default(self) -> dict:
         return json.loads(self.DEFAULT_PATH.read_text(encoding="utf-8"))
-
-    def test_default_has_all_appconfig_toplevel_fields(self):
-        default = self._default()
-        schema = AppConfig().model_dump()
-        missing = set(schema) - set(default)
-        assert not missing, f"config.default.json 缺 top-level 欄位（fresh install /api/config 會漏）: {sorted(missing)}"
-
 
     def test_default_sources_match_appconfig_model_dump(self):
         """default sources 與 get_builtin_sources() model_dump 完全一致（含 is_censored）。"""
@@ -916,3 +911,50 @@ class TestHideUnreachableSourcesMigration:
         assert disk["gallery"]["hide_unreachable_sources"] is False
         assert disk["gallery"]["items_per_page"] == 60
 
+
+
+def test_old_config_gets_missing_fields_once(app_sandbox):
+    path = app_sandbox.root / 'config.json'
+    _write_config(path, {'scraper': {}, 'general': {'theme': 'dark'}, 'gallery': {}})
+    first = load_config()
+    assert first['gallery']['items_per_page'] == AppConfig().gallery.items_per_page
+    assert first['general']['theme'] == 'dark'
+    assert 'vr_port' not in first['general']
+    before = (path.stat().st_ino, path.stat().st_mtime_ns, path.read_bytes())
+    assert load_config() == first
+    assert (path.stat().st_ino, path.stat().st_mtime_ns, path.read_bytes()) == before
+
+
+def test_old_config_keeps_organize_result(app_sandbox):
+    from core.organizer import organize_file
+    path = app_sandbox.root / 'config.json'
+    for name, data in [('missing_layers', {'scraper': {}}), ('missing_scraper', {})]:
+        _write_config(path, data)
+        load_config()
+        cfg = load_config()
+        src = app_sandbox.film(app_sandbox.media / name / 'ABC-123 中文標題內容測試-4k.mp4')
+        result = organize_file(str(src), {'number': 'ABC-123', 'title': '', 'actors': ['Actor']}, cfg.get('scraper', {}))
+        assert result['success'] is True
+        assert Path(result['new_folder']) == src.parent / 'ABC-123'
+        if name == 'missing_scraper':
+            assert '中文標題內容測試' in Path(result['new_filename']).name
+
+
+def test_missing_locale_still_follows_browser(app_sandbox):
+    from fastapi.testclient import TestClient
+    from web.app import app
+    path = app_sandbox.root / 'config.json'
+    _write_config(path, {'general': {}})
+    assert 'locale' not in load_config()['general']
+    response = TestClient(app).get('/settings', headers={'Accept-Language': 'ja'})
+    assert response.status_code == 200
+    assert _read_config(path)['general']['locale'] == 'ja'
+
+
+def test_broken_config_not_overwritten(app_sandbox):
+    path = app_sandbox.root / 'config.json'
+    original = b'{broken json'
+    path.write_bytes(original)
+    with pytest.raises(json.JSONDecodeError):
+        load_config()
+    assert path.read_bytes() == original

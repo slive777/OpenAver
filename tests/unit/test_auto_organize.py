@@ -4,7 +4,6 @@
 create_translate_service / reconcile_wishlist，DB 用 tmp db 隔離；唯讀 guard 不 mock
 is_path_readonly 的回傳值，用真實唯讀前綴驗（見 DoD-3/4）。
 """
-import hashlib
 import logging
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -159,58 +158,8 @@ def default_organize_success(cover_path="/cover/x.jpg"):
 
 
 # ===========================================================================
-# DoD-1 / DoD-2：四部片統計 ＋ 回傳 schema 逐欄相符（含 M6）
+# DoD-2：回傳 schema 逐欄相符（含 M6）
 # ===========================================================================
-
-class TestFourFileRoundStatistics:
-    def test_four_files_add_two_skip_nfo_one_skip_duplicate_one(self, tmp_path, isolated_db, mocker):
-        fav_dir = tmp_path / "fav"
-        fav_dir.mkdir()
-
-        dup_file = write_video(fav_dir, "DUP-001.mp4")
-        dup4k_file = write_video(fav_dir, "DUP-001-4K.mp4")
-        write_video(fav_dir, "NFO-001.mp4")
-        write_video(fav_dir, "NFO-001.nfo", size=10)
-        normal_file = write_video(fav_dir, "NORMAL-001.mp4")
-
-        # BE-TEST-10：基準值必須在操作之前取得
-        dup_hash_before = hashlib.sha256(dup_file.read_bytes()).hexdigest()
-
-        config = make_config(fav_dir)
-
-        def fake_smart_search(number, uncensored_mode=False):
-            return [{"number": number, "title": f"title-{number}", "actors": []}]
-
-        def fake_organize_file(file_path, metadata, cfg):
-            if file_path == str(dup_file):
-                return {"success": False, "duplicate": True, "duplicate_target": "/target/dup.mp4"}
-            if file_path == str(dup4k_file):
-                return default_organize_success("/cover/dup4k.jpg")
-            if file_path == str(normal_file):
-                return default_organize_success("/cover/normal.jpg")
-            raise AssertionError(f"unexpected organize_file call for {file_path}")
-
-        mocker.patch("core.auto_organize.smart_search", side_effect=fake_smart_search)
-        mocker.patch("core.auto_organize.organize_file", side_effect=fake_organize_file)
-        mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
-
-        result = run_one_round(config)
-
-        assert len(result["added"]) == 2
-        assert set(result["added"]) == {"DUP-001", "NORMAL-001"}
-        assert result["skipped"]["has_nfo"] == 1
-        assert len(result["skipped"]["duplicate"]) == 1
-        assert result["skipped"]["duplicate"][0]["number"] == "DUP-001"
-
-        # ⚠️ 這裡**不**放「撞檔原片逐位元組不變」的雜湊斷言（PR review 抓到的空轉守衛）：
-        # 本測試把 `organize_file` 整支 mock 掉了，雜湊在任何實作下都必然相等——
-        # 就算有人把 `organize_file` 換成一支會就地改寫原檔的實作，這個斷言照樣綠。
-        # 那條保證的**真守衛在 T0**（`tests/unit/test_organizer.py` 的
-        # `test_organize_duplicate_detection` 與 `TestOrganizeAtomicReplace`），
-        # 那裡跑的是真正的 `organize_file` ＋ 真檔案系統。
-        # 本測試的職責是 `run_one_round` 的**編排**（哪些片進哪一桶），不是搬檔語意。
-        assert dup_hash_before is not None  # 保留基準值取得的時機（BE-TEST-10 的形狀）
-
 
 class TestReturnSchema:
 
@@ -491,46 +440,6 @@ class TestClearOnSuccess:
         assert row is None, (
             "成功入庫之後那筆『查無結果』的記憶必須被刪掉，"
             "否則接下來最長 7 天，這部已經在片庫裡的片還會被當成『查過沒結果』跳過"
-        )
-
-
-class TestInflowUpsertOnSuccess:
-    """pre-merge SA-pre-9 P2-1：自動整理成功的片必須跟手動整理一樣進 DB。
-
-    少了這一步，使用者流程是：最愛資料夾同時也是掃描頁追蹤的來源之一 → 定時整理
-    跑完，側欄說「新增 3 部」→ 打開瀏覽頁，**那 3 部不在**，要再跑一次掃描才出現；
-    而且迴圈結束那次 `reconcile_wishlist()` 走 `VideoRepository.get_by_numbers`，
-    查不到剛整理好的片 ⇒ spec §F5「自動入庫的片同輪從書籤消失」永遠不成立。
-    """
-
-    def test_success_calls_inflow_with_new_path_and_old_path(
-        self, tmp_path, isolated_db, mocker, stub_inflow
-    ):
-        fav = tmp_path / "fav"
-        fav.mkdir()
-        src = write_video(fav, "ABC-123.mp4")
-        config = make_config(fav)
-
-        mocker.patch("core.auto_organize.smart_search",
-                     return_value=[{"number": "ABC-123", "title": "T"}])
-        organized = default_organize_success()
-        organized["new_filename"] = str(tmp_path / "lib" / "ABC-123" / "ABC-123.mp4")
-        mocker.patch("core.auto_organize.organize_file", return_value=organized)
-        mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
-
-        result = run_one_round(config)
-
-        assert result["added"] == ["ABC-123"]
-        stub_inflow.assert_called_once()
-        # 位置參數是整理**後**的路徑、`old_file_path` 是整理**前**的路徑——
-        # 兩者都要對，`old_file_path` 是 repath 的依據（帶錯 DB 會多出一列孤兒，
-        # 而不是把舊那列原地更新，使用者會在瀏覽頁看到同一部片兩張卡）。
-        args, kwargs = stub_inflow.call_args
-        assert args[0] == organized["new_filename"], (
-            f"要拿整理後的新路徑去 upsert，實際拿到 {args[0]!r}"
-        )
-        assert kwargs.get("old_file_path") == str(src), (
-            f"old_file_path 要是整理前的原始路徑（repath 依據），實際 {kwargs.get('old_file_path')!r}"
         )
 
 

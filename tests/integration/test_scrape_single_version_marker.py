@@ -1,5 +1,4 @@
 """TASK-198b-T5 端對端：兩次 POST /api/scrape-single 收成一張卡、兩個版本。"""
-from core.database.connection import init_db
 
 
 def _metadata():
@@ -15,33 +14,14 @@ def _metadata():
     }
 
 
-def test_scrape_single_version_marker_collapses_into_one_work(client, tmp_path, monkeypatch, mocker):
+def test_scrape_single_version_marker_collapses_into_one_work(client, tmp_path, app_sandbox):
     video_dir = tmp_path / "videos"
     video_dir.mkdir()
-    db_path = tmp_path / "t5_e2e.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-
-    config = {
-        "gallery": {"directories": [str(video_dir)], "path_mappings": {}, "min_size_mb": 0},
-        "scraper": {
-            "create_folder": False,
-            "filename_format": "[{num}][{maker}] {title}",
-            "download_cover": False,
-            "cover_filename": "poster.jpg",
-            "create_nfo": True,
-            "max_title_length": 50,
-            "max_filename_length": 60,
-            "suffix_keywords": ["-cd1", "-cd2", "-4k", "-uc"],
-            "external_manager": "off",
-        },
-    }
-    monkeypatch.setattr("web.routers.scraper.load_config", lambda: config)
-    monkeypatch.setattr("web.routers.showcase.load_config", lambda: config)
-    monkeypatch.setattr("web.routers.showcase.get_db_path", lambda: db_path)
-    monkeypatch.setattr("core.db_inflow.load_config", lambda: config)
-    mocker.patch("web.routers.scraper._media_probe_after_scrape", return_value=None)
-    mocker.patch("web.routers.scraper._post_ingest_after_scrape", return_value=None)
+    app_sandbox.write_config(
+        gallery={"directories": [{"path": str(video_dir)}], "min_size_mb": 0},
+        scraper={"create_folder": False, "filename_format": "[{num}][{maker}] {title}", "download_cover": False,
+                 "suffix_keywords": ["-cd1", "-cd2", "-4k", "-uc"]},
+    )
 
     src1 = video_dir / "ABF-348.mp4"
     src1.write_bytes(b"orig-video")

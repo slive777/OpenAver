@@ -6,10 +6,10 @@ import { press } from '../../../shared/__tests__/page-buttons.mjs';
 
 // 這頁看不到、也不該被存檔弄丟的東西（資料夾清單、金鑰、VR…）
 const config = () => ({
-    translate: { enabled: false, batch_size: 7, gemini: { api_key: 'AIza••••1234', model: 'g1' }, openai_custom: { oca1b2c3d4: { name: '家裡', base_url: 'http://a', model: 'm', use_custom_model: true, api_key: 'sk-g••••5678' } } },
+    translate: { enabled: false, batch_size: 7, gemini: { api_key: 'AIza••••1234', model: 'g1', later: 4 }, ollama: { url: 'http://o', model: 'm', later: 5 }, openai: { base_url: 'http://c', model: 'm', later: 6 }, claude: { model: 'c1', later: 7 }, openai_official: { model: 'o1', later: 8 }, openai_custom: { oca1b2c3d4: { name: '家裡', base_url: 'http://a', model: 'm', use_custom_model: true, api_key: 'sk-g••••5678' } } },
     scraper: { create_folder: true, folder_layers: ['{maker}'], filename_format: '{num}', max_title_length: 50, max_filename_length: 60, video_extensions: ['.mp4'], cover_filename: 'my.jpg' },
     search: { auto_organize: { enabled: true } },
-    gallery: { directories: [{ path: '/nas/影片', readonly: true, output_path: '/out' }], path_mappings: { '/nas': 'Z:' } },
+    gallery: { directories: [{ path: '/nas/影片', readonly: true, output_path: '/out' }], path_mappings: { '/nas': 'Z:' }, cover_badges: { later: 9 } },
     general: { theme: 'light', server_mode: false, vr_mode: true },
     ai_services: { image_similar: { api_key: 'sk-i••••1111', later: 1 }, faces: { later: 2 }, tags: { later: 3 }, later: { a: 1 } },   // later＝以後版本才有的欄位
     metatube: { enabled: true, url: 'http://mt', token: 'tok••••9999' },

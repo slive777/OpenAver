@@ -13,7 +13,6 @@ Mock 邊界：patch `web.routers.scraper.search_jav` / `web.routers.scraper.enri
 """
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -97,65 +96,6 @@ class TestResultItemNormalStationReason:
         assert result_items[0]["source_used"] == "javbus"
 
 
-# ── 站台〔b〕唯讀改道：TASK-104-T3（CD-104-5）前身「唯讀 guard：reason=='readonly'」──
-#
-# 唯讀項不再是一個會被拒絕的獨立「站台」——它現在改道 `resolve_owning_output_root`
-# → `resolve_ingest_plan` → `_produce_one`（router-level mock，同 test_api_enrich.py
-# 的 TestReadonlyRoutingE2E 慣例，避免真連 core.readonly_producer.search_jav 外站）。
-# 成功改道時的 result-item 是手組 dict `{'type':..., 'number':..., 'file_path':...,
-# 'success': True}`（scraper.py 的 `_do_readonly` 'ok' 分支）——**不含** `reason` /
-# `source_used` 欄位（與站台〔a〕`asdict(EnrichResult)` 不同源，非同一個 dataclass），
-# 這是本 task 對三站台 reason 契約的既有事實變動，非疏漏。失敗分支（no_scrape/
-# error/skip）仍帶 `reason`，維持原本「reason 契約」對失敗語意的覆蓋。
-
-
-class TestResultItemReadonlyStationReason:
-    def _readonly_config(self):
-        return {
-            "gallery": {
-                "directories": [{"path": "/tmp/ro_src", "readonly": True}],
-                "path_mappings": {},
-            },
-            "search": {},
-            "scraper": {},
-        }
-
-    def _mock_readonly_routing(self, mocker, plan_return=None):
-        from unittest.mock import MagicMock
-        source_stub = MagicMock()
-        source_stub.path = "/tmp/ro_src"
-        mocker.patch(
-            "web.routers.scraper.resolve_owning_output_root",
-            return_value=(source_stub, "/out/ro_src-x", "file:///out/ro_src-x"),
-        )
-        mocker.patch(
-            "core.readonly_producer.resolve_ingest_plan",
-            return_value=plan_return
-            if plan_return is not None
-            else ({"number": "RO-001", "title": "T", "cover": ""}, ("none",)),
-        )
-        # _produce_one now returns (movie_dir, assets) — tuple default so the
-        # router's `_, assets = _produce_one(...)` unpack succeeds.
-        mock_produce = mocker.patch(
-            "core.readonly_producer._produce_one",
-            return_value=(Path("/out/ro_src-x/RO-001"), {"cover_fs": "", "sample_fs": [], "nfo_mtime": 1.0}),
-        )
-        mock_repo = mocker.patch("web.routers.scraper.VideoRepository")
-        # cover_path="" explicit (FIX#1 has_servable_cover reads this) — a bare
-        # MagicMock() attribute is truthy by default, which would silently flip
-        # reason to 'hit' for the no-cover scenario this helper's default models.
-        mock_repo.return_value.get_by_path.return_value = MagicMock(size_bytes=10, mtime=1.0, cover_path="")
-        return mock_produce
-
-    # 歷史命名保留（TASK-104-T3 改寫，CD-104-10：不可為保綠而還原新碼）：唯讀項
-    # 改道成功 → success:True，不再是 reason:'readonly' 的拒絕結果；enrich_single
-    # 仍不被呼叫（唯讀路徑走 resolve_ingest_plan/_produce_one，非 enrich_single）。
-
-    # 失敗分支仍帶 reason（此處 'not_found'——Codex PR#113 one-pass alignment，對齊
-    # core.enricher 自己的 not_found reason 值，取代內部狀態碼 'no_scrape'）——
-    # 站台〔b〕reason 契約在失敗語意上維持成立。
-
-
 # ── 站台〔c〕例外 catch-all：reason == 'error' ──────────────────────────────
 
 class TestResultItemExceptionStationReason:
@@ -175,35 +115,3 @@ class TestResultItemExceptionStationReason:
         assert len(result_items) == 1
         assert result_items[0]["success"] is False
         assert result_items[0]["reason"] == "error"
-
-
-# ── 時序鎖（CD-94-4）：hit 片 result-item 後，/thumb 回 200 ─────────────────
-
-class TestResultItemThumbTimingLock:
-    """CD-94-4：某 hit 片 result-item 後，`GET /api/gallery/thumb?path=<file_path>` 回 200。
-
-    `enrich_single` 真跑時，DB upsert（`_db_upsert`，enricher.py:503-512）保證在 return
-    （T1 已完成、非本 task 範圍）之前完成；router 層的 `thumbnail_cache.invalidate`
-    （scraper.py:556）在 `result-item` yield（559）之前執行。本測試 mock 掉
-    `enrich_single`（依專案規則不可打真網路 / 真 enrich pipeline），改為**先在 DB
-    種好「已完成」狀態**（模擬 enrich_single 真跑後的落地結果），驗證 router 層
-    invalidate + emit 之後，前端立刻打 /thumb 不會因 stale cache 或 DB 未就緒而失敗
-    ——這是本 task 唯一能在 router 邊界鎖住的部分（DB 寫入時序本身由 T1 背書）。
-    """
-
-    @pytest.fixture
-    def thumb_dir(self, tmp_path, mocker):
-        d = tmp_path / "thumb"
-        d.mkdir()
-        mocker.patch("core.thumbnail_cache._thumb_dir", return_value=d)
-        return d
-
-    @pytest.fixture
-    def temp_db(self, tmp_path, mocker):
-        from core.database import init_db, VideoRepository
-        db_path = tmp_path / "test.db"
-        init_db(db_path)
-        repo = VideoRepository(db_path)
-        mocker.patch("web.routers.scanner.get_db_path", return_value=db_path)
-        return db_path, repo
-

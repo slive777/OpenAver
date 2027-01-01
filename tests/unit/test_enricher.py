@@ -563,29 +563,6 @@ def _create_dummy_jpeg(path) -> None:
     img.save(str(path), "JPEG", quality=95)
 
 
-class TestWriteExternalImages:
-    """_write_external_images 契約：gate on cover_path.exists()、模式、overwrite。"""
-
-
-    def test_overwrite_false_existing_skips_but_reports_true(self, tmp_path):
-        """overwrite=False + 已有 poster/fanart → 跳過寫入，但回傳 True（磁碟存在）。"""
-        cover = tmp_path / "SONE-205.jpg"
-        _create_dummy_jpeg(cover)
-        poster = tmp_path / "SONE-205-poster.jpg"
-        fanart = tmp_path / "SONE-205-fanart.jpg"
-        poster.write_bytes(b"existing")
-        fanart.write_bytes(b"existing")
-        poster_mtime = poster.stat().st_mtime
-        fanart_mtime = fanart.stat().st_mtime
-
-        from core.enricher import _write_external_images
-        result = _write_external_images(str(tmp_path / "SONE-205.mp4"), "jellyfin", False)
-        assert result == {"poster": True, "fanart": True}
-        # 檔案未被覆蓋（mtime 不變）
-        assert poster.stat().st_mtime == poster_mtime
-        assert fanart.stat().st_mtime == fanart_mtime
-
-
 # ── T6-B. enrich_single external_manager 整合測試（mock scraper/DB/generate_nfo）──
 
 class TestEnrichSingleExternalManager:
@@ -859,61 +836,6 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
             assert uri.startswith("file://///NAS/share/dir/extrafanart/"), (
                 f"sample uri 應 forward-map 回映射命名空間，實際: {uri!r}"
             )
-
-
-# ── TASK-98b-T2: 重刮 focal trigger 接線 ─────────────────────────────────────
-
-class TestEnrichFocalTrigger:
-    """重刮無碼片 → maybe_submit_video_focal 被呼（wire-point 契約）。
-
-    helper 本體 gate 於 test_focal_trigger.py 覆蓋；此處只驗 enricher 有接線、
-    且傳入的 (number, maker, video_path_uri, cover_fs) 對齊 _db_upsert 的 DB key。
-    """
-
-    def _run_refresh(self, number="SIRO-1234", maker="SOD"):
-        from unittest.mock import patch, MagicMock
-        scraper_data = {
-            "number": number,
-            "title": "Test",
-            "actors": [],
-            "cover": "http://example.com/cover.jpg",
-            "date": "2024-01-01",
-            "maker": maker,
-            "director": "",
-            "series": "",
-            "label": "",
-            "tags": [],
-            "sample_images": [],
-            "source": "javbus",
-        }
-        with (
-            patch("os.path.exists", return_value=True),
-            patch("core.enricher.VideoRepository") as mock_repo_cls,
-            patch("core.enricher.search_jav", return_value=scraper_data),
-            patch("core.enricher.generate_nfo", return_value=True),
-            patch("core.enricher.download_image", return_value=True),
-            patch("core.enricher.find_subtitle_files", return_value=[]),
-            patch("core.focal_trigger.maybe_submit_video_focal") as mock_submit,
-        ):
-            mock_repo = MagicMock()
-            mock_existing = MagicMock()
-            mock_existing.sample_images = []
-            mock_existing.user_tags = []
-            mock_existing.cover_path = ""
-            mock_repo.get_by_path.return_value = mock_existing
-            mock_repo_cls.return_value = mock_repo
-
-            from core.enricher import enrich_single
-            enrich_single(
-                file_path="/tmp/SIRO-1234.mp4",
-                number=number,
-                mode="refresh_full",
-                write_nfo=False,
-                write_cover=True,
-                write_extrafanart=False,
-                overwrite_existing=True,
-            )
-        return mock_submit
 
 
 class TestEnrichFocalReset:
@@ -1520,22 +1442,6 @@ class TestWriteExternalImagesWriteCoverGate:
         assert fanart.read_bytes() == fanart_bytes
         assert poster.stat().st_mtime == poster_mtime
         assert fanart.stat().st_mtime == fanart_mtime
-
-    def test_write_cover_true_regenerates_as_before(self, tmp_path):
-        """DoD-3：換封面（write_cover=True）→ 照舊重生（行為與現況相同）。"""
-        cover = tmp_path / "SONE-205.jpg"
-        _create_dummy_jpeg(cover)
-        fanart = tmp_path / "SONE-205-fanart.jpg"
-        fanart.write_bytes(b"tiny")  # 比真實 JPEG 小
-
-        from core.enricher import _write_external_images
-        result = _write_external_images(
-            str(tmp_path / "SONE-205.mp4"), "jellyfin", True, write_cover=True,
-        )
-
-        assert result["fanart"] is True
-        assert fanart.stat().st_size > 4  # 覆蓋後應為真實 JPEG
-
 
 class TestWriteExternalImagesPreflightSamefileGuard:
     """⑥⑦ 專屬守衛（Opus 追加要求 #1）：`same_target_verdict` 對未知

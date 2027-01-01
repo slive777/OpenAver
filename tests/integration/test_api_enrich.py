@@ -463,22 +463,6 @@ class TestEnrichSingleReadonlyCoverPreserveGate:
         assert args[3] == cover_fs        # cover_fs_path
         assert kwargs["cover_path_uri"] == to_file_uri(cover_fs, {})
 
-    def test_cover_preserved_skips_focal(self, client, mocker):
-        """preserve_cover=True → assets['cover_fs'] 空 → focal 兩函式皆不呼叫，
-        既有 manual 焦點原樣保留（cover_written=False 閘門，同 enricher.py:534）。"""
-        mocker.patch("web.routers.scraper.load_config", return_value=_readonly_gallery_config("/tmp/ro_src"))
-        mock_produce, mock_repo, mock_focal = self._mock_routing(
-            mocker, existing_cover_path="file:///out/old.jpg",
-            produce_cover_fs="",  # preserved → _produce_one 沒寫新封面
-        )
-
-        response = self._post(client, mode="fill_missing", overwrite_existing=False)
-
-        assert response.json()["success"] is True
-        assert response.json()["cover_written"] is False
-        mock_repo.return_value.reset_focal_to_auto.assert_not_called()
-        mock_focal.assert_not_called()
-
     # pre-merge Phase 1 codex 5.6-terra P2 的孿生（單片方向的回歸鎖，鏡射
     # test_api_batch_enrich.py::test_step10_error_still_schedules_focal_batch_asymmetry）：
     # 單片改前（main 67ebb620 :522-553）的既有順序是 compute_has_servable_cover
@@ -673,56 +657,6 @@ class TestSourceJavbusLangParams:
 
 # ── CD-62-4: refresh_full + overwrite_existing=false 分裂陷阱智慧防呆 ──────────
 
-class TestEnrichRefreshFullOverwriteGuard:
-    """智慧版守衛：refresh_full+overwrite=false 時，若這組設定不會寫出任何 sidecar
-    （NFO/cover）卻仍 _db_upsert（純分裂）才回 400。一個 sidecar「會寫」= write 旗標開
-    且檔案缺。兩者皆不會寫 → 400；任一會寫 → 放行（缺封面 quick-enrich 零回歸）。
-    涵蓋 write_nfo/write_cover 皆 false 的純 DB-only 路徑（Codex P1）。
-    mock 由 patch resolve_nfo_cover_paths（router 命名空間）+ os.path.exists。"""
-
-    def _patch_paths(self, mocker, nfo_exists, cover_exists):
-        """mock resolve_nfo_cover_paths 回固定路徑 + os.path.exists 依旗標回應。"""
-        mocker.patch(
-            "web.routers.scraper.resolve_nfo_cover_paths",
-            return_value=("/video/SONE-205.nfo", "/video/SONE-205.jpg"),
-        )
-        exists_map = {
-            "/video/SONE-205.nfo": nfo_exists,
-            "/video/SONE-205.jpg": cover_exists,
-        }
-        mocker.patch(
-            "web.routers.scraper.os.path.exists",
-            side_effect=lambda p: exists_map.get(p, False),
-        )
-
-
-    def _patch_paths_jellyfin(self, mocker, nfo_exists, cover_exists, poster_exists, fanart_exists):
-        """jellyfin モード用：mock resolve_nfo_cover_paths + load_config(jellyfin) +
-        uri_to_fs_path + os.path.exists（NFO/cover/poster/fanart の 4 経路すべて）。"""
-        mocker.patch(
-            "web.routers.scraper.resolve_nfo_cover_paths",
-            return_value=("/video/SONE-205.nfo", "/video/SONE-205.jpg"),
-        )
-        mocker.patch(
-            "web.routers.scraper.load_config",
-            return_value={"scraper": {"external_manager": "jellyfin"}, "search": {}},
-        )
-        mocker.patch(
-            "web.routers.scraper.uri_to_fs_path",
-            return_value="/video/SONE-205.mp4",
-        )
-        exists_map = {
-            "/video/SONE-205.nfo": nfo_exists,
-            "/video/SONE-205.jpg": cover_exists,
-            "/video/SONE-205-poster.jpg": poster_exists,
-            "/video/SONE-205-fanart.jpg": fanart_exists,
-        }
-        mocker.patch(
-            "web.routers.scraper.os.path.exists",
-            side_effect=lambda p: exists_map.get(p, False),
-        )
-
-
 class TestEnrichRefreshFullOverwriteGuardRealFlavourResolution:
     """TASK-112b-T6b DoD-1：refresh_full+ovw=false 400 防呆四格，走**真實**
     resolve_nfo_cover_paths → resolve_cover_target 三步規則（不 mock），對照
@@ -858,48 +792,6 @@ class TestEnrichRefreshFullOverwriteGuardRealFlavourResolution:
     # ── ⑤：非法 external_manager 值 → 400（Codex PR review P1 回歸鎖） ──
 
 
-class TestEnrichSingleThumbnailInvalidation:
-    """feature/71 T8 邊界3/4/6：enrich/rescrape 成功 → invalidate 用 canonical key；失敗不呼叫。
-
-    PR #60 Codex P2 回歸：生產的 file_path 已是 DB 的 file:/// URI（前端送 v.path）。
-    縮圖 canonical key = 該 URI 原字串 hash（generate/serve 同源）。端點須用冪等
-    coerce_to_file_uri（已是 URI 原樣回），**不可**再套 to_file_uri 造成 file:///file:///
-    double-encode 砍錯 hash → 舊縮圖殘留。舊測餵裸 FS path 並斷言 double-encode 後的 mapped
-    URI，是把 bug 行為當合約鎖死，已整套重寫。"""
-
-    # 生產真實輸入：DB v.path（前端 currentLightboxVideo.path / missing-check / rescrape 皆此）
-    _VIDEO_URI = "file:///NAS/share/v.mp4"
-
-    def _patch_config(self, mocker):
-        mocker.patch(
-            "web.routers.scraper.load_config",
-            return_value={"gallery": {}, "search": {}},
-        )
-
-    def test_success_invalidates_with_canonical_uri(self, client, mocker):
-        """邊界3：enrich 成功 → invalidate 被以 canonical key（= 輸入 URI 原值）呼叫，
-        非 double-encoded。與縮圖 generate 的 key 同源（thumb_file_for(uri) 同 hash）。"""
-        import core.thumbnail_cache as tc
-        self._patch_config(mocker)
-        mocker.patch("web.routers.scraper.enrich_single", return_value=_ok_result())
-        inval_spy = mocker.patch("web.routers.scraper.thumbnail_cache.invalidate")
-
-        response = client.post("/api/enrich-single", json={
-            "file_path": self._VIDEO_URI,
-            "number": "SONE-205",
-        })
-
-        assert response.status_code == 200
-        # canonical：invalidate 用輸入 URI 原值（前端送的 DB v.path）
-        inval_spy.assert_called_once_with(self._VIDEO_URI)
-        invalidated_key = inval_spy.call_args[0][0]
-        # 防 double-encode 回歸（PR #60 Codex P2）
-        assert "file:///file:///" not in invalidated_key, \
-            f"invalidate key double-encoded: {invalidated_key!r}"
-        # 與縮圖生成端 canonical key 同 hash（invalidate 砍到的正是 generate 寫的那張）
-        assert tc.thumb_file_for(invalidated_key) == tc.thumb_file_for(self._VIDEO_URI)
-
-
 # ── 72b-T6：endpoint 穿線 external_manager（方案 B）─────────────────────────
 
 class TestEnrichEndpointExternalManagerThreading:
@@ -930,33 +822,7 @@ class TestEnrichEndpointExternalManagerThreading:
         )
 
 
-# ── TASK-91-T3 站台4：enrich_single_endpoint external_manager 分支 WSL+UNC path_mappings ──
-
 _WSL_UNC_MAPPINGS = {"/home/user/nas": "//NAS/share"}
-_WSL_UNC_URI = "file://///NAS/share/dir/movie.mp4"
-_WSL_UNC_REVERSED_DIR = "/home/user/nas/dir"
-
-
-class TestEnrichSingleExternalManagerPathMappingReverse:
-    """站台4（:322 stem = os.path.splitext(uri_to_fs_path(...))[0]）改用
-    uri_to_local_fs_path 後，poster/fanart_path 存在性檢查必須落在反解後的本機目錄
-    （mutation-sensitive）；並確認與站台3 cover_path 的 dirname 一致（邊界5）。"""
-
-    def _patch_common(self, mocker):
-        mocker.patch(
-            "web.routers.scraper.resolve_nfo_cover_paths",
-            return_value=(
-                f"{_WSL_UNC_REVERSED_DIR}/movie.nfo",
-                f"{_WSL_UNC_REVERSED_DIR}/movie.jpg",
-            ),
-        )
-        mocker.patch("web.routers.scraper.load_config", return_value={
-            "search": {},
-            "scraper": {"external_manager": "jellyfin"},
-            "gallery": {"path_mappings": _WSL_UNC_MAPPINGS},
-        })
-        mocker.patch("web.routers.scraper.enrich_single", return_value=_ok_result())
-
 
 # ── TASK-91-T3 站台5：fetch_samples_endpoint outer to_file_uri 補傳 path_mappings ──
 

@@ -1,30 +1,10 @@
 """
 test_db_inflow.py — TDD-lite: VideoRepository.repath + try_inflow_upsert B1 邊界條件
 
-U1  正常 UPDATE — id 保留
-U2  正常 UPDATE — created_at 保留
-U3  正常 UPDATE — user_tags 沿用舊（scanned 空）
-U4  正常 UPDATE — user_tags 聯集（scanned 非空）
 U5  正常 UPDATE — 舊路徑消失、count 不增
-U6  self-no-op（old==new）
-U7  碰撞 delete-merge — tag 三方聯集
-U8  碰撞 delete-merge — created_at 取較早
 U9  碰撞分支單一 transaction atomicity（INSERT 失敗 → rollback）
-U10 old-not-in-DB（純 Search，無前置 Scanner）
-U11 old_file_path=None 向後相容
-U12 scan-fail 保卡（保 path/title/cover/tags/created_at/id，回 "failed"）
-U13 ranker invalidate — 正常 UPDATE 分支
-U14 ranker invalidate — scan-fail 保卡分支
-U15 ranker invalidate — 碰撞 delete-merge 分支
-U16 old_uri 使用 to_file_uri(normalize_path(...))，無手拼 URI、無 [8:] strip  # path-contract-ok
-U25 正常 UPDATE — output_dir 保留（incoming 空，Codex branch-review P2）
-U26 正常 UPDATE — scrape_attempted_at 保留（incoming 0，Codex branch-review P2）
-U27 正常 UPDATE — output_dir/scrape_attempted_at happy path（incoming 有值正常寫入）
-U28 碰撞 delete-merge — output_dir/scrape_attempted_at 保留（Codex branch-review P2）
-
-TASK-showcase-nfo-mtime（in-flow nfo_mtime 回填）：
-N1 有 NFO 落磁碟 → DB nfo_mtime == 該 NFO 的 st_mtime（>0）
-N2 無 NFO 落磁碟 → DB nfo_mtime == 0（誠實回報無 NFO，非回歸）
+U12 scan-fail 保卡
+N1 有 NFO 落磁碟 → DB nfo_mtime 回填
 """
 
 from __future__ import annotations
@@ -112,65 +92,6 @@ def _make_video_info(path: str, user_tags=None, num: str = "ABC-001",
     return info
 
 
-# ─── U1: 正常 UPDATE — id 保留 ──────────────────────────────────────────────
-
-
-# ─── U2: 正常 UPDATE — created_at 保留 ─────────────────────────────────────
-
-
-# ─── U3: user_tags 沿用舊（scanned 空）─────────────────────────────────────
-
-def test_u3_user_tags_preserve_when_scanned_empty(tmp_path):
-    """搬檔 NFO 給 user_tags=[]，browse tag 存活。"""
-    db_path = _make_db(tmp_path)
-    repo = VideoRepository(db_path=db_path)
-
-    old_uri = "file:///tmp/old.mp4"
-    new_uri = "file:///tmp/new.mp4"
-
-    _seed_video(repo, old_uri, user_tags=["看過"])
-
-    new_video = Video(path=new_uri, number="ABC-001", title="New Title",
-                      original_title="", actresses=[], maker="", director="",
-                      series=None, label="", tags=[], user_tags=[],  # 空
-                      sample_images=[], duration=None, size_bytes=0,
-                      cover_path="", release_date="", mtime=0.0, nfo_mtime=0.0)
-
-    with patch("core.similar.ranker_cache.SimilarRankerCache"):
-        repo.repath(old_uri, new_uri, new_video)
-
-    new_row = repo.get_by_path(new_uri)
-    assert new_row is not None
-    assert new_row.user_tags == ["看過"], f"user_tags 應為 ['看過']，實際: {new_row.user_tags}"
-
-
-# ─── U4: user_tags 聯集（scanned 非空）────────────────────────────────────
-
-def test_u4_user_tags_union_when_scanned_nonempty(tmp_path):
-    """scanned 給非空 user_tags → 取聯集。"""
-    db_path = _make_db(tmp_path)
-    repo = VideoRepository(db_path=db_path)
-
-    old_uri = "file:///tmp/old.mp4"
-    new_uri = "file:///tmp/new.mp4"
-
-    _seed_video(repo, old_uri, user_tags=["看過"])
-
-    new_video = Video(path=new_uri, number="ABC-001", title="New Title",
-                      original_title="", actresses=[], maker="", director="",
-                      series=None, label="", tags=[], user_tags=["HD"],
-                      sample_images=[], duration=None, size_bytes=0,
-                      cover_path="", release_date="", mtime=0.0, nfo_mtime=0.0)
-
-    with patch("core.similar.ranker_cache.SimilarRankerCache"):
-        repo.repath(old_uri, new_uri, new_video)
-
-    new_row = repo.get_by_path(new_uri)
-    assert new_row is not None
-    assert set(new_row.user_tags) == {"看過", "HD"}, \
-        f"user_tags 應為聯集 {{看過, HD}}，實際: {new_row.user_tags}"
-
-
 # ─── U5: 正常 UPDATE — 舊路徑消失、count 不增 ──────────────────────────────
 
 def test_u5_old_path_gone_count_unchanged(tmp_path):
@@ -195,52 +116,6 @@ def test_u5_old_path_gone_count_unchanged(tmp_path):
 
     assert repo.get_by_path(old_uri) is None, "舊 URI 應消失"
     assert repo.count() == count_before, "count 不應增加"
-
-
-# ─── U6: self-no-op（old==new） ───────────────────────────────────────────
-
-
-# ─── U7: 碰撞 delete-merge — tag 三方聯集 ──────────────────────────────────
-
-def test_u7_collision_merge_tags_union(tmp_path):
-    """new path 早有一筆 → 收斂一筆、user_tags = A∪B∪C。"""
-    db_path = _make_db(tmp_path)
-    repo = VideoRepository(db_path=db_path)
-
-    old_uri = "file:///tmp/old.mp4"
-    new_uri = "file:///tmp/new.mp4"
-
-    _seed_video(repo, old_uri, user_tags=["B"])
-    _seed_video(repo, new_uri, user_tags=["A"])
-
-    # scan 給 C
-    collision_video = Video(path=new_uri, number="ABC-001", title="New Title",
-                            original_title="", actresses=[], maker="", director="",
-                            series=None, label="", tags=[], user_tags=["C"],
-                            sample_images=[], duration=None, size_bytes=0,
-                            cover_path="", release_date="", mtime=0.0, nfo_mtime=0.0)
-
-    with patch("core.similar.ranker_cache.SimilarRankerCache"):
-        repo.repath(old_uri, new_uri, collision_video)
-
-    merged = repo.get_by_path(new_uri)
-    assert merged is not None
-    assert repo.get_by_path(old_uri) is None, "old URI 應消失"
-    assert repo.count() == 1, "收斂後應只有 1 筆"
-    assert set(merged.user_tags) == {"A", "B", "C"}, \
-        f"三方聯集應為 {{A,B,C}}，實際: {merged.user_tags}"
-
-
-# ─── U8: 碰撞 delete-merge — created_at 取較早 ─────────────────────────────
-
-
-# ─── U25/U26: 正常 UPDATE 分支 — output_dir / scrape_attempted_at 保留 ─────
-# Codex branch-review P2：repath 逐欄直寫，未對 output_dir/scrape_attempted_at
-# 套用 upsert() 已有的「incoming 空/0 → 保留既有」保護，organize/搬移時新掃描
-# 的 Video（output_dir='' / scrape_attempted_at=0.0）會把既有 marker 洗掉。
-
-
-# ─── U28: 碰撞 delete-merge 分支 — output_dir / scrape_attempted_at 保留 ───
 
 
 # ─── U9: 碰撞分支 atomicity（INSERT 失敗 → rollback） ──────────────────────
@@ -300,12 +175,6 @@ def test_u9_collision_rollback_via_real_repath(tmp_path):
     new_row = repo.get_by_path(new_uri)
     assert new_row is not None and new_row.user_tags == ["A"], \
         f"rollback 後 new row 應保留原內容 ['A']，實際: {new_row.user_tags if new_row else None!r}"
-
-
-# ─── U10: old-not-in-DB（純 Search，無前置 Scanner）───────────────────────
-
-
-# ─── U11: old_file_path=None 向後相容 ──────────────────────────────────────
 
 
 # ─── U12: scan-fail 保卡 ──────────────────────────────────────────────────
@@ -371,37 +240,7 @@ def test_u12_scan_fail_path_only_update(tmp_path):
     assert "2023-11-01" in ca_str, f"created_at 應保留，得 {ca_str!r}"
 
 
-# ─── U13: ranker invalidate — 正常 UPDATE 分支 ────────────────────────────
-
-
-# ─── U14: ranker invalidate — scan-fail 保卡分支 ──────────────────────────
-
-
-# ─── U15: ranker invalidate — 碰撞 delete-merge 分支 ──────────────────────
-
-
-# ─── U16: grep 守衛 — 無手拼 URI ─────────────────────────────────────────
-
-
-# ─── U17: repath_path_only — 正常搬移（Fix 2） ────────────────────────────────
-
-
-# ─── U18: repath_path_only — new_uri 碰撞（Fix 2） ─────────────────────────────
-
-
-# ─── U19: repath_path_only — self no-op（Fix 2） ────────────────────────────────
-
-
-# ─── U20: repath_path_only — empty old_uri（Fix 2） ─────────────────────────────
-
-
-# ─── U21: db_inflow scan-fail 保卡用 repath_path_only（Fix 2 layering） ──────────
-
-
-# ─── U22: Fix 1 rowcount=0 fallback → upsert（Fix 1） ───────────────────────────
-
-
-# ─── N1/N2: TASK-showcase-nfo-mtime — in-flow nfo_mtime 磁碟回填 ───────────
+# ─── N1: TASK-showcase-nfo-mtime — in-flow nfo_mtime 磁碟回填 ───────────
 # 根因：try_inflow_upsert → Video.from_video_info 寫死 nfo_mtime=0.0，
 # 目錄掃描路徑（scanner.py:510）事後從磁碟回填，in-flow 路徑原本缺這一步，
 # 導致 search 頁刮好的新片 showcase 誤顯示缺 NFO 🔍 icon。

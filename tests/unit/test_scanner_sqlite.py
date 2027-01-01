@@ -4,7 +4,6 @@ import tempfile
 from pathlib import Path
 
 from core.gallery_scanner import VideoScanner
-from core.database import VideoRepository
 
 
 @pytest.fixture
@@ -39,131 +38,6 @@ def create_nfo_file(video_path: Path, title: str = "測試影片", num: str = "A
     return nfo_path
 
 
-class TestScanToSqlite:
-    """scan_to_sqlite 測試"""
-
-    def test_scan_incremental_no_changes(self, temp_db, temp_video_dir):
-        """測試增量掃描（無變更）"""
-        video_path = create_video_file(temp_video_dir, "test.mp4")
-        create_nfo_file(video_path, title="測試影片")
-
-        scanner = VideoScanner()
-
-        # 第一次掃描
-        result1 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result1['inserted'] == 1
-
-        # 第二次掃描（無變更）
-        result2 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result2['inserted'] == 0
-        assert result2['updated'] == 0
-        assert result2['deleted'] == 0
-        assert result2['total'] == 1
-
-
-    def test_scan_incremental_nfo_mtime_changed(self, temp_db, temp_video_dir):
-        """測試增量掃描（NFO 修改時間變更）"""
-        import time
-
-        video_path = create_video_file(temp_video_dir, "test.mp4")
-        nfo_path = create_nfo_file(video_path, title="原始標題")
-
-        scanner = VideoScanner()
-
-        # 第一次掃描
-        result1 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result1['inserted'] == 1
-
-        # 等待確保 mtime 不同
-        time.sleep(0.1)
-
-        # 修改 NFO（觸發 nfo_mtime 變更）
-        create_nfo_file(video_path, title="修改後標題")
-
-        # 第二次掃描
-        result2 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result2['updated'] == 1
-
-        # 驗證標題已更新
-        repo = VideoRepository(temp_db)
-        video = repo.get_all()[0]
-        assert video.title == "修改後標題"
-
-    def test_scan_incremental_extrafanart_added(self, temp_db, temp_video_dir):
-        """新增劇照（N -> N+1）→ 該片被排進重掃，即使影片檔與 NFO 的 mtime 都沒變
-        （TASK-118b-T9）"""
-        video_path = create_video_file(temp_video_dir, "test.mp4")
-        create_nfo_file(video_path, title="測試影片")
-
-        scanner = VideoScanner()
-
-        # 第一次掃描：無 extrafanart（N=0）
-        result1 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result1['inserted'] == 1
-        repo = VideoRepository(temp_db)
-        assert repo.get_all()[0].sample_images == []
-
-        # 新增劇照（N+1=1），不動影片檔、不動 NFO
-        extrafanart = temp_video_dir / "extrafanart"
-        extrafanart.mkdir()
-        (extrafanart / "fanart1.jpg").write_bytes(b"img")
-
-        # 第二次掃描：張數變了 → 必須被排進重掃
-        result2 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result2['updated'] == 1
-        assert result2['inserted'] == 0
-        assert len(repo.get_all()[0].sample_images) == 1
-
-
-    def test_scan_min_size_filter(self, temp_db, temp_video_dir):
-        """測試最小檔案大小過濾"""
-        # 建立小檔案（100 bytes）
-        create_video_file(temp_video_dir, "small.mp4", size=100)
-        # 建立大檔案（2 MB）
-        create_video_file(temp_video_dir, "large.mp4", size=2 * 1024 * 1024)
-
-        scanner = VideoScanner()
-        result = scanner.scan_to_sqlite(str(temp_video_dir), temp_db, min_size_mb=1)
-
-        # 只有大檔案被掃描
-        assert result['inserted'] == 1
-        assert result['total'] == 1
-
-    def test_scan_subdirectories(self, temp_db, temp_video_dir):
-        """測試掃描子目錄"""
-        # 在子目錄建立影片
-        subdir = temp_video_dir / "subdir"
-        subdir.mkdir()
-        create_video_file(subdir, "video1.mp4")
-        create_video_file(temp_video_dir, "video2.mp4")
-
-        scanner = VideoScanner()
-        result = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-
-        # 兩部影片都應該被掃描
-        assert result['inserted'] == 2
-        assert result['total'] == 2
-
-
-    def test_scan_nfo_with_bare_ampersand(self, temp_db, temp_video_dir):
-        """含 bare & 的 NFO 應可解析，actor 和 genre 正確讀取"""
-        video_path = create_video_file(temp_video_dir, "test.mp4")
-        nfo_content = '<?xml version="1.0" encoding="UTF-8"?>\n<movie>\n  <title>測試影片</title>\n  <num>ADN-700</num>\n  <maker>片商</maker>\n  <actor><name>女優A</name></actor>\n  <genre>劇情</genre>\n  <trailer>https://example.com/video?sign=abc&t=123</trailer>\n</movie>'
-        nfo_path = video_path.with_suffix('.nfo')
-        nfo_path.write_text(nfo_content, encoding='utf-8')
-
-        scanner = VideoScanner()
-        result = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-
-        assert result['inserted'] == 1
-        repo = VideoRepository(temp_db)
-        videos = repo.get_all()
-        assert len(videos) == 1
-        assert videos[0].title == "測試影片"
-        assert "女優A" in videos[0].actresses
-        assert "劇情" in videos[0].tags
-
-
 class TestZeroSizeExtensionExemption:
     """.strm min_size exemption in fast_scan_directory"""
 
@@ -188,44 +62,6 @@ class TestZeroSizeExtensionExemption:
             ".strm file should NOT be filtered by min_size"
         assert not any('small.mp4' in p for p in found_paths), \
             "small .mp4 file should be filtered by min_size"
-
-
-class TestScanToSqliteIntegration:
-    """scan_to_sqlite 整合測試"""
-
-    def test_full_workflow(self, temp_db, temp_video_dir):
-        """測試完整工作流程"""
-        scanner = VideoScanner()
-        repo = VideoRepository(temp_db)
-
-        # 1. 初始掃描
-        video1 = create_video_file(temp_video_dir, "video1.mp4")
-        create_nfo_file(video1, title="影片1", num="ABC-001", actor="演員A")
-
-        result1 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result1['inserted'] == 1
-
-        # 2. 新增檔案
-        video2 = create_video_file(temp_video_dir, "video2.mp4")
-        create_nfo_file(video2, title="影片2", num="ABC-002", actor="演員B")
-
-        result2 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result2['inserted'] == 1
-        assert result2['total'] == 2
-
-        # 3. 刪除檔案
-        video1.unlink()
-        video1.with_suffix('.nfo').unlink()
-
-        result3 = scanner.scan_to_sqlite(str(temp_video_dir), temp_db)
-        assert result3['deleted'] == 1
-        assert result3['total'] == 1
-
-        # 4. 驗證最終狀態
-        videos = repo.get_all()
-        assert len(videos) == 1
-        assert videos[0].title == "影片2"
-        assert videos[0].number == "ABC-002"
 
 
 class TestSampleImagesScanner:

@@ -111,13 +111,21 @@ def repo_and_cache(tmp_path, monkeypatch):
 class TestInvalidateAfterUpsert:
     """T4-1: upsert() invalidates cache."""
 
-    def test_invalidate_after_upsert(self, repo_and_cache):
+    @pytest.mark.parametrize("writer", ["upsert", "upsert_batch"])
+    def test_invalidate_after_upsert(self, repo_and_cache, writer):
         repo, first, db_path = repo_and_cache
 
         new_video = _make_video(1)
-        repo.upsert(new_video)
+        if writer == "upsert":
+            repo.upsert(new_video)
+        else:
+            repo.upsert_batch([new_video])
 
         second = SimilarRankerCache.get()
-        assert second is not first, "upsert() must invalidate cache so get() rebuilds"
+        expected_number = new_video.number
+        assert expected_number in {video.number for video in second.rank(repo.get_by_path(_make_video(0).path))}, (
+            "new video missing from rebuilt results"
+        )
+        assert second is not first, "upsert must invalidate cache so get() rebuilds"
 
 

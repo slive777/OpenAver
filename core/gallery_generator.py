@@ -1844,26 +1844,3 @@ class HTMLGenerator:
 \t/* ========== Font Import ========== */
 \t@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 \t</style>'''
-
-
-def main():
-    """測試用"""
-    from scanner import VideoScanner
-    import sys
-
-    if len(sys.argv) < 2:
-        print("用法: python generator.py <資料夾路徑> [輸出檔案]")
-        sys.exit(1)
-
-    input_dir = sys.argv[1]
-    output_file = sys.argv[2] if len(sys.argv) > 2 else "gallery_output.html"
-
-    scanner = VideoScanner()
-    videos = scanner.scan_directory(input_dir)
-
-    generator = HTMLGenerator()
-    generator.generate(videos, output_file)
-
-
-if __name__ == "__main__":
-    main()

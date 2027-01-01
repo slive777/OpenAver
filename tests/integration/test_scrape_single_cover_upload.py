@@ -6,7 +6,6 @@ import pytest
 from PIL import Image
 
 from core import cover_upload
-from core.database.connection import init_db
 
 _SCRAPER_CFG = {
     "create_folder": True, "folder_format": "{num}", "filename_format": "{num} {title}",
@@ -16,27 +15,13 @@ _SCRAPER_CFG = {
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch, mocker):
-    db_path = tmp_path / "test_scrape_cover_upload.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-    root = tmp_path / "data"
-    monkeypatch.setattr("core.cover_upload.get_data_root", lambda: root)
+def env(tmp_path, app_sandbox):
+    app_sandbox.write_config(scraper=_SCRAPER_CFG)
     videos = tmp_path / "videos"
     videos.mkdir()
     video = videos / "JURA-1113.mp4"
     video.write_bytes(b"fake-video")
-
-    def _cfg(**over):
-        mocker.patch(
-            "web.routers.scraper.load_config",
-            return_value={"scraper": {**_SCRAPER_CFG, **over}, "gallery": {}},
-        )
-
-    _cfg()
-    mocker.patch("web.routers.scraper.try_inflow_upsert", return_value="not_linked")
-    mocker.patch("web.routers.scraper.organize_failures")
-    return {"root": root, "videos": videos, "video": video, "cfg": _cfg}
+    return {"root": app_sandbox.root, "videos": videos, "video": video}
 
 
 def _post(client, video, token):
@@ -55,12 +40,17 @@ def test_scrape_single_unknown_token_fails_closed_before_any_move(client, env):
     assert os.listdir(env["videos"]) == ["JURA-1113.mp4"]
 
 
-def test_scrape_single_uploaded_cover_lands_and_token_discarded(client, env):
+def test_scrape_single_uploaded_cover_lands_and_token_discarded(client, env, app_sandbox):
     buf = BytesIO()
     Image.new("RGB", (40, 60), (200, 10, 10)).save(buf, format="JPEG")
     jpeg = buf.getvalue()
     token = cover_upload.store_cover(jpeg)
-    env["cfg"](create_folder=False)
+    app_sandbox.write_config(scraper={"create_folder": False})
+    # 第一次撞到同名檔沒整理成：上傳的封面要留著，把擋路的移開後直接再按就行
+    blocker = env["videos"] / "JURA-1113 測試.mp4"
+    blocker.write_bytes(b"another")
+    assert _post(client, env["video"], token).json()["duplicate"] is True
+    blocker.unlink()
     body = _post(client, env["video"], token).json()
     assert body["success"] is True, body
     with open(body["cover_path"], "rb") as f:

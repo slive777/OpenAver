@@ -116,3 +116,19 @@ def test_legacy_config_untouched(client):
     assert after["translate"]["provider"] == "openai"
     assert after["translate"]["openai"] == before
     assert bool(secret_store.snapshot().get("translate.openai.api_key"))
+
+
+def test_unrelated_toggle_keeps_custom_key_when_config_lacks_groups(app_sandbox, client):
+    """只把 config.json 換回沒有自訂連線的舊版，再切一個無關開關，庫裡的自訂金鑰要還在。"""
+    path = "translate.openai_custom.oc0123abcd.api_key"
+    app_sandbox.write_config(translate={"openai_custom": {"oc0123abcd": group("first", "fake-key-aaaa")}})
+    old = json.loads(core_config.CONFIG_PATH.read_text(encoding="utf-8"))
+    del old["translate"]["openai_custom"]
+    core_config.CONFIG_PATH.write_text(json.dumps(old), encoding="utf-8")
+
+    result = client.put("/api/config/gallery/hide-unreachable-sources", json={"value": True})
+
+    assert result.json()["success"] is True
+    secret_store.reset_state_for_tests()
+    secret_store.prime()
+    assert secret_store.snapshot().get(path) == "fake-key-aaaa"
