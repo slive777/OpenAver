@@ -247,6 +247,17 @@
       "number_parse_unavailable": "无法连接，请手动输入番号",
       "path_inaccessible": "无法访问此文件路径（权限不足或未挂载）"
     },
+    "stop_confirm": {
+      "title": "整理还在进行",
+      "body": "要停下来吗？还没整理的文件会留在原位。",
+      "keep": "继续整理",
+      "stop": "停下来"
+    },
+    "redo_confirm": {
+      "title": "这部已经整理过",
+      "body": "重做会用查到的资料覆盖现在的片名、封面和其他视频信息，文件名和文件夹也可能改变。你添加的标签会留着。",
+      "confirm": "重新整理这部"
+    },
     "nav": {
       "prev": "上一个 (←)",
       "next": "下一个 (→)"
@@ -340,13 +351,15 @@
     "filelist": {
       "search_all_title": "搜索所有尚未搜索的文件",
       "translate_all_title": "翻译所有日文标题",
-      "scrape_all_title": "整理所有已搜索的文件（重命名 + 建文件夹 + NFO）",
+      "scrape_all_title": "整理已搜索、还没整理的文件（重命名 + 建文件夹 + NFO）",
       "scrape_all": "批量整理",
+      "stop": "停止",
       "processing_prefix": "处理中",
       "paused_prefix": "已暂停",
       "organizing_prefix": "整理中",
       "remove_file": "移除此文件",
-      "scrape_nfo": "整理此片",
+      "scrape_single": "整理",
+      "scrape_nfo": "整理此片（重命名＋建文件夹＋NFO）",
       "failed": "失败",
       "retry": "重试",
       "enter_number": "手动输入番号",
@@ -374,8 +387,13 @@
       "no_scrapable_files": "没有可整理的文件",
       "number_required": "请先填入番号",
       "cover_upload_failed": "封面上传失败，请换一张图再试",
-      "scrape_complete": "批量整理完成：成功 {success}，失败 {failed}",
-      "scrape_complete_dup": "批量整理完成：成功 {success}，失败 {failed}，重复 {duplicate}",
+      "scrape_complete": "批量整理完成：整理好 {success}，失败 {failed}",
+      "scrape_complete_dup": "批量整理完成：整理好 {success}，失败 {failed}，重复 {duplicate}",
+      "scrape_skipped_suffix": "，跳过 {count} 部已整理的",
+      "scrape_only_skipped": "没有要整理的文件，跳过 {count} 部已整理的",
+      "scrape_stopped": "已停止：整理好 {success} 部，还有 {remaining} 部没动",
+      "scrape_stopped_failed": "，失败 {failed}",
+      "scrape_stopped_duplicate": "，重复 {duplicate}",
       "no_search_results": "此文件没有搜索结果",
       "scrape_failed": "{filename} 整理失败",
       "scrape_failed_reason": "{filename} 整理失败：{reason}",
@@ -465,7 +483,7 @@
       "javdb_login_state_out": "登录 javdb",
       "javdb_login_state_ok": "javdb 已登录",
       "javdb_login_state_disabled": "javdb 登录已停用，请重新登录",
-      "javdb_login_how_used": "只在你手动查单一部片时用登录（搜索番号、补全、重新刮削、补剧照）；批量搜索、一键补全、定时整理、AI 助理都不用。",
+      "javdb_login_how_used": "只在你手动查单一部片时用登录（搜索番号、补全、重新刮削、下载剧照）；批量搜索、多选下载剧照、一键补全、定时整理、AI 助理都不用。",
       "javdb_login_banned": "javdb 暂停了这个账号（判定查询太频繁），通常隔天恢复，请明天再登录。",
       "uncensored_mode_label": "无码模式",
       "uncensored_mode_on": "无码模式：开",
@@ -577,6 +595,11 @@
         "confirm": "关闭并清除"
       }
     },
+    "load_failed": {
+      "title": "读不到设置",
+      "body": "OpenAver 可能还没启动好，或网络断了。你的设置没有变。",
+      "retry": "重试"
+    },
     "toast": {
       "load_current_failed": "加载现有设置失败",
       "config_saved": "设置已保存",
@@ -586,7 +609,8 @@
       "local_failed_server_failed": "服务器与这台电脑的设置都保存失败",
       "save_failed": "保存失败: {error}",
       "reset_done": "已恢复默认设置",
-      "reset_failed": "重置失败: {error}"
+      "reset_failed": "重置失败: {error}",
+      "number_required": "「{field}」要填数字"
     },
     "header": {
       "font_size_prefix": "字体大小",
@@ -650,7 +674,7 @@
     },
     "switch_mode_confirm": {
       "title": "切换外部媒体管理器模式",
-      "body": "切换到「{mode}」后，{count} 个只读文件夹会从片库移除，视频和原有文件不会动。",
+      "body": "切换到「{mode}」后，{count} 个只读文件夹会从片库移除，视频和原有文件不会动。精选会留着，片再加回来时还在。",
       "cancel": "取消",
       "confirm": "确认切换并移除",
       "failed": "切换模式失败，请稍后再试。",
@@ -921,7 +945,7 @@
       "actor_avatars_help": "片中查得到资料的女优会自动加入女优收藏。\nEmby 里已经有的片，要对该片「刷新 metadata」才会出现头像。\nEmby 已经有头像的女优，之后换照片不会更新。",
       "actor_avatars_help_aria": "抓取女优头像说明",
       "download_sample_images_label": "下载剧照",
-      "download_sample_images_hint": "整理时自动下载剧照至 extrafanart/ 子目录（需启用「创建文件夹」）",
+      "download_sample_images_hint": "整理时自动下载剧照至 extrafanart/ 子目录（需启用「创建文件夹」）；文件夹里有别的片时不下载",
       "strm_mapping": {
         "title": "播放端路径替换",
         "short_hint": "只读文件夹的 .strm 要给另一台机器播放时才需要设置。",
@@ -1142,6 +1166,11 @@
   },
   "scanner": {
     "page_title": "片库管理",
+    "load_failed": {
+      "title": "读不到片库文件夹",
+      "body": "OpenAver 可能还没启动好，或网络断了。你加过的文件夹都还在。",
+      "retry": "重试"
+    },
     "toast": {
       "folder_already_added": "此文件夹已在列表中",
       "copy_path_failed": "复制失败，路径：{path}",
@@ -1440,9 +1469,9 @@
     "forget_confirm_modal": {
       "remove_title": "忘记文件夹",
       "readonly_off_title": "取消只读",
-      "remove_body": "移除后，这个文件夹在 OpenAver 里的片卡（含精选、手动焦点、标签）会删除；视频和视频旁的文件不会动。",
-      "readonly_off_body": "取消只读后，这个文件夹在 OpenAver 里的片卡（含精选、手动焦点、标签）会删除，之后当成新的一般文件夹重新整理；视频和视频旁的文件不会动。",
-      "readonly_on_body": "设为只读后，这个文件夹在 OpenAver 里的片卡（含精选、手动焦点、标签）会删除，之后当成新的只读文件夹重新整理；视频和视频旁的文件不会动。",
+      "remove_body": "移除后，这个文件夹在 OpenAver 里的片卡（含手动焦点、标签）会删除；精选会留着，片再加回来时还在。视频和视频旁的文件不会动。",
+      "readonly_off_body": "取消只读后，这个文件夹在 OpenAver 里的片卡（含手动焦点、标签）会删除，之后当成新的一般文件夹重新整理；精选会留着，片再加回来时还在。视频和视频旁的文件不会动。",
+      "readonly_on_body": "设为只读后，这个文件夹在 OpenAver 里的片卡（含手动焦点、标签）会删除，之后当成新的只读文件夹重新整理；精选会留着，片再加回来时还在。视频和视频旁的文件不会动。",
       "confirm": "确认",
       "body_output_removed": "OpenAver 替它生成的输出文件也会删除。"
     },
@@ -1507,6 +1536,53 @@
     "fetch_failed": "加载失败"
   },
   "showcase": {
+    "wall": {
+      "menu_aria": "视频操作菜单",
+      "pick": "精选",
+      "pick_added": "已加入精选",
+      "pick_added_count": "已加入精选 {count} 部",
+      "pick_removed": "已取消精选",
+      "pick_removed_count": "已取消精选 {count} 部",
+      "pick_failed_count": "{count} 部没保存成功",
+      "undo": "撤销",
+      "undone": "已撤销",
+      "undone_count": "已撤销 {count} 部",
+      "samples_downloading": "正在下载剧照",
+      "samples_unreachable": "没查到剧照（有网站连不上），稍后再试",
+      "samples_not_found": "找不到剧照",
+      "multi_select": "多选",
+      "select_all": "全选",
+      "select_all_count": "选取全部 {count} 部",
+      "selected_count": "已选 {count} 部",
+      "actionbar_aria": "多选操作栏",
+      "leave_select": "退出多选",
+      "job_confirm_samples": "要为 {count} 部下载剧照",
+      "job_start": "开始",
+      "job_stop": "停止",
+      "job_stopping": "停止中…",
+      "job_progress": "{label} {done}／{total}",
+      "job_leave_warning": "还没做完，离开会停在这里。",
+      "job_stopped": "已停止",
+      "job_closing": "OpenAver 正在更新，先停在这里，更新完再点一次",
+      "job_summary_sep": "，",
+      "stills_halted": "有网站连不上，先停在这里，再点一次会继续做剩下的",
+      "stills_ok": "下载好 {count} 部",
+      "stills_not_found": "{count} 部找不到剧照",
+      "stills_unreachable": "{count} 部没查到（有网站连不上）",
+      "stills_multi": "{count} 部因为同文件夹还有别的片，没有下载",
+      "stills_failed": "{count} 部没下载成功",
+      "stills_no_target": "勾选的片没有需要下载剧照的",
+      "tag": "标签",
+      "tag_popover_aria": "批量标签",
+      "tag_chip_some": "{tag}，{count} 部已经有",
+      "tag_job_add": "加标签",
+      "tag_job_remove": "移除标签",
+      "job_confirm_tag_add": "要给 {count} 部加上标签",
+      "job_confirm_tag_remove": "要从 {count} 部移除标签",
+      "tag_added_count": "已给 {count} 部加上「{tag}」",
+      "tag_removed_count": "已从 {count} 部移除「{tag}」",
+      "tag_nfo_count": "{count} 部的 NFO 没有更新"
+    },
     "vr": {
       "entry_label": "VR",
       "entry_title": "只看 VR 片（等同搜索「VR」）",
@@ -1587,7 +1663,7 @@
         "missing_tag": "找不到",
         "confirm_text": "文件名不一样：原来那份 NFO 与封面不会跟过去；改过去后会改用新文件旁边同名的 NFO 与封面，没有的话这部片会没有数据",
         "confirm_yes": "确定改过去",
-        "done": "已改指到这个文件，精选星、你的标签、裁切位置都保留着",
+        "done": "已改指到这个文件，你的标签、裁切位置都保留着",
         "done_renamed": "已改指到这个文件",
         "err_unchanged": "新旧路径一样",
         "err_not_video": "这不是视频文件",
@@ -2010,16 +2086,17 @@
       "failed": "补资料失败，请稍后再试"
     },
     "video": {
-      "delete": "从收藏移除",
+      "delete": "从片库移除",
       "delete_modal": {
-        "title": "从收藏移除这部视频",
+        "title": "从片库移除这部视频",
         "body": "只会从数据库移除「{number}」这条记录。视频文件会保留在磁盘，不会被删除；若该文件仍在扫描目录内，下次扫描会重新被加回。",
         "body_version": "只会移除「{number}」的 {version} 这个版本的记录，其他版本会保留。视频文件会保留在磁盘，不会被删除；若该文件仍在扫描目录内，下次扫描会重新被加回。",
         "body_multipart": "这是分集视频（{tokens}），确认后会一并移除全部 {n} 段的记录——视频文件一样都留在磁盘上。",
+        "pick_kept": "这部片的精选会留着，之后加回来时还在。",
         "cancel": "取消",
         "confirm": "确认移除"
       },
-      "delete_success": "已从收藏移除",
+      "delete_success": "已从片库移除",
       "delete_failed": "移除失败，请稍后再试",
       "play_failed": "播放失败",
       "player_unavailable": "这部视频现在放不出来——可能是文件位置拿不到，或者这个格式浏览器不支持",
@@ -2173,11 +2250,11 @@
       }
     },
     "samples": {
-      "fetch_btn": "补剧照",
-      "fetching": "抓取中...",
-      "success": "剧照补抓完成",
-      "fetch_failed": "补抓剧照失败，请稍后再试",
-      "multi_video_error": "此文件夹有其他视频，补抓剧照会污染其他片，请先将视频移至独立文件夹再试"
+      "fetch_btn": "下载剧照",
+      "fetching": "下载中...",
+      "success": "剧照下载完成",
+      "fetch_failed": "下载剧照失败，请稍后再试",
+      "multi_video_error": "这个文件夹里还有别的片，或认不出番号的文件。请把这部片搬到自己的文件夹、更新片库后再试"
     }
   },
   "help": {
@@ -2297,7 +2374,7 @@
       "method_maker": "<strong>新片查询</strong>：搜索页空白时会出现一排按钮，直接看新片；<strong>常收女优</strong>：取女优页「最近常收」排前 10 名的女优，一次列出她们近 90 天内上市和还没上市（预购）的片，不用点「加载更多」；5 位女优以上的合辑不列，单人精选集照常列出。只查 DMM，部分地区需要日本 IP；DMM 没返回结果时，界面会带你去设置页调整 Proxy；<strong>片商</strong>：列出最近 12 个月最常收的片商，点一下看该片商的最新作品（含片商自己出的总集编）；也可以直接在搜索框打片商名称。由设置页排最前面、查得到该片商的来源回答，被挡或关闭时改问下一个（点「加载更多」时不换来源）",
       "drag_auto": "将视频文件拖入窗口，自动提取番号并搜索",
       "drag_batch": "支持多文件批量处理",
-      "drag_generate": "整理归档：点「整理此片」会按命名规则改名、移入归档文件夹，并下载封面 + 写 NFO（想让 OpenAver 建一个命名整齐的媒体库就用这条）",
+      "drag_generate": "整理归档：点「整理」会按命名规则改名、移入归档文件夹，并下载封面 + 写 NFO（想让 OpenAver 建一个命名整齐的媒体库就用这条）",
       "grid_switch": "搜索后可切换为封面墙显示，点击封面开启 Lightbox",
       "grid_lightbox": "<strong>Lightbox</strong>：全屏检视封面，<kbd class=\"kbd kbd-sm\">←</kbd> <kbd class=\"kbd kbd-sm\">→</kbd> 键导航，<kbd class=\"kbd kbd-sm\">Esc</kbd> 关闭",
       "grid_detail": "Lightbox 显示导演、片长、系列、Label 等详细信息（有数据时才会出现）",
@@ -2326,7 +2403,7 @@
       "fav_nfo_skip": "同名 .nfo 存在则视为已整理，不重打 scraper",
       "pause_pause": "批量搜索时可点击「暂停」按钮",
       "pause_resume": "点击「继续」从暂停处恢复",
-      "generate_all": "批量搜索完成后，可一次整理所有成功结果（重命名、建文件夹、下载封面、写 NFO）",
+      "generate_all": "批量搜索完成后，可一次整理查到资料、还没整理的片（重命名、建文件夹、下载封面、写 NFO）；已整理的会跳过，途中可以点「停止」",
       "badge_suffix": "文件名中的 <code>-cd1</code>、<code>-4k</code> 等会自动保留为 <code>{suffix}</code>"
     },
     "format": {
@@ -2356,7 +2433,7 @@
       "fallback_unknown_day": "未知日",
       "fallback_empty": "空则消失",
       "default_filename": "文件名：<code>[{num}][{maker}] {title}{suffix}</code>",
-      "default_folder": "文件夹：<code>{actor}</code>",
+      "default_folder": "文件夹：<code>{actor}/{num}</code>",
       "fallback_folder_rule": "文件夹层级会使用 fallback 值（如「未知女优」），避免路径为空",
       "fallback_filename_rule": "文件名不使用 fallback，变量为空时直接省略"
     },
@@ -2478,7 +2555,7 @@
       "h6_format": "番号格式示例",
       "censored_dmm": "<strong>DMM</strong>：用<strong>设置页</strong>的来源胶囊开关（Proxy 栏不是开关）；部分地区被拒绝连接时，才需要考虑日本 IP 代理",
       "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：直接可用",
-      "censored_javdb": "<strong>JavDB</strong>：不登录也能用（网页版，封面中央会有 javdb 水印）；在设置页登录后，只有你在画面上对一部片操作时（搜索一个番号、灯箱的补全、⋯ → 重新刮削、⋯ 补剧照）才用登录，封面通常没有水印、是完整画面。批量搜索、一键补全、定时整理和 AI 助理一律不用登录（多半查得到，封面有水印；javdb 偶尔要求登录时会查不到），因为 javdb 会停用查询太频繁的账号。javdb 拒绝这个登录时会停止使用、设置页的小点变红，到设置页重新登录就恢复（被暂停的账号要等隔天）。建议用另外注册的账号",
+      "censored_javdb": "<strong>JavDB</strong>：不登录也能用（网页版，封面中央会有 javdb 水印）；在设置页登录后，只有你在画面上对一部片操作时（搜索一个番号、灯箱的补全、⋯ → 重新刮削、⋯ 下载剧照）才用登录，封面通常没有水印、是完整画面。批量搜索、多选下载剧照、一键补全、定时整理和 AI 助理一律不用登录（多半查得到，封面有水印；javdb 偶尔要求登录时会查不到），因为 javdb 会停用查询太频繁的账号。javdb 拒绝这个登录时会停止使用、设置页的小点变红，到设置页重新登录就恢复（被暂停的账号要等隔天）。建议用另外注册的账号",
       "uncensored_d2pass": "<strong>D2Pass</strong>：涵盖 1Pondo / Caribbeancom / 10musume 三站",
       "uncensored_heyzo": "<strong>HEYZO</strong>：独立来源",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 专用，直接查 FC2 官方站；番号需完整的 <code>FC2-PPV-1234567</code> 格式",
@@ -2619,9 +2696,22 @@
     },
     "update_modal": {
       "trigger_btn": "更新",
+      "confirm_title": "更新到 v{version}",
+      "confirm_title_client": "把这台电脑的 OpenAver 更新到 v{version}",
+      "confirm_path": "会更新这一份：",
+      "confirm_auto": "下载好后会自动关闭 OpenAver，更新完再自动打开。",
+      "confirm_lan": "更新时，连到这台的设备会中断一下。",
       "cancel_btn": "取消",
       "confirm_btn": "确认更新",
-      "toast_error": "启动安装程序失败，请手动执行安装脚本"
+      "toast_started": "安装窗口已打开。下载好后会自动关闭 OpenAver，更新完再自动打开。",
+      "toast_error": "启动安装程序失败，请手动执行安装脚本",
+      "busy_organize": "OpenAver 正在整理视频，做完再点「更新」。",
+      "busy_enrich": "OpenAver 正在补全视频信息，做完再点「更新」。",
+      "busy_scan": "OpenAver 正在更新片库，做完再点「更新」。",
+      "busy_images": "OpenAver 正在补齐图片，做完再点「更新」。",
+      "busy_switch": "OpenAver 正在切换外部媒体管理器模式，做完再点「更新」。",
+      "busy_translate": "OpenAver 正在翻译，做完再点「更新」。",
+      "busy_other": "OpenAver 正在忙，做完再点「更新」。"
     }
   },
   "tutorial": {

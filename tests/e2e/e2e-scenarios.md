@@ -24,7 +24,7 @@ source venv/bin/activate && uvicorn web.app:app --host 127.0.0.1 --port 8000
 - `run-code` 每次呼叫的 Node 端狀態（`globalThis`、`page.route`）不保留；要跨步驟的 stub 寫在同一次 `run-code` 裡。
 - `[MCP]` 標記沿用舊名，意思是「AI 可驅動」；`[人工]` 一律由使用者驗。
 
-### 隔離伺服器（會寫資料的場景一律用這個，US23、US24 步驟 6）
+### 隔離伺服器（會寫資料的場景一律用這個，US23、US24 步驟 6、US25、US26）
 
 不要在 8000（dev）、8444 或 8443／8001 上跑寫資料的步驟。下面這段會建一個**拋棄式資料根**（`OPENAVER_DATA_DIR` 指向它，與 `output/` 完全分開）、種幾筆假資料（單片 `SOLO-001`／`SOLO-002`／`SOLO-003`、三段的 `ABC-123-cd1~3`、兩張女優卡 `測試女優甲`／`測試女優丙`、`SOLO-001` 有三張劇照），再在 `127.0.0.1:18123` 起伺服器；設定頁 VR 模式用的 `vr_port` 也預先指到 `18443`，避免開關時綁到 8443。
 
@@ -99,7 +99,7 @@ echo $! > $E2E_ROOT/pid ; echo "http://127.0.0.1:$E2E_PORT  root=$E2E_ROOT"
 | Milestone pre-merge | US1–US7 全套（外部 API 失敗 skip 並記原因） | 10–20 分 |
 | Release 前 | US1–US7 全套（保險） | 10–20 分 |
 | Feature branch 含 template 改動 | 受影響的 US（1–2 個） | 5 分內 |
-| Milestone（v0.20.x 之後）| 再加 US22–US25；US24 步驟 5 另跑 `pytest tests/e2e/test_player_subtitles_e2e.py tests/e2e/test_vr_player_e2e.py tests/e2e/test_vr_entry_e2e.py`（各自起隔離伺服器；VR 兩支需 IWER，見 `test_vr_player_e2e.py` 檔頭）| 5–10 分 |
+| Milestone（v0.20.x 之後）| 再加 US22–US26；US24 步驟 5 另跑 `pytest tests/e2e/test_player_subtitles_e2e.py tests/e2e/test_vr_player_e2e.py tests/e2e/test_vr_entry_e2e.py`（各自起隔離伺服器；VR 兩支需 IWER，見 `test_vr_player_e2e.py` 檔頭）| 5–10 分 |
 
 ---
 
@@ -212,7 +212,7 @@ N/A — tutorial flow 是 browser-only，無需 PyWebView picker。Step 4（show
    - `#resultCard` 內含封面 `<img>` 已載入（`naturalWidth > 0`）
    - 番號 text 含 `SONE-205`、女優欄位非空、片商欄位非空
    - 多來源指示器（如 source badge）至少 1 個
-5. **觸發整理（file-list 模式批次）** — 走 file-list 流。`scrapeAll()` 只處理 `f.searched && f.searchResults.length > 0 && !f.scraped` 的 file，所以必須先 `searchAll()` 讓每個 fileList item 取得 searchResults，才能整理。順序：
+5. **觸發整理（file-list 模式批次）** — 走 file-list 流。`scrapeAll()` 只處理查到資料（或空白卡已填番號）、且還沒整理的 file（清單上標「已整理」的會跳過），所以必須先 `searchAll()` 讓每個 fileList item 取得 searchResults，才能整理。順序：
    - **5a. 進 file-list 模式（明確操作）**：
      - 先確認 Settings → favorite folder 已指向放有 fixture mp4 的目錄；若未設定或目錄為空 → **skip US2 並記錄原因**
      - **清空 Search state**（step 1-4 已停在 `pageState === 'result'`，`#btnFavorite` 只在 `#emptyState` 顯示）：
@@ -226,10 +226,10 @@ N/A — tutorial flow 是 browser-only，無需 PyWebView picker。Step 4（show
    - `wait_for` `#batchProgress` 出現（searchAll SSE 進行中）
    - `wait_for` `#batchProgress` 消失 timeout=60s（searchAll 完成，每個 file 取得 `searched=true` + `searchResults`）
    - **5c. 跑 scrapeAll**（gate 在 `scrapeAll()` 內判，不是 button disabled）：
-     - `#btnScrapeAll` 的 `:disabled` 綁的是 `isScrapeAllProcessing`（`search.html:777`），不是「有沒有可整理檔」— 該 button 在 5b 完成後仍可點，但若 fileList 無可整理檔則 click 後直接 toast
-     - **驗 fileList 至少一筆**：`eval` `() => Alpine.$data(document.querySelector('[x-data*="search"]')).fileList.filter(f => f.searched && f.searchResults?.length > 0 && !f.scraped).length`，預期 `>= 1`（對應 `batch.js:336-338` `scrapableFiles` filter）
+     - `#btnScrapeAll` 在整理中變成「停止」鈕（0.21.2；停止的驗法見 US26 步驟 2），它不因「沒有可整理檔」而 disabled — 5b 完成後仍可點，若 fileList 無可整理檔則 click 後直接 toast
+     - **驗 fileList 至少一筆**：`eval` `() => Alpine.$data(document.querySelector('[x-data*="search"]')).fileList.filter(f => f.searched && f.searchResults?.length > 0 && !f.scraped && !f.has_nfo).length`，預期 `>= 1`（對應 `batch.js` 的 `scrapableFiles` filter）
      - `click` → `#btnScrapeAll`（`scrapeAll()`，搬移檔案 + 改名 + 建目錄）
-   - **失敗模式提示**：跳過 5b 或 fileList 無 searchResults，點 #btnScrapeAll 會 toast `search.toast.no_scrapable_files`（`state/batch.js:341`）
+   - **失敗模式提示**：跳過 5b 或 fileList 無 searchResults，點 #btnScrapeAll 會 toast `search.toast.no_scrapable_files`（清單全是已整理的則是「沒有要整理的檔案，跳過 N 部已整理的」）
    - `wait_for` `#scrapeProgress` 出現（整理 SSE 進行中；`#batchProgress` 是 searchAll 用，不通用）
    - `wait_for` `#scrapeProgress` 消失 timeout=60s（整理 SSE 完成）
 6. **GhostFly + DB sync 觀察**：
@@ -802,9 +802,9 @@ N/A — locale 切換、Dark/Light mode、tutorial 文案驗收均為 browser-on
    - **驗**：番號前面帶一顆 ★，**完整封面／直式海報／詳細／文字四種卡型都有**（切一輪 `A` 鍵）
    - **驗**：**點牆上那顆星＝開燈箱**，不是取消精選（12px 的星做成可點會誤觸，v0.14.3 刻意如此）
    - **驗**：沒精選的片**什麼都不多長**（不是灰星，是沒有）
-2. **[MCP][寫 DB] 燈箱那顆星是唯一的開關**：開任一張未精選的片的燈箱 → 點標題最前面那顆星
+2. **[MCP][寫 DB] 燈箱那顆星**（牆上的星仍不可點；0.21.4 起另有右鍵與多選，見 US26 步驟 5、6）：開任一張未精選的片的燈箱 → 點標題最前面那顆星
    - **驗**：金色由下往上灌滿、灌到頂迸火花；**沒有確認框、沒有 toast**
-   - **驗**：關掉燈箱 → 牆上那張卡的番號前面立刻有星（不必重整）
+   - **驗**：關掉燈箱 → 牆上那張卡的番號前面立刻有星（不必重整）；同番號的其他卡一起亮、取消時一起滅（0.21.3，見 US26 步驟 12）
    - **驗**：**手機寬度（≤480px）下星星點得到**——左箭頭不會蓋住它（0.14.4 改箭頭對齊封面就是為了這個；箭頭仍在視窗中央＝退版）
    - **還原**：再點一次取消精選
 3. **[MCP][寫設定] 封面屬性標籤是 opt-in**：`/settings` → 瀏覽顯示 → 瀏覽頁預設 → 「封面屬性標籤」
@@ -816,7 +816,7 @@ N/A — locale 切換、Dark/Light mode、tutorial 文案驗收均為 browser-on
    - **驗**：牆上是**一張卡**不是兩張；封面上有段別標記（`.cover-badges-part .cover-badge`，例 `cd1/cd2`、`cd1–cd3`、`part1–part4`、`A–C`；認不出共同寫法時退成 `{n} 段`）。舊的「第 N／M 段」文字已不在畫面上（0.20.9 起只留在播放頁段別按鈕群組的 aria-label）
    - **驗**：`GET /api/showcase/videos` 的 `total` 把該組算成 **1**（畫面與 API 同一份判斷）
    - **驗**：開燈箱按播放 → **一段播完自動接續下一段**（瀏覽器內建播放器）；播放頁左上有段別按鈕可直接跳段（見 US24 步驟 5）
-   - **驗（唯讀，不要真的按確認）**：「從片庫移除」的確認文案讀得到「這是分集片（…），確認後會一併移除全部 N 段的紀錄」——與單片版本**不同一句**
+   - **驗（唯讀，不要真的按確認）**：「從片庫移除」的確認文案讀得到「這是分集片（…），確認後會一併移除全部 N 段的紀錄」——與單片版本**不同一句**；那部片有精選時，下面多一句「這部片的精選會留著，之後加回來時還在。」
 5. **[MCP] 發售日點成條件 ＋ 範圍面板**：開任一張有發售日的片 → 點發售日
    - **驗**：搜尋列長出一枚 `=YYYY-MM` 條件、牆上只剩那個月的片；**搜尋框沒有被填字**
    - **驗**：點那枚條件 → 打開面板 → 三顆鈕（`=`／`≤`／`≥`）即點即套；起訖年月可填，**月份留空＝整年**
@@ -885,11 +885,12 @@ N/A — locale 切換、Dark/Light mode、tutorial 文案驗收均為 browser-on
    - **驗**：覆蓋層關掉後**有話說**（「瀏覽器無法直接讀取拖放檔案的路徑，已為您開啟資料夾選擇器」）並**直接把彈窗開起來**
    - **驗**：搜尋頁與掃描頁的拖放提示層**長一樣**（進場動畫、字級、內距、圖示陰影四項；129 以搜尋頁那版為準統一）
 5. **[MCP] 兩頁搜尋列逐值對齊**：在 `1024 / 1100 / 1280 / 1440 / 1920` 五個寬度下，量 `/search` 與 `/showcase` 搜尋列外框與輸入框的 `getBoundingClientRect()`
-   - **驗**：五個寬度**逐值相同**（1100px 曾經一邊 680px、一邊 430px）
+   - **驗**：`1280 / 1440 / 1920` 三個寬度**逐值相同**
+   - **驗**：`1024 / 1100`（0.21.2 起，視窗寬 1024～1132）兩頁**刻意不同**：`/showcase` 的搜尋框填滿可用寬度、打得了字（實測 1024：瀏覽頁 463px、搜尋頁 183px）
    - **驗**：`/search` 右側**永遠保留約 15px 的捲軸空白帶**（那是必須付的：瀏覽頁的同一段空間真的被捲軸佔著）
    - **驗**：說明文字在**空狀態**裡（不在搜尋列下方），**手機上看得到**
    - **量測前提**：讀 `window.innerWidth`（含捲軸）不是 `clientWidth`（`FE-CSS-13`）
-6. **[MCP] 手機兩枚條件不撐成三行**：`innerWidth = 390`，掛兩枚短條件標籤
+6. **[MCP] 手機兩枚條件不撐成三行**：`innerWidth = 390`，掛兩枚短條件標籤 → 點右上放大鏡展開搜尋列（0.21.2 起收合時條件另列在上方條件列，見 US26 步驟 3）
    - **驗**：兩枚在**同一行**、搜尋列**單行高度**（曾經各佔一行 ＋ 第三行空白輸入框）
    - **已知限制**：兩枚**長**標籤（例如兩個女優名字）仍會各佔一行，那不是 regression
 7. **[MCP] ✕ 只管當前分頁**：影片牆掛條件 → 切女優牆
@@ -908,7 +909,8 @@ N/A — locale 切換、Dark/Light mode、tutorial 文案驗收均為 browser-on
 - 瀏覽器按「加資料夾」又回到一句「需要桌面應用程式」→ 四個死路其中一個沒接上
 - 取消之後舊回應照樣寫進畫面／關掉新視窗 → 旁支那條 fetch 的 generation guard 掉了（`FE-TIMING-08`）
 - 拖資料夾進掃描頁**毫無反應** → 靜默失敗回來了（路徑拿不到是瀏覽器限制，靜默不是）
-- 1100px 下兩頁搜尋列寬度不同 → parity 退版，切頁時看得到它變形
+- 1280px 以上兩頁搜尋列寬度不同 → parity 退版，切頁時看得到它變形
+- 1024～1132px 瀏覽頁搜尋框窄到打不了字 → 0.21.2 的排法（`fluent-materials.css`）被拿掉
 - `/search` 右側那條 15px 空白帶消失 → `scrollbar-gutter` 被拿掉，兩頁又對不齊（**只在有捲軸的頁面才看得出來**）
 - 搜尋列上的按鈕被壓扁 → slot 變數調小但 `.btn-icon` 沒有 `flex-shrink: 0`（`FE-CSS-15`，**內容不會溢出，是按鈕自己縮**）
 - 在女優牆按 ✕ 把影片牆的條件清掉 → 清除範圍又變回全域
@@ -1057,6 +1059,7 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
    - **驗**：`namingPreviewReady()` 為 true 時，最後一行 `<code>` 內容是**真實算出來的檔名範例**（非空字串、非原樣未替換的 `{}` token），並帶「改規則 → 設定」連結（`href="/settings#filenameFormat"`）
 2. **[MCP] 命名範例與設定頁「同一份算法」**：記錄 step 1 的 `<code>` 文字 → `goto` `/settings#filenameFormat` → 找 `.folder-preview.naming-preview .preview-text`（設定頁「預覽」列；進入後自動切到「整理與命名」分頁）
    - ⚠️ **實測訂正**：兩處呼叫的是同一個 `buildNamingPreview()` 純函式（`shared/naming-preview.js`），但**代入的 token 值不同**——搜尋頁空狀態代入的是**變數名稱本身**（`window.t('settings.var.'+name)`，例如「女優」「番號」「片商」，實測輸出 `女優/[番號][片商] 女優-標題後綴.mp4`），設定頁代入的是**固定範例資料**（`SSNI-618`／`三上悠亞`／`SOD` 等，實測輸出 `三上悠亞/[SSNI-618][SOD] 三上悠亞-絕對領域-4k.mp4`）。**不是逐字相同**，「同一份程式碼」指的是算法／token 替換邏輯共用，不是輸出字串共用——原始草稿假設「兩邊文字逐字相同」是錯的，已依實測訂正。
+   - 資料夾層數跟著設定走：0.21.4 起**全新設定**（含「重置為預設值」、隔離伺服器）是「女優／番號」兩層；沿用舊設定的 dev 環境維持原層數
    - **驗**：兩處的**結構**一致——資料夾層（`createFolder` 開時才有）＋ `[num][maker]` ＋ `actor-title` ＋ `suffix` ＋ `.mp4`，token 出現的相對順序與括號包法相同，只有代入值不同
    - **驗**：在設定頁把「建立資料夾」關掉 → 設定頁預覽的資料夾層消失；回搜尋頁空狀態（不重整，`appConfig` 需重新載入或觀察下次進頁）→ 命名範例前綴的資料夾層也應消失（同一份 `scraper.create_folder` 設定值）
 3. **[MCP] 定時整理面板開合**：回 `/search` 空狀態 → `click` `#btnAutoOrganize`
@@ -1140,7 +1143,7 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
    - **驗**：側欄（`#sidebar`）與手機頂欄（`.mobile-topbar` 或等效 class）**不同時出現**——過去 992~1023 這段兩者會同時出現
 4. **[MCP] 平板／手機上瀏覽頁工具列與設定頁頁首不被頂欄蓋住**：`resize` 到 `390`（手機）與 `1023`（平板上緣）分別測 `/showcase` 與 `/settings`
    - **驗**：`/settings` 在 390px 下 `.settings-header` 的 `getComputedStyle().position === 'static'`，捲動後跟著頁面捲走、不再釘在頂欄下（190a 起刻意改行為）；768～1023px 仍 `position:sticky` 且 `top === 64`。
-   - ⚠️ **`.showcase-toolbar` 在 ≤480px 預設是收合的**（`showcase.css` 註解「sticky→fixed 移出文件流」），390px 下 `top` 實測是負值（`-73`，捲出畫面外），**這不是 bug**——手機頂欄的搜尋圖示鈕（`.navbar-search-btn`）點開後才會展開，展開後（`.showcase-toolbar.mobile-toolbar-open`）實測 `top === 64`，同樣緊貼頂欄下緣，**PASS**。別在收合狀態下直接斷言 `top >= 64` 會誤判成蓋住
+   - ⚠️ **`.showcase-toolbar` 在 ≤480px 預設是收合的**（`showcase.css` 註解「sticky→fixed 移出文件流」），390px 下 `top` 實測是負值（`-73`，捲出畫面外），**這不是 bug**——手機頂欄的搜尋圖示鈕（`.navbar-search-btn`；0.21.2 起它只開關搜尋列，「全部清空」是另一顆 `.navbar-clear-btn`）點開後才會展開，展開後（`.showcase-toolbar.mobile-toolbar-open`）實測 `top === 64`，同樣緊貼頂欄下緣，**PASS**。別在收合狀態下直接斷言 `top >= 64` 會誤判成蓋住
    - 1023px（平板上緣）下兩頁皆 `top === 64`，**PASS**
 
 ### 完成後 state
@@ -1409,7 +1412,7 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
    - **驗**：女優牆搜尋框打的字被清掉，只剩點的那枚條件；年齡／身高／罩杯之間仍可疊加
    - 收尾：切回影片牆
 5. **[MCP] 燈箱 ⋯ 選單內容**（取代舊的獨立對焦／垃圾桶鈕）：影片牆開任一張卡燈箱 → 點 `.lbx-more-btn[data-lbx-anchor="menu"]`（aria-label「更多」）
-   - **驗**：`.lbx-menu` 內有 `.lbx-menu-item--rescrape`「重新刮削」（永遠在）；依條件出現 `--samples`「下載劇照」（沒劇照才有）、`--translate`「翻譯標題」、`--focal`「調整海報裁切」、`--advedit`「編輯 NFO 與路徑」、`--delete`「從片庫移除」；**不再有**標題列外的獨立對焦鈕與垃圾桶鈕
+   - **驗**：`.lbx-menu` 內有 `.lbx-menu-item--rescrape`「重新刮削」（永遠在）；依條件出現 `--samples`「下載劇照」（沒劇照**且有番號**才有）、`--translate`「翻譯標題」、`--focal`「調整海報裁切」、`--advedit`「編輯 NFO 與路徑」、`--delete`「從片庫移除」；**不再有**標題列外的獨立對焦鈕與垃圾桶鈕
    - **驗**：按 Esc 先關選單、再按 Esc 才關燈箱；**不點任何一項**
 6. **[MCP] 燈箱內看劇照**（0.20.5，隔離伺服器的 `SOLO-001`）：開 `SOLO-001` 燈箱 → 點 `.lbx-sg-btn`（aria-label「看劇照（3 張）」）
    - **驗**：`.showcase-lightbox` 多出 `lbx-stills-on`、封面位置出現 `.lbx-stills-stage`，片名、女優列還在；`.lbx-stills-count` 讀 `1 / 3`、`.lbx-stills-cell` 3 格；順序是 `1.png`、`2.png`、`10.png`（**10 在 2 後面**，不是 1、10、2）
@@ -1420,7 +1423,7 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
 7. **[MCP] 分段片：牆上一張卡＋段別標記**（0.20.9，隔離伺服器的 `ABC-123-cd1~3`）：`/showcase` 搜尋 `ABC-123`
    - **驗**：牆上**一張卡**；`.cover-badges-part .cover-badge` 讀 `cd1–cd3`；`GET /api/showcase/videos`（回全庫）裡 `number=='ABC-123'` 只有 1 筆，`part_tokens` 是 `cd1,cd2,cd3`
    - **驗**：開燈箱 → 規格帶 `.lbx-band` 內有 `.lbx-part` 同樣讀 `cd1–cd3`
-   - **不做**：「從片庫移除」確認（唯讀只看，文案見 US9 步驟 4）
+   - **不做**：「從片庫移除」確認（唯讀只看，文案見 US11 步驟 4）
    - 新寫法（`R1`、`_1`、`-A`、`part01`、`_1_8K`、第 1 段沒標記、只多 `_sbs`）要「同資料夾、番號相同、至少一段刮過、解析度相同、片長加起來接近整部」才合併，**造不出假資料** → **[人工]**（步驟 11）
 8. **[人工] 簡介完整翻譯**（0.20.1，付費 API／會寫 NFO）：設定頁開「啟用標題／簡介翻譯」並設好翻譯引擎 → 整理一部新片 → 燈箱簡介列（`.lbx-plot-row`，點開 `.lbx-plot-pop`）
    - **驗**：簡介是逐句完整譯文、保留原文分段；浮層有「譯文」「原文」兩段，按 `.lbx-plot-pop-btn`「重新翻譯」可重翻、有「復原」；AI 回「我無法翻譯」之類拒答時，手動翻會跳「翻譯失敗」、簡介**不會**被換成那句話
@@ -1547,7 +1550,7 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
    - **驗**：同檔名 `.srt` 有字幕、托盤多「字幕」鈕、`config.json` 的 `general.vr_subtitle_scale` 改 0.5～2 重播後字變大小（只有 Quest 2 測過；Quest 3／Pico／Vive／Vision Pro 未驗，**不算 FAIL**）
    - **驗**：空手（Quest 瀏覽器 38.1 以上）捏＝暫停／按下、放下手把才生效；換 8K 大片載入時畫面停在上一格，按住 B 或托盤「退出」隨時可脫身
 8. **[人工] 桌面 App 右鍵選單**（0.20.4，Windows／Mac 桌面 App 限定；瀏覽器與 dev server 驗不到）：在搜尋頁搜尋框、影片牆搜尋框、設定頁路徑與金鑰欄按右鍵
-   - **驗**：出現系統樣式選單「複製／貼上／全選」；貼上結果與 Ctrl+V（Mac Cmd+V）相同、貼錯可 Ctrl+Z；**金鑰欄可貼上、不能複製**；選取一段標題／路徑／簡介後右鍵有「複製」；封面、按鈕、空白處右鍵**不出現**選單
+   - **驗**：出現系統樣式選單「複製／貼上／全選」；貼上結果與 Ctrl+V（Mac Cmd+V）相同、貼錯可 Ctrl+Z；**金鑰欄可貼上、不能複製**；選取一段標題／路徑／簡介後右鍵有「複製」；搜尋頁的封面、按鈕、空白處右鍵**不出現**系統選單；0.21.4 起瀏覽頁的影片卡、影片牆空白處、燈箱右鍵出現的是 **OpenAver 自己的選單**（見 US26 步驟 5、10），不是系統的複製／貼上
    - **驗**：用瀏覽器開同一個網址右鍵維持瀏覽器原本樣子；舊版 App 連新版 NAS 沒有右鍵選單是已知限制，不算 FAIL
 
 ### 完成後 state
@@ -1627,6 +1630,111 @@ N/A — 書籤牆／燈箱純瀏覽器互動，不依賴原生 picker。「加�
 - 鈴鐺每次啟動都跳、或全新安裝就跳 → `app_meta` 標記或 `_maybe_notify_dmm_disabled` 條件壞
 - 掃描完沒提略過格式 → `done` 事件的 `unlisted_extensions` 沒帶到
 - 整理中點側欄直接離開 → `beforeLeave` 沒接 `isScrapeAllProcessing`
+
+---
+
+## US26: 一鍵更新 ＋ 讀不到設定 ＋ 批次整理可停 ＋ 手機條件列 ＋ 回到原位 ＋ 精選認番號 ＋ 右鍵與多選 ＋ 燈箱右鍵 ＋ 下載劇照（v0.21.0 ~ v0.21.4 新增，**寫資料，只准在隔離伺服器**）
+
+**故事**：設定讀不到時畫面直接說、不讓你存；批次整理停得下來；手機看得到自己在找什麼；跳去看別人的片再清掉條件，回到剛才那一部；在影片牆按右鍵或多選，一次處理好幾部；燈箱裡按右鍵有同一份選單，改到一半點外面不會關掉；精選認番號，清快取再更新片庫星還在。
+
+> 行為細節另有單元測試（本場景只做「畫面看得到」）：`web/static/js/pages/showcase/__tests__/` 的 `wall-*`／`state-return`／`search-sheet`／`mask-nav-block`／`lbx-pop`、`pages/search/__tests__/scrape-stop`／`scrape-confirm`／`edits-survive`、`pages/{settings,scanner}/__tests__/load-failed`、`shared/__tests__/back-close`（皆 `.test.mjs`）。
+
+### Setup
+
+- 照「執行方式」建隔離伺服器（要有 ffmpeg），`resize` 1280x800；之後在**同一個 shell** 追加假資料（200 部假片、一部同番號的第二份、一部超長片名）：
+  ```bash
+  HOME=$E2E_ROOT/home python - <<'PY'
+  import os, shutil
+  from pathlib import Path
+  from core.database import Video, VideoRepository
+  from core.path_utils import to_file_uri
+  root = Path(os.environ['E2E_ROOT']); data, lib = root / 'data', root / 'library'
+  (lib / 'dup').mkdir(exist_ok=True)
+  shutil.copyfile(lib / 'SOLO-001.mp4', lib / 'dup' / 'SOLO-001.mp4')
+  u = lambda f: to_file_uri(str(lib / f), {})
+  vs = [Video(path=u('dup/SOLO-001.mp4'), number='SOLO-001', title='測試單片甲（另一份）', size_bytes=10, mtime=1.2),
+        Video(path=u('LONG-001.mp4'), number='LONG-001', title='很長的測試片名' * 20, actresses=['測試女優甲'],
+              maker='很長的測試片商名稱', release_date='2030-01-01', size_bytes=10, mtime=50.0)]
+  vs += [Video(path=u(f'FAKE-{i:03d}.mp4'), number=f'FAKE-{i:03d}', title=f'假片 {i}', maker='大量片商',
+               release_date='2020-01-01', size_bytes=10, mtime=100.0 + i) for i in range(1, 201)]
+  VideoRepository(data / 'openaver.db').upsert_batch(vs)
+  PY
+  ```
+- **步驟 12 的「清除快取」會清掉沒有實體檔的假片，照順序做、12 放在 2～11 之後。**
+- 點影片卡開燈箱時避開卡片中央（那裡是播放鈕）。
+
+### Steps
+
+1. **[MCP] 讀不到設定**（0.21.1）：同一次 `run-code` 裡 `page.route('**/api/config', r => r.abort())` → `goto $BASE/settings`；再對 `/scanner` 做一次
+   - **看到**：設定頁只有「讀不到設定／…你的設定沒有變。／重試」（`.settings-load-failed`），表單看不到；片庫管理頁是「讀不到片庫資料夾」＋「重試」（`.folder-load-failed`），資料夾清單看不到、加資料夾鈕按不動
+   - `unroute` → 按「重試」→ **看到**內容回來
+2. **[MCP] 批次整理可停、已整理再做要問**（0.21.2，純前端假整理、不搬檔）：`/search` → 用 `eval` 把 `window.SearchFile.scrapeFile` 換成「記下檔名、等 2.5 秒、回 `{success:true}`」，再對 `Alpine.$data(.search-container)` 塞 4 筆清單（`{filename, path, number, searched:true, searchResults:[{number,title,actors:[],cover:'',tags:[]}], scraped:false, has_nfo:<只有第 4 筆 true>, user_tags:[]}`、`listMode='file'`、`pageState='result'`）
+   - 清單每列按鈕寫「整理」→ 按 `#btnScrapeAll` → **看到**鈕變「停止」、片名鉛筆不見
+   - 按 `#btnClear` → **看到**「整理還在進行」視窗（繼續整理／停下來）→ 選「繼續整理」
+   - 按「停止」→ **看到**「已停止：整理好 1 部，還有 2 部沒動，跳過 1 部已整理的」
+   - 按第 4 列「整理」→ **看到**「這部已經整理過」視窗 → 取消；假整理只收到第 1 筆
+3. **[MCP] 手機條件列**（0.21.2，390x844、`hasTouch` 的新 context）：`/showcase`
+   - **看到**：沒條件時沒有 `.showcase-conditions`、右上只有放大鏡
+   - 點放大鏡 → 游標直接在搜尋框 → 打 `FAKE-00`、Enter → **看到**搜尋列收起、上方「9 部｜FAKE-00 ✕」、右上多一顆清空鈕
+   - 點條件列上的字 → 搜尋列打開、框裡是原字 → Enter → 點條件列的 ✕ → **看到**條件列消失、牆回全部
+4. **[MCP] 跳走再回到原位**（0.21.2，1280）：影片牆捲到 `scrollY` 約 2500、記下畫面第一張卡與它的 `top` → 開它的燈箱 → 點片商「大量片商」
+   - **看到**：第 1 頁最上面、一枚片商條件
+   - 按條件的 ✕ → **看到**回到同一張卡、`top` 相同
+5. **[MCP][寫 DB] 右鍵單片**（0.21.4）：在影片卡上按右鍵
+   - **看到**：「加入精選／下載劇照／重新刮削／多選」（有劇照或沒番號的片沒有「下載劇照」）
+   - 點「加入精選」→ 金星、提示「已加入精選」＋「復原」→ 按復原 → 星不見
+   - 在卡與卡之間的空白按右鍵 → 只有「多選／全選」；在搜尋框上按右鍵 → 不出 OpenAver 選單
+6. **[MCP][寫 DB] 多選與批次精選復原**：右鍵 →「多選」
+   - **看到**：`.ms-actionbar`「已選 1 部｜精選｜標籤｜下載劇照｜全選｜✕」
+   - Shift 點第 3 張 → 已選 3 部、燈箱沒開；在勾起的卡按右鍵 →「精選／標籤／下載劇照／全選」→ Esc 只收選單、仍在多選
+   - 按「精選」→「已加入精選 3 部」＋復原、鈕變「取消精選」→ 復原 →「已復原」、勾選還在
+7. **[MCP][寫 DB] 批次標籤**：按「標籤」→ 打「批次測試」Enter
+   - **看到**：「已替 3 部加上「批次測試」」＋復原、小窗裡該標籤是按下狀態 → 復原 →「已復原」→ Esc 只收小窗
+8. **[MCP] 批次下載劇照：超過 100 部先問、進度、停止**：按「全選」→「選取全部 N 部」→「下載劇照」
+   - **看到**：「要替 N 部下載劇照｜開始｜取消」（N＝勾選裡沒劇照又有番號的）→ 取消
+   - `page.route('**/api/scraper/fetch-samples*', …)` 延遲 0.8 秒回 `{success:true, extrafanart_written:0, lookup:'empty'}`（不連外）→ 再按一次 →「開始」→ **看到**「下載劇照 2／N｜停止」
+   - 點側欄「說明」→ 確認窗「還沒做完，離開會停在這裡…」→ 取消，仍在瀏覽頁
+   - 按「停止」→「已停止／k 部找不到劇照」、勾選還在 → 按 ✕ 離開多選
+9. **[MCP] 手機長按進多選**（390、`hasTouch`）：用 `page.context().newCDPSession(page)` 的 `Input.dispatchTouchEvent` 在影片卡上按住 0.9 秒再放開
+   - **看到**：進多選、已選 1 部、燈箱沒開
+10. **[MCP] 燈箱右鍵、片名框選、✕**（0.21.4，開 `LONG-001` 的燈箱）
+    - 在燈箱裡按右鍵 → **看到**和「⋯」一樣的選單出現在滑鼠旁 → Esc；Shift＋右鍵不出 OpenAver 選單
+    - 滑鼠停在片名上 → 停一下（約 0.3 秒）才跳出全名 → 在浮窗裡拖曳反白 → 滑鼠移開 → **看到**浮窗還在 → Esc 只收浮窗
+    - 點 ⓘ → 浮窗右上角有 ✕ → 按它 → 浮窗收掉、燈箱還在
+11. **[MCP] 做到一半點外面不關**（0.21.4）
+    - 燈箱按「＋」打字 → 點燈箱外 → **看到**燈箱和打的字都在、← → 與滾輪不換片 → 按 ✕（`.lbx-tag-no`）後再點外面才關
+    - ⋯ →「編輯 NFO 與路徑」→ 點「你的標籤」鉛筆 → 點外面 → 視窗還在 → Esc 取消那一格後點外面才關
+    - 女優燈箱 ⋯ →「編輯資料」→ 別名「＋」打字 → 點外面 → 視窗還在；輸入框旁有 ✕（Esc 也可以）只收輸入框
+    - 裁切中點外面沒反應：`tests/e2e/test_showcase_focal_e2e.py`；搜尋頁燈箱浮窗的 ✕：`tests/e2e/test_search_lightbox_layout_e2e.py`
+12. **[MCP][寫 DB] 精選跟著番號**（0.21.3）：影片牆搜 `SOLO-001`（兩張，分屬兩個資料夾）→ 右鍵其中一張「加入精選」
+    - **看到**：兩張馬上都是金星
+    - `/scanner` →「清除快取」→ 確認 →「更新片庫」→ 回影片牆 → **看到**兩張 `SOLO-001` 都還是金星（假片不會回來，屬預期）
+13. **[人工] 同一夾多版本下載劇照**（0.21.4，要真實網路）：同夾放 `cd1`／`cd2` 或 HD＋4K → 燈箱「下載劇照」
+    - **看到**：下載完每個版本馬上看得到、不用更新片庫；夾裡混別部片時提示「這個資料夾裡還有別部片，或認不出番號的檔…」
+    - 設定頁「下載劇照」開著時整理進已有別部片的夾 → 不下載、原有劇照不被蓋；全新安裝整理出「女優／番號」
+    - 自動化：`tests/integration/test_api_fetch_samples_folder.py`、`tests/unit/test_organize_sample_folder.py`、`tests/unit/test_organize_default_layout.py`
+14. **[人工] 真機手勢**
+    - Android Chrome：燈箱開著用返回手勢 → 一次只收一層（簡介／裁切／劇照 → 燈箱 → 才離開頁面）
+    - iPhone：點放大鏡鍵盤直接出來；影片卡按住半秒進多選、不跳系統選單
+    - Mac 觸控板雙指點按、Ctrl＋點按：影片牆與燈箱都出 OpenAver 選單
+15. **[人工] 一鍵更新**（0.21.0，Windows／Mac 打包版）：說明頁按「更新」、確認一次
+    - **看到**：確認窗「更新到 vX.Y.Z」（不在預設位置會列出「會更新這一份」與完整路徑）→ 黑視窗顯示下載進度、App 照常能用 → 自動關閉、換版、重開
+    - 整理或更新片庫中按「更新」→ 說正在忙什麼、不開始
+
+### 完成後 state
+
+- 隔離伺服器已關、資料根已刪（`kill $(cat $E2E_ROOT/pid) && rm -rf $E2E_ROOT`）；dev 的 `output/` 沒被碰過
+
+### Regression 偵測點
+
+- 讀不到設定卻顯示原廠值或空清單、還能按儲存 → 0.21.1 的保護掉了（一按就洗掉設定）
+- 按「停止」後假整理仍收到下一筆，或已整理的被重做而沒問 → `batch.js` 的停止／`has_nfo` 判斷壞
+- 手機有條件卻沒有條件列，或清空鈕與放大鏡併回一顆 → `state-search-sheet.js`／`base.html` 退版
+- 清掉條件後停在最上面而不是剛才那張卡 → `state-return.js` 沒接上
+- 多選中點卡開了燈箱、做完一件事勾選消失或牆重排 → `state-wall-select.js` 壞
+- 復原後原本的銀、銅星變成金星或消失 → `groupByPrev` 壞
+- 打到一半點外面，燈箱或視窗關掉、字沒了 → `lbAdvEditDimmerClick`／`_lbTagDraftPending` 守衛掉了
+- 清快取再更新片庫後星不見 → `video_picks` 主表沒寫回
 
 ---
 

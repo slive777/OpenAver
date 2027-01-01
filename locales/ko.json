@@ -247,6 +247,17 @@
       "number_parse_unavailable": "연결할 수 없습니다. 번호를 수동으로 입력해 주세요.",
       "path_inaccessible": "이 파일 경로에 액세스할 수 없습니다 (권한 부족 또는 마운트되지 않음)"
     },
+    "stop_confirm": {
+      "title": "아직 정리 중입니다",
+      "body": "중지하시겠습니까? 아직 정리하지 않은 파일은 원래 위치에 남습니다.",
+      "keep": "계속 정리",
+      "stop": "중지"
+    },
+    "redo_confirm": {
+      "title": "이미 정리한 작품입니다",
+      "body": "다시 정리하면 조회한 정보로 현재 제목, 커버 및 기타 영상 정보를 덮어쓰며, 파일 이름과 폴더가 바뀔 수도 있습니다. 직접 붙인 태그는 남습니다.",
+      "confirm": "이 작품 다시 정리"
+    },
     "nav": {
       "prev": "이전 (←)",
       "next": "다음 (→)"
@@ -340,13 +351,15 @@
     "filelist": {
       "search_all_title": "검색되지 않은 모든 파일 검색",
       "translate_all_title": "모든 일본어 제목 번역",
-      "scrape_all_title": "검색된 모든 파일 정리 (이름 변경 + 폴더 생성 + NFO)",
+      "scrape_all_title": "검색했지만 아직 정리하지 않은 파일 정리 (이름 변경 + 폴더 생성 + NFO)",
       "scrape_all": "일괄 정리",
+      "stop": "중지",
       "processing_prefix": "처리 중",
       "paused_prefix": "일시 중지됨",
       "organizing_prefix": "정리 중",
       "remove_file": "이 파일 제거",
-      "scrape_nfo": "이 작품 정리",
+      "scrape_single": "정리",
+      "scrape_nfo": "이 작품 정리 (이름 변경 + 폴더 생성 + NFO)",
       "failed": "실패",
       "retry": "재시도",
       "enter_number": "수동 번호 입력",
@@ -374,8 +387,13 @@
       "no_scrapable_files": "정리할 파일이 없습니다",
       "number_required": "먼저 번호를 입력해 주세요",
       "cover_upload_failed": "커버 업로드에 실패했습니다. 다른 이미지를 사용하여 다시 시도해 주세요",
-      "scrape_complete": "일괄 정리 완료: 성공 {success}, 실패 {failed}",
-      "scrape_complete_dup": "일괄 정리 완료: 성공 {success}, 실패 {failed}, 중복 {duplicate}",
+      "scrape_complete": "일괄 정리 완료: 정리 {success}, 실패 {failed}",
+      "scrape_complete_dup": "일괄 정리 완료: 정리 {success}, 실패 {failed}, 중복 {duplicate}",
+      "scrape_skipped_suffix": ", 정리된 {count}편은 건너뜀",
+      "scrape_only_skipped": "정리할 파일이 없습니다. 정리된 {count}편은 건너뛰었습니다",
+      "scrape_stopped": "중지됨: {success}편 정리, {remaining}편 미처리",
+      "scrape_stopped_failed": ", 실패 {failed}",
+      "scrape_stopped_duplicate": ", 중복 {duplicate}",
       "no_search_results": "이 파일에 대한 검색 결과가 없습니다",
       "scrape_failed": "{filename} 정리 실패",
       "scrape_failed_reason": "{filename} 정리 실패: {reason}",
@@ -465,7 +483,7 @@
       "javdb_login_state_out": "javdb 로그인",
       "javdb_login_state_ok": "javdb 로그인됨",
       "javdb_login_state_disabled": "javdb 로그인이 중지되었습니다. 다시 로그인해 주세요",
-      "javdb_login_how_used": "로그인은 작품을 한 편씩 직접 조회할 때만 사용합니다(번호 검색, 보완, 재스크래핑, 스틸컷 추가). 일괄 검색, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 사용하지 않습니다.",
+      "javdb_login_how_used": "로그인은 작품을 한 편씩 직접 조회할 때만 사용합니다(번호 검색, 보완, 재스크래핑, 스틸컷 다운로드). 일괄 검색, 다중 선택 스틸컷 다운로드, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 사용하지 않습니다.",
       "javdb_login_banned": "javdb가 이 계정을 일시 정지했습니다(조회가 너무 잦다고 판단됨). 보통 다음 날 풀리니 내일 다시 로그인해 주세요.",
       "uncensored_mode_label": "무수정 모드",
       "uncensored_mode_on": "무수정 모드: 켜짐",
@@ -577,6 +595,11 @@
         "confirm": "닫고 지우기"
       }
     },
+    "load_failed": {
+      "title": "설정을 읽을 수 없습니다",
+      "body": "OpenAver가 아직 준비되지 않았거나 네트워크가 끊겼을 수 있습니다. 설정은 바뀌지 않았습니다.",
+      "retry": "다시 시도"
+    },
     "toast": {
       "load_current_failed": "기존 설정 로드 실패",
       "config_saved": "설정이 저장되었습니다.",
@@ -586,7 +609,8 @@
       "local_failed_server_failed": "서버 및 이 컴퓨터의 설정 저장이 모두 실패했습니다.",
       "save_failed": "저장 실패: {error}",
       "reset_done": "기본 설정으로 복원되었습니다.",
-      "reset_failed": "재설정 실패: {error}"
+      "reset_failed": "재설정 실패: {error}",
+      "number_required": "'{field}'에는 숫자를 입력해 주세요"
     },
     "header": {
       "font_size_prefix": "글꼴 크기",
@@ -650,7 +674,7 @@
     },
     "switch_mode_confirm": {
       "title": "외부 미디어 관리자 모드 전환",
-      "body": "\"{mode}\"(으)로 바꾸면 읽기 전용 폴더 {count}개가 라이브러리에서 빠집니다. 영상과 원래 파일은 그대로입니다.",
+      "body": "\"{mode}\"(으)로 바꾸면 읽기 전용 폴더 {count}개가 라이브러리에서 빠집니다. 영상과 원래 파일은 그대로입니다. 엄선작 표시는 유지되며, 작품을 다시 추가하면 그대로 남아 있습니다.",
       "cancel": "취소",
       "confirm": "전환 및 제거 확인",
       "failed": "모드 전환에 실패했습니다. 잠시 후 다시 시도해 주세요.",
@@ -921,7 +945,7 @@
       "actor_avatars_help": "작품에서 정보가 확인된 여배우는 자동으로 여배우 컬렉션에 추가됩니다.\n이미 Emby에 있는 작품은 해당 작품의 \"메타데이터 새로 고침\"을 해야 아이콘이 나타납니다.\nEmby에 이미 아이콘이 있는 여배우는 나중에 사진을 바꿔도 갱신되지 않습니다.",
       "actor_avatars_help_aria": "여배우 아이콘 가져오기 설명",
       "download_sample_images_label": "스틸컷 다운로드",
-      "download_sample_images_hint": "정리 시 extrafanart/ 하위 디렉터리에 자동으로 스틸컷을 다운로드합니다(‘폴더 생성’ 활성화 필요)",
+      "download_sample_images_hint": "정리 시 extrafanart/ 하위 디렉터리에 자동으로 스틸컷을 다운로드합니다(‘폴더 생성’ 활성화 필요). 폴더에 다른 작품이 있으면 다운로드하지 않습니다",
       "strm_mapping": {
         "title": "재생 장치 경로 대체",
         "short_hint": "읽기 전용 폴더의 .strm을 다른 기기에서 재생할 때만 설정하면 됩니다.",
@@ -1142,6 +1166,11 @@
   },
   "scanner": {
     "page_title": "라이브러리 관리",
+    "load_failed": {
+      "title": "라이브러리 폴더를 읽을 수 없습니다",
+      "body": "OpenAver가 아직 준비되지 않았거나 네트워크가 끊겼을 수 있습니다. 추가한 폴더는 그대로 남아 있습니다.",
+      "retry": "다시 시도"
+    },
     "toast": {
       "folder_already_added": "이 폴더는 목록에 있습니다",
       "copy_path_failed": "복사 실패, 경로: {path}",
@@ -1440,9 +1469,9 @@
     "forget_confirm_modal": {
       "remove_title": "폴더 잊기",
       "readonly_off_title": "읽기 전용 해제",
-      "remove_body": "제거하면 이 폴더의 OpenAver 내 작품 카드(엄선작, 수동 초점, 태그 포함)가 삭제됩니다. 영상과 영상 옆의 파일은 그대로입니다.",
-      "readonly_off_body": "읽기 전용을 해제하면 이 폴더의 OpenAver 내 작품 카드(엄선작, 수동 초점, 태그 포함)가 삭제되고, 새 일반 폴더로 다시 정리됩니다. 영상과 영상 옆의 파일은 그대로입니다.",
-      "readonly_on_body": "읽기 전용으로 바꾸면 이 폴더의 OpenAver 내 작품 카드(엄선작, 수동 초점, 태그 포함)가 삭제되고, 새 읽기 전용 폴더로 다시 정리됩니다. 영상과 영상 옆의 파일은 그대로입니다.",
+      "remove_body": "제거하면 이 폴더의 OpenAver 내 작품 카드(수동 초점, 태그 포함)가 삭제됩니다. 엄선작 표시는 유지되며, 작품을 다시 추가하면 그대로 남아 있습니다. 영상과 영상 옆의 파일은 그대로입니다.",
+      "readonly_off_body": "읽기 전용을 해제하면 이 폴더의 OpenAver 내 작품 카드(수동 초점, 태그 포함)가 삭제되고, 새 일반 폴더로 다시 정리됩니다. 엄선작 표시는 유지되며, 작품을 다시 추가하면 그대로 남아 있습니다. 영상과 영상 옆의 파일은 그대로입니다.",
+      "readonly_on_body": "읽기 전용으로 바꾸면 이 폴더의 OpenAver 내 작품 카드(수동 초점, 태그 포함)가 삭제되고, 새 읽기 전용 폴더로 다시 정리됩니다. 엄선작 표시는 유지되며, 작품을 다시 추가하면 그대로 남아 있습니다. 영상과 영상 옆의 파일은 그대로입니다.",
       "confirm": "확인",
       "body_output_removed": "OpenAver가 이 폴더용으로 만든 출력 파일도 삭제됩니다."
     },
@@ -1507,6 +1536,53 @@
     "fetch_failed": "로드 실패"
   },
   "showcase": {
+    "wall": {
+      "menu_aria": "영상 작업 메뉴",
+      "pick": "엄선작에 추가",
+      "pick_added": "엄선작에 추가했습니다",
+      "pick_added_count": "{count}편 엄선작에 추가됨",
+      "pick_removed": "엄선작에서 제거했습니다",
+      "pick_removed_count": "{count}편 엄선작에서 제거됨",
+      "pick_failed_count": "{count}편 저장 실패",
+      "undo": "복원",
+      "undone": "복원했습니다",
+      "undone_count": "{count}편 복원됨",
+      "samples_downloading": "스틸컷 다운로드 중",
+      "samples_unreachable": "스틸컷을 확인하지 못했습니다(일부 사이트에 연결할 수 없음). 잠시 후 다시 시도해 주세요",
+      "samples_not_found": "스틸컷을 찾을 수 없습니다",
+      "multi_select": "다중 선택",
+      "select_all": "모두 선택",
+      "select_all_count": "전체 {count}편 선택",
+      "selected_count": "{count}편 선택됨",
+      "actionbar_aria": "다중 선택 작업 모음",
+      "leave_select": "다중 선택 종료",
+      "job_confirm_samples": "{count}편의 스틸컷을 다운로드합니다",
+      "job_start": "시작",
+      "job_stop": "중지",
+      "job_stopping": "중지 중…",
+      "job_progress": "{label} {done}/{total}",
+      "job_leave_warning": "아직 작업이 끝나지 않았습니다. 나가면 여기서 중단됩니다.",
+      "job_stopped": "중지됨",
+      "job_closing": "OpenAver를 업데이트하는 중이라 여기서 멈췄습니다. 업데이트가 끝나면 다시 눌러 주세요",
+      "job_summary_sep": ", ",
+      "stills_halted": "연결할 수 없는 사이트가 있어 여기서 멈췄습니다. 다시 누르면 남은 작업을 계속합니다",
+      "stills_ok": "{count}편 다운로드 완료",
+      "stills_not_found": "{count}편 스틸컷을 찾지 못함",
+      "stills_unreachable": "{count}편 확인 실패(일부 사이트에 연결할 수 없음)",
+      "stills_multi": "{count}편은 같은 폴더에 다른 작품이 있어 다운로드하지 않음",
+      "stills_failed": "{count}편 다운로드 실패",
+      "stills_no_target": "선택한 작품 중 스틸컷을 다운로드해야 할 작품이 없습니다",
+      "tag": "태그",
+      "tag_popover_aria": "태그 일괄 편집",
+      "tag_chip_some": "{tag}, {count}편에 이미 있음",
+      "tag_job_add": "태그 추가",
+      "tag_job_remove": "태그 제거",
+      "job_confirm_tag_add": "{count}편에 태그를 추가합니다",
+      "job_confirm_tag_remove": "{count}편에서 태그를 제거합니다",
+      "tag_added_count": "{count}편에 '{tag}' 태그 추가됨",
+      "tag_removed_count": "{count}편에서 '{tag}' 태그 제거됨",
+      "tag_nfo_count": "{count}편의 NFO가 업데이트되지 않음"
+    },
     "vr": {
       "entry_label": "VR",
       "entry_title": "VR 영상만 보기 (\"VR\" 검색과 동일)",
@@ -1587,7 +1663,7 @@
         "missing_tag": "찾을 수 없음",
         "confirm_text": "파일 이름이 다릅니다. 기존 NFO와 커버는 따라가지 않습니다. 바꾸고 나면 새 파일 옆에 있는 같은 이름의 NFO와 커버를 사용하며, 없으면 이 작품에는 데이터가 없게 됩니다",
         "confirm_yes": "이 파일로 변경",
-        "done": "이 파일을 가리키도록 변경했습니다. 엄선작 별, 내 태그, 자르기 위치는 그대로 유지됩니다",
+        "done": "이 파일을 가리키도록 변경했습니다. 내 태그, 자르기 위치는 그대로 유지됩니다",
         "done_renamed": "이 파일을 가리키도록 변경했습니다",
         "err_unchanged": "새 경로와 기존 경로가 같습니다",
         "err_not_video": "영상 파일이 아닙니다",
@@ -2010,16 +2086,17 @@
       "failed": "정보 보완 실패, 나중에 다시 시도해 주세요"
     },
     "video": {
-      "delete": "즐겨찾기에서 제거",
+      "delete": "라이브러리에서 제거",
       "delete_modal": {
-        "title": "이 영상을 즐겨찾기에서 제거",
+        "title": "이 영상을 라이브러리에서 제거",
         "body": "「{number}」 기록만 데이터베이스에서 제거됩니다. 영상 파일은 디스크에 유지되며 삭제되지 않습니다. 해당 파일이 여전히 스캔 디렉터리 내에 있으면 다음 스캔 시 다시 추가됩니다.",
         "body_version": "\"{number}\"의 {version} 버전 기록만 제거하며, 다른 버전은 남습니다. 영상 파일은 디스크에 그대로 남고 삭제되지 않습니다. 파일이 아직 스캔 폴더 안에 있으면 다음 스캔 때 다시 추가됩니다.",
         "body_multipart": "이것은 분할 파일({tokens})입니다. 확인하시면 {n}개 구간의 기록이 모두 함께 제거됩니다. 영상 파일은 모두 디스크에 보관됩니다.",
+        "pick_kept": "이 작품의 엄선작 표시는 유지되며, 나중에 다시 추가해도 그대로 남아 있습니다.",
         "cancel": "취소",
         "confirm": "확인하고 제거"
       },
-      "delete_success": "즐겨찾기에서 제거됨",
+      "delete_success": "라이브러리에서 제거됨",
       "delete_failed": "제거 실패, 나중에 다시 시도해 주세요",
       "play_failed": "재생 실패",
       "player_unavailable": "이 작품은 현재 재생할 수 없습니다. 파일 위치를 찾을 수 없거나 브라우저가 이 형식을 지원하지 않을 수 있습니다.",
@@ -2173,11 +2250,11 @@
       }
     },
     "samples": {
-      "fetch_btn": "스틸컷 추가",
-      "fetching": "가져오는 중...",
-      "success": "스틸컷 가져오기 완료",
-      "fetch_failed": "스틸컷 가져오기 실패, 나중에 다시 시도해 주세요",
-      "multi_video_error": "이 폴더에 다른 영상이 있어 스틸컷을 가져오면 다른 작품의 스틸컷이 섞입니다. 먼저 영상을 별도의 폴더로 옮긴 후 다시 시도해 주세요"
+      "fetch_btn": "스틸컷 다운로드",
+      "fetching": "다운로드 중...",
+      "success": "스틸컷 다운로드 완료",
+      "fetch_failed": "스틸컷 다운로드 실패, 나중에 다시 시도해 주세요",
+      "multi_video_error": "이 폴더에 다른 작품이나 번호를 알 수 없는 파일이 있습니다. 이 작품을 별도의 폴더로 옮기고 라이브러리를 업데이트한 뒤 다시 시도해 주세요"
     }
   },
   "help": {
@@ -2297,7 +2374,7 @@
       "method_maker": "<strong> 신작 검색 </strong>: 검색 페이지가 비어 있을 때 버튼 목록이 나타나 신작을 바로 볼 수 있습니다; <strong> 자주 보는 여배우 </strong>: 여배우 페이지의 '최근 수집' 상위 10명의 여배우를 한 번에 보여주며, 지난 90일 동안 출시되었거나 출시 예정인(예약) 작품을 보여줍니다. '더 보기'를 누를 필요가 없습니다. 5명 이상의 배우가 포함된 합본은 표시되지 않으며, 단독 선별집은 계속 표시됩니다. DMM만 검색하며, 일부 지역은 일본 IP가 필요합니다. DMM에서 결과가 반환되지 않으면 화면이 프록시 설정을 조정하는 페이지로 이동합니다; <strong> 제작사 </strong>: 최근 12개월 동안 가장 많이 본 제작사를 나열하며, 클릭하면 해당 제작사의 최신 작품(제작사 자체 총집 포함)을 볼 수 있습니다. 검색창에 제작사 이름을 직접 입력할 수도 있습니다. 설정 페이지에서 가장 위에 있는, 해당 제작사를 찾을 수 있는 출처를 답변으로 제공하며, 차단되거나 닫히면 다음 출처를 묻습니다 (더 보기 시 출처 변경 없음)",
       "drag_auto": "영상 파일을 창으로 드래그하면 자동으로 번호를 추출하여 검색합니다",
       "drag_batch": "다중 파일 일괄 처리 지원",
-      "drag_generate": "정리 및 보관: '이 작품 정리'를 클릭하면 명명 규칙에 따라 이름을 변경하고 보관 폴더로 이동하며, 커버와 NFO를 다운로드합니다 (OpenAver로 깔끔한 이름의 미디어 라이브러리를 만들고 싶다면 이 기능을 사용하세요)",
+      "drag_generate": "정리 및 보관: '정리'를 클릭하면 명명 규칙에 따라 이름을 변경하고 보관 폴더로 이동하며, 커버와 NFO를 다운로드합니다 (OpenAver로 깔끔한 이름의 미디어 라이브러리를 만들고 싶다면 이 기능을 사용하세요)",
       "grid_switch": "검색 후 커버 갤러리 보기로 전환 가능하며, 커버를 클릭하면 라이트박스가 열립니다",
       "grid_lightbox": "<strong> 라이트박스 </strong>: 전체 화면으로 커버 보기, <kbd class=\"kbd kbd-sm\">←</kbd> <kbd class=\"kbd kbd-sm\">→</kbd> 키로 탐색, <kbd class=\"kbd kbd-sm\">Esc</kbd> 닫기",
       "grid_detail": "라이트박스에 감독, 러닝타임, 시리즈, Label 등의 상세 정보 표시 (정보가 있을 경우에만 표시됨)",
@@ -2326,7 +2403,7 @@
       "fav_nfo_skip": "동일 이름의 .nfo 파일이 있으면 정리된 것으로 간주하여 스크래퍼를 다시 실행하지 않습니다.",
       "pause_pause": "일괄 검색 시 '일시 중지' 버튼을 클릭할 수 있습니다.",
       "pause_resume": "'계속'을 클릭하여 일시 중지된 지점부터 재개합니다.",
-      "generate_all": "일괄 검색이 완료되면 모든 성공적인 결과를 한 번에 정리할 수 있습니다(이름 변경, 폴더 생성, 커버 다운로드, NFO 작성).",
+      "generate_all": "일괄 검색이 끝나면 정보를 찾았고 아직 정리하지 않은 작품을 한 번에 정리할 수 있습니다(이름 변경, 폴더 생성, 커버 다운로드, NFO 작성). 이미 정리한 작품은 건너뛰며, 도중에 '중지'를 누를 수 있습니다",
       "badge_suffix": "파일명의 <code>-cd1</code>, <code>-4k</code> 등은 자동으로 <code>{suffix}</code>로 유지됩니다."
     },
     "format": {
@@ -2356,7 +2433,7 @@
       "fallback_unknown_day": "알 수 없는 일",
       "fallback_empty": "비어 있으면 사라짐",
       "default_filename": "파일명: <code>[{num}][{maker}] {title}{suffix}</code>",
-      "default_folder": "폴더: <code>{actor}</code>",
+      "default_folder": "폴더: <code>{actor}/{num}</code>",
       "fallback_folder_rule": "폴더 계층 구조는 fallback 값(예: \"알 수 없는 여배우\")을 사용하여 경로가 비어지는 것을 방지합니다.",
       "fallback_filename_rule": "파일 이름은 fallback을 사용하지 않으며, 변수가 비어 있으면 생략됩니다."
     },
@@ -2478,7 +2555,7 @@
       "h6_format": "번호 형식 예시",
       "censored_dmm": "<strong>DMM</strong>: <strong>설정 페이지</strong>의 소스 캡슐 스위치를 사용합니다 (프록시 필드는 스위치가 아닙니다). 일부 지역에서 연결이 거부될 때만 일본 IP 프록시를 고려해야 합니다.",
       "censored_others": "<strong>JavBus</strong>, <strong>Jav321</strong>: 바로 사용 가능",
-      "censored_javdb": "<strong>JavDB</strong>: 로그인하지 않아도 사용할 수 있습니다(웹 버전, 커버 중앙에 javdb 워터마크가 들어갑니다). 설정 페이지에서 로그인하면, 화면에서 작품을 한 편씩 직접 조작할 때(번호 하나 검색, 라이트박스의 보완, ⋯ → 재스크래핑, ⋯ 스틸컷 추가)만 로그인을 사용하며 커버는 보통 워터마크 없는 전체 화면입니다. 일괄 검색, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 항상 로그인을 사용하지 않습니다(대부분 찾아지지만 커버에 워터마크가 있고, javdb가 가끔 로그인을 요구하면 못 찾을 수 있습니다). javdb가 조회가 너무 잦은 계정을 정지시키기 때문입니다. javdb가 이 로그인을 거부하면 사용을 중단하고 설정 페이지의 작은 점이 빨갛게 바뀝니다. 설정 페이지에서 다시 로그인하면 복구됩니다(정지된 계정은 다음 날까지 기다려야 합니다). 따로 가입한 계정을 쓰시기를 권합니다",
+      "censored_javdb": "<strong>JavDB</strong>: 로그인하지 않아도 사용할 수 있습니다(웹 버전, 커버 중앙에 javdb 워터마크가 들어갑니다). 설정 페이지에서 로그인하면, 화면에서 작품을 한 편씩 직접 조작할 때(번호 하나 검색, 라이트박스의 보완, ⋯ → 재스크래핑, ⋯ 스틸컷 다운로드)만 로그인을 사용하며 커버는 보통 워터마크 없는 전체 화면입니다. 일괄 검색, 다중 선택 스틸컷 다운로드, 원클릭 보완, 정기 정리, AI 어시스턴트에서는 항상 로그인을 사용하지 않습니다(대부분 찾아지지만 커버에 워터마크가 있고, javdb가 가끔 로그인을 요구하면 못 찾을 수 있습니다). javdb가 조회가 너무 잦은 계정을 정지시키기 때문입니다. javdb가 이 로그인을 거부하면 사용을 중단하고 설정 페이지의 작은 점이 빨갛게 바뀝니다. 설정 페이지에서 다시 로그인하면 복구됩니다(정지된 계정은 다음 날까지 기다려야 합니다). 따로 가입한 계정을 쓰시기를 권합니다",
       "uncensored_d2pass": "<strong>D2Pass</strong>: 1Pondo / Caribbeancom / 10musume 세 사이트를 포함",
       "uncensored_heyzo": "<strong>HEYZO</strong>: 독립 출처",
       "uncensored_fc2": "<strong>FC2</strong>: FC2-PPV 전용, FC2 공식 사이트에서 직접 검색합니다. 번호는 <code>FC2-PPV-1234567</code> 형식이어야 합니다.",
@@ -2619,9 +2696,22 @@
     },
     "update_modal": {
       "trigger_btn": "업데이트",
+      "confirm_title": "v{version}(으)로 업데이트",
+      "confirm_title_client": "이 컴퓨터의 OpenAver를 v{version}(으)로 업데이트",
+      "confirm_path": "다음 설치 위치를 업데이트합니다:",
+      "confirm_auto": "다운로드가 끝나면 OpenAver가 자동으로 닫히고, 업데이트 후 자동으로 다시 열립니다.",
+      "confirm_lan": "업데이트하는 동안 이 컴퓨터에 연결된 기기의 접속이 잠시 끊깁니다.",
       "cancel_btn": "취소",
-      "confirm_btn": "업데이트 확인",
-      "toast_error": "설치 프로그램 실행에 실패했습니다. 설치 스크립트를 수동으로 실행하십시오."
+      "confirm_btn": "업데이트하기",
+      "toast_started": "설치 창이 열렸습니다. 다운로드가 끝나면 OpenAver가 자동으로 닫히고, 업데이트 후 자동으로 다시 열립니다.",
+      "toast_error": "설치 프로그램 실행에 실패했습니다. 설치 스크립트를 수동으로 실행하십시오.",
+      "busy_organize": "OpenAver가 영상을 정리하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요.",
+      "busy_enrich": "OpenAver가 영상 정보를 보완하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요.",
+      "busy_scan": "OpenAver가 라이브러리를 업데이트하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요.",
+      "busy_images": "OpenAver가 이미지를 보완하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요.",
+      "busy_switch": "OpenAver가 외부 미디어 관리자 모드를 전환하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요.",
+      "busy_translate": "OpenAver가 번역하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요.",
+      "busy_other": "OpenAver가 다른 작업을 처리하는 중입니다. 끝난 뒤에 '업데이트'를 눌러 주세요."
     }
   },
   "tutorial": {

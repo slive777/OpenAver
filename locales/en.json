@@ -247,6 +247,17 @@
       "number_parse_unavailable": "Cannot connect; please enter the ID manually",
       "path_inaccessible": "Cannot access this file path (permission denied or not mounted)"
     },
+    "stop_confirm": {
+      "title": "Still organizing",
+      "body": "Stop now? Files that haven't been organized yet stay where they are.",
+      "keep": "Keep organizing",
+      "stop": "Stop"
+    },
+    "redo_confirm": {
+      "title": "Already organized",
+      "body": "Redoing it overwrites the current title, cover and other video info with what was found, and the file name and folder may change too. Your tags are kept.",
+      "confirm": "Organize again"
+    },
     "nav": {
       "prev": "Previous (←)",
       "next": "Next (→)"
@@ -340,13 +351,15 @@
     "filelist": {
       "search_all_title": "Search all files not yet searched",
       "translate_all_title": "Translate all Japanese titles",
-      "scrape_all_title": "Organize all searched files (rename + folder + NFO)",
+      "scrape_all_title": "Organize searched files that aren't organized yet (rename + folder + NFO)",
       "scrape_all": "Batch Organize",
+      "stop": "Stop",
       "processing_prefix": "Processing",
       "paused_prefix": "Paused",
       "organizing_prefix": "Organizing",
       "remove_file": "Remove this file",
-      "scrape_nfo": "Organize",
+      "scrape_single": "Organize",
+      "scrape_nfo": "Organize this video (rename + folder + NFO)",
       "failed": "Failed",
       "retry": "Retry",
       "enter_number": "Enter ID manually",
@@ -374,8 +387,13 @@
       "no_scrapable_files": "No files to organize",
       "number_required": "Please enter an ID first",
       "cover_upload_failed": "Cover upload failed. Try a different image",
-      "scrape_complete": "Batch organize complete: {success} succeeded, {failed} failed",
-      "scrape_complete_dup": "Batch organize complete: {success} succeeded, {failed} failed, {duplicate} duplicates",
+      "scrape_complete": "Batch organize complete: {success} organized, {failed} failed",
+      "scrape_complete_dup": "Batch organize complete: {success} organized, {failed} failed, {duplicate} duplicates",
+      "scrape_skipped_suffix": ", skipped {count} already organized",
+      "scrape_only_skipped": "Nothing to organize. Skipped {count} already organized",
+      "scrape_stopped": "Stopped: {success} organized, {remaining} left untouched",
+      "scrape_stopped_failed": ", {failed} failed",
+      "scrape_stopped_duplicate": ", {duplicate} duplicates",
       "no_search_results": "No search results for this file",
       "scrape_failed": "Failed to organize {filename}",
       "scrape_failed_reason": "Failed to organize {filename}: {reason}",
@@ -465,7 +483,7 @@
       "javdb_login_state_out": "Log in to javdb",
       "javdb_login_state_ok": "javdb logged in",
       "javdb_login_state_disabled": "javdb login is off. Please log in again",
-      "javdb_login_how_used": "The login is only used when you look up a single video by hand (searching an ID, Enrich, Re-scrape, adding stills). Batch search, one-click Enrich, scheduled organizing and the AI assistant do not use it.",
+      "javdb_login_how_used": "The login is only used when you look up a single video by hand (searching an ID, Enrich, Re-scrape, Download Stills). Batch search, Download Stills in multi-select, one-click Enrich, scheduled organizing and the AI assistant do not use it.",
       "javdb_login_banned": "javdb suspended this account (for too many requests). It usually recovers the next day, so log in again tomorrow.",
       "uncensored_mode_label": "Uncensored Mode",
       "uncensored_mode_on": "Uncensored Mode: On",
@@ -577,6 +595,11 @@
         "confirm": "Disable & Clear"
       }
     },
+    "load_failed": {
+      "title": "Can't load settings",
+      "body": "OpenAver may still be starting up, or the network is down. Your settings haven't changed.",
+      "retry": "Retry"
+    },
     "toast": {
       "load_current_failed": "Failed to load current settings",
       "config_saved": "Settings saved",
@@ -586,7 +609,8 @@
       "local_failed_server_failed": "Failed to save both the server's and this computer's settings",
       "save_failed": "Save failed: {error}",
       "reset_done": "Reset to default settings",
-      "reset_failed": "Reset failed: {error}"
+      "reset_failed": "Reset failed: {error}",
+      "number_required": "\"{field}\" must be a number"
     },
     "header": {
       "font_size_prefix": "Font size",
@@ -650,7 +674,7 @@
     },
     "switch_mode_confirm": {
       "title": "Switch external media manager mode",
-      "body": "After switching to \"{mode}\", {count} read-only folder(s) will be removed from the library. Your videos and existing files are not touched.",
+      "body": "After switching to \"{mode}\", {count} read-only folder(s) will be removed from the library. Your videos and existing files are not touched. Your picks are kept and will still be there when the videos are added back.",
       "cancel": "Cancel",
       "confirm": "Switch and remove",
       "failed": "Failed to switch mode. Please try again later.",
@@ -921,7 +945,7 @@
       "actor_avatars_help": "Actresses whose info can be found are added to your actress favorites automatically.\nFor videos already in Emby, \"Refresh metadata\" on that video is needed before avatars show up.\nIf Emby already has an avatar for an actress, it will not update when her photo changes later.",
       "actor_avatars_help_aria": "About fetching actress avatars",
       "download_sample_images_label": "Download Stills (extrafanart)",
-      "download_sample_images_hint": "Download stills to extrafanart/ during organize (requires Create Folder enabled)",
+      "download_sample_images_hint": "Download stills to extrafanart/ during organize (requires Create Folder enabled); skipped when the folder contains other videos",
       "strm_mapping": {
         "title": "Playback-side path mapping",
         "short_hint": "Only needed when the .strm files of read-only folders will be played on another machine.",
@@ -1142,6 +1166,11 @@
   },
   "scanner": {
     "page_title": "Library Manager",
+    "load_failed": {
+      "title": "Can't load library folders",
+      "body": "OpenAver may still be starting up, or the network is down. The folders you added are still there.",
+      "retry": "Retry"
+    },
     "toast": {
       "folder_already_added": "This folder is already in the list",
       "copy_path_failed": "Copy failed: {path}",
@@ -1440,9 +1469,9 @@
     "forget_confirm_modal": {
       "remove_title": "Forget folder",
       "readonly_off_title": "Turn off read-only",
-      "remove_body": "After removing, the video cards of this folder in OpenAver (including picks, manual focus and tags) are deleted. Your videos and the files next to them are not touched.",
-      "readonly_off_body": "After turning off read-only, the video cards of this folder in OpenAver (including picks, manual focus and tags) are deleted, and it is then organized again as a new regular folder. Your videos and the files next to them are not touched.",
-      "readonly_on_body": "After setting read-only, the video cards of this folder in OpenAver (including picks, manual focus and tags) are deleted, and it is then organized again as a new read-only folder. Your videos and the files next to them are not touched.",
+      "remove_body": "After removing, the video cards of this folder in OpenAver (including manual focus and tags) are deleted. Your picks are kept and will still be there when the videos are added back. Your videos and the files next to them are not touched.",
+      "readonly_off_body": "After turning off read-only, the video cards of this folder in OpenAver (including manual focus and tags) are deleted, and it is then organized again as a new regular folder. Your picks are kept and will still be there when the videos are added back. Your videos and the files next to them are not touched.",
+      "readonly_on_body": "After setting read-only, the video cards of this folder in OpenAver (including manual focus and tags) are deleted, and it is then organized again as a new read-only folder. Your picks are kept and will still be there when the videos are added back. Your videos and the files next to them are not touched.",
       "confirm": "Confirm",
       "body_output_removed": "The output files OpenAver made for it will also be deleted."
     },
@@ -1507,6 +1536,53 @@
     "fetch_failed": "Load failed"
   },
   "showcase": {
+    "wall": {
+      "menu_aria": "Video actions menu",
+      "pick": "Pick",
+      "pick_added": "Added to picks",
+      "pick_added_count": "Added {count} video(s) to picks",
+      "pick_removed": "Removed from picks",
+      "pick_removed_count": "Removed {count} video(s) from picks",
+      "pick_failed_count": "{count} video(s) not saved",
+      "undo": "Undo",
+      "undone": "Undone",
+      "undone_count": "Undone for {count} video(s)",
+      "samples_downloading": "Downloading stills",
+      "samples_unreachable": "Couldn't get stills (some sites can't be reached). Try again later",
+      "samples_not_found": "No stills found",
+      "multi_select": "Multi-select",
+      "select_all": "Select all",
+      "select_all_count": "Select all {count} videos",
+      "selected_count": "{count} selected",
+      "actionbar_aria": "Multi-select actions",
+      "leave_select": "Exit multi-select",
+      "job_confirm_samples": "Download stills for {count} videos?",
+      "job_start": "Start",
+      "job_stop": "Stop",
+      "job_stopping": "Stopping…",
+      "job_progress": "{label} {done}/{total}",
+      "job_leave_warning": "Not finished yet — leaving will stop it here.",
+      "job_stopped": "Stopped",
+      "job_closing": "OpenAver is updating, so this stopped here. Click again after the update",
+      "job_summary_sep": ", ",
+      "stills_halted": "Some sites can't be reached, so this stopped here. Click again to do the rest",
+      "stills_ok": "Stills downloaded for {count} video(s)",
+      "stills_not_found": "{count} video(s) with no stills found",
+      "stills_unreachable": "{count} video(s) not checked (some sites can't be reached)",
+      "stills_multi": "{count} video(s) skipped (their folder has other videos)",
+      "stills_failed": "{count} video(s) failed to download",
+      "stills_no_target": "None of the selected videos need stills",
+      "tag": "Tags",
+      "tag_popover_aria": "Batch tagging",
+      "tag_chip_some": "{tag}, already on {count} video(s)",
+      "tag_job_add": "Adding tag",
+      "tag_job_remove": "Removing tag",
+      "job_confirm_tag_add": "Add the tag to {count} videos?",
+      "job_confirm_tag_remove": "Remove the tag from {count} videos?",
+      "tag_added_count": "Added \"{tag}\" to {count} video(s)",
+      "tag_removed_count": "Removed \"{tag}\" from {count} video(s)",
+      "tag_nfo_count": "{count} video(s) with NFO not updated"
+    },
     "vr": {
       "entry_label": "VR",
       "entry_title": "VR videos only (same as searching \"VR\")",
@@ -1587,7 +1663,7 @@
         "missing_tag": "Not found",
         "confirm_text": "The filename is different: the existing NFO and cover won't follow. After the switch, OpenAver will use the NFO and cover with the same name next to the new file; if there are none, this video will have no data",
         "confirm_yes": "Switch to it",
-        "done": "Now pointing to this file. Your pick star, your tags and crop position are kept",
+        "done": "Now pointing to this file. Your tags and crop position are kept",
         "done_renamed": "Now pointing to this file",
         "err_unchanged": "The new and old paths are the same",
         "err_not_video": "This isn't a video file",
@@ -2010,16 +2086,17 @@
       "failed": "Enrich failed, please try again"
     },
     "video": {
-      "delete": "Remove from Collection",
+      "delete": "Remove from Library",
       "delete_modal": {
-        "title": "Remove This Video from Collection",
+        "title": "Remove This Video from Library",
         "body": "Only the database record for \"{number}\" will be removed. The video file will remain on disk and will not be deleted; if the file is still in a scanned folder, it will be added back on the next scan.",
         "body_version": "This only removes the record of the {version} version of \"{number}\"; other versions stay. The video file stays on disk and is not deleted. If it's still inside a scanned folder, the next scan will add it back.",
         "body_multipart": "This is a multi-part video ({tokens}). Confirming removes the records for all {n} parts — the video files all remain on disk.",
+        "pick_kept": "Your pick on this video is kept and will still be there if you add it back.",
         "cancel": "Cancel",
         "confirm": "Confirm Remove"
       },
-      "delete_success": "Removed from collection",
+      "delete_success": "Removed from library",
       "delete_failed": "Remove failed, please try again",
       "play_failed": "Playback failed",
       "player_unavailable": "This video can’t be played right now — the file location may be unreachable, or the browser may not support this format",
@@ -2173,11 +2250,11 @@
       }
     },
     "samples": {
-      "fetch_btn": "Fetch Stills",
-      "fetching": "Fetching...",
-      "success": "Stills fetched successfully",
-      "fetch_failed": "Failed to fetch stills, please try again",
-      "multi_video_error": "This folder contains other videos. Fetching stills here may affect them. Please move the video to its own folder first."
+      "fetch_btn": "Download Stills",
+      "fetching": "Downloading...",
+      "success": "Stills downloaded",
+      "fetch_failed": "Failed to download stills, please try again",
+      "multi_video_error": "This folder also has other videos, or files whose ID can't be identified. Move this video into its own folder, run Update Library, then try again"
     }
   },
   "help": {
@@ -2326,7 +2403,7 @@
       "fav_nfo_skip": "If a same-name .nfo already exists, the file is treated as organized and the scraper is skipped",
       "pause_pause": "Click the 'Pause' button during batch search",
       "pause_resume": "Click 'Resume' to continue from where it paused",
-      "generate_all": "After batch search completes, organize all successful results at once (rename, create folders, download covers, write NFO)",
+      "generate_all": "After batch search completes, organize at once every video that has info and isn't organized yet (rename, create folders, download covers, write NFO); already organized ones are skipped, and you can click \"Stop\" along the way",
       "badge_suffix": "Tags like <code>-cd1</code> or <code>-4k</code> in filenames are automatically preserved as <code>{suffix}</code>"
     },
     "format": {
@@ -2356,7 +2433,7 @@
       "fallback_unknown_day": "Unknown Day",
       "fallback_empty": "Omitted if empty",
       "default_filename": "Filename: <code>[{num}][{maker}] {title}{suffix}</code>",
-      "default_folder": "Folder: <code>{actor}</code>",
+      "default_folder": "Folder: <code>{actor}/{num}</code>",
       "fallback_folder_rule": "Folder levels use fallback values (e.g. 'Unknown Actress') to avoid empty paths",
       "fallback_filename_rule": "Filename does not use fallback; variables are omitted when empty"
     },
@@ -2478,7 +2555,7 @@
       "h6_format": "ID Format Examples",
       "censored_dmm": "<strong>DMM</strong>: toggled with the source capsule on the <strong>Settings page</strong> (the Proxy field is not a switch); only consider a Japan IP proxy if your region is refused",
       "censored_others": "<strong>JavBus</strong>, <strong>Jav321</strong>: Available directly",
-      "censored_javdb": "<strong>JavDB</strong>: Works without logging in (web version; covers carry a javdb watermark in the middle). If you log in on the Settings page, the login is only used when you act on one video on screen (searching one ID, Enrich in the lightbox, ⋯ → Re-scrape, ⋯ add stills), and covers usually come without a watermark, as the full frame. Batch search, one-click Enrich, scheduled organizing and the AI assistant never use the login (they usually still find results, with a watermarked cover; when javdb occasionally demands a login, nothing is found), because javdb suspends accounts that make too many requests. If javdb rejects the login, it stops being used and the dot on the Settings page turns red; log in again there to restore it (a suspended account has to wait until the next day). Use a separate account.",
+      "censored_javdb": "<strong>JavDB</strong>: Works without logging in (web version; covers carry a javdb watermark in the middle). If you log in on the Settings page, the login is only used when you act on one video on screen (searching one ID, Enrich in the lightbox, ⋯ → Re-scrape, ⋯ Download Stills), and covers usually come without a watermark, as the full frame. Batch search, Download Stills in multi-select, one-click Enrich, scheduled organizing and the AI assistant never use the login (they usually still find results, with a watermarked cover; when javdb occasionally demands a login, nothing is found), because javdb suspends accounts that make too many requests. If javdb rejects the login, it stops being used and the dot on the Settings page turns red; log in again there to restore it (a suspended account has to wait until the next day). Use a separate account.",
       "uncensored_d2pass": "<strong>D2Pass</strong>: Covers 1Pondo / Caribbeancom / 10musume",
       "uncensored_heyzo": "<strong>HEYZO</strong>: Standalone source",
       "uncensored_fc2": "<strong>FC2</strong>: FC2-PPV only, queried directly against the official FC2 site; the ID must be in the full <code>FC2-PPV-1234567</code> form",
@@ -2619,9 +2696,22 @@
     },
     "update_modal": {
       "trigger_btn": "Update",
+      "confirm_title": "Update to v{version}",
+      "confirm_title_client": "Update OpenAver on this computer to v{version}",
+      "confirm_path": "This copy will be updated:",
+      "confirm_auto": "OpenAver closes automatically once the download finishes, and reopens after the update.",
+      "confirm_lan": "Devices connected to this computer will be briefly disconnected during the update.",
       "cancel_btn": "Cancel",
       "confirm_btn": "Confirm Update",
-      "toast_error": "Failed to launch the installer. Please run the installation script manually."
+      "toast_started": "The installer window is open. OpenAver closes automatically once the download finishes, and reopens after the update.",
+      "toast_error": "Failed to launch the installer. Please run the installation script manually.",
+      "busy_organize": "OpenAver is organizing videos. Click \"Update\" again when it's done.",
+      "busy_enrich": "OpenAver is enriching video info. Click \"Update\" again when it's done.",
+      "busy_scan": "OpenAver is updating the library. Click \"Update\" again when it's done.",
+      "busy_images": "OpenAver is fixing images. Click \"Update\" again when it's done.",
+      "busy_switch": "OpenAver is switching external media-manager mode. Click \"Update\" again when it's done.",
+      "busy_translate": "OpenAver is translating. Click \"Update\" again when it's done.",
+      "busy_other": "OpenAver is busy. Click \"Update\" again when it's done."
     }
   },
   "tutorial": {

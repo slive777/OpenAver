@@ -247,6 +247,17 @@
       "number_parse_unavailable": "接続できません。品番を手動で入力してください",
       "path_inaccessible": "このファイルパスにアクセスできません（権限不足または未マウント）"
     },
+    "stop_confirm": {
+      "title": "整理はまだ実行中です",
+      "body": "停止しますか？まだ整理していないファイルは元の場所に残ります。",
+      "keep": "整理を続ける",
+      "stop": "停止する"
+    },
+    "redo_confirm": {
+      "title": "この作品は整理済みです",
+      "body": "やり直すと、取得した情報で現在のタイトル・カバー・その他の動画情報が上書きされ、ファイル名やフォルダが変わることもあります。自分で付けたタグは残ります。",
+      "confirm": "この作品を整理し直す"
+    },
     "nav": {
       "prev": "前へ (←)",
       "next": "次へ (→)"
@@ -340,13 +351,15 @@
     "filelist": {
       "search_all_title": "未検索のファイルをすべて一括検索",
       "translate_all_title": "すべての日本語タイトルを翻訳",
-      "scrape_all_title": "検索済みのファイルをすべて整理（リネーム + フォルダ作成 + NFO）",
+      "scrape_all_title": "検索済みで未整理のファイルを整理（リネーム + フォルダ作成 + NFO）",
       "scrape_all": "一括整理",
+      "stop": "停止",
       "processing_prefix": "処理中",
       "paused_prefix": "一時停止中",
       "organizing_prefix": "整理中",
       "remove_file": "このファイルを削除",
-      "scrape_nfo": "この作品を整理",
+      "scrape_single": "整理",
+      "scrape_nfo": "この作品を整理（リネーム + フォルダ作成 + NFO）",
       "failed": "失敗",
       "retry": "再試行",
       "enter_number": "品番を手動入力",
@@ -374,8 +387,13 @@
       "no_scrapable_files": "整理するファイルがありません",
       "number_required": "先に品番を入力してください",
       "cover_upload_failed": "カバーのアップロードに失敗しました。別の画像でお試しください",
-      "scrape_complete": "一括整理完了：成功 {success}、失敗 {failed}",
-      "scrape_complete_dup": "一括整理完了：成功 {success}、失敗 {failed}、重複 {duplicate}",
+      "scrape_complete": "一括整理完了：整理 {success}、失敗 {failed}",
+      "scrape_complete_dup": "一括整理完了：整理 {success}、失敗 {failed}、重複 {duplicate}",
+      "scrape_skipped_suffix": "、整理済みの {count} 本はスキップ",
+      "scrape_only_skipped": "整理するファイルがありません。整理済みの {count} 本はスキップしました",
+      "scrape_stopped": "停止しました：整理完了 {success} 本、未処理 {remaining} 本",
+      "scrape_stopped_failed": "、失敗 {failed}",
+      "scrape_stopped_duplicate": "、重複 {duplicate}",
       "no_search_results": "このファイルの検索結果がありません",
       "scrape_failed": "{filename} の整理に失敗しました",
       "scrape_failed_reason": "{filename} の整理に失敗しました：{reason}",
@@ -465,7 +483,7 @@
       "javdb_login_state_out": "javdb にログイン",
       "javdb_login_state_ok": "javdb ログイン済み",
       "javdb_login_state_disabled": "javdb ログインは停止中です。再ログインしてください",
-      "javdb_login_how_used": "ログインを使うのは、1 本ずつ手動で調べるときだけです（品番検索、補完、再スクレイプ、サンプル画像の追加）。一括検索・一括補完・定期整理・AI アシスタントでは使いません。",
+      "javdb_login_how_used": "ログインを使うのは、1 本ずつ手動で調べるときだけです（品番検索、補完、再スクレイプ、「サンプル画像を取得」）。一括検索、複数選択での「サンプル画像を取得」、一括補完、定期整理、AI アシスタントでは使いません。",
       "javdb_login_banned": "javdb がこのアカウントを一時停止しました（検索が多すぎると判断されたため）。通常は翌日に復帰するので、明日またログインしてください。",
       "uncensored_mode_label": "無修正モード",
       "uncensored_mode_on": "無修正モード：オン",
@@ -577,6 +595,11 @@
         "confirm": "無効にしてクリア"
       }
     },
+    "load_failed": {
+      "title": "設定を読み込めません",
+      "body": "OpenAver の起動がまだ終わっていないか、ネットワークが切れている可能性があります。設定は変わっていません。",
+      "retry": "再試行"
+    },
     "toast": {
       "load_current_failed": "現在の設定の読み込みに失敗しました",
       "config_saved": "設定を保存しました",
@@ -586,7 +609,8 @@
       "local_failed_server_failed": "サーバーとこのPCの設定、どちらも保存に失敗しました",
       "save_failed": "保存に失敗しました: {error}",
       "reset_done": "デフォルト設定に戻しました",
-      "reset_failed": "リセットに失敗しました: {error}"
+      "reset_failed": "リセットに失敗しました: {error}",
+      "number_required": "「{field}」には数値を入力してください"
     },
     "header": {
       "font_size_prefix": "フォントサイズ",
@@ -650,7 +674,7 @@
     },
     "switch_mode_confirm": {
       "title": "外部メディアマネージャーモードの切り替え",
-      "body": "「{mode}」に切り替えると、{count} 個の読み取り専用フォルダがライブラリから外れます。動画と元のファイルはそのままです。",
+      "body": "「{mode}」に切り替えると、{count} 個の読み取り専用フォルダがライブラリから外れます。動画と元のファイルはそのままです。ピックは残り、作品を追加し直すと元のまま表示されます。",
       "cancel": "キャンセル",
       "confirm": "切り替えて削除",
       "failed": "モードの切り替えに失敗しました。しばらくしてからもう一度お試しください。",
@@ -921,7 +945,7 @@
       "actor_avatars_help": "作品で情報が見つかった女優は、自動でお気に入り女優に追加されます。\nすでに Emby にある作品は、その作品を「メタデータを更新」しないとアイコンが出ません。\nEmby にすでにアイコンがある女優は、あとで写真を変えても更新されません。",
       "actor_avatars_help_aria": "女優アイコン取得の説明",
       "download_sample_images_label": "サンプル画像をダウンロード（extrafanart）",
-      "download_sample_images_hint": "整理時にスクリーンショットを extrafanart/ にダウンロード（「フォルダー作成」が必要）",
+      "download_sample_images_hint": "整理時にサンプル画像を extrafanart/ に自動ダウンロード（「フォルダを作成」が必要）。フォルダに他の作品がある場合はダウンロードしません",
       "strm_mapping": {
         "title": "再生側パスの置換",
         "short_hint": "読み取り専用フォルダの .strm を別のマシンで再生するときだけ設定が必要です。",
@@ -1142,6 +1166,11 @@
   },
   "scanner": {
     "page_title": "ライブラリ管理",
+    "load_failed": {
+      "title": "ライブラリのフォルダを読み込めません",
+      "body": "OpenAver の起動がまだ終わっていないか、ネットワークが切れている可能性があります。追加したフォルダはそのまま残っています。",
+      "retry": "再試行"
+    },
     "toast": {
       "folder_already_added": "このフォルダはすでにリストにあります",
       "copy_path_failed": "コピーに失敗しました：{path}",
@@ -1440,9 +1469,9 @@
     "forget_confirm_modal": {
       "remove_title": "フォルダを忘れる",
       "readonly_off_title": "読み取り専用を解除",
-      "remove_body": "削除すると、このフォルダの OpenAver 内の作品カード（ピック、手動フォーカス、タグを含む）が消えます。動画と動画の横のファイルはそのままです。",
-      "readonly_off_body": "読み取り専用を解除すると、このフォルダの OpenAver 内の作品カード（ピック、手動フォーカス、タグを含む）が消え、新しい通常フォルダとして整理し直されます。動画と動画の横のファイルはそのままです。",
-      "readonly_on_body": "読み取り専用にすると、このフォルダの OpenAver 内の作品カード（ピック、手動フォーカス、タグを含む）が消え、新しい読み取り専用フォルダとして整理し直されます。動画と動画の横のファイルはそのままです。",
+      "remove_body": "削除すると、このフォルダの OpenAver 内の作品カード（手動フォーカス、タグを含む）が消えます。ピックは残り、作品を追加し直すと元のまま表示されます。動画と動画の横のファイルはそのままです。",
+      "readonly_off_body": "読み取り専用を解除すると、このフォルダの OpenAver 内の作品カード（手動フォーカス、タグを含む）が消え、新しい通常フォルダとして整理し直されます。ピックは残り、作品を追加し直すと元のまま表示されます。動画と動画の横のファイルはそのままです。",
+      "readonly_on_body": "読み取り専用にすると、このフォルダの OpenAver 内の作品カード（手動フォーカス、タグを含む）が消え、新しい読み取り専用フォルダとして整理し直されます。ピックは残り、作品を追加し直すと元のまま表示されます。動画と動画の横のファイルはそのままです。",
       "confirm": "確認",
       "body_output_removed": "OpenAver がこのフォルダ用に作った出力ファイルも削除されます。"
     },
@@ -1507,6 +1536,53 @@
     "fetch_failed": "読み込み失敗"
   },
   "showcase": {
+    "wall": {
+      "menu_aria": "作品の操作メニュー",
+      "pick": "★を付ける",
+      "pick_added": "★を付けました",
+      "pick_added_count": "{count} 本に★を付けました",
+      "pick_removed": "★を外しました",
+      "pick_removed_count": "{count} 本の★を外しました",
+      "pick_failed_count": "{count} 本は保存できませんでした",
+      "undo": "元に戻す",
+      "undone": "元に戻しました",
+      "undone_count": "{count} 本を元に戻しました",
+      "samples_downloading": "サンプル画像を取得中",
+      "samples_unreachable": "サンプル画像を確認できませんでした（一部のサイトに接続できません）。後でもう一度お試しください",
+      "samples_not_found": "サンプル画像が見つかりません",
+      "multi_select": "複数選択",
+      "select_all": "すべて選択",
+      "select_all_count": "全 {count} 本を選択",
+      "selected_count": "{count} 本を選択中",
+      "actionbar_aria": "複数選択の操作バー",
+      "leave_select": "複数選択を終了",
+      "job_confirm_samples": "{count} 本のサンプル画像を取得します",
+      "job_start": "開始",
+      "job_stop": "停止",
+      "job_stopping": "停止しています…",
+      "job_progress": "{label} {done}／{total}",
+      "job_leave_warning": "処理がまだ終わっていません。移動するとここで中断されます。",
+      "job_stopped": "停止しました",
+      "job_closing": "OpenAver がアップデート中のため、ここで中断しました。アップデートが終わったら、もう一度押してください",
+      "job_summary_sep": "、",
+      "stills_halted": "接続できないサイトがあるため、ここで中断しました。もう一度押すと残りを続けます",
+      "stills_ok": "{count} 本を取得",
+      "stills_not_found": "{count} 本はサンプル画像が見つからず",
+      "stills_unreachable": "{count} 本は確認できず（一部のサイトに接続できません）",
+      "stills_multi": "{count} 本は同じフォルダに他の作品があるため取得せず",
+      "stills_failed": "{count} 本は取得に失敗",
+      "stills_no_target": "選択した作品に、サンプル画像の取得が必要なものはありません",
+      "tag": "タグ",
+      "tag_popover_aria": "タグの一括編集",
+      "tag_chip_some": "{tag}、{count} 本に付いています",
+      "tag_job_add": "タグを追加",
+      "tag_job_remove": "タグを外す",
+      "job_confirm_tag_add": "{count} 本にタグを追加します",
+      "job_confirm_tag_remove": "{count} 本からタグを外します",
+      "tag_added_count": "{count} 本に「{tag}」を追加しました",
+      "tag_removed_count": "{count} 本から「{tag}」を外しました",
+      "tag_nfo_count": "{count} 本の NFO は更新されていません"
+    },
     "vr": {
       "entry_label": "VR",
       "entry_title": "VR 作品のみ表示（「VR」で検索するのと同じ）",
@@ -1587,7 +1663,7 @@
         "missing_tag": "見つかりません",
         "confirm_text": "ファイル名が異なります。元の NFO とカバーは引き継がれません。変更後は、新しいファイルの隣にある同名の NFO とカバーが使われ、ない場合はこの作品の情報が空になります",
         "confirm_yes": "変更を確定",
-        "done": "このファイルに切り替えました。ピック、カスタムタグ、切り抜き位置はそのまま残っています",
+        "done": "このファイルに切り替えました。カスタムタグと切り抜き位置はそのまま残っています",
         "done_renamed": "このファイルに切り替えました",
         "err_unchanged": "新旧のパスが同じです",
         "err_not_video": "動画ファイルではありません",
@@ -2010,16 +2086,17 @@
       "failed": "情報補完に失敗しました。後ほど再試行してください"
     },
     "video": {
-      "delete": "コレクションから削除",
+      "delete": "ライブラリから削除",
       "delete_modal": {
-        "title": "この動画をコレクションから削除",
+        "title": "この動画をライブラリから削除",
         "body": "「{number}」のデータベースレコードのみ削除されます。動画ファイルはディスクに残り、削除されません。スキャン対象フォルダ内にある場合は次回スキャン時に再追加されます。",
         "body_version": "「{number}」の {version} というバージョンの記録だけを削除します。他のバージョンは残ります。動画ファイルはディスクに残り、削除されません。そのファイルがスキャン対象フォルダ内にある場合は、次回のスキャンで再び追加されます。",
         "body_multipart": "これは分割動画（{tokens}）です。確認すると全 {n} パートのレコードがまとめて削除されます。動画ファイルはいずれもディスクに残ります。",
+        "pick_kept": "この作品のピックは残り、あとで追加し直してもそのままです。",
         "cancel": "キャンセル",
         "confirm": "削除を確認"
       },
-      "delete_success": "コレクションから削除しました",
+      "delete_success": "ライブラリから削除しました",
       "delete_failed": "削除に失敗しました。後ほど再試行してください",
       "play_failed": "再生に失敗しました",
       "player_unavailable": "この動画は現在再生できません。ファイルの場所にアクセスできないか、この形式にブラウザが対応していない可能性があります",
@@ -2173,11 +2250,11 @@
       }
     },
     "samples": {
-      "fetch_btn": "取得",
+      "fetch_btn": "サンプル画像を取得",
       "fetching": "取得中...",
       "success": "サンプル画像を取得しました",
-      "fetch_failed": "画像の取得に失敗しました。後でもう一度お試しください",
-      "multi_video_error": "このフォルダに他の動画があります。画像を取得すると他の動画に影響します。動画を専用フォルダに移動してからお試しください。"
+      "fetch_failed": "サンプル画像の取得に失敗しました。後でもう一度お試しください",
+      "multi_video_error": "このフォルダには、他の作品か、品番を認識できないファイルがあります。この作品を専用のフォルダに移し、ライブラリを更新してから、もう一度お試しください"
     }
   },
   "help": {
@@ -2297,7 +2374,7 @@
       "method_maker": "<strong>新作チェック</strong>：検索ページが空のときにボタンが並び、新作をすぐ見られます。<strong>よく集めている女優</strong>：女優ページの「最近よく集めている順」の上位 10 人について、直近 90 日以内に発売された作品と未発売（予約）の作品をまとめて表示します。「さらに読み込む」を押す必要はありません。5 人以上の女優が出る総集編は除き、1 人の女優のベスト盤は通常どおり表示します。DMM のみが対象で、地域によっては日本の IP が必要です。DMM から結果が返らないときは、設定ページで Proxy を調整するよう案内が出ます。<strong>メーカー</strong>：直近 12 か月で最もよく集めているメーカーを一覧表示し、クリックするとそのメーカーの最新作が見られます（メーカー自身の総集編を含む）。検索ボックスにメーカー名を直接入力することもできます。設定ページで最上位にあり、そのメーカーを検索できるソースが答え、ブロックされたりオフになっていたりすると次のソースに問い合わせます（「さらに読み込む」では切り替わりません）",
       "drag_auto": "動画ファイルをウィンドウにドロップして品番を自動抽出・検索",
       "drag_batch": "複数ファイルのバッチ処理に対応",
-      "drag_generate": "整理・アーカイブ：「この作品を整理」をクリックすると、命名ルールに従ってリネームしてアーカイブ用フォルダーへ移動し、カバーのダウンロードと NFO 書き込みを行います（OpenAver にきれいな命名のメディアライブラリを作らせたい場合はこちら）",
+      "drag_generate": "整理・アーカイブ：「整理」をクリックすると、命名ルールに従ってリネームしてアーカイブ用フォルダーへ移動し、カバーのダウンロードと NFO 書き込みを行います（OpenAver にきれいな命名のメディアライブラリを作らせたい場合はこちら）",
       "grid_switch": "検索後にカバーウォール表示に切り替え可能、カバーをクリックして Lightbox を開く",
       "grid_lightbox": "<strong>Lightbox</strong>：全画面カバー表示。<kbd class=\"kbd kbd-sm\">←</kbd> <kbd class=\"kbd kbd-sm\">→</kbd> でナビゲート、<kbd class=\"kbd kbd-sm\">Esc</kbd> で閉じる",
       "grid_detail": "Lightbox には監督・再生時間・シリーズ・レーベルなどの詳細情報を表示（データがある場合のみ）",
@@ -2326,7 +2403,7 @@
       "fav_nfo_skip": "同名の .nfo が存在する場合は整理済みとみなし、scraper を再実行しません",
       "pause_pause": "バッチ検索中に「一時停止」ボタンをクリック",
       "pause_resume": "「再開」をクリックして停止位置から再開",
-      "generate_all": "バッチ検索完了後、成功した結果をまとめて整理（リネーム・フォルダ作成・カバーダウンロード・NFO 書き込み）",
+      "generate_all": "バッチ検索の完了後、情報が見つかってまだ整理していない作品をまとめて整理できます（リネーム・フォルダ作成・カバーダウンロード・NFO 書き込み）。整理済みの作品はスキップします。途中で「停止」を押せます",
       "badge_suffix": "ファイル名内の <code>-cd1</code>、<code>-4k</code> などは自動的に <code>{suffix}</code> として保持される"
     },
     "format": {
@@ -2356,7 +2433,7 @@
       "fallback_unknown_day": "日不明",
       "fallback_empty": "空の場合は省略",
       "default_filename": "ファイル名：<code>[{num}][{maker}] {title}{suffix}</code>",
-      "default_folder": "フォルダ：<code>{actor}</code>",
+      "default_folder": "フォルダ：<code>{actor}/{num}</code>",
       "fallback_folder_rule": "フォルダレベルはフォールバック値（例：「女優不明」）を使用してパスが空にならないようにする",
       "fallback_filename_rule": "ファイル名はフォールバックを使用しない。変数が空の場合は省略される"
     },
@@ -2478,7 +2555,7 @@
       "h6_format": "品番フォーマット例",
       "censored_dmm": "<strong>DMM</strong>：<strong>設定ページ</strong>のソースカプセルで切り替えます（Proxy 欄はスイッチではありません）。地域によって接続を拒否される場合のみ、日本のIPのプロキシを検討してください",
       "censored_others": "<strong>JavBus</strong>、<strong>Jav321</strong>：そのまま使えます",
-      "censored_javdb": "<strong>JavDB</strong>：ログインなしでも使えます（ウェブ版。カバー中央に javdb の透かしが入ります）。設定ページでログインすると、画面上で 1 本ずつ操作するとき（品番 1 件の検索、ライトボックスの補完、⋯ → 再スクレイプ、⋯ サンプル画像の追加）だけログインを使い、カバーは通常、透かしなしのフルサイズになります。一括検索・一括補完・定期整理・AI アシスタントでは常にログインを使いません（多くは見つかりますが、カバーに透かしが入ります。javdb がときどきログインを求めると見つからないことがあります）。javdb は検索が多すぎるアカウントを停止するためです。javdb がこのログインを拒否すると使用を停止し、設定ページの小さな点が赤くなります。設定ページで再ログインすれば復帰します（停止されたアカウントは翌日まで待ちます）。別に登録したアカウントの使用をおすすめします",
+      "censored_javdb": "<strong>JavDB</strong>：ログインなしでも使えます（ウェブ版。カバー中央に javdb の透かしが入ります）。設定ページでログインすると、画面上で 1 本ずつ操作するとき（品番 1 件の検索、ライトボックスの補完、⋯ → 再スクレイプ、⋯ サンプル画像を取得）だけログインを使い、カバーは通常、透かしなしのフルサイズになります。一括検索・複数選択での「サンプル画像を取得」・一括補完・定期整理・AI アシスタントでは常にログインを使いません（多くは見つかりますが、カバーに透かしが入ります。javdb がときどきログインを求めると見つからないことがあります）。javdb は検索が多すぎるアカウントを停止するためです。javdb がこのログインを拒否すると使用を停止し、設定ページの小さな点が赤くなります。設定ページで再ログインすれば復帰します（停止されたアカウントは翌日まで待ちます）。別に登録したアカウントの使用をおすすめします",
       "uncensored_d2pass": "<strong>D2Pass</strong>：1Pondo / Caribbeancom / 10musume の 3 サイトをカバー",
       "uncensored_heyzo": "<strong>HEYZO</strong>：独立ソース",
       "uncensored_fc2": "<strong>FC2</strong>：FC2-PPV 専用。FC2 公式サイトを直接照会します。品番は <code>FC2-PPV-1234567</code> の完全な形式が必要です",
@@ -2619,9 +2696,22 @@
     },
     "update_modal": {
       "trigger_btn": "アップデート",
+      "confirm_title": "v{version} にアップデート",
+      "confirm_title_client": "このPCの OpenAver を v{version} にアップデート",
+      "confirm_path": "次のインストール先をアップデートします：",
+      "confirm_auto": "ダウンロードが終わると OpenAver は自動で閉じ、アップデート後に自動で開き直します。",
+      "confirm_lan": "アップデート中は、このPCにつないでいる端末の接続が一時的に切れます。",
       "cancel_btn": "キャンセル",
-      "confirm_btn": "アップデートを確認",
-      "toast_error": "インストーラーの起動に失敗しました。インストールスクリプトを手動で実行してください。"
+      "confirm_btn": "アップデートする",
+      "toast_started": "インストール画面を開きました。ダウンロードが終わると OpenAver は自動で閉じ、アップデート後に自動で開き直します。",
+      "toast_error": "インストーラーの起動に失敗しました。インストールスクリプトを手動で実行してください。",
+      "busy_organize": "OpenAver は動画を整理中です。終わってから「アップデート」を押してください。",
+      "busy_enrich": "OpenAver は動画情報を補完中です。終わってから「アップデート」を押してください。",
+      "busy_scan": "OpenAver はライブラリを更新中です。終わってから「アップデート」を押してください。",
+      "busy_images": "OpenAver は画像を補完中です。終わってから「アップデート」を押してください。",
+      "busy_switch": "OpenAver は外部メディアマネージャーモードを切り替え中です。終わってから「アップデート」を押してください。",
+      "busy_translate": "OpenAver は翻訳中です。終わってから「アップデート」を押してください。",
+      "busy_other": "OpenAver は別の処理中です。終わってから「アップデート」を押してください。"
     }
   },
   "tutorial": {
