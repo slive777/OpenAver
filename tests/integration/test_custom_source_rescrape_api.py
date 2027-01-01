@@ -8,13 +8,11 @@ from pathlib import Path
 import pytest
 
 import core.custom_source.fetch as fetch_mod
-from core.config import load_config, save_config
 from core.custom_source import registry, state
-from core.path_utils import to_file_uri
+from core.path_utils import to_file_uri, uri_to_local_fs_path
+from core.scrapers import models
 from tests.unit._custom_source_fake import FakeTransport, finalize_root, page, put_source
 from tests.unit._custom_source_pages import FIXTURE_DIR, PAGES
-
-pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
 
 NUMBER = "SONE-205"
 SOG = "https://single-og.example/sone-205"
@@ -58,15 +56,11 @@ def _offline(monkeypatch):
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
-    root = tmp_path / "root"
-    root.mkdir()
-    monkeypatch.setenv("OPENAVER_DATA_DIR", str(root))
+def env(app_sandbox, monkeypatch):
     monkeypatch.setattr(state, "_gens", {})
     monkeypatch.setattr(state, "_running_id", None)
-    save_config(load_config())
-    finalize_root(root)
-    return root
+    finalize_root(app_sandbox.root)
+    return app_sandbox.root
 
 
 @pytest.fixture
@@ -195,14 +189,15 @@ def test_preview_parse_empty_is_not_unreachable(client, env, wire):
 
 
 def test_preview_timeout_is_unreachable_fast(client, env, wire, monkeypatch):
-    wire({})
+    hang = threading.Event()
+    transport = wire({})
+    transport.request = lambda *a, **kw: hang.wait(5)  # 站台不回應
     _ready(env, "single-og", SINGLE)
     monkeypatch.setattr("core.custom_source.service.CALL_LIMIT_S", 0.2)
-    hang = threading.Event()
-    monkeypatch.setattr("web.routers._custom_preview.search_custom_versions", lambda s, n: hang.wait(5))
     t0 = time.monotonic()
     body = client.post("/api/rescrape/preview", json={"number": NUMBER, "source": "custom:single-og"}).json()
     assert body["access_error"] == "unreachable" and time.monotonic() - t0 < 1
+    hang.set()
 
 
 # ---------- 確認寫的是挑的那一版 ----------
@@ -238,43 +233,21 @@ def test_confirm_second_version_writes_second_version(client, env, wire, tmp_pat
     assert transport.calls.count(TS_SEARCH) == searches_before  # 走明細路徑、沒有重搜
 
 
-def _ro_config(src, out):
-    cfg = load_config()
-    cfg["gallery"] = {"directories": [{"path": str(src), "readonly": True}], "path_mappings": {}, "output_dir": str(out)}
-    cfg["scraper"] = {**cfg.get("scraper", {}), "external_manager": "off", "folder_layers": [], "folder_format": "",
-                      "filename_format": "{num}", "max_title_length": 50, "max_filename_length": 60, "suffix_keywords": []}
-    return cfg
-
-
-def test_readonly_confirm_second_version_writes_second_version(client, env, wire, tmp_path, mocker, monkeypatch):
-    from core.database import VideoRepository as RealRepo, init_db
+def test_readonly_confirm_second_version_writes_second_version(client, env, wire, app_sandbox):
     transport = wire(TWO_VERSION_ROUTES)
     _ready(env, "two-step", TWO_STEP)
+    app_sandbox.images(lambda _url: None)
     second = _pick_second(client)
     searches_before = transport.calls.count(TS_SEARCH)
-    src = tmp_path / "src"
-    src.mkdir()
-    video = src / "SONE-205.mp4"
-    video.write_bytes(b"x")
-    db_path = tmp_path / "db" / "t.db"
-    db_path.parent.mkdir()
-    init_db(db_path)
-    out = tmp_path / "out"
-    out.mkdir()
-    mocker.patch("web.routers.scraper.load_config", return_value=_ro_config(src, out))
-    monkeypatch.setattr("core.readonly_paths.get_db_path", lambda: db_path)
-    mocker.patch("web.routers.scraper.VideoRepository", side_effect=lambda *a, **kw: RealRepo(db_path))
-    mocker.patch("core.readonly_assets.generate_jellyfin_images", return_value={"poster": False, "fanart": False})
-    mocker.patch("core.readonly_assets.download_image", return_value=False)
-    canonical = to_file_uri(str(video))
+    src = app_sandbox.folder("src", readonly=True)
+    canonical = to_file_uri(str(app_sandbox.film(src / "SONE-205.mp4")))
     resp = client.post("/api/enrich-single", json={
         "file_path": canonical, "number": NUMBER, "source": "custom:two-step", "detail_url": second["url"],
         "readonly_action": "rescrape", "mode": "refresh_full", "overwrite_existing": True,
     })
     assert resp.status_code == 200 and resp.json()["success"] is True, resp.text
     other = TITLE_X if second["title"] == TITLE_Y else TITLE_Y
-    from core.path_utils import uri_to_local_fs_path
-    row = RealRepo(db_path).get_by_path(canonical)
+    row = app_sandbox.repo().get_by_path(canonical)
     nfo = _nfo_title(uri_to_local_fs_path(row.output_dir, {}))
     assert second["title"] in nfo and other not in nfo
     assert transport.calls.count(TS_SEARCH) == searches_before
@@ -288,61 +261,47 @@ def _sse(text):
 
 
 @pytest.fixture
-def batch_spies(mocker):
-    return {
-        "search_jav": mocker.patch("web.routers.scraper.search_jav", return_value={"title": "BUILTIN"}),
-        "enrich_single": mocker.patch("web.routers.scraper.enrich_single"),
-        "readonly": mocker.patch("web.routers.scraper.enrich_one_readonly"),
-        "builtin": mocker.patch("core.scraper.JavBusScraper"),
-    }
+def builtin(app_sandbox):
+    """內建來源只有 javbus 查得到；`asked` 空的＝拒絕後沒有偷偷退回自動來源。"""
+    app_sandbox.sources(javbus=lambda n: models.Video(number=n, title="BUILTIN", source="javbus"))
+    return app_sandbox
 
 
-def _assert_batch_refused(events, spies, transport, n, files):
-    results = [e for e in events if e["type"] == "result-item"]
-    assert len(results) == n
-    for r in results:
-        assert r["success"] is False and "不參與批次補完" in r["error"]
-    assert events[-1]["type"] == "done" and events[-1]["summary"] == {"total": n, "success": 0, "failed": n}
-    for spy in spies.values():
-        spy.assert_not_called()
-    assert transport.calls == []
+def _batch(client, video, source, per_item=False):
+    item = {"file_path": to_file_uri(str(video)), "number": NUMBER}
+    body = {"items": [item], "mode": "refresh_full"}
+    (item if per_item else body)["source"] = source
+    return _sse(client.post("/api/batch-enrich", json=body).text)
+
+
+def _assert_batch_refused(events, app, transport, files):
+    result, = [e for e in events if e["type"] == "result-item"]
+    assert result["success"] is False and "不參與批次補完" in result["error"]
+    assert events[-1]["type"] == "done" and events[-1]["summary"] == {"total": 1, "success": 0, "failed": 1}
+    assert app.asked == [] and transport.calls == []
     assert not list(files.rglob("*.nfo"))
 
 
-@pytest.mark.parametrize("where", ["request"])
-def test_batch_refuses_every_custom_source(client, env, wire, batch_spies, tmp_path, where):
+def test_batch_refuses_every_custom_source(client, env, wire, builtin, tmp_path):
     transport = wire(TWO_VERSION_ROUTES)
     _ready(env, "two-step", TWO_STEP)  # 已驗收已啟用也一律拒絕
-    video = tmp_path / "SONE-205.mp4"
-    video.write_bytes(b"x")
-    item = {"file_path": to_file_uri(str(video)), "number": NUMBER}
-    body = {"items": [item], "mode": "refresh_full"}
-    (body if where == "request" else item)["source"] = "custom:two-step"
-    events = _sse(client.post("/api/batch-enrich", json=body).text)
-    _assert_batch_refused(events, batch_spies, transport, 1, tmp_path)
+    events = _batch(client, builtin.film(tmp_path / "SONE-205.mp4"), "custom:two-step")
+    _assert_batch_refused(events, builtin, transport, tmp_path)
 
 
-@pytest.mark.parametrize("bad", ["custom:../x"])
-def test_batch_refuses_malformed_custom_without_falling_back_to_auto(client, env, wire, batch_spies, tmp_path, bad, caplog):
+def test_batch_refuses_malformed_custom_without_falling_back_to_auto(client, env, wire, builtin, tmp_path, caplog):
     import logging
     caplog.set_level(logging.DEBUG)
     transport = wire({})
-    video = tmp_path / "SONE-205.mp4"
-    video.write_bytes(b"x")
-    body = {"items": [{"file_path": to_file_uri(str(video)), "number": NUMBER, "source": bad}], "mode": "refresh_full"}
-    events = _sse(client.post("/api/batch-enrich", json=body).text)
-    _assert_batch_refused(events, batch_spies, transport, 1, tmp_path)
+    events = _batch(client, builtin.film(tmp_path / "SONE-205.mp4"), "custom:../x", per_item=True)
+    _assert_batch_refused(events, builtin, transport, tmp_path)
     assert "退回" not in caplog.text  # 拒絕在 fallback 之前：不得先 log「退回 auto」
 
 
-def test_batch_builtin_source_still_goes_through(client, env, wire, batch_spies, tmp_path):
-    from core.enricher import EnrichResult
-    batch_spies["enrich_single"].return_value = EnrichResult(
-        success=True, nfo_written=True, cover_written=True, extrafanart_written=0,
-        fields_filled=["title"], source_used="javbus", error=None)
-    video = tmp_path / "SONE-205.mp4"
-    video.write_bytes(b"x")
-    body = {"items": [{"file_path": to_file_uri(str(video)), "number": NUMBER, "source": "javbus"}], "mode": "refresh_full"}
-    events = _sse(client.post("/api/batch-enrich", json=body).text)
+def test_batch_builtin_source_still_goes_through(client, env, builtin, tmp_path):
+    builtin.images(lambda _url: None)
+    video = builtin.film(tmp_path / "SONE-205.mp4")
+    events = _batch(client, video, "javbus", per_item=True)
     assert events[-1]["summary"]["success"] == 1
-    batch_spies["search_jav"].assert_called_once()
+    assert builtin.asked == [("javbus", NUMBER)]
+    assert "BUILTIN" in video.with_suffix(".nfo").read_text(encoding="utf-8")
