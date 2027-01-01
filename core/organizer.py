@@ -766,19 +766,21 @@ def build_download_headers(url: str, referer: str = "") -> dict:
 
 
 def _land_image(save_path, payload):
-    """先寫暫存檔再換上去：寫到一半磁碟滿、斷線，原本那張完整留著；舊檔是別的檔的硬連結時，那個檔也不會被改到。"""
-    try:
-        with artifact_write(save_path, "cover", mode="wb") as f:
-            f.write(payload)
-    except ArtifactWriteError as e:
-        if landing_is_strict():
-            raise
-        if os.name != "nt" or not isinstance(e.__cause__, PermissionError):
-            raise e.__cause__ from None
-        # Windows：舊圖正被別的程式開著就換不上去，改成直接寫進去
-        with open(save_path, "wb") as f:
-            f.write(payload)
-    return True
+    """先寫暫存檔再換上去：寫到一半磁碟滿、斷線，原本那張完整留著；舊檔是別的檔的硬連結時，那個檔也不會被改到。
+
+    Windows 上舊圖剛好被開著（瀏覽器正在載）就換不上去：稍等再試，還是不行就留著舊的、照實回報。
+    """
+    for wait in ((0.05, 0.1, 0.2, None) if os.name == "nt" else (None,)):
+        try:
+            with artifact_write(save_path, "cover", mode="wb") as f:
+                f.write(payload)
+            return True
+        except ArtifactWriteError as e:
+            if wait is None or not isinstance(e.__cause__, PermissionError):
+                if landing_is_strict():
+                    raise
+                raise e.__cause__ from None
+        time.sleep(wait)
 
 
 def _attempt_download_image(
@@ -1711,6 +1713,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         cover_path = kept_cover or _acquire_cover(base_stem, ext_mode, metadata, uploaded_cover)
         if cover_path:
             result['cover_path'] = cover_path
+            result['cover_new'] = not kept_cover  # 沿用別部的那張不算這次寫的
 
         # 外部管理器模式：依 ext_mode 決定 poster/fanart 命名規則（ext_mode 已在早偵測層定義）
         # jellyfin/emby 與 kodi 均使用 stem 長格式（{stem}-poster.jpg / {stem}-fanart.jpg），
@@ -1733,7 +1736,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         user_tags = metadata.get('user_tags', [])
         if nfo_path != os.path.splitext(file_path)[0] + '.nfo':  # 目的地本來就有一份（影片移走、資料夾留著）
             from core.user_tags_write import read_sidecar_user_tags  # 頂層匯入會循環
-            left = result['left_user_tags'] = read_sidecar_user_tags(nfo_path)
+            left = read_sidecar_user_tags(nfo_path)
             if left:
                 user_tags = list(dict.fromkeys([*(user_tags if isinstance(user_tags, list) else []), *left]))
         plot, original_plot = resolve_plot_pair(metadata.get('_summary'), metadata.get('translated_summary'))

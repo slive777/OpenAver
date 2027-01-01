@@ -45,7 +45,7 @@ from core.plot_nfo import read_plot_flag
 from core.write_failure import ArtifactWriteError, failure_message, reason_for, strict_landing
 from core.scraper import search_jav, search_jav_first_with
 from core.scrapers.utils import check_subtitle
-from core.user_tags_write import hold_nfo_write, read_sidecar_user_tags, tags_for_nfo
+from core.user_tags_write import hold_nfo_write, tags_for_nfo
 
 logger = get_logger(__name__)
 
@@ -980,12 +980,6 @@ def _db_upsert(
         elif existing and existing.cover_path:
             cover_uri = existing.cover_path
 
-        # 已有這列就交空清單：upsert 對空值留「當下」的標籤，讀列之後才貼的不會被蓋掉；
-        # 原本沒這列則接手 NFO 裡的手打標籤
-        preserved_user_tags = [] if existing else read_sidecar_user_tags(
-            uri_to_local_fs_path(path_uri, path_mappings)
-        )
-
         # TASK-89a-T5 (CD-89a-5 / Codex C2): 保留 DB 既有 output_dir（enricher 從不
         # 自己生成 output_dir，純粹讀出既有值原樣塞回，作為 T1 DB CASE-WHEN 之上的
         # defense-in-depth，避免補完/重刮把 producer 寫入的 output_dir 洗掉）
@@ -1012,7 +1006,7 @@ def _db_upsert(
             series=meta.get("series") or None,
             label=meta.get("label", ""),
             tags=meta.get("tags", []),
-            user_tags=preserved_user_tags,
+            user_tags=[],  # 交空清單：upsert 對空值留「當下」的標籤，讀列之後才貼的不會被蓋掉
             sample_images=sample_imgs,
             duration=meta.get("duration"),
             size_bytes=(existing.size_bytes if existing else 0) or 0,
@@ -1025,6 +1019,9 @@ def _db_upsert(
             has_plot=has_plot,
         )
         repo.upsert(video)
+        if existing is None:  # 新列才剛建立：NFO 裡的手打標籤補進片庫
+            with hold_nfo_write():
+                tags_for_nfo(repo, path_uri, [], uri_to_local_fs_path(path_uri, path_mappings))
     except Exception as e:
         logger.warning("DB upsert 失敗: %s", e)
 

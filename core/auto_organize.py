@@ -114,29 +114,27 @@ def _remember_failure(reason: str, key: str, number: str, **kwargs) -> bool:
 
 
 def _row_tags(path, target_file, path_mappings) -> list:
-    """舊路徑與目的路徑兩列的標籤聯集。呼叫端持有 hold_nfo_write()。"""
+    """舊路徑與目的路徑兩列的標籤聯集。"""
     repo = VideoRepository()
     rows = [repo.get_by_path(to_file_uri(p, path_mappings)) for p in (path, target_file)]
     return list(dict.fromkeys(tag for row in rows if row for tag in (row.user_tags or [])))
 
 
 def _settle_own_tags(path, target_file, organize_result, path_mappings) -> None:
-    """定時整理（非共用）：片庫卡片的標籤寫進剛產生的 NFO。入庫前呼叫。"""
+    """定時整理（非共用）：片庫卡片的標籤寫進剛產生的 NFO。入庫前呼叫，呼叫端持有 hold_nfo_write()。"""
     nfo_path = organize_result.get('nfo_path')
     if not nfo_path and not organize_result.get('nfo_failed'):
         return  # 設定不產生 NFO：沒有東西可寫，也不算失敗
-    with hold_nfo_write():
-        tags = _row_tags(path, target_file, path_mappings)
-        if tags and not (nfo_path and update_nfo_user_tags(nfo_path, tags, keep_except=[])):
-            organize_result.update(nfo_failed=True, tags_not_saved=True)
+    tags = _row_tags(path, target_file, path_mappings)
+    if tags and not (nfo_path and update_nfo_user_tags(nfo_path, tags, keep_except=[])):
+        organize_result.update(nfo_failed=True, tags_not_saved=True)
 
 
 def _settle_shared_tags(path, target_file, organize_result, shared, path_mappings) -> None:
-    """定時整理的併標籤（235d）：新來的＝舊路徑（與目的路徑）那一列的標籤。入庫前呼叫。"""
-    with hold_nfo_write():
-        newcomer = _row_tags(path, target_file, path_mappings)
-        if not add_shared_tags(shared, organize_result.get('nfo_path'), newcomer):
-            organize_result.update(nfo_failed=True, tags_not_saved=True)
+    """定時整理的併標籤（235d）：新來的＝舊路徑（與目的路徑）那一列的標籤。入庫前呼叫，呼叫端持有 hold_nfo_write()。"""
+    newcomer = _row_tags(path, target_file, path_mappings)
+    if not add_shared_tags(shared, organize_result.get('nfo_path'), newcomer):
+        organize_result.update(nfo_failed=True, tags_not_saved=True)
 
 
 def _ingest_organized(path, number, organize_result, path_mappings, gallery_config, cover_before) -> tuple[bool, bool]:
@@ -154,21 +152,22 @@ def _ingest_organized(path, number, organize_result, path_mappings, gallery_conf
     target_file = organize_result.get('new_filename')
     sync_status = "not_linked"
     if target_file:
-        try:
-            if shared:
-                _settle_shared_tags(path, target_file, organize_result, shared, path_mappings)
-            else:
-                _settle_own_tags(path, target_file, organize_result, path_mappings)
-        except Exception:
-            logger.warning("[auto_organize] 併標籤失敗（%s），照常入庫", target_file, exc_info=True)
-            organize_result.update(nfo_failed=True, tags_not_saved=True)
-        sync_status = try_inflow_upsert(target_file, old_file_path=path)
+        with hold_nfo_write():  # 讀舊列到入庫：中間貼的標籤等這邊做完（和手動整理一樣）
+            try:
+                if shared:
+                    _settle_shared_tags(path, target_file, organize_result, shared, path_mappings)
+                else:
+                    _settle_own_tags(path, target_file, organize_result, path_mappings)
+            except Exception:
+                logger.warning("[auto_organize] 併標籤失敗（%s），照常入庫", target_file, exc_info=True)
+                organize_result.update(nfo_failed=True, tags_not_saved=True)
+            sync_status = try_inflow_upsert(target_file, old_file_path=path)
     # 沒有 target_file 也要叫，查不到的記憶才清得掉
     after_write("auto_organize", Written(
         video_uri=to_file_uri(target_file or path, path_mappings), repo=VideoRepository(),
         path_mappings=path_mappings, number=number,
         ok=True, synced=sync_status == "synced", before=cover_before,
-        wrote_cover=bool(organize_result.get('cover_path')), old_uri=to_file_uri(path, path_mappings),
+        wrote_cover=bool(organize_result.pop('cover_new', False)), old_uri=to_file_uri(path, path_mappings),
         target_file=target_file, shared=shared, keep_nfo=bool(shared), gallery=gallery_config,
     ))
     return bool(organize_result.get('nfo_failed')), bool(organize_result.get('tags_not_saved'))

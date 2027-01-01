@@ -73,12 +73,13 @@ def test_new_cover_resets_manual_crop(home, case, color):
     assert (wall, big, row.crop_mode, new_url != url) == (color, color, "auto", True)
 
 
-def test_same_image_keeps_manual_crop(home):
+@pytest.mark.parametrize("auto", [False, True])
+def test_same_image_keeps_manual_crop(home, auto):
     home.config(create_folder=True)
     video = home.old_film()
     url = screen(home)[2]
     home.images(lambda _url: jpeg("red"))
-    organize(home, video)
+    auto_organize(home) if auto else organize(home, video)
     wall, big, new_url, row = screen(home)
     assert (wall, big, row.crop_mode, row.auto_focal, new_url != url) == ("red", "red", "manual", "0.2000,0.5000", True)
 
@@ -320,9 +321,9 @@ def test_shared_cover_is_found_whatever_the_case(home):
     assert sorted(v.path.rsplit("/", 1)[1] for v in found) == ["SONE-205.mkv", "Sone-205.MP4"]
 
 
-@pytest.mark.parametrize("held_for, wall, signed", [(2, "blue", True), (99, "red", False)])
-def test_thumb_in_use_while_cover_changes(home, monkeypatch, held_for, wall, signed):
-    """換封面時縮圖剛好被開著（Windows 刪不掉）→ 等一下就清掉；一直不放就不記簽章，更新片庫會再清。"""
+@pytest.mark.parametrize("held_for, wall", [(2, "blue"), (99, "red")])
+def test_thumb_in_use_while_cover_changes(home, monkeypatch, held_for, wall):
+    """換封面時縮圖剛好被開著（Windows 刪不掉）→ 等一下就清掉；一直不放的，放開後按更新片庫就是新圖。"""
     from pathlib import Path as P
     home.config()
     video = home.old_film()
@@ -336,8 +337,56 @@ def test_thumb_in_use_while_cover_changes(home, monkeypatch, held_for, wall, sig
                 raise PermissionError(13, "in use")
         return real(path, *args, **kw)
 
-    monkeypatch.setattr(P, "unlink", busy)
+    url = card(home, video)[1]
     home.images(lambda _url: jpeg("blue"))
-    assert rescrape(home, video)["success"]
-    got, _, row = card(home, video)
-    assert (got, row.crop_mode, home.repo().get_cover_sig(row.path) is not None) == (wall, "auto", signed)
+    with monkeypatch.context() as m:
+        m.setattr(P, "unlink", busy)
+        assert rescrape(home, video)["success"]
+        got, new_url, row = card(home, video)
+    assert (got, row.crop_mode, new_url != url) == (wall, "auto", True)
+    home.client.get("/api/gallery/generate")
+    assert card(home, video)[0] == "blue"
+
+
+def test_kept_shared_cover_leaves_own_poster_alone(home):
+    """兩個版本共用封面、手動裁過、自己放了海報 → 重新整理沿用那張封面時，海報一個位元組都不動。"""
+    home.config(external_manager="jellyfin", create_folder=False, filename_format="{num}")
+    home.images(lambda _url: jpeg("red"))
+    mp4 = home.film(home.lib / "SONE-205.mp4")
+    organize(home, mp4)
+    home.film(home.lib / "SONE-205.mkv", size=11)
+    home.client.get("/api/gallery/generate")
+    uri = to_file_uri(str(mp4))
+    assert home.repo().update_manual_focal(uri, "0.1000,0.5000", home.repo().get_by_path(uri).cover_path)
+    poster = home.lib / "SONE-205-poster.jpg"
+    poster.write_bytes(jpeg("green", (400, 600)))
+    mine = poster.read_bytes()
+    organize(home, mp4)
+    assert poster.read_bytes() == mine
+    assert home.repo().get_by_path(uri).crop_mode == "manual"
+
+
+@pytest.mark.parametrize("how", ["rescrape", "fill", "batch"])
+@pytest.mark.parametrize("readonly", [False, True], ids=["normal", "readonly"])
+def test_cover_replaced_by_hand_shows_up_after_any_fill(home, tmp_path, readonly, how):
+    """自己在檔案總管換了封面檔，再補資料或重刮（網站抓不到圖）→ 牆上跟著換成自己那張，裁切照留。"""
+    home.config()
+    if readonly:
+        video, cover = readonly_film(home, tmp_path)
+    else:
+        video = home.old_film()
+        cover = video.with_suffix(".jpg")
+    assert card(home, video)[0] == "red"
+    cover.write_bytes(jpeg("green"))
+    home.images(lambda _url: 404)
+    item = {"file_path": to_file_uri(str(video)), "number": "SONE-205"}
+    if how == "batch":
+        done = home.client.post("/api/batch-enrich", json={"items": [item], "mode": "refresh_full", "overwrite_existing": True}).text
+        assert '"success": 1' in done, done
+    else:
+        rescraping = how == "rescrape"
+        body = {**item, "mode": "refresh_full" if rescraping else "fill_missing", "overwrite_existing": rescraping,
+                "readonly_action": "rescrape" if rescraping else "ingest"}
+        assert home.client.post("/api/enrich-single", json=body).json()["success"]
+    wall, _, row = card(home, video)
+    assert (wall, row.crop_mode) == ("green", "manual")

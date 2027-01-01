@@ -278,7 +278,6 @@ def _settle_user_tags_and_upsert(
 ) -> str:
     """收尾 user_tags（讀舊列到入庫全程持有 NFO 寫入鎖，勿在內層呼叫 apply_user_tags）。"""
     target_file, nfo_path = result["new_filename"], result.get("nfo_path")
-    left = result.pop("left_user_tags", None) or []  # 目的地那份舊 NFO 裡的
     with hold_nfo_write():  # 收尾：讀舊列到入庫
         try:
             repo = VideoRepository()
@@ -288,13 +287,13 @@ def _settle_user_tags_and_upsert(
             new_row = repo.get_by_path(new_uri) if new_uri != old_uri else None
             base = old_row.user_tags if old_row else initial
             new_tags = list(new_row.user_tags or []) if new_row else []
-            final = list(dict.fromkeys([*base, *new_tags, *left]))
+            final = list(dict.fromkeys([*base, *new_tags]))
             if shared:  # 共用的 NFO 不准整組換掉標籤，只加
                 if not add_shared_tags(shared, nfo_path, list(dict.fromkeys([*initial, *final]))):
                     result["nfo_failed"] = True
                     result["tags_not_saved"] = True
-            elif final != initial and nfo_path:
-                update_nfo_user_tags(nfo_path, final)
+            elif final != initial and nfo_path:  # 目的地舊 NFO 獨有的留著，只拿掉整理途中移除的
+                update_nfo_user_tags(nfo_path, final, keep_except=[t for t in initial if t not in final])
             if new_row and new_row.user_tags != final:
                 repo.update_user_tags(new_uri, final)
         except Exception:
@@ -382,6 +381,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
     repo = VideoRepository()
     cover_before = snapshot_cover(repo, old_uri, path_mappings)
     result = organize_file(file_path, metadata, scraper_config, uploaded_cover=uploaded_cover)
+    cover_new = result.pop("cover_new", False)
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)
 
@@ -410,7 +410,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
             video_uri=to_file_uri(target_file or file_path, path_mappings), repo=repo,
             path_mappings=path_mappings, number=number, maker=metadata.get("maker"),
             ok=True, synced=db_sync_status == "synced", before=cover_before,
-            wrote_cover=bool(result.get("cover_path")), old_uri=old_uri,
+            wrote_cover=cover_new, old_uri=old_uri,
             target_file=target_file, shared=shared,
             skip_translate=metadata.get('_titleEdited') is True, keep_nfo=bool(shared),
         ))

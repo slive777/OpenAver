@@ -162,8 +162,9 @@ def _commit_row(repo, video_uri, old_uri, before, path_mappings, digests, *, wro
         # 圖沒變但換了檔名：入庫清掉了自動對焦點，補排一次
         maybe_submit_video_focal(video.number, video.maker, video_uri, cover_fs, cover_path_uri=cover)
     sig = read_cover_signature(cover_fs) if cover_fs else None
-    if sig and cleared:  # 舊縮圖沒清掉就不記，更新片庫會再清一次
-        repo.set_cover_signature(video_uri, *sig)
+    if sig:
+        # 舊縮圖沒清掉：記一個不可能的簽章，更新片庫一比就不同、會再清一次；大圖網址也照樣換
+        repo.set_cover_signature(video_uri, *(sig if cleared else (0, 0)))
     return True
 
 

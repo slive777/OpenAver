@@ -156,23 +156,92 @@ def test_tags_left_in_the_destination_nfo_survive(home, route):
     assert sorted(home.row(left.with_suffix(".mp4")).user_tags) == want
 
 
-def test_tag_saved_while_the_row_is_being_written_is_kept(home, monkeypatch):
-    """補完讀了片庫、還沒寫回去的那一刻貼標籤（這部沒有可寫的 NFO）→ 標籤不被蓋掉。"""
+@pytest.mark.parametrize("tracked", [True, False])
+def test_tag_saved_while_the_row_is_being_written_is_kept(home, monkeypatch, tracked):
+    """補完讀了片庫、還沒寫回去的那一刻貼標籤（NFO 寫不進，只剩片庫這一份）→ 標籤不被蓋掉；本來沒這列的也是。"""
     from core.database import VideoRepository
-    video = home.app.film(home.lib / "a" / "SONE-205.mp4")
-    scan(home)
-    tag(video, "原本的")
-    video.with_suffix(".nfo").mkdir()  # NFO 寫不進，封面寫得進
-    real = VideoRepository.upsert
+    video = home.app.film(home.lib / "a" / "SONE-205.mp4", nfo="<num>SONE-205</num><title>舊</title><user_tag>原本的</user_tag>")
+    if tracked:
+        scan(home)
+    video.with_suffix(".nfo").chmod(0o444)
+    real, hit = VideoRepository.upsert, []
 
     def tag_then_upsert(repo, row, *args, **kw):
-        if home.during is None and not getattr(home, "done", False):
-            home.done = True
+        if not hit:
+            hit.append(True)
             tag(video, "剛貼的")
         return real(repo, row, *args, **kw)
 
     monkeypatch.setattr(VideoRepository, "upsert", tag_then_upsert)
     home.client.post("/api/enrich-single", json={
         "file_path": to_file_uri(str(video)), "number": "SONE-205", "mode": "refresh_full", "overwrite_existing": True})
-    assert home.done
-    assert home.row(video).user_tags == ["原本的", "剛貼的"]
+    assert hit
+    assert sorted(home.row(video).user_tags) == ["剛貼的", "原本的"]
+
+
+def test_tag_during_auto_organize_is_saved_or_refused(home, monkeypatch):
+    """定時整理正把舊卡改成新路徑的那一刻貼標籤 → 說成功就一定還在；不可以說成功又不見。"""
+    import threading
+
+    from core.database import VideoRepository
+    home.app.write_config(scraper={"create_folder": True})
+    video = home.app.film(home.lib / "SONE-205.mp4")
+    scan(home)
+    tag(video, "原本的")
+    answers, threads, inside = [], [], []
+
+    def post():
+        resp = TestClient(app, client=LOCAL).post(
+            "/api/user-tags", json={"file_path": to_file_uri(str(video)), "add": ["剛貼的"]})
+        answers.append(resp.status_code == 200 and resp.json().get("success", True))
+
+    real_repath, real_get = VideoRepository.repath, VideoRepository.get_by_path
+
+    def repath(repo, *args, **kw):
+        inside.append(threading.get_ident())
+        return real_repath(repo, *args, **kw)
+
+    def get(repo, path):
+        row = real_get(repo, path)
+        if inside == [threading.get_ident()] and not threads:   # 改路徑那支讀完舊列、還沒寫
+            assert row.user_tags == ["原本的"]
+            threads.append(threading.Thread(target=post))
+            threads[0].start()
+            threads[0].join(0.5)
+        return row
+
+    monkeypatch.setattr(VideoRepository, "repath", repath)
+    monkeypatch.setattr(VideoRepository, "get_by_path", get)
+    run_auto()
+    threads[0].join(10)
+    [new] = home.lib.rglob("*.mp4")
+    saved = {t for row in home.app.repo().get_all() for t in row.user_tags}
+    assert "原本的" in home.row(new).user_tags
+    assert answers and (not answers[0] or "剛貼的" in saved)
+
+
+def test_tag_removed_while_organizing_stays_removed(home):
+    """整理寫好 NFO、還在下載劇照時，把目的地那張卡的標籤拿掉 → 不會被加回來。"""
+    home.app.write_config(scraper={"create_folder": True, "folder_layers": ["{num}"], "filename_format": "{num}",
+                                   "download_sample_images": True})
+    there = home.app.film(home.lib / "SONE-205" / "SONE-205.mp4",
+                          nfo="<num>SONE-205</num><title>舊</title><user_tag>要拿掉的</user_tag><user_tag>留著的</user_tag>")
+    scan(home)
+    there.unlink()   # 影片移走，卡片和 NFO 還在
+    video = home.app.film(home.lib / "SONE-205.mp4")
+    removed = []
+
+    def image(url):
+        if "still" in url and not removed:
+            removed.append(True)
+            resp = TestClient(app, client=LOCAL).post(
+                "/api/user-tags", json={"file_path": to_file_uri(str(there)), "remove": ["要拿掉的"]})
+            assert resp.status_code == 200, resp.text
+        return jpeg("blue")
+
+    home.app.images(image)
+    assert home.client.post("/api/scrape-single", json={"file_path": str(video), "number": "SONE-205", "metadata": {
+        "number": "SONE-205", "title": "新", "cover": "https://img.test/c.jpg",
+        "sample_images": ["https://img.test/still1.jpg"]}}).json()["success"]
+    assert removed, "劇照沒下載，插入點沒走到"
+    assert (nfo_tags(there.with_suffix(".nfo")), home.row(there).user_tags) == (["留著的"], ["留著的"])
