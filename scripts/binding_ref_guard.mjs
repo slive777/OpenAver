@@ -4,14 +4,16 @@
  * 用法：node scripts/binding_ref_guard.mjs [root]
  * exit 0＝乾淨；1＝有 finding；2＝工具讀不懂（未登記指令／運算式解析失敗／標籤不平衡／過期表項／未覆蓋模板）
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { parse } from 'espree';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Expander, ToolError } from './lib/jinja-lite.mjs';
 import { buildRegistry } from './lib/alpine-registry.mjs';
-import { AlpineStateError } from './lib/alpine-state.mjs';
+import { AlpineStateError, collectPages } from './lib/alpine-state.mjs';
+import { classifyAttr, parseExpr, splitFor } from './lib/binding-expr.mjs';
 import { parseHtml, measureImbalance, deriveAppGlobals, walkEntry } from './lib/binding-scope.mjs';
-import { EXTRA_WINDOW_GLOBALS, findStaleEntries } from './lib/binding-guard-config.mjs';
+import { EXTRA_WINDOW_GLOBALS, findStaleEntries, ORPHAN_METHODS } from './lib/binding-guard-config.mjs';
 
 const t0 = performance.now();
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -59,6 +61,68 @@ const findings = new Map();       // x-data 未註冊
 const typeofUses = [];
 let appGlobals = new Map();
 let appGlobalErrors = [];
+const templateNames = new Map();
+
+function walkAst(node, visit) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach((n) => walkAst(n, visit)); return; }
+  if (node.type) visit(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (key !== 'loc' && key !== 'range' && value && typeof value === 'object') walkAst(value, visit);
+  }
+}
+function collectNames(ast, used, identifiers = false) {
+  walkAst(ast, (n) => {
+    if (identifiers && n.type === 'Identifier') used.add(n.name);
+    if (n.type === 'Literal' && typeof n.value === 'string') used.add(n.value);
+    if (n.type === 'MemberExpression' && !n.computed && n.property.type === 'Identifier') used.add(n.property.name);
+    if (n.type === 'ObjectPattern') for (const p of n.properties) {
+      if (p.type === 'Property' && !p.computed && p.key.type === 'Identifier') used.add(p.key.name);
+    }
+  });
+}
+function collectTemplateNames(doc, used) {
+  function visit(n) {
+    if (n.tagName === 'script' && !(n.attrs || []).some((a) => a.name === 'src')) {
+      const type = (n.attrs.find((a) => a.name === 'type') || {}).value;
+      if (!type || type === 'text/javascript' || type === 'module') {
+        const code = (n.childNodes || []).map((c) => c.value || '').join('');
+        try { collectNames(parse(code, { ecmaVersion: 2024, sourceType: type === 'module' ? 'module' : 'script' }), used, true); }
+        catch (e) { toolErrors.push(`inline script 解析失敗: ${e.message}`); }
+      }
+    }
+    for (const a of n.attrs || []) {
+      const info = classifyAttr(a.name);
+      if (info.kind !== 'expr') continue;
+      const value = info.dir === 'for' ? (splitFor(a.value) || {}).list : a.value;
+      if (!value) continue;
+      const parsed = parseExpr(value);
+      if (parsed.ast) collectNames(parsed.ast, used, true);
+    }
+    for (const child of n.childNodes || []) visit(child);
+    if (n.content) visit(n.content);
+  }
+  visit(doc);
+}
+function listJs(dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, ent.name);
+    if (ent.isDirectory() && ent.name !== '__tests__') listJs(path, out);
+    else if (ent.isFile() && ent.name.endsWith('.js')) out.push(path);
+  }
+  return out;
+}
+const jsNameCache = new Map();
+function collectJsNames(file, used) {
+  if (!jsNameCache.has(file)) {
+    const names = new Set();
+    try { collectNames(parse(readFileSync(file, 'utf8'), { ecmaVersion: 2024, sourceType: 'module' }), names); }
+    catch (e) { toolErrors.push(`JS 解析失敗 ${file}: ${e.message}`); }
+    jsNameCache.set(file, names);
+  }
+  for (const name of jsNameCache.get(file)) used.add(name);
+}
 
 for (const entry of entries) {
   let ex;
@@ -69,6 +133,9 @@ for (const entry of entries) {
     throw e;
   }
   const { doc, errors } = parseHtml(ex.text);
+  const names = new Set();
+  collectTemplateNames(doc, names);
+  templateNames.set(entry, names);
   const im = measureImbalance(doc, errors, ex.text);
   for (const m of [...im.missing.map((x) => ({ ...x, what: `<${x.tag}> 缺結束標籤` })), ...im.stray.map((x) => ({ ...x, what: '多餘的結束標籤' }))]) {
     const o = ex.origins[m.line - 1] || { file: entry, line: m.line };
@@ -119,6 +186,39 @@ for (const r of uncovered) toolErrors.push(`web/templates/${r} 沒被任何入�
 // typeof 豁免只影響「算不算懸空」；被豁免的名字仍算「有被引用」
 const usedBrowser = new Set([...uniqRefs.values()].filter((r) => r.cat === 8).map((r) => r.name).concat(typeofUses.map((t) => t.name)));
 for (const m of findStaleEntries(usedBrowser, root)) toolErrors.push(m);
+
+// CD-6：只計算本頁、共用程式及 mergeState 實際併入的分片。
+const orphanReports = [];
+const orphanStatus = new Map();
+let pages = [];
+try { pages = collectPages(root); }
+catch (e) {
+  if (!(e instanceof AlpineStateError)) throw e;
+  toolErrors.push(`registry: ${e.message}`);
+}
+for (const page of pages) {
+  const used = new Set([...(templateNames.get('base.html') || []), ...(templateNames.get(`${page.page}.html`) || [])]);
+  const jsRoot = join(root, 'web/static/js');
+  const jsFiles = new Set([
+    ...listJs(join(jsRoot, 'shared')),
+    ...listJs(join(jsRoot, 'components')),
+    ...listJs(join(jsRoot, 'pages', page.page)),
+    ...page.contributors.map((c) => join(root, c.source.replace(/:\d+$/, ''))),
+  ]);
+  for (const file of jsFiles) collectJsNames(file, used);
+  for (const contributor of page.contributors) for (const [name, info] of contributor.keys) {
+    if (!info.isFunction || name === 'init' || name === 'destroy') continue;
+    const key = `${page.page}:${name}`;
+    orphanStatus.set(key, used.has(name));
+    if (used.has(name)) continue;
+    if (!Object.hasOwn(ORPHAN_METHODS, key)) orphanReports.push(`${page.page} 頁：方法 ${name}（${contributor.source}）沒有任何模板或程式在用`);
+  }
+}
+const checkStaleOrphans = Object.keys(ORPHAN_METHODS).some((key) => entries.includes(`${key.split(':')[0]}.html`));
+const staleOrphans = checkStaleOrphans ? Object.keys(ORPHAN_METHODS)
+  .filter((key) => !orphanStatus.has(key) || orphanStatus.get(key))
+  .map((key) => `表內條目已過期：ORPHAN_METHODS.${key}（方法不存在或已有引用）`) : [];
+toolErrors.push(...staleOrphans);
 
 // ---- 報告（spec §4）：以呼叫位置為主，同一 (位置,名字,屬性) 只報一次 ----
 const tokens = (n) => n.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_\d]+/).filter(Boolean);
@@ -175,9 +275,10 @@ for (const rp of reports.values()) {
 
 for (const t of toolErrors) console.log(`工具錯誤: ${t}`);
 for (const l of reportLines) console.log(l);
+for (const l of orphanReports) console.log(l);
 
-if (!toolErrors.length && !reports.size) {
+if (!toolErrors.length && !reports.size && !orphanReports.length) {
   const n = allTpl.filter((r) => covered.has(r) && !isExcluded(r)).length;
   console.log(`✓ binding_ref_guard: ${n} 模板 / ${uniqBindings.size} 綁定 / ${uniqRefs.size} 名字，${((performance.now() - t0) / 1000).toFixed(2)}s`);
 }
-process.exit(toolErrors.length || uncovered.length ? 2 : reports.size ? 1 : 0);
+process.exit(toolErrors.length || uncovered.length ? 2 : reports.size || orphanReports.length ? 1 : 0);

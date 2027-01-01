@@ -1,9 +1,12 @@
 """共用 fixtures — e2e 測試層（瀏覽器 + FastAPI server 管理）"""
 import socket
+import os
 import subprocess
+import sys
 import time
 import pytest
 from pathlib import Path
+from tests.server_data_dir import isolated_data_dir
 
 
 def is_port_in_use(port: int) -> bool:
@@ -25,13 +28,19 @@ def ensure_e2e_server():
     process = None
 
     if not is_port_in_use(port):
-        # 沒有服務，啟動一個
-        venv_uvicorn = Path(__file__).parent.parent.parent / "venv" / "bin" / "uvicorn"
+        from core import data_root
+
+        repo = Path(__file__).resolve().parents[2]
+        root = isolated_data_dir(data_root._test_original_data_dir, repo)
+        if root is None:
+            pytest.exit("請設定 OPENAVER_DATA_DIR 為隔離資料夾；資料夾須為空或已定版（.layout.json 和 config.json）。", returncode=1)
+        env = os.environ.copy()
+        env["OPENAVER_DATA_DIR"] = str(root.resolve())
         process = subprocess.Popen(
-            [str(venv_uvicorn), "web.app:app", "--port", str(port)],
+            [sys.executable, "-m", "uvicorn", "web.app:app", "--port", str(port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            cwd=str(Path(__file__).parent.parent.parent)
+            cwd=str(repo), env=env,
         )
         started_by_us = True
         # 等待服務啟動（最多 15 秒）
@@ -40,7 +49,9 @@ def ensure_e2e_server():
                 break
             time.sleep(0.5)
         else:
-            pytest.skip("無法啟動 e2e server（port 8001）")
+            process.terminate()
+            process.wait(timeout=5)
+            pytest.exit("無法啟動 e2e server（port 8001）；請檢查隔離資料夾是否為空或已定版（.layout.json 和 config.json）。", returncode=1)
 
     yield f"http://localhost:{port}"
 

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.5] - 2027-01-01
+
+> 這一版主要是內部整理：補上「功能壞了要有人發現」的測試，讓之後的改動比較不會弄壞既有功能。
+
+### 內部
+
+- 設定頁存檔、瀏覽頁、片庫管理頁補上測試；頁面按鈕或手勢沒接上功能時，發佈前就會被擋下。使用上沒有變化。
+
 ## [0.21.4] - 2027-01-01
 
 > 影片牆的卡片按右鍵，就能加精選、下載劇照、重新刮削；也能「多選」，一次替好幾部加精選、改標籤、下載劇照。燈箱裡按右鍵一樣有選單，片名可以框選複製，改到一半手滑點到外面也不會整個關掉。分段（cd1／cd2）、多版本（HD＋4K）放在同一夾的片現在能下載劇照，整理時下載劇照也不再蓋掉別部片的。新安裝的人，整理後一部片一個資料夾。

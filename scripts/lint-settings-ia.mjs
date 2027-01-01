@@ -27,6 +27,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { expandPageTemplate } from './lib/page-template.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
@@ -115,7 +116,7 @@ function countOccurrences(haystack, needle) {
   return n;
 }
 
-const html = readFileSync(HTML_PATH, 'utf8');
+const html = expandPageTemplate(readFileSync(HTML_PATH, 'utf8'), dirname(HTML_PATH), HTML_PATH);
 
 // 〔c〕結構完整：容器開標籤與關閉註解各恰一個
 const openCount = countOccurrences(html, CONTAINER_OPEN);

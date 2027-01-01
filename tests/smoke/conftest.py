@@ -1,12 +1,16 @@
 """共用 fixtures — smoke 測試層（外部服務管理）"""
 import json
 import socket
+import shutil
 import subprocess
 import time
+import tempfile
+from contextlib import ExitStack
 import os
 import pytest
 import requests as req_lib
 from pathlib import Path
+from tests.server_data_dir import isolated_data_dir
 
 
 def is_port_in_use(port: int) -> bool:
@@ -47,36 +51,44 @@ def ensure_api_server():
     - 如果沒有服務：啟動 uvicorn，測試完後關閉
     """
     port = 8000
-    started_by_us = False
-    process = None
+    if is_port_in_use(port):
+        yield f"http://localhost:{port}"
+        return
 
-    if not is_port_in_use(port):
-        # 沒有服務，啟動一個
-        venv_uvicorn = Path(__file__).parent.parent.parent / "venv" / "bin" / "uvicorn"
+    from core import config, data_root
+
+    repo = Path(__file__).resolve().parents[2]
+    root = isolated_data_dir(data_root._test_original_data_dir, repo)
+    with ExitStack() as stack:
+        if root is None:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="openaver-smoke-")))
+            shutil.copy2(config.CONFIG_DEFAULT_PATH, root / config.CONFIG_PATH.name)
+            (root / data_root.LAYOUT_MARKER_NAME).write_text(
+                json.dumps({"version": data_root.LAYOUT_VERSION, "complete": True}), encoding="utf-8"
+            )
+        env = os.environ.copy()
+        env["OPENAVER_DATA_DIR"] = str(root)
+        venv_uvicorn = repo / "venv" / "bin" / "uvicorn"
         process = subprocess.Popen(
             [str(venv_uvicorn), "web.app:app", "--port", str(port)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            cwd=str(Path(__file__).parent.parent.parent)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=str(repo), env=env,
         )
-        started_by_us = True
-        # 等待服務啟動
-        for _ in range(30):
-            if is_port_in_use(port):
-                break
-            time.sleep(0.5)
-        else:
-            pytest.skip("無法啟動 API 服務")
-
-    yield f"http://localhost:{port}"
-
-    # 只關閉我們啟動的服務
-    if started_by_us and process:
-        process.terminate()
         try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
+            for _ in range(30):
+                if is_port_in_use(port):
+                    break
+                time.sleep(0.5)
+            else:
+                pytest.skip("無法啟動 API 服務")
+            yield f"http://localhost:{port}"
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 # Smoke test skip 條件

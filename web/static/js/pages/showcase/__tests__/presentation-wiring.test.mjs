@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { expandPageTemplate } from '../../../../../../scripts/lib/page-template.mjs';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 
@@ -53,9 +54,9 @@ const { stateLightbox } = await import('../state-lightbox.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..');
-const SHOWCASE_HTML = readFileSync(
-    path.join(REPO_ROOT, 'web/templates/showcase.html'),
-    'utf8',
+const SHOWCASE_HTML = expandPageTemplate(
+    readFileSync(path.join(REPO_ROOT, 'web/templates/showcase.html'), 'utf8'),
+    path.join(REPO_ROOT, 'web/templates'), 'showcase.html',
 );
 
 const FAKE_GRID = { id: 'fake-grid' };
