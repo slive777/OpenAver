@@ -285,6 +285,7 @@ If a regression of this class arises, the fix is:
   fabricated site content — including status codes and exception classification in scraper or
   metatube clients (403→Blocked, 500→Unreachable stay deleted; spec-176 §2.1/§7). Live canaries under tests/smoke/ are the guard for
   site-response handling.
+- New tests assert outcomes (files on disk, DB rows, response bodies), not product internals (spec-235 R7). The only external-network seams are `BaseScraper.search` and `requests.adapters.HTTPAdapter.send`; set the environment up with `app_sandbox` from `tests/conftest.py`, and do not patch product functions to assert how they were called.
 - When migrating a guard to lint, port it at the **same scan granularity** as the original
   (whole-file / element-scoped / attribute-value / method-body window) and prefer
   fail-closed over fail-open — 7 scope-narrowing regressions of exactly this kind were

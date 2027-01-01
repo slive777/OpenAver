@@ -224,14 +224,6 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "已經寫明的 scope 問題（現在是四個狀態不是三個），刪註解則是拿最容易寫錯的地方換行數。"
         " ／ 284→286（feature/154-nfo-title 154a-T1）：重刮可選保留目前標題——新增 preserve_title 參數與一行 effective_title() 呼叫，鏡射既有 effective_original_title 單點插入，拆出去反而打散同一段 meta 組裝。",
     ),
-    ("core/database/video.py", "VideoRepository.repath"): (
-        232,
-        "docstring 已明列四個互斥分支（self-no-op／正常 UPDATE／碰撞 delete-merge／"
-        "old-not-in-DB），拆分會打散同一顆 SQL 語意單元到多個函式，可讀性不會變好"
-        "（與既有 C901 noqa 理由一致）。"
-        " ／ 242→232（feature/232-pick-by-number）：碰撞分支不再合併 user_rating"
-        "（副本改由連線的 TEMP trigger 照精選表填），分支變短，基準下修。",
-    ),
     ("windows/tray.py", "NativeTrayIcon._run_windows"): (
         223,
         "Windows tray icon 的 Win32 message loop，直接呼叫 ctypes.windll.user32/shell32，是"

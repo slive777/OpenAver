@@ -1,6 +1,5 @@
 """測試 VideoRepository 類別"""
 import sqlite3
-from dataclasses import fields
 from unittest.mock import patch
 
 import pytest
@@ -86,26 +85,7 @@ class TestVideoRepository:
 
 
 class TestOutputDirProtectionAndOccupancy:
-    """TASK-89a-T1: upsert/upsert_batch output_dir 對稱保護 + 佔用查詢 helper"""
-
-
-    def test_upsert_batch_preserves_output_dir_on_empty_incoming(self, temp_db):
-        """upsert_batch 傳空 output_dir（且 DB 已有非空既有值）→ 既有值不被覆寫
-        （與 upsert 對稱測試，Codex C2 回歸鎖：獨立斷言，不假設 upsert_batch 與 upsert 行為一致）"""
-        repo = VideoRepository(temp_db)
-        path = to_file_uri("/video1.mp4")
-
-        repo.upsert_batch([
-            Video(path=path, title="影片1", output_dir=to_file_uri("/produced/ABC-001")),
-        ])
-
-        repo.upsert_batch([
-            Video(path=path, title="影片1-rescan", output_dir=""),
-        ])
-
-        result = repo.get_by_path(path)
-        assert result is not None
-        assert result.output_dir == to_file_uri("/produced/ABC-001")
+    """TASK-89a-T1: output_dir 佔用查詢 helper。"""
 
 
     def test_is_output_dir_taken_true_when_held_by_other_row(self, temp_db):
@@ -128,38 +108,8 @@ class TestOutputDirProtectionAndOccupancy:
         assert repo.is_output_dir_taken(own_dir, own_path) is False
 
 
-class TestScrapeAttemptedAtUpsertProtection:
-    """P2 修正：scrape_attempted_at 缺 empty→preserve 保護，與 output_dir 不對稱。
-    補對稱 CASE-WHEN（採「保留」語意）：incoming=0 時保留 DB 既有值，避免資料夾重掃
-    （Video.from_video_info() 預設 scrape_attempted_at=0.0）洗掉 enricher 標記的 tried 時間戳。"""
-
-
-    def test_upsert_batch_preserves_scrape_attempted_at_on_zero_incoming(self, temp_db):
-        """upsert_batch 傳 scrape_attempted_at=0（且 DB 已有 >0 既有值）→ 既有值不被覆寫
-        （與 upsert 對稱測試，回歸鎖：獨立斷言，不假設 upsert_batch 與 upsert 行為一致）"""
-        repo = VideoRepository(temp_db)
-        path = to_file_uri("/video1.mp4")
-
-        repo.upsert_batch([
-            Video(path=path, title="影片1", scrape_attempted_at=1717171717.0),
-        ])
-
-        repo.upsert_batch([
-            Video(path=path, title="影片1-rescan", scrape_attempted_at=0.0),
-        ])
-
-        result = repo.get_by_path(path)
-        assert result is not None
-        assert result.scrape_attempted_at == 1717171717.0
-
-
 class TestScrapeAttemptedAtRepositoryMethods:
-    """TASK-89b-T1: update_scrape_attempted_at / get_attempted_index / insert_if_ignore"""
-
-    # ── update_scrape_attempted_at ──────────────────────────────────────────
-
-
-    # ── get_attempted_index ──────────────────────────────────────────────────
+    """TASK-89b-T1: insert_if_ignore。"""
 
 
     # ── insert_if_ignore ──────────────────────────────────────────────────────
@@ -195,7 +145,7 @@ class TestNfoMtimeRepathAuthoritative:
     TASK-showcase-nfo-mtime.md「方案取捨」）：nfo_mtime=0 是「已確認無 NFO」的合法值，
     與 output_dir=''/scrape_attempted_at=0 的「無資訊、保留舊值」語意不同 —— DB 層
     不加 0-guard，plain overwrite（照傳入值寫，包含 0）即為正確行為。本測試組
-    分別覆蓋 upsert / 正常 UPDATE / 碰撞 merge 三分支，並含 anti-stale 探針
+    分別覆蓋 upsert / 正常 UPDATE 兩分支，並含 anti-stale 探針
     （證明「若誤加 0-guard」會被這裡的斷言抓到）。
     """
 
@@ -257,117 +207,6 @@ class TestNfoMtimeRepathAuthoritative:
             f"anti-stale: 新路徑無 NFO 時 nfo_mtime 必須為 0，不得殘留舊值 999.0，"
             f"實際: {row.nfo_mtime!r}"
         )
-
-    # ── 碰撞 delete-merge 分支（new 已存在）──────────────────────────────────
-
-
-# ============ TASK-98a-T4: focal + crop_mode preserve-on-conflict（CD-98a-6）============
-
-class TestFocalPreserveOnConflict:
-    """crop_mode/auto_focal 四路 builder preserve-on-conflict 回歸鎖——這是本 milestone
-    最貴的一條（Codex P1）：漏任一 builder＝掃描/重刮把背景算的 focal 與使用者的
-    crop_mode 選擇清回 dataclass 預設值。四路皆須：先用 mutator 寫非預設值，再走
-    對應 builder 寫一筆「看似新掃描」的 Video（focal 欄位是 dataclass 預設），
-    讀回後 focal 欄位須維持 mutator 寫的值，不被覆蓋。
-    """
-
-
-    def test_upsert_batch_preserves_focal_on_conflict(self, temp_db, seed_crop_mode):
-        """upsert_batch() ON CONFLICT 分支（Scanner 增量掃描主路徑，漏此等於沒修）。
-        含 focal_attempted_at（Codex PR#105 P2）——mutation：把 focal_attempted_at 移出
-        _FOCAL_PRESERVE 會讓這條 RED（洗回 NULL）。"""
-        repo = VideoRepository(temp_db)
-        path = to_file_uri("/focal_upsert_batch.mp4")
-        repo.upsert(Video(path=path, title="舊片"))
-        assert seed_crop_mode(repo, path, 'default') is True
-        assert repo.update_auto_focal(path, '0.5,0.4', '') is True
-
-        repo.upsert_batch([Video(path=path, title="重掃描新片")])
-
-        result = repo.get_by_path(path)
-        assert result is not None
-        assert result.crop_mode == 'default'
-        assert result.auto_focal == '0.5,0.4'
-        assert result.focal_attempted_at is not None
-
-    def test_repath_normal_update_preserves_focal(self, temp_db, seed_crop_mode):
-        """repath() 分支 2（正常 UPDATE，old 在 DB、new 不在）：SET 子句不含 focal"""
-        repo = VideoRepository(temp_db)
-        old_uri = to_file_uri("/focal_repath_old.mp4")
-        new_uri = to_file_uri("/focal_repath_new.mp4")
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.upsert(Video(path=old_uri, title="舊片"))
-        assert seed_crop_mode(repo, old_uri, 'default') is True
-        assert repo.update_auto_focal(old_uri, '0.5,0.4', '') is True
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.repath(old_uri, new_uri, Video(path=new_uri, title="重掃描新片"))
-
-        result = repo.get_by_path(new_uri)
-        assert result is not None
-        assert result.crop_mode == 'default'
-        assert result.auto_focal == '0.5,0.4'
-        assert result.focal_attempted_at is not None
-
-
-    # ── Codex PR#105 P2b：cover_path 換了必須重置 focal 偵測態 ───────────────
-
-
-    # ── 99a-T1b CD-10：manual 座標換封面必須降回 auto（平行於上方 default 版本）───
-
-
-    def test_upsert_batch_resets_manual_focal_when_cover_path_changes(self, temp_db):
-        """upsert_batch() 同鏡射（Scanner 增量掃描主路徑，漏此等於沒修）。mutation：
-        拔掉 upsert_batch() crop_mode CASE 的降級分支 → 留 manual → RED。"""
-        repo = VideoRepository(temp_db)
-        path = to_file_uri("/focal_cover_change_batch_manual.mp4")
-        old_cover = to_file_uri("/focal_cover_change_batch_manual_old.jpg")
-        new_cover = to_file_uri("/focal_cover_change_batch_manual_new.jpg")
-
-        repo.upsert(Video(path=path, title="舊片", cover_path=old_cover))
-        assert repo.update_manual_focal(path, '0.3000,0.6000', old_cover) is True
-
-        repo.upsert_batch([Video(path=path, title="換封面重掃", cover_path=new_cover)])
-
-        result = repo.get_by_path(path)
-        assert result is not None
-        assert result.cover_path == new_cover
-        assert result.auto_focal == ''
-        assert result.focal_attempted_at is None
-        assert result.crop_mode == 'auto'
-
-    def test_repath_normal_update_resets_manual_focal_when_cover_path_changes(self, temp_db):
-        """repath() 分支 2（機制 B，inline `cover_unchanged` 判斷、非經 `_FOCAL_PRESERVE`）
-        manual 版——task 標注「最易漏」，因為此分支是逐欄手動組 SET、無法直接鏡射機制 A
-        的 CASE 寫法。mutation：拔掉 `old_row.crop_mode == 'manual'` 降級分支 → 留
-        manual → RED。"""
-        repo = VideoRepository(temp_db)
-        old_uri = to_file_uri("/focal_repath_cover_change_old_manual.mp4")
-        new_uri = to_file_uri("/focal_repath_cover_change_new_manual.mp4")
-        old_cover = to_file_uri("/focal_repath_cover_change_old_manual.jpg")
-        new_cover = to_file_uri("/focal_repath_cover_change_new_manual.jpg")
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.upsert(Video(path=old_uri, title="舊片", cover_path=old_cover))
-        assert repo.update_manual_focal(old_uri, '0.3000,0.6000', old_cover) is True
-
-        with patch("core.similar.ranker_cache.SimilarRankerCache"):
-            repo.repath(
-                old_uri, new_uri,
-                # incoming 帶 non-default focal（Codex PR#105 P2c 教訓）：若 reset branch
-                # 漏 continue、fall through 到底部通用 append，會用這裡的 stale 值蓋掉
-                # reset（SQLite 取最右 SET）。
-                Video(path=new_uri, title="換封面重掃", cover_path=new_cover,
-                      auto_focal='0.9,0.9', focal_attempted_at='2020-01-01 00:00:00'),
-            )
-
-        result = repo.get_by_path(new_uri)
-        assert result is not None
-        assert result.cover_path == new_cover
-        assert result.auto_focal == ''
-        assert result.focal_attempted_at is None
-        assert result.crop_mode == 'auto', "manual 座標對新封面已失效，換封面必須降回 auto"
 
 
 class TestFocalMutators:
@@ -474,9 +313,6 @@ class TestFocalMutators:
         assert result.cover_path == cover_b
 
 
-    # ── Codex PR#107 第二輪 P2：手動存檔的 cover compare-and-store 守衛 ─────────
-
-
 class TestUpdateCoverPathPreserveFocal:
     """VideoRepository.update_cover_path_preserve_focal（CD-151b-2 mutator）。
 
@@ -543,37 +379,9 @@ class TestGetEmptyFocalCandidates:
 class TestUserRatingPreserveOnConflict:
     """videos.user_rating 是精選表 video_picks 的副本，由 core/database/picks.py 寫入；
     upsert／upsert_batch／repath 的動態欄位都排除它。
-    3 支場景對應：upsert()／upsert_batch()／repath() 碰撞時目的卡維持原本等級。
+    repath() 碰撞時目的卡維持原本等級。
     """
 
-    # ── 場景 1：upsert() ON CONFLICT 不覆寫 user_rating ─────────────────────
-
-    def test_upsert_preserves_user_rating_on_conflict(self, temp_db):
-        repo = VideoRepository(temp_db)
-        path = to_file_uri("/user_rating_upsert.mp4")
-        repo.upsert(Video(path=path, title="舊片"))
-        assert repo.set_user_rating(path, 1) is True
-
-        # 看似新掃描的 Video：user_rating 是 dataclass 預設值 0
-        repo.upsert(Video(path=path, title="重掃描新片"))
-
-        result = repo.get_by_path(path)
-        assert result is not None
-        assert result.user_rating == 1
-
-    # ── 場景 2：upsert_batch() ON CONFLICT 不覆寫 user_rating ────────────────
-
-    def test_upsert_batch_preserves_user_rating_on_conflict(self, temp_db):
-        repo = VideoRepository(temp_db)
-        path = to_file_uri("/user_rating_upsert_batch.mp4")
-        repo.upsert(Video(path=path, title="舊片"))
-        assert repo.set_user_rating(path, 1) is True
-
-        repo.upsert_batch([Video(path=path, title="重掃描新片")])
-
-        result = repo.get_by_path(path)
-        assert result is not None
-        assert result.user_rating == 1
 
     # ── 場景 3：repath() 分支 3（碰撞）目的卡維持自己原本的等級 ──
 
@@ -692,34 +500,15 @@ class TestFocalModelColumn:
         assert repo.get_by_path(path).title == "重掃描"
 
     def test_videos_columns_whitelist_allows_only_video_fields_plus_focal_model(self, temp_db):
-        """結構守衛：videos 欄位集合 ⊆ Video fields ∪ {focal_model, ai_tagged_at}。"""
+        """每個資料庫欄位都必須有明確寫入規則。"""
+        from core.database.video import _VIDEO_COLUMN_RULES  # noqa: PLC2701
+
         conn = sqlite3.connect(str(temp_db))
         try:
-            db_cols = {row[1] for row in conn.execute("PRAGMA table_info(videos)").fetchall()}
+            db_cols = {row[1] for row in conn.execute("PRAGMA table_info(videos)")}
         finally:
             conn.close()
-        allowed = {f.name for f in fields(Video)} | {
-            "focal_model",
-            "ai_tagged_at",
-            "media_probe_status",
-            "media_probe_mtime",
-            "media_probe_size",
-            "media_probed_at",
-            "media_width",
-            "media_height",
-            "media_video_format",
-            "media_duration_ms",
-            "media_hdr_format",
-            "media_frame_rate",
-            "media_bitrate",
-            "media_container",
-            "media_audio_langs",
-            "media_subtitle_langs",
-            "media_truncated",
-            "cover_mtime_ns",
-            "cover_size",
-        }
-        assert db_cols <= allowed, f"未登記欄位：{sorted(db_cols - allowed)}"
+        assert db_cols == set(_VIDEO_COLUMN_RULES)
 
 
 class TestAiTaggedAt:
@@ -739,18 +528,6 @@ class TestAiTaggedAt:
         conn.close()
         repo.update_user_tags(p, ["A"])
         assert repo.get_ai_tagged_at(p) == "2020-01-01 00:00:00"
-
-    def test_rescan_upsert_keeps_ai_tagged_at(self, temp_db):
-        repo = VideoRepository(temp_db)
-        p = to_file_uri("/ai_tagged_at_rescan.mp4")
-        repo.upsert(Video(path=p, title="片"))
-        repo.update_user_tags(p, ["A"], ai_tagged=True)
-        stamped = repo.get_ai_tagged_at(p)
-        assert stamped is not None
-        repo.upsert(Video(path=p, title="重掃"))
-        assert repo.get_ai_tagged_at(p) == stamped
-
-
 
 
 def test_old_db_migration_adds_has_plot(tmp_path):

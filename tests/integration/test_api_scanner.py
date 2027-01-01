@@ -593,7 +593,7 @@ def _seed_station4_row(tmp_path, tag, *, number, maker, auto_focal='', crop_mode
     """建真 cover 檔 + DB row（auto_focal/crop_mode 可控），回傳
     (db_path, repo, video_uri, cover_uri, cover_fs, movie_dir)。
 
-    `upsert_batch` 對全新 path（無衝突）是單純 INSERT，`_FOCAL_PRESERVE` 的
+    `upsert_batch` 對全新 path（無衝突）是單純 INSERT，焦點三欄 的
     `ON CONFLICT` CASE 邏輯不觸發——傳入的 auto_focal/crop_mode 會原樣落地。
     """
     from core.database import init_db, VideoRepository, Video

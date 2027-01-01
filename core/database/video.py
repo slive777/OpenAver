@@ -316,19 +316,9 @@ def _nfo_field_value(col: str, value):
     return value
 
 
-# preserve-on-conflict 欄位集合（CD-98a-6）：比照 path — 首次 INSERT 帶 dataclass 預設值，
-# 衝突/repath 走下方 4 個 builder 時不無條件覆蓋。focal 只由專用 update_auto_focal/
-# update_manual_focal/reset_focal_to_auto mutator 改寫（update_crop_mode 已於 99a-T7
-# retire，production 已無獨立呼叫端）；掃描/重刮的 builder 一律不直接寫入 dataclass 預設值。
-#
-# 三欄位行為不對稱（Codex PR#105 P2b 修正）：
-# - crop_mode：純使用者裁切模式偏好，與封面無關，無條件保留 DB 既有值。
-# - auto_focal / focal_attempted_at：是「針對某張封面」算出的結果，若 incoming（本次
-#   掃描）cover_path 與 DB 既有 cover_path 相同（metadata-only 衝突）→ 保留既有值；
-#   若 cover_path 不同（用戶換封面 / NFO・sidecar 選了不同封面）→ 重置為未偵測
-#   （auto_focal='' + focal_attempted_at=NULL），否則舊封面的 stale 焦點結果會讓新
-#   封面永遠不被 get_empty_focal_candidates 重新排入偵測，除非手動 force-detect。
-_FOCAL_PRESERVE = frozenset({'auto_focal', 'crop_mode', 'focal_attempted_at'})
+# 焦點三欄只由專用的 update_auto_focal／update_manual_focal／reset_focal_to_auto 改寫；掃描、重刮
+# 不寫 dataclass 預設值（CD-98a-6）。auto_focal／focal_attempted_at 是「針對某張封面」算的：同一張
+# 封面留著，換了封面就重置，否則新封面永遠不會再排偵測（Codex PR#105 P2b）。
 
 # ON CONFLICT DO UPDATE 用的條件式 CASE 片段（cover_path 相同才保留舊值，否則重置）。
 # videos.<col> 在 upsert 語境中指衝突前既有的 row 值；excluded.<col> 指本次 INSERT 的
@@ -348,6 +338,95 @@ _FOCAL_CROP_MODE_CASE_SQL = (
     "crop_mode = CASE WHEN excluded.cover_path = videos.cover_path THEN videos.crop_mode "
     "WHEN videos.crop_mode = 'manual' THEN 'auto' ELSE videos.crop_mode END"
 )
+
+
+# 重新寫入一部片時每一欄怎麼辦，四條寫入路都讀這張表（235b）。加欄位沒登記，寫入就 KeyError。
+#   overwrite      空值也蓋
+#   keep_if_empty  新值等於右邊那個空值 → 留舊值（手打標籤、唯讀輸出夾、試過了）
+#   cover_bound    封面沒換才留（上面三段 CASE）
+#   not_written    這裡不寫：user_rating 是 video_picks 的副本、由 picks 寫；focal_model、ai_tagged_at、
+#                  封面簽章、media_* 各有自己的寫入端，帶進來會把它們洗掉
+_VIDEO_COLUMN_RULES = {
+    "path": ("key", None),
+    "number": ("overwrite", None),
+    "title": ("overwrite", None),
+    "original_title": ("overwrite", None),
+    "actresses": ("overwrite", None),
+    "maker": ("overwrite", None),
+    "director": ("overwrite", None),
+    "series": ("overwrite", None),
+    "label": ("overwrite", None),
+    "tags": ("overwrite", None),
+    "duration": ("overwrite", None),
+    "release_date": ("overwrite", None),
+    "size_bytes": ("overwrite", None),
+    "mtime": ("overwrite", None),
+    "nfo_mtime": ("overwrite", None),
+    "has_plot": ("overwrite", None),
+    "cover_path": ("overwrite", None),
+    "sample_images": ("overwrite", None),
+    "auto_focal": ("cover_bound", None),
+    "crop_mode": ("cover_bound", None),
+    "focal_attempted_at": ("cover_bound", None),
+    "id": ("not_written", None),
+    "created_at": ("not_written", None),
+    "updated_at": ("not_written", None),
+    "user_rating": ("not_written", None),
+    "focal_model": ("not_written", None),
+    "ai_tagged_at": ("not_written", None),
+    "cover_mtime_ns": ("not_written", None),
+    "cover_size": ("not_written", None),
+    "media_probe_status": ("not_written", None),
+    "media_probe_mtime": ("not_written", None),
+    "media_probe_size": ("not_written", None),
+    "media_probed_at": ("not_written", None),
+    "media_width": ("not_written", None),
+    "media_height": ("not_written", None),
+    "media_video_format": ("not_written", None),
+    "media_duration_ms": ("not_written", None),
+    "media_hdr_format": ("not_written", None),
+    "media_frame_rate": ("not_written", None),
+    "media_bitrate": ("not_written", None),
+    "media_container": ("not_written", None),
+    "media_audio_langs": ("not_written", None),
+    "media_subtitle_langs": ("not_written", None),
+    "media_truncated": ("not_written", None),
+    "user_tags": ("keep_if_empty", "'[]'"),
+    "output_dir": ("keep_if_empty", "''"),
+    "scrape_attempted_at": ("keep_if_empty", "0"),
+}
+
+
+def _upsert_row(video: Video) -> dict:
+    return {col: value for col, value in video.to_dict().items()
+            if _VIDEO_COLUMN_RULES[col][0] != "not_written"}
+
+
+def _upsert_sql(columns) -> str:
+    # ranker-invalidate-ok: callers invalidate after committing.
+    focal_cases = {
+        "auto_focal": _FOCAL_AUTO_FOCAL_CASE_SQL,
+        "crop_mode": _FOCAL_CROP_MODE_CASE_SQL,
+        "focal_attempted_at": _FOCAL_ATTEMPTED_AT_CASE_SQL,
+    }
+    update_parts = []
+    for col in columns:
+        kind, empty = _VIDEO_COLUMN_RULES[col]
+        if kind == "key":
+            continue
+        if kind == "cover_bound":
+            update_parts.append(focal_cases[col])
+        elif kind == "keep_if_empty":
+            update_parts.append(
+                f"{col} = CASE WHEN excluded.{col} = {empty} "
+                f"THEN videos.{col} ELSE excluded.{col} END"
+            )
+        else:
+            update_parts.append(f"{col} = excluded.{col}")
+    update_parts.append("updated_at = CURRENT_TIMESTAMP")
+    placeholders = ', '.join('?' for _ in columns)
+    return (f"INSERT INTO videos ({', '.join(columns)}) VALUES ({placeholders}) "
+            f"ON CONFLICT(path) DO UPDATE SET {', '.join(update_parts)}")
 
 
 class VideoRepository:
@@ -383,54 +462,8 @@ class VideoRepository:
         cursor = conn.cursor()
 
         try:
-            video_dict = video.to_dict()
-            # 移除自動欄位
-            video_dict.pop('id', None)
-            video_dict.pop('created_at', None)
-            video_dict.pop('updated_at', None)
-            video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks.write_works 與升級寫入
-
-            columns = list(video_dict.keys())
-            placeholders = ', '.join(['?'] * len(columns))
-            update_parts = []
-            for col in columns:
-                if col == 'path':
-                    continue
-                elif col in _FOCAL_PRESERVE:
-                    if col == 'crop_mode':
-                        # 同封面保留；換封面時 manual 座標已失效 → 降回 auto（CD-10/99a-T1b）
-                        update_parts.append(_FOCAL_CROP_MODE_CASE_SQL)
-                    elif col == 'auto_focal':
-                        # cover_path 相同 → 保留；換封面 → 重置為未偵測（Codex PR#105 P2b）
-                        update_parts.append(_FOCAL_AUTO_FOCAL_CASE_SQL)
-                    elif col == 'focal_attempted_at':
-                        update_parts.append(_FOCAL_ATTEMPTED_AT_CASE_SQL)
-                elif col == 'user_tags':
-                    # user_tags = '[]' 時視同「不更新」，保留 DB 現有值
-                    update_parts.append(
-                        "user_tags = CASE WHEN excluded.user_tags = '[]' THEN videos.user_tags ELSE excluded.user_tags END"
-                    )
-                elif col == 'output_dir':
-                    # output_dir = '' 時視同「不更新」，保留 DB 現有值（TASK-89a-T1）
-                    update_parts.append(
-                        "output_dir = CASE WHEN excluded.output_dir = '' THEN videos.output_dir ELSE excluded.output_dir END"
-                    )
-                elif col == 'scrape_attempted_at':
-                    # scrape_attempted_at = 0 時視同「不更新」，保留 DB 現有值（P2 修正，須與 output_dir 對稱）
-                    update_parts.append(
-                        "scrape_attempted_at = CASE WHEN excluded.scrape_attempted_at = 0 THEN videos.scrape_attempted_at ELSE excluded.scrape_attempted_at END"
-                    )
-                else:
-                    update_parts.append(f"{col} = excluded.{col}")
-            update_clause = ', '.join(update_parts)
-
-            sql = f"""
-                INSERT INTO videos ({', '.join(columns)})
-                VALUES ({placeholders})
-                ON CONFLICT(path) DO UPDATE SET
-                    {update_clause},
-                    updated_at = CURRENT_TIMESTAMP
-            """
+            video_dict = _upsert_row(video)
+            sql = _upsert_sql(list(video_dict))
 
             cursor.execute(sql, list(video_dict.values()))
             conn.commit()
@@ -549,12 +582,8 @@ class VideoRepository:
             )
 
             # 動態建 SET 子句（鏡射 upsert 的 column list 邏輯）
-            video_dict = video.to_dict()
-            video_dict.pop('id', None)
-            video_dict.pop('created_at', None)
-            video_dict.pop('updated_at', None)
-            video_dict.pop('path', None)   # path 會另外指定
-            video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks.write_works 與升級寫入
+            video_dict = _upsert_row(video)
+            video_dict.pop('path')  # path 會另外指定
 
             # cover_path 是否變動決定 auto_focal/focal_attempted_at 保留或重置
             # （Codex PR#105 P2b）。old_row 為 None 屬既有存在檢查後被並行刪除的極端
@@ -565,6 +594,7 @@ class VideoRepository:
             set_parts = []
             set_values = []
             for col, val in video_dict.items():
+                kind, _ = _VIDEO_COLUMN_RULES[col]
                 if col == 'user_tags':
                     continue  # handled separately
                 elif col == 'crop_mode':
@@ -587,11 +617,7 @@ class VideoRepository:
                     set_parts.append("focal_attempted_at = ?")
                     set_values.append(None)
                     continue  # 同上：勿 fall through 重複 append 蓋掉 reset（Codex PR#105 P2c）
-                elif col == 'output_dir' and not val:
-                    # incoming output_dir 空 → 保留既有值（不寫入），與 upsert() CASE-WHEN 對稱
-                    continue
-                elif col == 'scrape_attempted_at' and not val:
-                    # incoming scrape_attempted_at 為 0 → 保留既有值（不寫入），與 upsert() CASE-WHEN 對稱
+                elif kind == "keep_if_empty" and not val:
                     continue
                 set_parts.append(f"{col} = ?")
                 set_values.append(val)
@@ -654,71 +680,14 @@ class VideoRepository:
             earliest_ca = None
 
         # 動態建 INSERT 欄位 / upsert update_clause（鏡射 upsert）
-        video_dict = video.to_dict()
-        video_dict.pop('id', None)
-        video_dict.pop('created_at', None)
-        video_dict.pop('updated_at', None)
-        video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks 寫入
-
-        columns = list(video_dict.keys())
-        values = list(video_dict.values())
-
-        # 強制覆蓋 path + user_tags
-        for i, col in enumerate(columns):
-            if col == 'path':
-                values[i] = new_uri
-            elif col == 'user_tags':
-                values[i] = json.dumps(merged_tags, ensure_ascii=False)
-
-        # 顯式帶入 created_at
+        video_dict = _upsert_row(video)
+        video_dict['path'] = new_uri
+        video_dict['user_tags'] = json.dumps(merged_tags, ensure_ascii=False)
         if earliest_ca:
-            columns.append('created_at')
-            values.append(earliest_ca)
-
-        placeholders = ', '.join(['?'] * len(columns))
-
-        update_parts = []
-        for col in columns:
-            if col == 'path':
-                continue
-            elif col in _FOCAL_PRESERVE:
-                if col == 'crop_mode':
-                    # 同封面保留；換封面時 manual 座標已失效 → 降回 auto（CD-10/99a-T1b）
-                    update_parts.append(_FOCAL_CROP_MODE_CASE_SQL)
-                elif col == 'auto_focal':
-                    # cover_path 相同 → 保留；換封面 → 重置為未偵測（Codex PR#105 P2b）
-                    update_parts.append(_FOCAL_AUTO_FOCAL_CASE_SQL)
-                elif col == 'focal_attempted_at':
-                    update_parts.append(_FOCAL_ATTEMPTED_AT_CASE_SQL)
-            elif col == 'created_at':
-                # 碰撞分支：強制寫入較早的 created_at（DO UPDATE 也要更新）
-                update_parts.append("created_at = excluded.created_at")
-            elif col == 'user_tags':
-                update_parts.append(
-                    "user_tags = CASE WHEN excluded.user_tags = '[]' "
-                    "THEN videos.user_tags ELSE excluded.user_tags END"
-                )
-            elif col == 'output_dir':
-                # output_dir = '' 時視同「不更新」，保留 DB 現有值（與 upsert() 對稱，Codex P2 修正）
-                update_parts.append(
-                    "output_dir = CASE WHEN excluded.output_dir = '' "
-                    "THEN videos.output_dir ELSE excluded.output_dir END"
-                )
-            elif col == 'scrape_attempted_at':
-                # scrape_attempted_at = 0 時視同「不更新」，保留 DB 現有值（與 upsert() 對稱，Codex P2 修正）
-                update_parts.append(
-                    "scrape_attempted_at = CASE WHEN excluded.scrape_attempted_at = 0 "
-                    "THEN videos.scrape_attempted_at ELSE excluded.scrape_attempted_at END"
-                )
-            else:
-                update_parts.append(f"{col} = excluded.{col}")
-        update_parts.append("updated_at = CURRENT_TIMESTAMP")
-        update_clause = ', '.join(update_parts)
-
-        insert_sql = (
-            f"INSERT INTO videos ({', '.join(columns)}) VALUES ({placeholders})\n"
-            f"ON CONFLICT(path) DO UPDATE SET {update_clause}"
-        )
+            video_dict['created_at'] = earliest_ca
+        columns = list(video_dict)
+        values = list(video_dict.values())
+        insert_sql = _upsert_sql(columns)
 
         conn = self._get_connection()
         cursor = conn.cursor()
@@ -798,54 +767,12 @@ class VideoRepository:
             inserted = 0
             updated = 0
 
+            columns = sql = None
             for video in videos:
-                video_dict = video.to_dict()
-                video_dict.pop('id', None)
-                video_dict.pop('created_at', None)
-                video_dict.pop('updated_at', None)
-                video_dict.pop('user_rating', None)  # video_picks 副本，動態欄位排除，由 picks.write_works 與升級寫入
-
-                columns = list(video_dict.keys())
-                placeholders_sql = ', '.join(['?'] * len(columns))
-                update_parts = []
-                for col in columns:
-                    if col == 'path':
-                        continue
-                    elif col in _FOCAL_PRESERVE:
-                        if col == 'crop_mode':
-                            # 同封面保留；換封面時 manual 座標已失效 → 降回 auto（CD-10/99a-T1b）
-                            update_parts.append(_FOCAL_CROP_MODE_CASE_SQL)
-                        elif col == 'auto_focal':
-                            # cover_path 相同 → 保留；換封面 → 重置為未偵測（Codex PR#105 P2b）
-                            update_parts.append(_FOCAL_AUTO_FOCAL_CASE_SQL)
-                        elif col == 'focal_attempted_at':
-                            update_parts.append(_FOCAL_ATTEMPTED_AT_CASE_SQL)
-                    elif col == 'user_tags':
-                        # user_tags = '[]' 時視同「不更新」，保留 DB 現有值
-                        update_parts.append(
-                            "user_tags = CASE WHEN excluded.user_tags = '[]' THEN videos.user_tags ELSE excluded.user_tags END"
-                        )
-                    elif col == 'output_dir':
-                        # output_dir = '' 時視同「不更新」，保留 DB 現有值（TASK-89a-T1，須與 upsert() 對稱）
-                        update_parts.append(
-                            "output_dir = CASE WHEN excluded.output_dir = '' THEN videos.output_dir ELSE excluded.output_dir END"
-                        )
-                    elif col == 'scrape_attempted_at':
-                        # scrape_attempted_at = 0 時視同「不更新」，保留 DB 現有值（P2 修正，須與 upsert() 對稱）
-                        update_parts.append(
-                            "scrape_attempted_at = CASE WHEN excluded.scrape_attempted_at = 0 THEN videos.scrape_attempted_at ELSE excluded.scrape_attempted_at END"
-                        )
-                    else:
-                        update_parts.append(f"{col} = excluded.{col}")
-                update_clause = ', '.join(update_parts)
-
-                sql = f"""
-                    INSERT INTO videos ({', '.join(columns)})
-                    VALUES ({placeholders_sql})
-                    ON CONFLICT(path) DO UPDATE SET
-                        {update_clause},
-                        updated_at = CURRENT_TIMESTAMP
-                """
+                video_dict = _upsert_row(video)
+                if list(video_dict) != columns:  # 欄位沒變就沿用上一句 SQL（2 萬列批次的速度）
+                    columns = list(video_dict)
+                    sql = _upsert_sql(columns)
 
                 cursor.execute(sql, list(video_dict.values()))
 
