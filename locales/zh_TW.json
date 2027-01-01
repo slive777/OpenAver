@@ -1816,6 +1816,7 @@
       "back_to_pick": "換來源",
       "close": "關閉",
       "success": "已覆蓋寫入（封面 + NFO）",
+      "success_no_cover": "資料已更新，但這次沒抓到封面",
       "fail": "重新刮削失敗，請稍後再試。",
       "jl_desktop_only": "僅限桌面應用程式（standalone）可用",
       "cf_window_restart": "這個來源的驗證視窗沒有啟動成功，請重新啟動 OpenAver 再試。若重啟仍不行，到「連線」頁看原因",

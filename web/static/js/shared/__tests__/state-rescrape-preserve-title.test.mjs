@@ -149,6 +149,35 @@ test('rescrapeConfirm：資料檔沒存成但封面換了 → 說失敗，也重
     }
 });
 
+test('rescrapeConfirm：沒抓到封面就照實說，不說封面也覆蓋了', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+        for (const [cover_written, toast] of [
+            [true, ['showcase.rescrape.success', 'success']],
+            [false, ['showcase.rescrape.success_no_cover', 'warning']],
+        ]) {
+            const toasts = [];
+            const fakeThis = {
+                ...rescrapeState(),
+                rescrapeEntryPoint: 'lightbox',
+                rescrapeNumber: 'ABC-123',
+                _rescrapeVideo: { path: '/media/a.mp4', number: 'ABC-123', title: 'x' },
+                rescrapePreview: { title: '新片名' },
+                refreshVideoData: async () => {},
+                showToast: (message, kind) => toasts.push([message, kind]),
+                closeRescrape: () => {},
+            };
+            globalThis.fetch = async () => ({ json: async () => ({ success: true, cover_written }) });
+
+            await fakeThis.rescrapeConfirm();
+
+            assert.deepEqual(toasts, [toast]);
+        }
+    } finally {
+        globalThis.fetch = origFetch;
+    }
+});
+
 // ── 5. openRescrape 狀態重設 ──
 
 

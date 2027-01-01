@@ -775,7 +775,8 @@ export function rescrapeState() {
                 if (result.success) {
                     await this.refreshVideoData?.(this._rescrapeVideo);   // CD-62-5（showcase 有、search 無）
                     if (gen !== this._rescrapeOpenGen) return;   // I-12 confirm-refresh
-                    this.showToast(window.t('showcase.rescrape.success'), 'success');
+                    if (result.cover_written === false) this.showToast(window.t('showcase.rescrape.success_no_cover'), 'warning');
+                    else this.showToast(window.t('showcase.rescrape.success'), 'success');
                     this.closeRescrape();
                 } else {
                     this.showToast(result.error || window.t('showcase.rescrape.fail'), 'error');
