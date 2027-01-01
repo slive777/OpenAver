@@ -1,359 +1,94 @@
-"""
-test_search_inflow_upsert.py — TDD-lite: POST /api/scrape-single 後端 in-flow upsert
+"""POST /api/scrape-single 整理完進片庫這一段：寫不進、路徑對映、唯讀來源、排焦點。
 
-3 個 case（既有）：
-1. synced  — 在 directories 內，scan_file 回有效 VideoInfo，upsert 成功 → db_sync_status: "synced"
-3. failed  — upsert 拋例外 → except 包裹，response 仍 success: true，db_sync_status: "failed"
-4. missing_filename — organize_file 回傳缺 new_filename → db_sync_status: "not_linked"，不 crash
+一律讓產品真的整理檔案，看回應、片庫列與排了什麼背景工作。
 """
-
 import pytest
-from unittest.mock import MagicMock, patch
-from core.database.connection import init_db
-
-
-@pytest.fixture(autouse=True)
-def _t6_isolated_failure_db(tmp_path, monkeypatch):
-    """TASK-144-T6：這支檔案裡的測試現在會間接碰到 organize_failures 這張表。
-
-    `POST /api/search/filter-files` 會查失敗記憶、`scrape_single()` 成功時會清失敗記憶，
-    兩者都開 sqlite 連線——而這些測試原本完全不碰 DB，於是被 repo-write 守衛（G1，
-    `tests/conftest.py:250`）擋成 `RepoWriteGuardViolation`（繼承 `BaseException`，
-    產品碼的 `except Exception` 攔不到，整個請求變 500）。
-
-    **這不是放寬守衛**：守衛擋的是「寫進真實 output/openaver.db」，把預設 db_path 指到
-    tmp 正是它訊息裡列的四種修法第一種。形狀照 `tests/unit/test_auto_organize.py::isolated_db`
-    的既有慣例（T3 建立）。
-    """
-    db_path = tmp_path / "t6_organize_failures.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-    return db_path
-
-
-# ─── helper stubs ────────────────────────────────────────────────────────────
-
-def _make_video_info(num="ABC-001"):
-    """回傳最小可用的 VideoInfo stub。"""
-    from core.gallery_scanner import VideoInfo
-    info = VideoInfo()
-    info.num = num
-    info.path = "file:///tmp/ABC-001/ABC-001.mp4"
-    info.title = "Test Title"
-    return info
-
-
-def _organize_ok(new_filename="/tmp/ABC-001/ABC-001.mp4"):
-    """organize_file 回傳成功 dict（含 new_filename）。"""
-    return {
-        "success": True,
-        "new_filename": new_filename,
-        "new_folder": "/tmp/ABC-001",
-        "original_path": "/tmp/ABC-001.mp4",
-    }
-
-
-def _scrape_request_body(file_path="/tmp/ABC-001.mp4"):
-    return {
-        "file_path": file_path,
-        "number": "ABC-001",
-        "metadata": {
-            "title": "Test Title",
-            "number": "ABC-001",
-            "cover": "",
-            "actresses": [],
-            "tags": [],
-            "release": "",
-        },
-    }
-
-
-# ─── case 1: synced ──────────────────────────────────────────────────────────
-
-
-# ─── case 3: failed (upsert 拋例外) ──────────────────────────────────────────
-
-def test_scrape_single_db_sync_status_failed_on_upsert_exception(client):
-    """
-    upsert 拋 Exception → except 包裹
-    → response 仍 success: true，db_sync_status == "failed"（整理本身不受影響）
-    """
-    video_info = _make_video_info()
-
-    with (
-        patch("web.routers.scraper.organize_file", return_value=_organize_ok()),
-        patch("core.db_inflow.load_config", return_value={
-            "gallery": {"directories": ["/tmp"], "path_mappings": {}}
-        }),
-        patch("core.db_inflow.find_matched_directory", return_value="/tmp"),
-        patch("core.db_inflow.VideoScanner") as MockScanner,
-        patch("core.db_inflow.VideoRepository") as MockRepo,
-        patch("core.db_inflow.Video") as MockVideo,
-    ):
-        MockScanner.return_value.scan_file.return_value = video_info
-        mock_video = MagicMock()
-        mock_video.path = "file:///tmp/ABC-001/ABC-001.mp4"
-        MockVideo.from_video_info.return_value = mock_video
-        # B1: now calls repath() instead of upsert()
-        MockRepo.return_value.repath.side_effect = Exception("DB write error")
-
-        resp = client.post("/api/scrape-single", json=_scrape_request_body())
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["success"] is True
-    assert data["db_sync_status"] == "failed"
-
-
-# ─── case 5: VideoScanner 用 path_mappings= 構建 ────────────────────────────────
-
-def test_scrape_single_video_scanner_receives_path_mappings(client):
-    """
-    try_inflow_upsert 必須用 path_mappings=... 構建 VideoScanner（P1 fix 驗證）。
-    spy VideoScanner constructor，assert call kwargs 含 path_mappings。
-    """
-    video_info = _make_video_info()
-    path_mappings = {"/mnt/e": "E:"}
-
-    with (
-        patch("web.routers.scraper.organize_file", return_value=_organize_ok()),
-        # db_sync_status=="synced" 觸發 web/routers/scraper.py:295 的
-        # focal_repo = VideoRepository()（同上一支 test_..._synced 的理由）。
-        patch("web.routers.scraper.VideoRepository") as MockFocalRepo,
-        patch("core.db_inflow.load_config", return_value={
-            "gallery": {"directories": ["/tmp"], "path_mappings": path_mappings}
-        }),
-        patch("core.db_inflow.find_matched_directory", return_value="/tmp"),
-        patch("core.db_inflow.VideoScanner") as MockScanner,
-        patch("core.db_inflow.VideoRepository") as MockRepo,
-        patch("core.db_inflow.Video") as MockVideo,
-    ):
-        MockFocalRepo.return_value.get_by_path.return_value = None
-        MockScanner.return_value.scan_file.return_value = video_info
-        mock_video = MagicMock()
-        mock_video.path = "file:///tmp/ABC-001/ABC-001.mp4"
-        MockVideo.from_video_info.return_value = mock_video
-        MockRepo.return_value.repath.return_value = None  # B1: repath replaces upsert
-
-        resp = client.post("/api/scrape-single", json=_scrape_request_body())
-
-    assert resp.status_code == 200
-    assert resp.json()["db_sync_status"] == "synced"
-    # VideoScanner 必須以 path_mappings= 與 nfo_title_format= 構建
-    MockScanner.assert_called_once_with(path_mappings=path_mappings, nfo_title_format='[{num}]{title}')
-
-
-# ─── case 4: missing new_filename ─────────────────────────────────────────────
-
-
-# ─── T-3: U7 readonly organize guard ─────────────────────────────────────────
-#
-# guard 插在 handler 最前段（file_path = request.file_path 之後、extract_number/
-# search_jav/organize_file 之前）。只依 file_path 判斷所屬來源是否 readonly。
-#
-# patch targets:
-#   organize_file  → web.routers.scraper.organize_file
-#   search_jav     → web.routers.scraper.search_jav
-#   extract_number → core.scraper.extract_number（handler 內 function-local import）
-#   config 注入    → web.routers.scraper.load_config（iter_gallery_sources 用 real）
-
-
-def _readonly_gallery_config(path, path_mappings=None, readonly=True):
-    return {
-        "gallery": {
-            "directories": [{"path": path, "readonly": readonly}],
-            "path_mappings": path_mappings or {},
-        }
-    }
-
-
-def _scrape_body_no_metadata(file_path, number="ABC-001"):
-    """不帶 metadata → 非 readonly 時會走 search_jav（讓 assert_not_called 有意義）。"""
-    body = {"file_path": file_path}
-    if number is not None:
-        body["number"] = number
-    return body
-
-
-# case 1: readonly 來源擋 organize（核心）— 三下游 assert_not_called
-def test_scrape_single_readonly_blocks_organize(client):
-    with (
-        patch("web.routers.scraper.load_config",
-              return_value=_readonly_gallery_config("/tmp/ro_src")),
-        patch("web.routers.scraper.organize_file") as mock_org,
-        patch("web.routers.scraper.search_jav") as mock_search,
-        patch("core.scraper.extract_number", return_value="ABC-001") as mock_extract,
-    ):
-        # number=None → 無 guard 時 `if not number:` 為真 → extract_number 會被呼叫；
-        # 有 guard 時 guard 早於番號解析 → 三下游皆 assert_not_called 皆為 live lock。
-        resp = client.post(
-            "/api/scrape-single",
-            json=_scrape_body_no_metadata("/tmp/ro_src/ABC-001.mp4", number=None),
-        )
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["success"] is False
-    assert "唯讀" in data["error"]
-    mock_org.assert_not_called()
-    mock_search.assert_not_called()
-    mock_extract.assert_not_called()
-
-
-# case 2: 無番號 + 檔名不可解析 在 readonly 來源下 → 仍回唯讀提示（Acceptance #12 哨兵）
-
-
-# case 3: UNC readonly 來源 → guard 不拋 ValueError（Codex P2 哨兵）
-def test_scrape_single_readonly_unc_no_valueerror(client):
-    with (
-        patch("web.routers.scraper.load_config",
-              return_value=_readonly_gallery_config(r"\\server\share")),
-        patch("web.routers.scraper.organize_file") as mock_org,
-        patch("web.routers.scraper.search_jav") as mock_search,
-    ):
-        resp = client.post(
-            "/api/scrape-single",
-            json=_scrape_body_no_metadata(r"\\server\share\ABC-001.mp4"),
-        )
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["success"] is False
-    assert "唯讀" in data["error"]
-    mock_org.assert_not_called()
-    mock_search.assert_not_called()
-
-
-# case 5: 不屬任何來源放行 → guard 不誤擋
-
-
-# case 6: 訊息描述清楚（AI 友善）
-
-
-# case 7: file_path 是 canonical file:/// URI（DB / 鄰近寫入路徑格式）在 readonly
-#          來源下 → guard 仍須觸發（Codex P1：to_file_uri 會雙重包 file:///file:///
-#          繞過 guard；coerce_to_file_uri 對已是 URI 原樣回才能命中）。
-def test_scrape_single_readonly_file_uri_input_blocks_organize(client):
-    from core.path_utils import to_file_uri
-    # DB canonical file:/// URI（drive-letter，真實 Windows/WSL 部署形態）。
-    # 舊碼 to_file_uri 對它再包一層 → file:///file:/// → guard 繞過（RED）；
-    # coerce_to_file_uri 對已是 URI 原樣回 → guard 命中（GREEN）。
-    src_path = "C:/ro_src"
-    file_uri = to_file_uri("C:/ro_src/ABC-001.mp4", {})  # 'file:///C:/ro_src/ABC-001.mp4'
-    with (
-        patch("web.routers.scraper.load_config",
-              return_value=_readonly_gallery_config(src_path)),
-        patch("web.routers.scraper.organize_file") as mock_org,
-        patch("web.routers.scraper.search_jav") as mock_search,
-        patch("core.scraper.extract_number", return_value="ABC-001") as mock_extract,
-    ):
-        resp = client.post(
-            "/api/scrape-single",
-            json=_scrape_body_no_metadata(file_uri, number=None),
-        )
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["success"] is False
-    assert "唯讀" in data["error"]
-    mock_org.assert_not_called()
-    mock_search.assert_not_called()
-    mock_extract.assert_not_called()
-
-
-# ─── TASK-98b-T2: 首刮重建 URI == DB row key（focal silent-miss 回歸鎖） ─────────
-#
-# 最關鍵回歸：scraper.py 用 to_file_uri(target_file, path_mappings) 重建 focal 的
-# video_path_uri，必須 byte-equal db_inflow 寫入的 DB row key，否則 update_auto_focal
-# WHERE path=? rowcount=0 → silent-miss。跑真 VideoScanner（不 mock scan_file）取得
-# 真實 DB key，再用 scraper 的重建公式比對。
-
-def _scraper_rebuild_uri(target_file, config):
-    """複製 web/routers/scraper.py 的 focal video_path_uri 重建公式。"""
-    from core.path_utils import to_file_uri
-    path_mappings = config.get('gallery', {}).get('path_mappings', {})
-    return to_file_uri(target_file, path_mappings)
-
-
-# ─── TASK-98b-T2 DoD-4: scraper 首刮 focal wire gate（驅動真 route，spy helper） ──
-#
-# 上面兩個 test 只驗「重建公式」與 DB key 對齊（手抄 _scraper_rebuild_uri），沒有
-# 驅動 web/routers/scraper.py 真正的接線點（~:214 `if db_sync_status == "synced"`）。
-# DoD-4「db_sync_status != 'synced' → 不 submit」因此無鎖。以下 spy
-# web.routers.scraper.maybe_submit_video_focal 並打真 route 驗接線閘。
-#
-# 接線閘只看兩件事：`target_file` 為真 AND `db_sync_status == "synced"`。無 censor
-# 閘、無 cover 存在閘——那兩者活在 helper 內部（helper 被 spy，不會實跑）。
-
-
-def _organize_ok_with_cover(new_filename="/tmp/ABC-001/ABC-001.mp4",
-                            cover_path="/tmp/ABC-001/ABC-001-fanart.jpg"):
-    d = _organize_ok(new_filename)
-    d["cover_path"] = cover_path
-    return d
-
-
-def _scrape_body_with_maker(file_path="/tmp/ABC-001.mp4", maker="S1"):
-    body = _scrape_request_body(file_path=file_path)
-    body["metadata"]["maker"] = maker
-    return body
-
-
-# DoD ⑧(b)：read-back 內部任何呼叫（此處 get_by_path）拋例外 → 刮削仍回 200 + 原
-# result 形狀，只 logger.warning，不冒泡打斷已成功的整理結果。
-def test_focal_readback_get_by_path_raises_still_returns_200(client):
-    video_info = _make_video_info()
-
-    with (
-        patch("web.routers.scraper.maybe_submit_video_focal") as mock_focal,
-        patch("web.routers.scraper.load_config", return_value={
-            "gallery": {"directories": [], "path_mappings": {}}
-        }),
-        patch("web.routers.scraper.organize_file",
-              return_value=_organize_ok_with_cover()),
-        patch("web.routers.scraper.VideoRepository") as MockFocalRepo,
-        patch("core.db_inflow.load_config", return_value={
-            "gallery": {"directories": ["/tmp"], "path_mappings": {}}
-        }),
-        patch("core.db_inflow.find_matched_directory", return_value="/tmp"),
-        patch("core.db_inflow.VideoScanner") as MockScanner,
-        patch("core.db_inflow.VideoRepository") as MockRepo,
-        patch("core.db_inflow.Video") as MockVideo,
-    ):
-        MockFocalRepo.return_value.get_by_path.side_effect = RuntimeError("DB locked")
-        MockScanner.return_value.scan_file.return_value = video_info
-        mock_video = MagicMock()
-        mock_video.path = "file:///tmp/ABC-001/ABC-001.mp4"
-        MockVideo.from_video_info.return_value = mock_video
-        MockRepo.return_value.repath.return_value = None  # → synced
-
-        resp = client.post("/api/scrape-single", json=_scrape_body_with_maker())
-
-    assert resp.status_code == 200, "read-back 內部例外不得冒泡打斷已成功的刮削請求"
-    body = resp.json()
-    assert body["success"] is True
-    assert body["db_sync_status"] == "synced"
-    mock_focal.assert_not_called()
-
-
-# case B（DoD-4 核心）：db_sync_status == "not_linked"（非 synced）→ helper NOT called
-
-
-# case B'（DoD-4 補強）：db_sync_status == "failed"（upsert 拋例外）→ helper NOT called
-
-
-# ─── T4：organizer 路徑 DB 記帳直接鎖（真理表 Table 1 #7） ────────────────
-#
-# test_focal_read_back_external_manager_mode_real_fixture 用
-# `patch("web.routers.scraper.organize_file", return_value={...})` 把
-# organize_file 本體整個 mock 掉——resolve_cover_target／⑨ 完全不會被執行，
-# 它驗的是別的東西（read-back 對齊），與封面正典位置正交
-# （TASK-112b-T4.md §A-3）。本測試不 mock organize_file，真跑
-# organize_file() + try_inflow_upsert()，才會真的踩到
-# resolve_cover_target → find_cover_image 的往返鏈（§B-2）。
-#
-# patch 組合逐字複製契約表 C `_run`（tests/unit/test_cover_canonical_contract.py
-# :1473-1509）：`core.organizer.requests.get` 是 download_image 的網路邊界；
-# `core.db_inflow.VideoRepository` 必須 patch（`get_db_path()`
-# 硬編碼 repo-root、不讀 config，漏了這行測試會真的寫進專案
-# `output/openaver.db`，§D #4 最高風險項）。
+from _app_sandbox import jpeg
+
+from core import path_utils
+from core.database import VideoRepository
+from core.path_utils import to_file_uri
+from core.scrapers.models import Video as ScrapedVideo
+
+
+def _organize(client, video, **meta):
+    resp = client.post("/api/scrape-single", json={
+        "file_path": str(video), "number": "ABC-001",
+        "metadata": {"title": "Test Title", "cover": "https://img.test/c.jpg", **meta},
+    })
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+@pytest.fixture
+def lib(app_sandbox):
+    app_sandbox.images(lambda url: jpeg())
+    return app_sandbox.folder("lib")
+
+
+def test_scrape_single_db_sync_status_failed_on_upsert_exception(client, app_sandbox, lib, monkeypatch):
+    """片庫寫入失敗 → 整理仍算成功（檔案已經搬好），回報 failed。"""
+    def boom(*_a, **_kw):
+        raise Exception("DB write error")
+
+    monkeypatch.setattr(VideoRepository, "repath", boom)
+    video = app_sandbox.film(lib / "ABC-001.mp4")
+
+    body = _organize(client, video)
+
+    assert (body["success"], body["db_sync_status"]) == (True, "failed"), body
+
+
+def test_organized_row_follows_path_mappings_and_title_format(client, app_sandbox, lib, monkeypatch):
+    """設了路徑對映與自訂 NFO 片名格式 → 片庫那一列用對映後的路徑；沿用舊 NFO（另一個格式的同一部）時片名不帶格式前綴。"""
+    monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
+    mappings = {str(lib): "//NAS/share"}
+    app_sandbox.write_config(
+        gallery={"path_mappings": mappings},
+        scraper={"nfo_title_format": "{title} ({num})", "folder_layers": ["{num}"], "filename_format": "{num}"})
+    app_sandbox.film(lib / "ABC-001" / "ABC-001.mp4", nfo="<title>手改片名 (ABC-001)</title><num>ABC-001</num>")
+    video = app_sandbox.film(lib / "ABC-001.mkv")
+
+    body = _organize(client, video)
+
+    assert body["db_sync_status"] == "synced", body
+    uri = to_file_uri(body["new_filename"], mappings)
+    assert uri != to_file_uri(body["new_filename"])
+    assert [(v.path, v.title) for v in app_sandbox.repo().get_all()] == [(uri, "手改片名")]
+
+
+@pytest.mark.parametrize("where", ["number_not_given", "unc", "file_uri"])
+def test_scrape_single_readonly_blocks_organize(client, app_sandbox, where):
+    """唯讀來源的片按「整理」（沒帶資料）→ 只回唯讀提示：不問任何來源、不動任何檔。"""
+    app_sandbox.sources(javbus=lambda number: ScrapedVideo(number=number, title="t"))
+    if where == "unc":
+        app_sandbox.write_config(gallery={"directories": [{"path": r"\\server\share", "readonly": True}]})
+        path, video = r"\\server\share\ABC-001.mp4", None
+    else:
+        video = app_sandbox.film(app_sandbox.folder("ro", readonly=True) / "ABC-001.mp4")
+        path = to_file_uri(str(video)) if where == "file_uri" else str(video)
+    body = {"file_path": path} if where == "number_not_given" else {"file_path": path, "number": "ABC-001"}
+
+    data = client.post("/api/scrape-single", json=body).json()
+
+    assert data["success"] is False and "唯讀" in data["error"], data
+    assert app_sandbox.asked == []
+    if video:
+        assert [p.name for p in video.parent.rglob("*")] == [video.name]
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_focal_readback_error_still_returns_success(client, app_sandbox, lib, monkeypatch, readable):
+    """無碼片整理完要排焦點；排之前讀片庫出錯 → 整理照樣回成功，只是沒排。"""
+    if not readable:
+        def boom(*_a, **_kw):
+            raise RuntimeError("DB locked")
+
+        monkeypatch.setattr(VideoRepository, "get_by_path", boom)
+    video = app_sandbox.film(lib / "ABC-001.mp4")
+
+    body = _organize(client, video, maker="10musume")
+
+    assert (body["success"], body["db_sync_status"]) == (True, "synced"), body
+    focal = [uri for kind, uri in app_sandbox.jobs if kind == "focal"]
+    assert focal == ([to_file_uri(body["new_filename"])] if readable else [])
