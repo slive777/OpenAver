@@ -12,6 +12,7 @@ from typing import Callable, Optional
 
 from core import dmm_prefetched
 from core.ai_services import post_ingest
+from core.cover_signature import commit_cover, snapshot_cover
 from core.database import VideoRepository, organize_failures
 from core.db_inflow import try_inflow_upsert
 from core.favorite_scan import detect_nfo, list_favorite_video_files, resolve_favorite_folder
@@ -152,7 +153,7 @@ def _settle_shared_tags(path, target_file, organize_result, shared, path_mapping
             organize_result.update(nfo_failed=True, tags_not_saved=True)
 
 
-def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_prefixes) -> tuple[bool, bool]:
+def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_prefixes, cover_before) -> tuple[bool, bool]:
     """整理成功後的併標籤、入庫與後處理；回 (資料檔沒寫成, 標籤沒寫進)。
 
     併標籤與抄裁切各自包 try：片已經搬走了，一定要走到入庫、下一部照做。
@@ -173,6 +174,12 @@ def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_pref
                 logger.warning("[auto_organize] 併標籤失敗（%s），照常入庫", target_file, exc_info=True)
                 organize_result.update(nfo_failed=True, tags_not_saved=True)
         sync_status = try_inflow_upsert(target_file, old_file_path=path)
+        if sync_status == "synced":
+            commit_cover(
+                VideoRepository(), to_file_uri(target_file, path_mappings), cover_before, path_mappings,
+                wrote=bool(organize_result.get('cover_path')), old_uri=to_file_uri(path, path_mappings),
+                submit_focal=False,
+            )
         if shared and sync_status == "synced":
             try:
                 carry_manual_crop(shared, target_file)
@@ -370,6 +377,7 @@ def run_one_round(
             break
         _maybe_translate_plot(metadata, number, translate_service)
 
+        cover_before = snapshot_cover(VideoRepository(), to_file_uri(path, path_mappings), path_mappings)
         organize_result = organize_file(path, metadata, scraper_config)
 
         if organize_result.get('duplicate'):
@@ -384,7 +392,7 @@ def run_one_round(
                 logger.warning(
                     "[auto_organize] 清除失敗記憶失敗（%s），整理已完成、本輪繼續", number, exc_info=True,
                 )
-            nfo_bad, tags_bad = _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_prefixes)
+            nfo_bad, tags_bad = _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_prefixes, cover_before)
             if nfo_bad:
                 nfo_failed.append(number)
             if tags_bad:

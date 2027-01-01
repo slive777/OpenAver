@@ -25,6 +25,7 @@ from core.database import VideoRepository, organize_failures
 from core.folder_card import check_db_folder
 from core.db_inflow import try_inflow_upsert
 from core.ai_services import post_ingest
+from core.cover_signature import commit_cover, snapshot_cover
 from core.focal_trigger import maybe_submit_video_focal
 from core.media_probe_trigger import maybe_submit_media_probe
 from core.enricher import enrich_single, fetch_samples_only, resolve_nfo_cover_paths
@@ -450,6 +451,8 @@ def scrape_single(request: ScrapeRequest) -> dict:
 
     # 執行整理（scraper_config 已包含 suffix_keywords，organize_file 自行偵測）
     cover_prefetch.submit(request.prefetch_covers, fetch_cover_for_prefetch)
+    old_uri = to_file_uri(file_path, path_mappings)
+    cover_before = snapshot_cover(VideoRepository(), old_uri, path_mappings)
     result = organize_file(file_path, metadata, scraper_config, uploaded_cover=uploaded_cover)
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)
@@ -481,6 +484,11 @@ def scrape_single(request: ScrapeRequest) -> dict:
             logger.warning("scrape_single: organize_file 回傳缺 new_filename，skip in-flow upsert")
 
         if target_file and db_sync_status == "synced":
+            commit_cover(
+                VideoRepository(), to_file_uri(target_file, path_mappings), cover_before, path_mappings,
+                wrote=bool(result.get("cover_path")), old_uri=old_uri,
+                submit_focal=False,
+            )
             _crop_and_focal_after_scrape(target_file, path_mappings, number, metadata, shared)
         _media_probe_after_scrape(target_file, db_sync_status, path_mappings)
         _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, skip_translate=metadata.get('_titleEdited') is True, keep_nfo=bool(shared))
