@@ -67,7 +67,7 @@ def test_one_bad_name_does_not_stop_the_update(client, app_sandbox, readonly):
 
     for _ in range(2):
         assert update(client)["type"] == "done"
-        assert bell(client) == "notif.scanner_done"
+        assert bell(client) == "notif.scanner_done_with_errors"  # 亂碼檔名要說
 
     got = cards(app_sandbox)
     assert sorted(got) == ["BBB-001.mp4", "CCC-001.mp4", "MIX-001.mp4"]

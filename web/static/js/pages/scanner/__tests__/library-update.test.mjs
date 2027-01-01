@@ -87,7 +87,7 @@ test('更新片庫：新資料夾先存起來才開始；有片沒處理到要�
     for (const [stat, words] of Object.entries({ source_errors: 'readonly_failed_count', failed: 'toast.failed_count', unreachable: 'unreachable_count', partial: 'partial_count', no_output: 'no_output_count' })) {
         await s.generate();
         done({ [stat]: 2 });
-        assert.equal(page.toasts.at(-1).type, 'warn', `${stat}：有沒做到的，不能說「完成」`);
+        assert.equal(page.toasts.at(-1).type, 'warning', `${stat}：有沒做到的，不能說「完成」`);
         assert.ok(page.toasts.at(-1).msg.includes(words), `${stat} 沒寫進提示`);
     }
 
@@ -95,6 +95,39 @@ test('更新片庫：新資料夾先存起來才開始；有片沒處理到要�
     page.streams.at(-1).onerror();
     assert.equal(s.isBusy, false, '斷線後按鈕卡住，只能重新整理');
     assert.equal(s.state, 'error');
+});
+
+test('更新片庫：一般資料夾沒做到的要警告', async () => {
+    const page = await openScanner({});
+    const s = page.state;
+    const run = async (extra) => {
+        await s.generate();
+        const before = page.toasts.length;
+        page.streams.at(-1).onmessage({ data: JSON.stringify({ type: 'done', video_count: 3, output_path: '/o', readonly_stats: {}, ...extra }) });
+        assert.equal(page.toasts.length, before + 1, '提示只有一格，第二則會蓋掉第一則');
+        return page.toasts.at(-1);
+    };
+    // 跟後端端點測試同一份形狀
+    const sample = { unreachable: 1, unreachable_names: ['D:/片庫'], failed: 1, bad_names: 1, bad_name_folders: ['D:/下載'] };
+    const none = { unreachable: 0, unreachable_names: [], failed: 0, bad_names: 0, bad_name_folders: [] };
+    for (const [extra, words] of [
+        [{ general_stats: sample }, ['done_with_warnings', 'failed_count', 'folders_unreachable', 'D:/片庫', 'bad_names', 'D:/下載']],
+        [{ general_stats: { ...none, unreachable: 1, unreachable_names: ['甲', '乙'] } }, ['folders_unreachable', '甲、乙']],
+        [{ general_stats: { ...none, failed: 2 } }, ['failed_count']],
+        [{ general_stats: { ...none, bad_names: 1, bad_name_folders: ['丙'] } }, ['bad_names', '丙']],
+        [{ general_stats: sample, long_paths: ['x'] }, ['folders_unreachable', 'long_paths_warning']],
+    ]) {
+        const toast = await run(extra);
+        assert.equal(toast.type, 'warning', JSON.stringify(extra));
+        for (const word of words) assert.ok(toast.msg.includes(word), `提示少了 ${word}：${toast.msg}`);
+        assert.equal(localStorage.getItem('avlist_last_status'), toast.msg, '重新整理後不能變回「完成」');
+        assert.equal(s.progressStatus, toast.msg, '畫面上的狀態列不能還寫「完成」');
+    }
+    for (const extra of [{ general_stats: none }, {}]) {
+        assert.equal((await run(extra)).type, 'success');
+        assert.equal(localStorage.getItem('avlist_last_status'), 'scanner.stats.status_done');
+        assert.equal(s.progressStatus, window.t('scanner.stats.status_done_count', { count: 3 }));
+    }
 });
 
 test('一鍵補完：只補缺的、每部都送到；成功數照真的有補到算；中途斷線，剩下的下次接著補', async () => {
@@ -124,6 +157,7 @@ test('一鍵補完：只補缺的、每部都送到；成功數照真的有補�
     assert.deepEqual(sent.slice(2).flatMap((b) => b.items.map((it) => it.number)), pending.map((it) => it.number));
     assert.ok(sent.every((b) => b.mode === 'fill_missing'), '補完不可以重寫已經有的資料');
     assert.match(page.toasts.at(-1).msg, /"success":2,"failed":23/);
+    assert.equal(page.toasts.at(-1).type, 'warning');
     assert.equal(localStorage.getItem('avlist_enrich_pending'), null);
 });
 

@@ -187,6 +187,17 @@ def _unlisted_extension_counts(paths: list, path_mappings: dict) -> dict:
     return dict(sorted(Counter(os.path.splitext(u)[1].lower() for u in uris).items()))
 
 
+def _general_stats(unreachable_dirs: list, failed: int, bad_name_dirs: list) -> dict:
+    """更新片庫沒做到的部分：數字不去重，名單去重、最多 3 個（bad_names 含唯讀來源）。"""
+    return {
+        "unreachable": len(unreachable_dirs),
+        "unreachable_names": list(dict.fromkeys(unreachable_dirs))[:3],
+        "failed": failed,
+        "bad_names": len(bad_name_dirs),
+        "bad_name_folders": list(dict.fromkeys(bad_name_dirs))[:3],
+    }
+
+
 def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None, unlisted_paths: Optional[list] = None, bad_name_dirs: Optional[list] = None) -> Generator[str, None, None]:
     """在 daemon worker thread 跑 produce_source，drain 無界 queue 逐片 yield SSE。
 
@@ -427,6 +438,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
         long_paths: list[str] = []  # a5: Windows 長路徑收集（只在 win32 填充）
         unlisted_paths: list[str] = []
         bad_name_dirs: list[str] = []  # 亂碼影片／資料夾的上一層，一個一筆
+        unreachable_dirs: list[str] = []  # 這次沒更新到的一般資料夾
 
         # TASK-88c-T2: readonly 來源生成摘要（跨來源累計，迴圈前初始化避免清零）
         readonly_summary = {
@@ -472,6 +484,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                 normalized_dir = uri_to_fs_path(directory)  # uri-no-reverse: native config path (DirectoryConfig.path), no DB-mapped namespace
             except ValueError:
                 logger.exception("路徑轉換失敗: %s", directory)
+                unreachable_dirs.append(directory)
                 yield _sse_event({"type": "log", "level": "warn", "message": "路徑轉換失敗"})
                 continue
 
@@ -483,6 +496,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
             })
             skip_message = _scan_root_skip_message(directory, normalized_dir)
             if skip_message is not None:
+                unreachable_dirs.append(directory)
                 yield _sse_event({"type": "log", "level": "warn", "message": skip_message})
                 continue
 
@@ -506,10 +520,15 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     is_foreign_dir=scope.is_foreign_dir,
                     on_foreign_dir=nested_roots.append,
                 )
+                if normalized_dir in skipped_paths:  # 根目錄進得了 stat、列不出內容
+                    unreachable_dirs.append(directory)
 
                 # 自己這層沒片、但裡面另設的資料夾有片＝整棵樹不是空的，照常做刪除偵測
                 nested_has_video = not all_files and any(has_video(d, video_extensions, min_size_bytes) for d in nested_roots)
                 if not all_files and not skipped_paths and not nested_has_video:
+                    # 片庫有這個夾的卡片卻整棵樹沒片＝多半是掛載沒掛上；剛加的空夾不算
+                    if any(scope.owns(p) for p in repo.get_mtime_index()):
+                        unreachable_dirs.append(directory)
                     yield _sse_event({"type": "log", "level": "info", "message": f"{directory}: 沒有影片檔案"})
                     continue
 
@@ -787,11 +806,18 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
             _readonly_no_output = readonly_summary["no_output"]
             _readonly_unreachable = readonly_summary["unreachable"]
             _readonly_partial = readonly_summary["partial"]
-            if (scan_error_count > 0 or _source_errors > 0 or _readonly_failed > 0
-                    or _readonly_no_output > 0 or _readonly_unreachable > 0 or _readonly_partial > 0):
+            general_stats = _general_stats(unreachable_dirs, scan_error_count, bad_name_dirs)
+            any_general_problem = any(general_stats[k] > 0 for k in ("unreachable", "failed", "bad_names"))
+            any_readonly_problem = (_source_errors > 0 or _readonly_failed > 0
+                                    or _readonly_no_output > 0 or _readonly_unreachable > 0 or _readonly_partial > 0)
+            if any_general_problem or any_readonly_problem:
                 _err_parts = []
                 if scan_error_count > 0:
                     _err_parts.append(f"{scan_error_count} 部失敗")
+                if general_stats["unreachable"] > 0:
+                    _err_parts.append(f"{general_stats['unreachable']} 個資料夾連不上，或裡面是空的")
+                if general_stats["bad_names"] > 0:
+                    _err_parts.append(f"{general_stats['bad_names']} 個檔名是亂碼")
                 if _source_errors > 0:
                     _err_parts.append(f"{_source_errors} 個來源失敗")
                 if _readonly_failed > 0:
@@ -830,6 +856,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     "deleted": total_deleted
                 },
                 "readonly_stats": readonly_summary,  # TASK-88c-T2: 加法式新欄位
+                "general_stats": general_stats,
                 "unlisted_extensions": _unlisted_extension_counts(unlisted_paths, path_mappings),
             })
 
