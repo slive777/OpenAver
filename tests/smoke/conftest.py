@@ -51,13 +51,21 @@ def ensure_api_server():
     process = None
 
     if not is_port_in_use(port):
+        from core import data_root
+
         # 沒有服務，啟動一個
         venv_uvicorn = Path(__file__).parent.parent.parent / "venv" / "bin" / "uvicorn"
+        popen_options = {}
+        if data_root._test_original_data_dir is not None:
+            env = os.environ.copy()
+            env["OPENAVER_DATA_DIR"] = data_root._test_original_data_dir
+            popen_options["env"] = env
         process = subprocess.Popen(
             [str(venv_uvicorn), "web.app:app", "--port", str(port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            cwd=str(Path(__file__).parent.parent.parent)
+            cwd=str(Path(__file__).parent.parent.parent),
+            **popen_options,
         )
         started_by_us = True
         # 等待服務啟動

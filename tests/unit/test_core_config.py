@@ -171,8 +171,11 @@ class TestMigrationGalleryOutputDirSentinel:
     """gallery.output_dir 字面 'output' → ''（跟著資料根走）；其餘既有值不動。"""
 
     def test_literal_output_migrates_to_empty_string(self, tmp_path, monkeypatch):
+        from core import data_root
         from core.data_root import resolve_gallery_output_path
 
+        monkeypatch.setattr(data_root, "_PROJECT_ROOT", tmp_path)
+        monkeypatch.setattr(data_root, "_default_output_root", lambda: tmp_path / "output")
         config_path = tmp_path / "config.json"
         _write_config(config_path, {"gallery": {"output_dir": "output"}})
         monkeypatch.setattr(core_config, "CONFIG_PATH", config_path)

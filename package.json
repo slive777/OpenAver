@@ -16,7 +16,7 @@
     "lint:bindings": "node scripts/binding_ref_guard.mjs",
     "lint:motion": "node scripts/motion_guard_lint.mjs",
     "map:state": "node scripts/state_map.mjs",
-    "test": "node --test \"web/static/js/**/__tests__/**/*.test.mjs\" \"scripts/__tests__/**/*.test.mjs\"",
+    "test": "node --test --test-timeout=60000 \"web/static/js/**/__tests__/**/*.test.mjs\" \"scripts/__tests__/**/*.test.mjs\"",
     "test:cjk-guard": "node --test \"scripts/__tests__/**/*.test.mjs\"",
     "test:tokenizer": "node --test \"web/static/js/pages/settings/__tests__/**/*.test.mjs\"",
     "test:dom-timing": "node --test \"web/static/js/shared/__tests__/**/*.test.mjs\"",
