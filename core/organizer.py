@@ -3,6 +3,7 @@ Organizer 模組 - 檔案整理功能（重命名、資料夾、封面、NFO）
 從 jav_scraper.py 簡化而來，只處理檔案操作，不含搜尋功能
 """
 
+import errno
 import os
 import re
 import sys
@@ -563,12 +564,31 @@ def crop_to_poster(src_path: str, dst_path: str, number: str = '', maker: str = 
         return False
 
 
-def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', maker: str = '') -> dict:
+def have_image(stem: str) -> Optional[str]:
+    """`stem`（不含副檔名）已經有圖就回那個路徑，否則 None。"""
+    from core.gallery_scanner import IMAGE_EXTENSIONS  # 頂層匯入會循環
+
+    return next((stem + ext for ext in IMAGE_EXTENSIONS if os.path.isfile(stem + ext)), None)
+
+
+def _name_too_long(path: str) -> bool:
+    try:
+        os.stat(path)
+    except OSError as e:
+        return e.errno == errno.ENAMETOOLONG
+    return False
+
+
+def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', maker: str = '',
+                             only_missing: bool = False) -> dict:
     """為單部影片產生 Jellyfin poster + fanart（供批次補齊用）。
 
     Args:
         cover_path: 封面圖片的完整檔案系統路徑
         base_stem: 目標檔名 stem（不含副檔名，已移除 -poster/-fanart 後綴）
+        only_missing: 該格已有任一格式的圖就不寫、算成功，`*_path` 指原有檔
+
+    有一格因檔名太長失敗時，回傳值多 `too_long: True`。
 
     同檔情境（CD-112-8 / feature/112 T2c；Codex PR review 三輪 P1 逐步收斂而成）
     ——**兩個 slot 都必須先用 `cover_layout.same_target_verdict()` preflight，
@@ -622,8 +642,12 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
     # 對同 inode 別名會截斷原檔（見上方 docstring「同檔情境」段落的實測）。
     # SameFileError 只是 preflight 之後才變成同檔的 race backstop，不是替代品；
     # 它繼承 OSError/Exception，必須排在 except Exception 之前才不會被吃掉。
+    existing = have_image(base_stem + '-fanart') if only_missing else None
     is_same, certain = same_target_verdict(cover_path, fanart_path)
-    if is_same:
+    if existing:
+        result['fanart'] = True
+        result['fanart_path'] = existing
+    elif is_same:
         # 只有確定同檔（certain=True）才敢宣稱成功；未知 OSError 之下 is_same
         # 仍是 True（跳過寫入），但 certain=False，result['fanart'] 老實回 False。
         result['fanart'] = certain
@@ -642,14 +666,23 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
 
     # poster = 裁切；src/dst 同檔（字串相等或 inode 別名）代表這張本來就是 poster，
     # 不該再裁一次（絕不可就地寫）
+    existing = have_image(base_stem + '-poster') if only_missing else None
     is_same, certain = same_target_verdict(cover_path, poster_path)
-    if is_same:
+    if existing:
+        result['poster'] = True
+        result['poster_path'] = existing
+    elif is_same:
         result['poster'] = certain
         if certain:
             result['poster_path'] = poster_path
     elif crop_to_poster(cover_path, poster_path, number=number, maker=maker):
         result['poster'] = True
         result['poster_path'] = poster_path
+
+    # 太長的目標名在 preflight 就被當「無法判定」跳過、不會拋到寫入那步，這裡另外認
+    if any(not result[slot] and _name_too_long(path)
+           for slot, path in (('fanart', fanart_path), ('poster', poster_path))):
+        result['too_long'] = True
 
     return result
 
