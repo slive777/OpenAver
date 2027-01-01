@@ -1017,7 +1017,8 @@ class TestAutoOrganizeEndpoints:
 
         assert resp.status_code == 200
         assert resp.json() == {"success": True, "reason": None}
-        assert elapsed < 0.5, f"run-now took {elapsed:.3f}s — must not await the round"
+        # 整輪要 2 秒；只要比它快就是沒在等（0.5 秒在忙的機器上會假紅）
+        assert elapsed < 1.5, f"run-now took {elapsed:.3f}s — must not await the round"
 
         # 等背景輪結束，避免污染後續測試
         from web import auto_organize_scheduler as aos

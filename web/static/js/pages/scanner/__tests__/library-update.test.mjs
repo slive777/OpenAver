@@ -168,6 +168,7 @@ test('補齊圖片有片沒補成：照實警告，不說補齊完成', async ()
     s.runJellyfinImageUpdate();
     page.streams.at(-1).onmessage({ data: JSON.stringify({ type: 'done', updated: 1, failed: 2, too_long: 1 }) });
     assert.equal(page.toasts.at(-1).type, 'warning');
-    assert.match(page.toasts.at(-1).msg, /jellyfin_partial.*；.*jellyfin_name_too_long/);
+    assert.match(page.toasts.at(-1).msg, /jellyfin_partial.*"count":1.*；.*jellyfin_name_too_long.*"count":1/, '兩個數字不重複算');
+    assert.equal(s.progressStatus, page.toasts.at(-1).msg, '提示消失後，進度那行也不能寫完成');
     assert.equal(localStorage.getItem('avlist_last_status'), page.toasts.at(-1).msg);
 });
