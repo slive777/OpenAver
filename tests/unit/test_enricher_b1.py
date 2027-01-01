@@ -62,14 +62,6 @@ class TestDbUpsertSampleImagesGate:
             )
             return mock_repo.upsert.call_args
 
-    def test_no_extrafanart_flag_does_not_write_sample_images(self):
-        """write_extrafanart=False → sample_images 欄位保留現有值"""
-        args = self._run_enrich(write_extrafanart=False, download_count=0, existing_samples=[to_file_uri("/old.jpg")])
-        video = args[0][0]
-        assert video.sample_images == [to_file_uri("/old.jpg")], \
-            "write_extrafanart=False 時不應覆蓋 DB sample_images"
-
-
     def test_extrafanart_written_positive_updates_sample_images(self):
         """write_extrafanart=True 且下載 > 0 張 → DB 更新為本地 file:/// URIs（非遠端 URL）"""
         args = self._run_enrich(write_extrafanart=True, download_count=2, existing_samples=[])

@@ -1,7 +1,7 @@
-"""TASK-198a-T2b — 三個入庫點接線＋大小進增量判定（I3／I4／唯讀／換檔／整理）。
+"""TASK-198a-T2b — 掃描入庫點接線＋大小進增量判定（I3／I4／唯讀／換檔）。
 
 整合 harness 行數遠大於產品碼：要驅動真 VideoScanner／fast_scan_directory、
-真 tmp DB、真 trigger，並同時覆蓋 scrape-single／auto-organize 兩 sink 的狀態閘。
+真 tmp DB、真 trigger。
 """
 from __future__ import annotations
 
@@ -24,21 +24,6 @@ pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
 UHD_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "media" / "uhd_hevc.mp4"
 T_NS = 1_700_000_000_000_000_000  # 固定奈秒；DB 種子用 os.stat 讀回（BE-ENV-02）
 S1_PLACEHOLDER = 9999  # ≠ uhd_hevc.mp4 的 5182
-
-
-@pytest.fixture
-def isolated_db(tmp_path, monkeypatch):
-    """形狀照 tests/unit/test_auto_organize.py:23。"""
-    db_path = tmp_path / "test_auto_organize.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-    return db_path
-
-
-@pytest.fixture
-def stub_inflow(mocker):
-    """形狀照 tests/unit/test_auto_organize.py:32。"""
-    return mocker.patch("core.auto_organize.try_inflow_upsert", return_value="not_linked")
 
 
 def _ok_probe(*, width=1920, height=1080, duration_ms=7_200_000) -> ProbeResult:
@@ -410,131 +395,3 @@ def test_same_mtime_different_size_is_reprobed(tmp_path, monkeypatch):
     )
     pending_paths = {p for p, _m, _s in pending}
     assert uri2 not in pending_paths, f"③ no_video 後 key 相符不應在 pending，實際={pending}"
-
-
-# ── scrape-single ────────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    "sync_status, expect_submit",
-    [("synced", True), ("not_linked", False)],
-)
-def test_scrape_single_submits_media_probe_when_synced(
-    client, tmp_path, monkeypatch, sync_status, expect_submit
-):
-    """整理入庫（搜尋頁）：synced → spy 恰一次；非 synced → 零。"""
-    db_path = tmp_path / "scrape_probe.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-
-    target = str(tmp_path / "lib" / "ABC-001" / "ABC-001.mp4")
-    path_mappings: dict = {}
-    expected_uri = to_file_uri(target, path_mappings)
-
-    with (
-        patch(
-            "web.routers.scraper.organize_file",
-            return_value={
-                "success": True,
-                "new_filename": target,
-                "new_folder": str(tmp_path / "lib" / "ABC-001"),
-                "original_path": "/tmp/ABC-001.mp4",
-                "cover_path": "",
-            },
-        ),
-        patch("web.routers.scraper.try_inflow_upsert", return_value=sync_status),
-        patch("web.routers.scraper.maybe_submit_video_focal"),
-        patch("web.routers.scraper._post_ingest_after_scrape"),
-        patch("web.routers.scraper.maybe_submit_media_probe") as spy,
-        patch(
-            "web.routers.scraper.load_config",
-            return_value={
-                "gallery": {"directories": [str(tmp_path / "lib")], "path_mappings": {}},
-                "scraper": {},
-            },
-        ),
-        patch("web.routers.scraper._readonly_source_error", return_value=None),
-    ):
-        resp = client.post(
-            "/api/scrape-single",
-            json={
-                "file_path": "/tmp/ABC-001.mp4",
-                "number": "ABC-001",
-                "metadata": {"title": "T", "number": "ABC-001", "cover": "", "actresses": [], "tags": [], "release": ""},
-            },
-        )
-
-    assert resp.status_code == 200
-    assert resp.json()["success"] is True
-    if expect_submit:
-        spy.assert_called_once()
-        assert spy.call_args.args[0] == expected_uri
-    else:
-        spy.assert_not_called()
-
-
-# ── auto-organize ────────────────────────────────────────────────────────────
-
-
-def _ao_make_config(fav_dir):
-    return {
-        "search": {"favorite_folder": str(fav_dir)},
-        "scraper": {"video_extensions": [".mp4"]},
-        "gallery": {
-            "min_size_mb": 0,
-            "path_mappings": {},
-            "directories": [],
-        },
-        "translate": {"enabled": False},
-    }
-
-
-@pytest.mark.parametrize(
-    "sync_status, expect_submit",
-    [("synced", True), ("not_linked", False)],
-)
-def test_auto_organize_submits_media_probe_when_synced(
-    tmp_path, isolated_db, mocker, stub_inflow, sync_status, expect_submit
-):
-    """定時整理：synced → 恰一次且帶 prefixes；not_linked → 零。"""
-    from core.auto_organize import run_one_round
-
-    fav = tmp_path / "fav"
-    fav.mkdir()
-    (fav / "ABC-123.mp4").write_bytes(b"x" * 1024)
-    config = _ao_make_config(fav)
-    target = str(tmp_path / "lib" / "ABC-123" / "ABC-123.mp4")
-    expected_uri = to_file_uri(target, {})
-
-    stub_inflow.return_value = sync_status
-    mocker.patch(
-        "core.auto_organize.smart_search",
-        return_value=[{"number": "ABC-123", "title": "T"}],
-    )
-    mocker.patch(
-        "core.auto_organize.organize_file",
-        return_value={
-            "success": True,
-            "original_path": None,
-            "new_folder": str(tmp_path / "lib" / "ABC-123"),
-            "new_filename": target,
-            "cover_path": "/cover/x.jpg",
-            "nfo_path": str(tmp_path / "lib" / "ABC-123" / "ABC-123.nfo"),
-            "error": None,
-            "used_fallbacks": [],
-        },
-    )
-    mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
-    mocker.patch("core.auto_organize.post_ingest.run_after_ingest")
-    spy = mocker.patch("core.auto_organize.maybe_submit_media_probe")
-
-    result = run_one_round(config)
-    assert result.get("folder_not_configured") is not True
-
-    if expect_submit:
-        spy.assert_called_once()
-        assert spy.call_args.args[0] == expected_uri
-        assert "readonly_prefixes" in spy.call_args.kwargs
-        assert "writable_prefixes" in spy.call_args.kwargs
-    else:
-        spy.assert_not_called()

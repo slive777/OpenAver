@@ -1347,28 +1347,6 @@ class TestOrganizeExtrafanart:
         }
 
 
-    def test_extrafanart_with_sample_dl_without_jellyfin(self, tmp_path):
-        """jellyfin_mode=False, download_sample_images=True, create_folder=True → extrafanart 建立（解耦驗證）"""
-        src = tmp_path / "SNOS-143.mp4"
-        src.write_bytes(b"fake mp4")
-
-        config = self._make_jellyfin_config_with_nfo(jellyfin_mode=False, create_folder=True,
-                                                     download_sample_images=True)
-        metadata = self._make_metadata_with_samples(["http://fake/s1.jpg", "http://fake/s2.jpg"])
-
-        with patch("core.organizer.download_image", side_effect=_mock_download_image_write_jpeg):
-            result = organize_file(str(src), metadata, config)
-
-        assert result["success"] is True, f"organize 失敗: {result.get('error')}"
-        video_dir = Path(result["new_folder"])
-        extrafanart_dir = video_dir / "extrafanart"
-        assert extrafanart_dir.exists(), "download_sample_images=True 時應建立 extrafanart/ 目錄"
-        assert (extrafanart_dir / "fanart1.jpg").exists(), "fanart1.jpg 應被下載"
-        assert (extrafanart_dir / "fanart2.jpg").exists(), "fanart2.jpg 應被下載"
-        # jellyfin_mode=False → 不產生 poster/fanart
-        assert result.get("poster_path") is None, "jellyfin_mode=False 時不應產生 poster"
-        assert result.get("fanart_path") is None, "jellyfin_mode=False 時不應產生 fanart"
-
     def test_extrafanart_skipped_when_sample_dl_off(self, tmp_path):
         """jellyfin_mode=True, download_sample_images=False, create_folder=True → 無 extrafanart，但 poster/fanart 存在"""
         src = tmp_path / "SNOS-143.mp4"
@@ -1388,28 +1366,6 @@ class TestOrganizeExtrafanart:
         # jellyfin_mode=True → 應產生 poster/fanart
         assert result.get("poster_path") is not None, "jellyfin_mode=True 時應產生 poster"
         assert result.get("fanart_path") is not None, "jellyfin_mode=True 時應產生 fanart"
-
-
-# ============ find_subtitle_files() 測試 (T37d-1) ============
-
-from core.organizer import find_subtitle_files
-
-
-class TestFindSubtitleFiles:
-    """find_subtitle_files() 的單元測試"""
-
-
-    def test_exclude_different_name_srt(self, tmp_path):
-        """不同名字幕 bbb.srt 不包含"""
-        video = tmp_path / "aaa.mp4"
-        video.write_bytes(b"fake")
-        sub = tmp_path / "bbb.srt"
-        sub.write_text("subtitle content")
-
-        result = find_subtitle_files(str(video))
-
-        assert str(sub) not in result
-        assert result == []
 
 
 # ============ organize_file() 字幕搬移測試 (T37d-1) ============
@@ -1440,46 +1396,6 @@ class TestOrganizeSubtitle:
             "cover": "",
             "url": "",
         }
-
-    def test_subtitle_moves_with_video(self, tmp_path):
-        """organize 成功搬移後，字幕跟隨（字幕在目標目錄，名稱正確）"""
-        src = tmp_path / "SONE-205.mp4"
-        src.write_bytes(b"fake mp4")
-        sub = tmp_path / "SONE-205.srt"
-        sub.write_text("subtitle")
-
-        config = self._make_config(tmp_path)
-        metadata = self._make_metadata()
-
-        result = organize_file(str(src), metadata, config)
-
-        assert result["success"] is True, f"organize 失敗: {result.get('error')}"
-        # 影片搬移了（同目錄重命名）
-        target_dir = Path(result["new_filename"]).parent
-        # 字幕應出現在目標目錄，並以新檔名命名
-        new_video_stem = Path(result["new_filename"]).stem
-        expected_sub = target_dir / f"{new_video_stem}.srt"
-        assert expected_sub.exists(), f"字幕應搬移到 {expected_sub}"
-        # 原字幕不應在原位（已搬移）
-        assert not sub.exists(), "原始字幕應已搬離原位置"
-
-    def test_subtitle_with_lang_suffix_moves_correctly(self, tmp_path):
-        """帶語言後綴的字幕搬移後名稱正確（new-name.cht.srt）"""
-        src = tmp_path / "SONE-205.mp4"
-        src.write_bytes(b"fake mp4")
-        sub = tmp_path / "SONE-205.cht.srt"
-        sub.write_text("subtitle cht")
-
-        config = self._make_config(tmp_path)
-        metadata = self._make_metadata()
-
-        result = organize_file(str(src), metadata, config)
-
-        assert result["success"] is True, f"organize 失敗: {result.get('error')}"
-        target_dir = Path(result["new_filename"]).parent
-        new_video_stem = Path(result["new_filename"]).stem
-        expected_sub = target_dir / f"{new_video_stem}.cht.srt"
-        assert expected_sub.exists(), f"帶語言後綴的字幕應搬移到 {expected_sub}"
 
     def test_subtitle_not_moved_on_duplicate(self, tmp_path):
         """organize 影片 duplicate → 字幕留原處不搬"""

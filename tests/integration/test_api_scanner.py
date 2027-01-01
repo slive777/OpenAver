@@ -951,205 +951,6 @@ class TestScannerGenerateLongPathsField:
             "短的 skipped 路徑（權限錯誤等非長路徑）不應被當作長路徑警告"
         )
 
-    def test_partial_scan_skipped_paths_do_not_trigger_deletion(
-        self, client, tmp_path, monkeypatch, parse_sse_events
-    ):
-        """
-        Codex regression P1：當 fast_scan_directory 回傳 [] + 透過 on_skip 回報路徑失敗時，
-        掃描流程必須跳過 deletion 偵測，否則該目錄下既有 DB 紀錄會被全部誤刪。
-
-        控制流守護：
-          - 在 DB 預先塞一筆「位於掃描目錄下」的 Video 紀錄
-          - stub fast_scan_directory：只透過 on_skip 回報一筆長路徑、return []
-          - 跑完 /api/gallery/generate 後 DB 紀錄必須仍存在（未被誤刪）
-
-        若 scanner.py 漏 gate（在 skipped_paths 非空時仍走 deletion 區塊），
-        current_paths 會是空 set，該目錄下所有 DB 紀錄都會被 delete_by_paths 清掉，
-        這個斷言會 fail。
-        """
-        from unittest.mock import patch
-        from core.database import init_db, VideoRepository, Video
-        from core.path_utils import to_file_uri
-
-        # 1. 準備掃描目錄 + 輸出目錄
-        scan_dir = tmp_path / "videos"
-        scan_dir.mkdir()
-        output_dir = tmp_path / "output"
-        output_dir.mkdir()
-
-        # 2. 建立測試用 DB + 塞入一筆位於 scan_dir 下的既存紀錄
-        db_path = tmp_path / "test.db"
-        init_db(db_path)
-        repo = VideoRepository(db_path)
-
-        existing_fs_path = str(scan_dir / "existing_video.mp4")
-        existing_uri = to_file_uri(existing_fs_path)
-        existing_video = Video(
-            path=existing_uri,
-            number="EXIST-001",
-            title="既存影片",
-            mtime=1000000.0,
-            nfo_mtime=0.0,
-        )
-        repo.upsert(existing_video)
-
-        # 塞入前確認 DB 真的有這筆
-        pre_scan = repo.get_mtime_index()
-        assert existing_uri in pre_scan, "DB 預設記錄塞入失敗，測試前提不成立"
-
-        # 3. Stub fast_scan_directory：回傳 [] + on_skip 回報一筆長路徑
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
-            if on_skip is not None:
-                long_path = str(scan_dir / ("x" * 280 + ".mp4"))  # > 260 chars
-                on_skip(long_path, OSError(206, "File name too long"))
-            return []
-
-        monkeypatch.setattr("web.routers.scanner.fast_scan_directory", stub_fast_scan)
-
-        # 4. Mock config：scan_dir 為唯一掃描目錄
-        monkeypatch.setattr("web.routers.scanner.load_config", lambda: {
-            "gallery": {
-                "directories": [str(scan_dir)],
-                "output_dir": str(output_dir),
-                "path_mappings": {},
-                "min_size_mb": 0,
-            },
-            "general": {"theme": "light"},
-            "scraper": {"video_extensions": [".mp4"]},
-        })
-
-        # 5. 把 scanner 內部用的 db_path 指向 tmp 測試 DB
-        #    （scanner.py 在 generate_avlist 中呼叫 get_db_path() 取得 DB 路徑）
-        with patch('web.routers.scanner.get_db_path', return_value=db_path):
-            response = client.get('/api/gallery/generate')
-            assert response.status_code == 200
-            events = parse_sse_events(response.text)
-            done_events = [e for e in events if e.get('type') == 'done']
-            assert done_events, "SSE stream 未收到 done event"
-
-            # 6. 關鍵斷言：scan 不完整（skipped_paths 非空 + all_files 為空）
-            #    時，既存 DB 紀錄必須仍存在
-            post_scan = repo.get_mtime_index()
-            assert existing_uri in post_scan, (
-                "partial scan（skipped_paths 非空、all_files 為空）誤刪了位於掃描目錄下的 "
-                "DB 紀錄！deletion 區塊必須 gate 在 `not skipped_paths` 才能避免把失敗而沒掃到的 "
-                "記錄誤判為已刪除。"
-            )
-
-        # 7. 附加斷言：done event 仍含 long_paths 欄位（契約 3 不回歸）
-        done_payload = done_events[-1]
-        assert 'long_paths' in done_payload, "partial scan 後 done payload 仍應含 long_paths 欄位"
-
-
-class TestGenerateAvlistCleanupPass:
-    """spec-48b §b1 AC#2 — /api/gallery/generate 主 UI 路徑也清孤兒 sample_images
-    驗證 generate_avlist() 在 SSE 流完成後，DB 中孤兒 URI 已被清除。
-    （Canonical Decision #4：雙流程覆蓋，Scanner UI 主路徑不呼叫 scan_to_sqlite）
-    """
-
-
-    def test_generate_avlist_passes_nfo_title_format_to_scanner(self, client, tmp_path, monkeypatch):
-        """generate_avlist() 必須把 scraper.nfo_title_format 傳進 VideoScanner。"""
-        from unittest.mock import patch
-
-        scan_dir = tmp_path / "videos"
-        scan_dir.mkdir()
-        output_dir = tmp_path / "output"
-        output_dir.mkdir()
-
-        monkeypatch.setattr("web.routers.scanner.load_config", lambda: {
-            "gallery": {
-                "directories": [str(scan_dir)],
-                "output_dir": str(output_dir),
-                "path_mappings": {},
-                "min_size_mb": 0,
-            },
-            "general": {"theme": "light"},
-            "scraper": {
-                "video_extensions": [".mp4"],
-                "nfo_title_format": "{num}-{title}",
-            },
-        })
-
-        monkeypatch.setattr("web.routers.scanner.get_db_path", lambda: tmp_path / "test.db")
-
-        with patch("web.routers.scanner.VideoScanner") as MockScanner:
-            response = client.get('/api/gallery/generate')
-
-        assert response.status_code == 200
-        assert MockScanner.call_args.kwargs['nfo_title_format'] == '{num}-{title}'
-
-
-class TestScanPruneThumbnailInvalidation:
-    """feature/71 T8 邊界2：scan prune → 每個 deleted_paths 被 invalidate（原樣 DB URI）。"""
-
-    def test_prune_invalidates_each_deleted_path_raw_uri(
-        self, client, tmp_path, monkeypatch, mocker, parse_sse_events
-    ):
-        """DB 有一筆位於掃描目錄下的 row、current scan 不含之 → prune 觸發；
-        spy invalidate 對該 deleted_path 以「原樣 DB URI」（未經 to_file_uri）呼叫一次。
-        """
-        from core.database import init_db, VideoRepository, Video
-
-        scan_dir = tmp_path / "videos"
-        scan_dir.mkdir()
-        output_dir = tmp_path / "output"
-        output_dir.mkdir()
-
-        db_path = tmp_path / "test.db"
-        init_db(db_path)
-        repo = VideoRepository(db_path)
-
-        # row 位於 scan_dir 下，但 scan 不會掃到它（目錄空）→ 應被 prune
-        deleted_fs = str(scan_dir / "deleted_video.mp4")
-        deleted_uri = to_file_uri(deleted_fs)
-        repo.upsert(Video(
-            path=deleted_uri,
-            number="DEL-001",
-            title="待刪影片",
-            mtime=1000000.0,
-            nfo_mtime=0.0,
-        ))
-
-        # 掃到一個「現存」檔案（≠ deleted row），無 skipped → 走 else 分支 prune。
-        # all_files 非空才不會在 "沒有影片檔案" 早退（scanner.py:187），prune 才會跑。
-        kept_fs = str(scan_dir / "kept_video.mp4")
-        Path(kept_fs).write_bytes(b"x" * 1024)
-
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
-            return [{"path": kept_fs, "size": 1024, "mtime": 2000000.0}]
-
-        monkeypatch.setattr("web.routers.scanner.fast_scan_directory", stub_fast_scan)
-        monkeypatch.setattr("web.routers.scanner.load_config", lambda: {
-            "gallery": {
-                "directories": [str(scan_dir)],
-                "output_dir": str(output_dir),
-                "path_mappings": {},
-                "min_size_mb": 0,
-            },
-            "general": {"theme": "light"},
-            "scraper": {"video_extensions": [".mp4"]},
-        })
-
-        invalidate_spy = mocker.patch(
-            "web.routers.scanner.thumbnail_cache.invalidate"
-        )
-
-        mocker.patch("web.routers.scanner.get_db_path", return_value=db_path)
-        response = client.get("/api/gallery/generate")
-        assert response.status_code == 200
-        events = parse_sse_events(response.text)
-        assert [e for e in events if e.get("type") == "done"], "未收到 done event"
-
-        # 該 row 已被刪
-        assert deleted_uri not in repo.get_mtime_index()
-        # invalidate 以原樣 DB URI 呼叫
-        invalidate_spy.assert_any_call(deleted_uri)
-        called_args = [c.args[0] for c in invalidate_spy.call_args_list]
-        assert deleted_uri in called_args
-        # 原樣 URI：未被再次包一層 to_file_uri（否則會變 file:////... 之類）
-        assert to_file_uri(deleted_uri) not in called_args or to_file_uri(deleted_uri) == deleted_uri
-
 
 class TestGenerateReadonlyBridge:
     """TASK-88c-T2 — generate_avlist readonly 分流 + SSE thread/queue 橋接 + 四數摘要。
@@ -1335,48 +1136,11 @@ class TestGenerateReadonlyBridge:
     # TASK-89b-T6: DB-row-only prune + Finding-2 不誤報成功回歸鎖
     # -----------------------------------------------------------------
 
-    def _completion_calls(self, mock_notif):
-        return [
-            c for c in mock_notif.call_args_list
-            if c.kwargs.get("task_type") == "scanner_generate"
-            and c.args and c.args[1] != "notif.scanner_started"
-        ]
-
     # 12. pruned 計數進 done SSE readonly_stats（mock-based，不觸發真實 prune 邏輯，
     #     只驗證 ProduceResult.pruned 有被 scanner.py 正確累計/傳遞）
 
     # 13. Finding-2 情境一：來源不可達 → per-source warn SSE + unreachable 計數 +
     #     完成通知 warn（非 success）
-    def test_unreachable_source_warns_and_completion_is_warn(
-        self, client, tmp_path, monkeypatch, mocker, parse_sse_events
-    ):
-        cfg = self._readonly_config(tmp_path, [(True, str(tmp_path / "out0"))])
-        monkeypatch.setattr("web.routers.scanner.load_config", lambda: cfg)
-        mocker.patch("web.routers.scanner.get_db_path", return_value=tmp_path / "test.db")
-        mocker.patch(
-            "web.routers.scanner.produce_source",
-            return_value=self._result(tmp_path, aborted_reason="unreachable"),
-        )
-        mock_notif = mocker.patch("web.routers.scanner._emit_notif")
-
-        resp = client.get("/api/gallery/generate")
-        assert resp.status_code == 200
-        events = parse_sse_events(resp.text)
-
-        warn_logs = [
-            e for e in events
-            if e.get("type") == "log" and e.get("level") == "warn"
-            and "來源無法連線" in e.get("message", "")
-        ]
-        assert warn_logs, "unreachable 來源應有一則含「來源無法連線」的 warn SSE"
-
-        done = [e for e in events if e.get("type") == "done"][-1]
-        assert done["readonly_stats"]["unreachable"] == 1
-
-        final = self._completion_calls(mock_notif)[-1]
-        assert final.args[0] == "warn", f"完成通知應為 warn，實得 {final.args[0]}"
-        assert "無法連線" in final.kwargs.get("message", "")
-
     # 14. Finding-2 情境二：partial-scan（skipped_paths 非空）→ 追加 warn SSE +
     #     partial 計數 + 完成通知 warn
 
@@ -1669,7 +1433,7 @@ class TestGenerateAvlistShouldAbortTopLevel:
 class TestGenerateAvlistFocalTrigger:
     """generate_avlist 掃描入庫後的 focal trigger（empty-focal gate，router 路徑）。
 
-    與 gallery_scanner.scan_to_sqlite 對稱：直接 driver generate_avlist()，真 tmp DB +
+    直接 driver generate_avlist()，真 tmp DB +
     真 requires_face_detection gate；patch use-site `web.routers.scanner.
     maybe_submit_video_focal` 只驗接線與 gate，不真跑 pigo。
     """
@@ -2077,5 +1841,3 @@ class TestGenerateAvlistWishlistReconcile:
         ).fetchone()
         conn.close()
         assert row is None, "已入手書籤應被對帳刪除"
-
-

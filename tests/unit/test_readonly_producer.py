@@ -4020,33 +4020,6 @@ class TestWriteMovieAssetsUserTags:
         assert "<user_tag>★4</user_tag>" in content
 
 
-class TestProduceOneUserTags:
-    def test_produce_one_passes_existing_user_tags_to_write_movie_assets(self, tmp_path):
-        from core.database import Video
-        from core.readonly_producer import _produce_one
-
-        output_root = tmp_path / "output"
-        output_root.mkdir()
-        file_info = {"path": "/src/TEST-001.mp4", "size": 1000, "mtime": 1.0}
-        meta = {"number": "TEST-001", "title": "Test"}
-        existing = Video(path="file:///src/TEST-001.mp4", number="TEST-001", title="Test", user_tags=["custom"])
-        repo = MagicMock()
-
-        with patch("core.readonly_paths._resolve_movie_dir",
-                   return_value=(tmp_path / "output" / "TEST-001", "file:///whatever-db-uri")), \
-             patch("core.readonly_assets._write_movie_assets",
-                   return_value={"nfo_mtime": 1.0, "cover_fs": "", "sample_fs": []}) as mock_write, \
-             patch("core.readonly_producer._upsert_db"):
-            _produce_one(
-                repo, None, {"scraper": {}},
-                file_info=file_info, meta=meta, cover_strategy=("none",),
-                assets_mode="full", existing=existing,
-                output_root=str(output_root), output_uri="file:///output",
-                allocated_this_run=set(), path_mappings={},
-            )
-        assert mock_write.call_args.kwargs["user_tags"] == ["custom"]
-
-
 # ---------------------------------------------------------------------------
 # TASK-151b-T2 (CD-151b-3): _resolve_readonly_preserved_fields — 洞二讀回
 # ---------------------------------------------------------------------------

@@ -363,7 +363,7 @@ class TestScannerSampleImagesValidationPass:
 
 
     def test_validate_preserves_relative_path(self, tmp_path):
-        """相對路徑（舊 CLI scan_directory(relative_path=True) 格式或 migration 帶入）
+        """相對路徑（舊版相對路徑格式或 migration 帶入）
         不應被 cleanup 誤刪。cleanup pass 只管 file:/// URI。
         http:// / https:// 遠端 URL 為 Codex P1 pre-fix 污染，應被清除。"""
         from core.gallery_scanner import _validate_sample_images

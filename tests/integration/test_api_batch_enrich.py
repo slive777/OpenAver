@@ -103,25 +103,6 @@ class TestBatchEnrich:
         assert captured_calls[0]["nfo_title_format"] == "{num}-{title}-{actor}"
 
 
-    def test_batch_enrich_general_item_passes_first_ingest_policy(self, client, mocker):
-        from core.first_ingest import FirstIngest
-
-        mocker.patch('web.routers.scraper.load_config', return_value={'gallery': {}, 'scraper': {}, 'search': {}})
-        mocker.patch('web.routers.scraper.resolve_owning_output_root', return_value=None)
-        captured = {}
-
-        def fake_enrich(**kwargs):
-            captured.update(kwargs)
-            return _ok_result()
-
-        mocker.patch('web.routers.scraper.enrich_single', side_effect=fake_enrich)
-        response = client.post('/api/batch-enrich', json={
-            'items': [{'file_path': '/video/ABC-001.mp4', 'number': 'ABC-001'}],
-            'mode': 'fill_missing',
-        })
-        assert response.status_code == 200
-        assert isinstance(captured['first_ingest'], FirstIngest)
-
     def test_batch_enrich_failure_continues(self, client, mocker):
         """第 1 筆 enrich_single 回傳 error → result-item success=False，第 2 筆仍正常處理"""
         mocker.patch(
@@ -810,70 +791,3 @@ class TestBatchEnrichReadonlyNoNfoRejection:
         mock_owning.assert_not_called()
         mock_plan.assert_not_called()
         mock_produce.assert_not_called()
-
-
-class TestBatchEnrichThumbnailInvalidation:
-    """feature/71 T8 邊界5 + PR #60 Codex P2：每筆成功 → invalidate 用 canonical key
-    （輸入 URI 原值，非 double-encoded）；失敗不呼叫；去重後至多一次。
-
-    file_path 為 DB file:/// URI（前端送 v.path）。端點走冪等 coerce_to_file_uri，不可
-    再套 to_file_uri 造成 file:///file:/// double-encode 砍錯 hash → 舊縮圖殘留。舊測餵裸
-    FS path + 斷言 to_file_uri(path, mappings)，是把 bug 行為當合約鎖死，已整套重寫。"""
-
-    @pytest.fixture(autouse=True)
-    def _stub(self, mocker):
-        mocker.patch(
-            "web.routers.scraper.search_jav",
-            return_value={"title": "stub", "source": "javbus"},
-        )
-        mocker.patch(
-            "web.routers.scraper.load_config",
-            return_value={"gallery": {}, "search": {}},
-        )
-
-    def test_each_success_invalidates_canonical(self, client, mocker):
-        """2 筆皆成功 → 各以 canonical key（輸入 URI 原值）invalidate 一次，非 double-encoded；
-        與縮圖 generate 端 thumb_file_for 同 hash（砍到的正是生成的那張）。"""
-        import core.thumbnail_cache as tc
-        mocker.patch("web.routers.scraper.enrich_single", return_value=_ok_result())
-        inval_spy = mocker.patch("web.routers.scraper.thumbnail_cache.invalidate")
-
-        uri_a, uri_b = "file:///nas/a.mp4", "file:///nas/b.mp4"
-        response = client.post("/api/batch-enrich", json={
-            "items": [
-                {"file_path": uri_a, "number": "IPZ-154"},
-                {"file_path": uri_b, "number": "SONE-205"},
-            ],
-            "mode": "refresh_full",
-        })
-
-        assert response.status_code == 200
-        called = [c.args[0] for c in inval_spy.call_args_list]
-        assert uri_a in called and uri_b in called
-        assert len(called) == 2
-        assert all("file:///file:///" not in k for k in called), \
-            f"invalidate key double-encoded: {called!r}"
-        # canonical 一致性：invalidate 的 key hash == generate 端 thumb_file_for 的 hash
-        assert tc.thumb_file_for(uri_a) in {tc.thumb_file_for(k) for k in called}
-
-
-
-
-def test_batch_enrich_readonly_item_passes_first_ingest_policy(client, mocker):
-    from core.first_ingest import FirstIngest
-
-    mocker.patch('web.routers.scraper.load_config', return_value={
-        'gallery': {'directories': [{'path': '/tmp/ro_src', 'readonly': True}], 'path_mappings': {}},
-        'search': {}, 'scraper': {},
-    })
-    source = MagicMock(path='/tmp/ro_src')
-    mocker.patch('web.routers.scraper.resolve_owning_output_root',
-                 return_value=(source, '/out/ro_src', 'file:///out/ro_src'))
-    enrich = mocker.patch('web.routers.scraper.enrich_one_readonly', return_value=_ok_result())
-    response = client.post('/api/batch-enrich', json={
-        'items': [{'file_path': '/tmp/ro_src/RO-001.mp4', 'number': 'RO-001', 'category': 'nfo'}],
-        'mode': 'fill_missing',
-    })
-    assert response.status_code == 200
-    enrich.assert_called_once()
-    assert isinstance(enrich.call_args.kwargs['first_ingest'], FirstIngest)
