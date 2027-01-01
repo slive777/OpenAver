@@ -94,49 +94,55 @@ def snapshot_cover(repo, video_uri, path_mappings, target_fs=None) -> dict:
         return {}
 
 
-def _drop_thumbs(keys) -> None:
+def drop_thumbs(keys) -> bool:
+    """逐張清，一張清不掉不影響其他張。回有沒有全部清掉。"""
     from core import thumbnail_cache
 
+    cleared = True
     for key in keys:
         try:
             thumbnail_cache.invalidate(key)
         except Exception:
+            cleared = False
             logger.warning("清縮圖失敗: %s", key, exc_info=True)
+    return cleared
 
 
-def commit_cover(repo, video_uri, before, path_mappings, *, wrote: bool, old_uri=None, submit_focal=True) -> None:
+def commit_cover(repo, video_uri, before, path_mappings, *, wrote: bool, old_uri=None, submit_focal=True) -> bool:
     """寫入並入庫後呼叫：清縮圖、依封面內容決定裁切、記簽章；快照裡共用封面的其他卡一起做。不往外拋。
 
     寫入前後內容都讀得到 → 相同才留手動裁切；寫入前讀不到 → 有寫就回自動。
     換路徑時入庫已清掉的手動值，要留就放回去。裁切那步失敗就不記簽章。
-    submit_focal 只管自己這張卡；其他卡一律照自己的番號片商排對焦。
+    submit_focal 只管自己這張卡；其他卡一律照自己的番號片商排對焦。回自己這張卡有沒有動到。
     """
     old_uri = old_uri or video_uri
     keys = {old_uri, video_uri}
     if wrote:
-        _drop_thumbs(keys)  # 先清：下面讀列失敗時牆上也不能停在舊圖
+        drop_thumbs(keys)  # 先清：下面讀列失敗時牆上也不能停在舊圖
     rows = [(video_uri, old_uri, wrote, submit_focal)]
     rows += [(path, path, False, True) for path in before if path not in keys]
-    digests = {}  # 收尾自己的一份，不沿用快照的
+    digests, touched = {}, False  # digests 是收尾自己的一份，不沿用快照的
     for uri, before_uri, force, submit in rows:
         try:
-            _commit_row(repo, uri, before_uri, before, path_mappings, digests, wrote=wrote, force=force, submit_focal=submit)
+            done = _commit_row(repo, uri, before_uri, before, path_mappings, digests, wrote=wrote, force=force, submit_focal=submit)
+            touched = touched or (done and uri == video_uri)
         except Exception:
             logger.warning("換封面收尾失敗（不影響寫入結果）: %s", uri, exc_info=True)
+    return touched
 
 
-def _commit_row(repo, video_uri, old_uri, before, path_mappings, digests, *, wrote, force, submit_focal) -> None:
+def _commit_row(repo, video_uri, old_uri, before, path_mappings, digests, *, wrote, force, submit_focal) -> bool:
     """一張卡的收尾；force＝路徑與內容沒變也要做（自己這張、這次有寫封面）。"""
     from core.focal_trigger import maybe_submit_video_focal
 
     video = repo.get_by_path(video_uri)
     if video is None:
-        return
+        return False
     cover, cover_fs, digest = _cover_of(video, path_mappings, digests)
     old_cover, old_digest, old_crop, old_focal = before.get(old_uri) or ("", None, "auto", "")
     if not (force or old_uri != video_uri or cover != old_cover or digest != old_digest):
-        return
-    _drop_thumbs({old_uri, video_uri})
+        return False
+    cleared = drop_thumbs({old_uri, video_uri})
     if old_digest is None:
         keep = not wrote
     else:
@@ -147,11 +153,24 @@ def _commit_row(repo, video_uri, old_uri, before, path_mappings, digests, *, wro
             maybe_submit_video_focal(
                 video.number, video.maker, video_uri, cover_fs, cover_path_uri=cover,
             )
-    elif cover and old_crop == "manual" and video.crop_mode != "manual":
-        repo.update_manual_focal(video_uri, old_focal, cover)
+    elif cover and old_crop == "manual":
+        if video.crop_mode != "manual":
+            repo.update_manual_focal(video_uri, old_focal, cover)
+        if force:  # 這次重寫過圖，-poster 已經被自動裁過：照手動的位置裁回來
+            _recrop_poster(cover_fs, old_focal if video.crop_mode != "manual" else video.auto_focal)
     elif submit_focal and cover and video.crop_mode == "auto" and not video.auto_focal:
         # 圖沒變但換了檔名：入庫清掉了自動對焦點，補排一次
         maybe_submit_video_focal(video.number, video.maker, video_uri, cover_fs, cover_path_uri=cover)
     sig = read_cover_signature(cover_fs) if cover_fs else None
-    if sig:
+    if sig and cleared:  # 舊縮圖沒清掉就不記，更新片庫會再清一次
         repo.set_cover_signature(video_uri, *sig)
+    return True
+
+
+def _recrop_poster(cover_fs, focal) -> None:
+    """媒體伺服器模式才有 -poster；沒有那個檔或沒開就什麼都不做。"""
+    from core.config import STEM_IMAGE_MODES, load_config, normalize_external_manager
+    from core.poster_refresh import refresh_poster
+
+    manager = normalize_external_manager((load_config().get("scraper") or {}).get("external_manager", "off"))
+    refresh_poster(cover_fs, focal, external_mode_on=manager in STEM_IMAGE_MODES)

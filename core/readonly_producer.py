@@ -940,6 +940,10 @@ class ReadonlyProduceError(Exception):
     處理失敗，請查閱日誌」，與改前一致（改前 `_produce_one` 例外本來就落外層）。
     """
 
+    def __init__(self, message, *, cover_written=False):
+        super().__init__(message)
+        self.cover_written = cover_written  # 出錯前封面已經換成新的
+
 
 class ReadonlyOutputRefused(ReadonlyProduceError):
     """The current output set cannot safely be selected."""
@@ -1080,7 +1084,9 @@ def enrich_one_readonly(
     except ReadonlyOutputRefused:
         raise
     except Exception as exc:
-        raise ReadonlyProduceError("readonly _produce_one 失敗") from exc
+        # 封面可能已經換了、後面才出錯（例如 NFO 寫不進）：牆上不能停在舊圖
+        changed = commit_cover(repo, canonical, cover_before, path_mappings, wrote=False)
+        raise ReadonlyProduceError("readonly _produce_one 失敗", cover_written=changed) from exc
     if first_ingested and assets.get('nfo_written', True):
         first_ingest.on_done(canonical)
     # step 9

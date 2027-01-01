@@ -135,3 +135,44 @@ def test_tag_with_spaces_does_not_split_in_two(home):
     tag(video, " 珍藏　")
     rescrape(home, video)
     assert (nfo_tags(video.with_suffix(".nfo")), home.row(video).user_tags) == (["珍藏"], ["珍藏"])
+
+
+@pytest.mark.parametrize("route", ["auto", "manual"])
+def test_tags_left_in_the_destination_nfo_survive(home, route):
+    """影片被移出去、資料夾和 NFO 留著 → 整理回來時，那份 NFO 裡的手打標籤要留下。"""
+    home.app.write_config(scraper={"create_folder": True, "folder_layers": ["{num}"], "filename_format": "{num}"})
+    video = home.app.film(home.lib / "SONE-205.mp4")
+    left = home.lib / "SONE-205" / "SONE-205.nfo"
+    left.parent.mkdir()
+    left.write_text("<movie><num>SONE-205</num><title>舊</title><user_tag>以前手打</user_tag></movie>", encoding="utf-8")
+    if route == "auto":
+        run_auto()
+    else:
+        assert home.client.post("/api/scrape-single", json={
+            "file_path": str(video), "number": "SONE-205",
+            "metadata": {"number": "SONE-205", "title": "新", "user_tags": ["這次的"]}}).json()["success"]
+    want = ["以前手打"] if route == "auto" else ["以前手打", "這次的"]
+    assert nfo_tags(left) == want
+    assert sorted(home.row(left.with_suffix(".mp4")).user_tags) == want
+
+
+def test_tag_saved_while_the_row_is_being_written_is_kept(home, monkeypatch):
+    """補完讀了片庫、還沒寫回去的那一刻貼標籤（這部沒有可寫的 NFO）→ 標籤不被蓋掉。"""
+    from core.database import VideoRepository
+    video = home.app.film(home.lib / "a" / "SONE-205.mp4")
+    scan(home)
+    tag(video, "原本的")
+    video.with_suffix(".nfo").mkdir()  # NFO 寫不進，封面寫得進
+    real = VideoRepository.upsert
+
+    def tag_then_upsert(repo, row, *args, **kw):
+        if home.during is None and not getattr(home, "done", False):
+            home.done = True
+            tag(video, "剛貼的")
+        return real(repo, row, *args, **kw)
+
+    monkeypatch.setattr(VideoRepository, "upsert", tag_then_upsert)
+    home.client.post("/api/enrich-single", json={
+        "file_path": to_file_uri(str(video)), "number": "SONE-205", "mode": "refresh_full", "overwrite_existing": True})
+    assert home.done
+    assert home.row(video).user_tags == ["原本的", "剛貼的"]

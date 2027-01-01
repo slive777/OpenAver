@@ -980,8 +980,9 @@ def _db_upsert(
         elif existing and existing.cover_path:
             cover_uri = existing.cover_path
 
-        # 保留 DB 既有 user_tags（不被 scraper 覆蓋）；原本沒這列則接手 NFO 裡的手打標籤
-        preserved_user_tags = existing.user_tags if existing else read_sidecar_user_tags(
+        # 已有這列就交空清單：upsert 對空值留「當下」的標籤，讀列之後才貼的不會被蓋掉；
+        # 原本沒這列則接手 NFO 裡的手打標籤
+        preserved_user_tags = [] if existing else read_sidecar_user_tags(
             uri_to_local_fs_path(path_uri, path_mappings)
         )
 

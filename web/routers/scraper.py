@@ -278,6 +278,7 @@ def _settle_user_tags_and_upsert(
 ) -> str:
     """收尾 user_tags（讀舊列到入庫全程持有 NFO 寫入鎖，勿在內層呼叫 apply_user_tags）。"""
     target_file, nfo_path = result["new_filename"], result.get("nfo_path")
+    left = result.pop("left_user_tags", None) or []  # 目的地那份舊 NFO 裡的
     with hold_nfo_write():  # 收尾：讀舊列到入庫
         try:
             repo = VideoRepository()
@@ -287,7 +288,7 @@ def _settle_user_tags_and_upsert(
             new_row = repo.get_by_path(new_uri) if new_uri != old_uri else None
             base = old_row.user_tags if old_row else initial
             new_tags = list(new_row.user_tags or []) if new_row else []
-            final = list(dict.fromkeys([*base, *new_tags]))
+            final = list(dict.fromkeys([*base, *new_tags, *left]))
             if shared:  # 共用的 NFO 不准整組換掉標籤，只加
                 if not add_shared_tags(shared, nfo_path, list(dict.fromkeys([*initial, *final]))):
                     result["nfo_failed"] = True
@@ -797,7 +798,8 @@ def _readonly_enrich_exception_response(exc: Exception) -> dict:
     if isinstance(exc, ReadonlyOutputRefused):
         return asdict(_readonly_enrich_failure(str(exc), "error"))
     logger.exception("enrich_single_endpoint readonly 改道失敗")
-    return asdict(_readonly_enrich_failure("enrich 處理失敗，請查閱日誌", "error"))
+    return {**asdict(_readonly_enrich_failure("enrich 處理失敗，請查閱日誌", "error")),
+            "cover_written": getattr(exc, "cover_written", False)}  # 出錯前封面已經換了，畫面要重讀
 
 
 @router.post("/enrich-single")

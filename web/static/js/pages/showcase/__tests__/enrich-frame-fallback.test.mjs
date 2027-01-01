@@ -23,7 +23,7 @@ test('enrichVideo routes only lookup empty to frame search', async () => {
         { lookup: 'empty', success: false }, { lookup: 'empty' }, { lookup: 'empty', success: true },
         { lookup: 'unreachable', success: false }, { lookup: 'unreachable', success: true, nfo_written: true },
         { lookup: 'unknown', success: false, error: 'old error' }, { success: false },
-        { lookup: null, success: true, nfo_written: true },
+        { success: false, cover_written: true, error: 'nfo' }, { lookup: null, success: true, nfo_written: true },
     ]) {
         const events = [];
         const c = component(events);
@@ -50,7 +50,10 @@ test('enrichVideo routes only lookup empty to frame search', async () => {
         } else if (result.success) {
             assert.deepEqual(events.slice(1), [['refresh', video], ['toast', 'showcase.enrich.success', 'success']]);
         } else {
-            assert.deepEqual(events.slice(1), [['toast', result.error || 'showcase.enrich.failed', 'error']]);
+            assert.deepEqual(events.slice(1), [
+                ['toast', result.error || 'showcase.enrich.failed', 'error'],
+                ...(result.cover_written ? [['refresh', video]] : []),   // 資料檔沒存成、封面已補上
+            ]);
         }
     }
     const events = [];

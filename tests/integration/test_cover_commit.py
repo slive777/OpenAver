@@ -250,3 +250,94 @@ def test_organize_cover_never_writes_into_the_old_file(home, tmp_path, source):
     config = {"create_folder": False, "filename_format": "{num}"}
     assert organize_file(str(video), meta, config, uploaded_cover=str(upload) if source == "upload" else None)["cover_path"]
     assert (color_of(cover), color_of(mine)) == ("blue", "red")
+
+
+def test_readonly_cover_saved_but_nfo_failed(home, tmp_path):
+    """唯讀片重刮，新封面存好了、NFO 寫不進 → 說失敗，但牆上已是新圖、裁切回自動，並告訴畫面封面換了。"""
+    video, cover = readonly_film(home, tmp_path)
+    assert card(home, video)[0] == "red"
+    [nfo] = cover.parent.glob("*.nfo")
+    nfo.chmod(0o444)
+    home.images(lambda _url: jpeg("blue"))
+    body = {"file_path": to_file_uri(str(video)), "number": "SONE-205", "mode": "refresh_full",
+            "overwrite_existing": True, "readonly_action": "rescrape"}
+    result = home.client.post("/api/enrich-single", json=body).json()
+    wall, _, row = card(home, video)
+    assert (result["success"], result["cover_written"], wall, row.crop_mode) == (False, True, "blue", "auto")
+
+
+def poster_of(cover, color_left, color_right):
+    """海報裁到封面的哪一邊。"""
+    return "左" if color_of(cover) == color_left else "右" if color_of(cover) == color_right else "中"
+
+
+@pytest.mark.parametrize("route", ["rescrape", "organize"])
+def test_same_image_keeps_the_media_server_poster_crop(home, route):
+    """媒體伺服器模式手動裁過 → 抓回同一張圖，-poster 也照手動的位置，不變回自動裁切。"""
+    from io import BytesIO
+
+    from PIL import Image
+    im = Image.new("RGB", (800, 538), "red")
+    im.paste("blue", (400, 0, 800, 538))
+    buf = BytesIO()
+    im.save(buf, "JPEG")
+    home.config(external_manager="jellyfin", create_folder=False, filename_format="{num}")
+    home.images(lambda _url: buf.getvalue())
+    video = home.film(home.lib / "SONE-205.mp4")
+    organize(home, video)
+    poster = home.lib / "SONE-205-poster.jpg"
+    uri = to_file_uri(str(video))
+    body = {"path": uri, "focal": "0.1000,0.5000", "expected_cover_path": home.repo().get_by_path(uri).cover_path}
+    assert home.client.post("/api/showcase/video/save-focal", json=body).json()["poster"]["status"] == "updated"
+    assert poster_of(poster, "red", "blue") == "左"
+    organize(home, video) if route == "organize" else rescrape(home, video)
+    assert home.repo().get_by_path(uri).crop_mode == "manual"
+    assert poster_of(poster, "red", "blue") == "左"
+
+
+def test_cover_changed_but_ingest_failed_drops_old_thumb(home, monkeypatch):
+    """原地重新整理換了封面、入庫失敗、這片又沒記過簽章 → 牆上也不能停在舊圖（更新片庫救不回來）。"""
+    home.config(create_folder=False, filename_format="{num}")
+    video = home.old_film()
+    assert screen(home)[0] == "red"
+    home.images(lambda _url: jpeg("blue"))
+
+    def locked(*_args, **_kw):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(VideoRepository, "repath", locked)
+        m.setattr(VideoRepository, "upsert", locked)
+        organize(home, video)
+    assert screen(home)[0] == "blue"
+
+
+def test_shared_cover_is_found_whatever_the_case(home):
+    """Windows 上 Sone-205.MP4 和 SONE-205.mkv 共用同一張圖，兩張卡記的大小寫不同 → 找得到另一張。"""
+    for name, cover in (("Sone-205.MP4", "Sone-205.jpg"), ("SONE-205.mkv", "SONE-205.jpg"), ("x.mp4", "別張.jpg")):
+        home.repo().upsert(Video(path=f"file:///c/{name}", number="SONE-205", cover_path=f"file:///c/{cover}"))  # path-contract-ok
+    found = home.repo().get_by_cover_paths(["file:///c/SONE-205.jpg"])
+    assert sorted(v.path.rsplit("/", 1)[1] for v in found) == ["SONE-205.mkv", "Sone-205.MP4"]
+
+
+@pytest.mark.parametrize("held_for, wall, signed", [(2, "blue", True), (99, "red", False)])
+def test_thumb_in_use_while_cover_changes(home, monkeypatch, held_for, wall, signed):
+    """換封面時縮圖剛好被開著（Windows 刪不掉）→ 等一下就清掉；一直不放就不記簽章，更新片庫會再清。"""
+    from pathlib import Path as P
+    home.config()
+    video = home.old_film()
+    assert card(home, video)[0] == "red"
+    real, tries = P.unlink, []
+
+    def busy(path, *args, **kw):
+        if path.suffix == ".webp":
+            tries.append(True)
+            if len(tries) <= held_for:
+                raise PermissionError(13, "in use")
+        return real(path, *args, **kw)
+
+    monkeypatch.setattr(P, "unlink", busy)
+    home.images(lambda _url: jpeg("blue"))
+    assert rescrape(home, video)["success"]
+    got, _, row = card(home, video)
+    assert (got, row.crop_mode, home.repo().get_cover_sig(row.path) is not None) == (wall, "auto", signed)

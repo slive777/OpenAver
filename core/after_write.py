@@ -12,7 +12,7 @@ from typing import Callable, NamedTuple, Optional
 from core import thumbnail_cache
 from core.ai_services import post_ingest
 from core.config import load_config
-from core.cover_signature import commit_cover
+from core.cover_signature import commit_cover, drop_thumbs
 from core.database import VideoRepository, organize_failures
 from core.focal_trigger import maybe_submit_video_focal
 from core.logger import get_logger
@@ -82,6 +82,8 @@ def _cover(route: Route, w: Written) -> None:
             w.repo, w.video_uri, w.before or {}, w.path_mappings,
             wrote=w.wrote_cover, old_uri=w.old_uri, submit_focal=False,
         )
+    elif w.wrote_cover:  # 沒進片庫：裁切和簽章不動，但牆上不能停在舊圖
+        drop_thumbs({w.old_uri or w.video_uri, w.video_uri})
 
 
 def _shared_crop(route: Route, w: Written) -> None:

@@ -1078,6 +1078,7 @@ export function stateLightbox() {
                     this.showToast(window.t('showcase.enrich.success'), 'success');
                 } else {
                     this.showToast(result.error || window.t('showcase.enrich.failed'), 'error');
+                    if (result.cover_written) await this.refreshVideoData(video);  // 資料檔沒存成，但封面已經補上
                 }
             } catch (e) {
                 this.showToast(window.t('showcase.enrich.failed'), 'error');

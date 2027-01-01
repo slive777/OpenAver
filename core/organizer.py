@@ -773,7 +773,11 @@ def _land_image(save_path, payload):
     except ArtifactWriteError as e:
         if landing_is_strict():
             raise
-        raise e.__cause__ from None
+        if os.name != "nt" or not isinstance(e.__cause__, PermissionError):
+            raise e.__cause__ from None
+        # Windows：舊圖正被別的程式開著就換不上去，改成直接寫進去
+        with open(save_path, "wb") as f:
+            f.write(payload)
     return True
 
 
@@ -1727,6 +1731,11 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         nfo_path = os.path.join(target_dir, filename_base + '.nfo')
         tags = metadata.get('tags', [])
         user_tags = metadata.get('user_tags', [])
+        if nfo_path != os.path.splitext(file_path)[0] + '.nfo':  # 目的地本來就有一份（影片移走、資料夾留著）
+            from core.user_tags_write import read_sidecar_user_tags  # 頂層匯入會循環
+            left = result['left_user_tags'] = read_sidecar_user_tags(nfo_path)
+            if left:
+                user_tags = list(dict.fromkeys([*(user_tags if isinstance(user_tags, list) else []), *left]))
         plot, original_plot = resolve_plot_pair(metadata.get('_summary'), metadata.get('translated_summary'))
         image_args = nfo_image_args(base_stem) if shared else {
             'has_poster': bool(result.get('poster_path')), 'has_fanart': bool(result.get('fanart_path'))}
