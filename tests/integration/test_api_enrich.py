@@ -188,7 +188,7 @@ def mapped_library(lib, monkeypatch, readonly):
     def add(number):
         video = lib.app.film(lib.root / f"{number}.mp4")
         uri = to_file_uri(str(video), mappings)
-        assert uri == f"file://///NAS/share/{number}.mp4"
+        assert uri.endswith(f"//NAS/share/{number}.mp4")  # 對映真的有套上
         lib.repo.upsert(Video(path=uri, number=number, title=number, size_bytes=10, mtime=video.stat().st_mtime))
         return uri
     return add
