@@ -13,6 +13,7 @@ from typing import Callable, Optional
 from core import readonly_paths
 from core.config import STEM_IMAGE_MODES, normalize_external_manager
 from core.cover_attributes import effective_tags
+from core.cover_signature import read_cover_signature
 from core.cover_layout import (
     nfo_image_flag,
     resolve_cover_target,
@@ -422,7 +423,7 @@ def _download_sample(url: str, dest: str, previews: list, idx: int) -> bool:
     return download_image(url, dest)
 
 
-def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_missing: bool = False) -> tuple[str, bool, bool, bool]:
+def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_missing: bool = False) -> tuple[str, bool, bool, bool, bool]:
     # 1) Cover: 3-state strategy (CD-104-2) — see docstring above.
     cover_fs = resolve_cover_target(base_stem, external_manager)
     strategy_kind = cover_strategy[0]
@@ -430,6 +431,9 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_mis
     existing = (have_image(base_stem) or have_image(base_stem + '-fanart')) if only_missing else None
     if existing:
         cover_fs, has_cover = existing, True
+    sig_before = read_cover_signature(cover_fs)  # 前後不同＝這次真的寫了封面
+    if existing:
+        pass
     elif strategy_kind == 'copy':
         has_cover = _write_cover_copy(cover_strategy[1], cover_fs)
     elif strategy_kind == 'none':
@@ -455,6 +459,8 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_mis
             else download_image(remote_url, cover_fs)
         )
 
+    cover_new = read_cover_signature(cover_fs) != sig_before
+
     # 2) poster/fanart — media-server flavours only (CD-111-2 fail-closed whitelist); off produces none, matching non-readonly parity.
     if has_cover and external_manager in STEM_IMAGE_MODES:
         raw_source_media = (
@@ -477,7 +483,7 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_mis
     else:
         has_poster = has_fanart = False
 
-    return cover_fs, has_cover, has_poster, has_fanart
+    return cover_fs, has_cover, has_poster, has_fanart, cover_new
 
 
 def _write_movie_assets(
@@ -520,7 +526,7 @@ def _write_movie_assets(
     base_stem = str(Path(movie_dir) / base)
 
     external_manager = normalize_external_manager(config.get('external_manager', 'off'))
-    cover_fs, has_cover, has_poster, has_fanart = _write_cover_set(
+    cover_fs, has_cover, has_poster, has_fanart, cover_new = _write_cover_set(
         cover_strategy, base_stem, meta, external_manager, only_missing
     )
 
@@ -592,4 +598,4 @@ def _write_movie_assets(
             strm_mappings=(strm_mappings_getter() if strm_mappings_getter is not None else None),
         )
 
-    return {'cover_fs': cover_fs if has_cover else '', 'sample_fs': sample_fs, 'nfo_mtime': nfo_mtime}
+    return {'cover_fs': cover_fs if has_cover else '', 'cover_new': cover_new, 'sample_fs': sample_fs, 'nfo_mtime': nfo_mtime}

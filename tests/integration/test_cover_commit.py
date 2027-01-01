@@ -1,13 +1,14 @@
 """235c：整理換了封面，牆上與大圖當下就是新的；同一張圖的手動裁切留著。"""
 import asyncio
 import sqlite3
+from pathlib import Path
 
 import httpx
 import pytest
 from _app_sandbox import color_of, jpeg
 
 from core.database import Video, VideoRepository
-from core.path_utils import to_file_uri
+from core.path_utils import to_file_uri, uri_to_fs_path
 from core.scrapers import models
 from web.app import app
 
@@ -120,3 +121,114 @@ def test_cleanup_failure_still_succeeds(home, monkeypatch, broken):
     organize(home, video)
     wall, _, _, row = screen(home)
     assert (fired, wall, home.repo().get_cover_sig(row.path)) == ([True], "blue", None)
+
+
+def rescrape(home, video):
+    body = {"file_path": to_file_uri(str(video)), "number": "SONE-205", "mode": "refresh_full", "overwrite_existing": True}
+    return home.client.post("/api/enrich-single", json=body).json()
+
+
+def card(home, video):
+    """(縮圖顏色, 大圖網址, 片庫列)。"""
+    uri = to_file_uri(str(video))
+    wall = home.client.get("/api/gallery/thumb", params={"path": uri})
+    rows = home.client.get("/api/showcase/videos").json()["videos"]
+    url = next((r["cover_full_url"] for r in rows if r["path"] == uri), None)
+    return color_of(wall.content), url, home.repo().get_by_path(uri)
+
+
+def readonly_film(home, tmp_path):
+    """唯讀來源的一片：產出已在輸出夾、紅封面、手動裁切過。回 (影片, 輸出的封面檔)。"""
+    nas = home.folder("nas", readonly=True, output_path=str(tmp_path / "out"))
+    home.config()
+    home.images(lambda _url: jpeg("red"))
+    video = home.film(nas / "SONE-205.mp4")
+    home.client.get("/api/gallery/generate")
+    cover = home.repo().get_by_path(to_file_uri(str(video))).cover_path
+    body = {"path": to_file_uri(str(video)), "focal": "0.2000,0.5000", "expected_cover_path": cover}
+    assert home.client.post("/api/showcase/video/save-focal", json=body).json()["success"]
+    assert card(home, video)[2].crop_mode == "manual"
+    return video, Path(uri_to_fs_path(cover))
+
+
+def files(folder):
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+@pytest.mark.parametrize("readonly, color", [(False, "red"), (False, "blue"), (True, "red"), (True, "blue")])
+def test_rescrape_keeps_crop_only_for_same_image(home, tmp_path, readonly, color):
+    home.config()
+    video = readonly_film(home, tmp_path)[0] if readonly else home.old_film()
+    url, source = card(home, video)[1], files(video.parent)
+    home.images(lambda _url: jpeg(color))
+    assert rescrape(home, video)["success"]
+    wall, new_url, row = card(home, video)
+    assert (wall, row.crop_mode, new_url != url) == (color, "manual" if color == "red" else "auto", True)
+    assert not readonly or files(video.parent) == source  # 唯讀來源一個位元組都不寫
+
+
+def test_cover_saved_nfo_failed_still_refreshes(home):
+    home.config()
+    video = home.old_film()
+    assert card(home, video)[0] == "red"
+    video.with_suffix(".nfo").mkdir()
+    home.images(lambda _url: jpeg("blue"))
+    result = rescrape(home, video)
+    wall, _, row = card(home, video)
+    assert (result["success"], result["cover_written"], wall, row.crop_mode) == (False, True, "blue", "auto")
+
+
+def test_readonly_reused_output_image_keeps_crop(home, tmp_path):
+    video, cover = readonly_film(home, tmp_path)
+    cover.rename(cover.with_suffix(".png"))  # 輸出夾只剩 .png：補完沿用它、不寫圖
+    body = {"file_path": to_file_uri(str(video)), "number": "SONE-205", "mode": "fill_missing"}
+    assert home.client.post("/api/enrich-single", json=body).json()["success"]
+    row = card(home, video)[2]
+    assert (row.cover_path.endswith(".png"), row.crop_mode, row.auto_focal) == (True, "manual", "0.2000,0.5000")
+
+
+@pytest.mark.parametrize("target", ["SONE-205.mp4", "SONE-205.mkv"])
+def test_shared_cover_other_card_follows(home, target):
+    home.config()
+    videos = [home.old_film(), home.film(home.lib / "SONE-205.mkv", size=11)]
+    home.client.get("/api/gallery/generate")
+    hit, other = videos if target.endswith("mp4") else videos[::-1]
+    uri = to_file_uri(str(other))
+    cover = home.repo().get_by_path(uri).cover_path
+    assert home.repo().update_manual_focal(uri, "0.2000,0.5000", cover)
+    assert card(home, other)[0] == "red"
+    home.images(lambda _url: jpeg("blue"))
+    assert rescrape(home, hit)["success"]
+    wall, _, row = card(home, other)
+    stat = Path(uri_to_fs_path(cover)).stat()
+    assert (wall, row.crop_mode, home.repo().get_cover_sig(uri)) == ("blue", "auto", (stat.st_mtime_ns, stat.st_size))
+
+
+def test_failed_download_keeps_own_artwork(home):
+    home.config(external_manager="jellyfin")
+    video = home.old_film()
+    mine = {f"SONE-205{tail}.jpg": jpeg(color) for tail, color in (("-fanart", "green"), ("-poster", "blue"))}
+    for name, data in mine.items():
+        (video.parent / name).write_bytes(data)
+    home.images(lambda _url: 404)
+    result = rescrape(home, video)
+    assert (result["success"], result["cover_written"]) == (True, False)
+    assert {name: (video.parent / name).read_bytes() for name in mine} == mine
+
+
+def test_same_image_under_new_name_still_gets_autofocus(home):
+    """無碼片的封面原本是 folder.jpg，重刮抓回同一張、存成影片同名 → 自動對焦點被入庫清掉，要補排。"""
+    home.config()
+    video = home.film(home.lib / "SONE-205.mp4")
+    folder_jpg = home.lib / "folder.jpg"
+    folder_jpg.write_bytes(jpeg("red"))
+    uri, cover = to_file_uri(str(video)), to_file_uri(str(folder_jpg))
+    home.repo().upsert(Video(path=uri, number="SONE-205", maker="10musume", cover_path=cover))
+    assert home.repo().update_auto_focal(uri, "0.3000,0.5000", cover)
+    home.sources(javbus=lambda n: models.Video(
+        number=n, title="新", maker="10musume", source="javbus", cover_url="https://t/c.jpg"))
+    home.images(lambda _url: jpeg("red"))
+    assert rescrape(home, video)["cover_written"]
+    row = card(home, video)[2]
+    assert (row.cover_path, row.auto_focal) == (to_file_uri(str(video.with_suffix(".jpg"))), "")
+    assert ("focal", uri) in home.jobs

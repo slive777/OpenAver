@@ -45,8 +45,11 @@ def apply_cover_change(repo, video_uri, cover_fs, path_mappings) -> None:
         )
 
 
-def _cover_of(video, path_mappings):
-    """回 (cover_path, 本機路徑, 內容雜湊)；沒封面或讀不到 → 雜湊 None。"""
+def _cover_of(video, path_mappings, digests):
+    """回 (cover_path, 本機路徑, 內容雜湊)；沒封面或讀不到 → 雜湊 None。
+
+    digests＝{本機路徑: 雜湊}，多卡共用一張封面時只讀一次；不可跨快照與收尾（檔案會被改寫）。
+    """
     import hashlib
 
     from core.path_utils import uri_to_local_fs_path
@@ -55,68 +58,100 @@ def _cover_of(video, path_mappings):
     if not isinstance(cover, str) or not cover:
         return "", "", None
     cover_fs = uri_to_local_fs_path(cover, path_mappings)
-    try:
-        with open(cover_fs, "rb") as f:
-            digest = hashlib.sha256(f.read()).hexdigest()
-    except (OSError, ValueError):
-        digest = None
-    return cover, cover_fs, digest
+    if cover_fs not in digests:
+        try:
+            with open(cover_fs, "rb") as f:
+                digests[cover_fs] = hashlib.sha256(f.read()).hexdigest()
+        except (OSError, ValueError):
+            digests[cover_fs] = None
+    return cover, cover_fs, digests[cover_fs]
 
 
 def snapshot_cover(repo, video_uri, path_mappings, target_fs=None) -> dict:
     """寫封面之前呼叫：回 {片庫路徑: (cover_path, 內容雜湊, crop_mode, auto_focal)}。不往外拋。
 
-    target_fs（這次要寫的封面檔）留給找共用封面的其他卡，目前只放自己這列。
+    除了自己這列，也放封面指到「它現在那張」或 target_fs（這次要寫的封面檔）的其他卡。
     """
+    from core.path_utils import to_file_uri
+
     try:
         video = repo.get_by_path(video_uri)
-        if video is None:
-            return {}
-        cover, _, digest = _cover_of(video, path_mappings)
-        return {video_uri: (cover, digest, video.crop_mode, video.auto_focal)}
+        covers = [video.cover_path] if video is not None else []
+        if target_fs:
+            covers.append(to_file_uri(target_fs, path_mappings))
+        covers = [c for c in covers if isinstance(c, str) and c]
+        rows = {} if video is None else {video_uri: video}
+        if covers:
+            for other in repo.get_by_cover_paths(covers):
+                rows.setdefault(other.path, other)
+        before, digests = {}, {}
+        for path, row in rows.items():
+            cover, _, digest = _cover_of(row, path_mappings, digests)
+            before[path] = (cover, digest, row.crop_mode, row.auto_focal)
+        return before
     except Exception:
         logger.warning("換封面前快照失敗: %s", video_uri, exc_info=True)
         return {}
 
 
+def _drop_thumbs(keys) -> None:
+    from core import thumbnail_cache
+
+    for key in keys:
+        try:
+            thumbnail_cache.invalidate(key)
+        except Exception:
+            logger.warning("清縮圖失敗: %s", key, exc_info=True)
+
+
 def commit_cover(repo, video_uri, before, path_mappings, *, wrote: bool, old_uri=None, submit_focal=True) -> None:
-    """寫入並入庫後呼叫：清縮圖、依封面內容決定裁切、記簽章。不往外拋。
+    """寫入並入庫後呼叫：清縮圖、依封面內容決定裁切、記簽章；快照裡共用封面的其他卡一起做。不往外拋。
 
     寫入前後內容都讀得到 → 相同才留手動裁切；寫入前讀不到 → 有寫就回自動。
     換路徑時入庫已清掉的手動值，要留就放回去。裁切那步失敗就不記簽章。
+    submit_focal 只管自己這張卡；其他卡一律照自己的番號片商排對焦。
     """
-    from core import thumbnail_cache
-    from core.focal_trigger import maybe_submit_video_focal
-
     old_uri = old_uri or video_uri
     keys = {old_uri, video_uri}
-    try:
-        if wrote:
-            for key in keys:
-                thumbnail_cache.invalidate(key)  # 先清：下面讀列失敗時牆上也不能停在舊圖
-        video = repo.get_by_path(video_uri)
-        if video is None:
-            return
-        cover, cover_fs, digest = _cover_of(video, path_mappings)
-        old_cover, old_digest, old_crop, old_focal = before.get(old_uri) or ("", None, "auto", "")
-        if not (wrote or old_uri != video_uri or cover != old_cover or digest != old_digest):
-            return
-        for key in keys:
-            thumbnail_cache.invalidate(key)
-        if old_digest is None:
-            keep = not wrote
-        else:
-            keep = digest is None or digest == old_digest
-        if not keep:
-            repo.reset_focal_to_auto(video_uri)
-            if submit_focal:
-                maybe_submit_video_focal(
-                    video.number, video.maker, video_uri, cover_fs, cover_path_uri=cover,
-                )
-        elif cover and old_crop == "manual" and video.crop_mode != "manual":
-            repo.update_manual_focal(video_uri, old_focal, cover)
-        sig = read_cover_signature(cover_fs) if cover_fs else None
-        if sig:
-            repo.set_cover_signature(video_uri, *sig)
-    except Exception:
-        logger.warning("換封面收尾失敗（不影響寫入結果）: %s", video_uri, exc_info=True)
+    if wrote:
+        _drop_thumbs(keys)  # 先清：下面讀列失敗時牆上也不能停在舊圖
+    rows = [(video_uri, old_uri, wrote, submit_focal)]
+    rows += [(path, path, False, True) for path in before if path not in keys]
+    digests = {}  # 收尾自己的一份，不沿用快照的
+    for uri, before_uri, force, submit in rows:
+        try:
+            _commit_row(repo, uri, before_uri, before, path_mappings, digests, wrote=wrote, force=force, submit_focal=submit)
+        except Exception:
+            logger.warning("換封面收尾失敗（不影響寫入結果）: %s", uri, exc_info=True)
+
+
+def _commit_row(repo, video_uri, old_uri, before, path_mappings, digests, *, wrote, force, submit_focal) -> None:
+    """一張卡的收尾；force＝路徑與內容沒變也要做（自己這張、這次有寫封面）。"""
+    from core.focal_trigger import maybe_submit_video_focal
+
+    video = repo.get_by_path(video_uri)
+    if video is None:
+        return
+    cover, cover_fs, digest = _cover_of(video, path_mappings, digests)
+    old_cover, old_digest, old_crop, old_focal = before.get(old_uri) or ("", None, "auto", "")
+    if not (force or old_uri != video_uri or cover != old_cover or digest != old_digest):
+        return
+    _drop_thumbs({old_uri, video_uri})
+    if old_digest is None:
+        keep = not wrote
+    else:
+        keep = digest is None or digest == old_digest
+    if not keep:
+        repo.reset_focal_to_auto(video_uri)
+        if submit_focal:
+            maybe_submit_video_focal(
+                video.number, video.maker, video_uri, cover_fs, cover_path_uri=cover,
+            )
+    elif cover and old_crop == "manual" and video.crop_mode != "manual":
+        repo.update_manual_focal(video_uri, old_focal, cover)
+    elif submit_focal and cover and video.crop_mode == "auto" and not video.auto_focal:
+        # 圖沒變但換了檔名：入庫清掉了自動對焦點，補排一次
+        maybe_submit_video_focal(video.number, video.maker, video_uri, cover_fs, cover_path_uri=cover)
+    sig = read_cover_signature(cover_fs) if cover_fs else None
+    if sig:
+        repo.set_cover_signature(video_uri, *sig)

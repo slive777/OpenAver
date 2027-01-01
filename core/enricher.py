@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import List, NamedTuple, Optional
 
 from core.config import STEM_IMAGE_MODES
+from core.cover_signature import commit_cover, snapshot_cover
 from core.cover_attributes import effective_tags
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.database import Video, VideoRepository, get_connection
@@ -23,7 +24,6 @@ from core.enrich_contract import (
     enrich_success,
     should_preserve_cover,
 )
-from core.focal_trigger import schedule_focal_after_cover_write
 from core.folder_card import check_db_folder, disk_sample_uris, sync_sample_images
 from core.logger import get_logger
 from core.nfo_read import (
@@ -624,7 +624,7 @@ def _run_write_phase(fs_path, number, meta, write_nfo, write_cover, overwrite_ex
         imgs = _write_external_images(
             fs_path=fs_path,
             external_manager=external_manager,
-            overwrite_existing=overwrite_existing, write_cover=write_cover,
+            overwrite_existing=overwrite_existing and cover_written, write_cover=write_cover,  # 沒寫到新封面只補缺的圖
             number=number,
             maker=meta.get("maker", ""),
         )
@@ -825,6 +825,8 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     meta['title'] = effective_title(meta, existing_record, preserve_title, number, preserved_body_override=_preserved_body_override_from_sidecar(fs_path, existing_record, preserve_title, nfo_title_format))
     first_ingested = first_ingest is not None and _apply_first_ingest_sidecar(first_ingest, meta, scraper_data, fs_path, number, source_used)
 
+    cover_target = resolve_cover_target(str(Path(fs_path).with_suffix("")), external_manager)
+    cover_before = snapshot_cover(repo, path_uri, path_mappings, cover_target)  # 封面會被原地覆蓋，寫之前先記
     nfo_written, cover_written, _write_failures = _run_write_phase(
         fs_path, number, meta, write_nfo, write_cover, overwrite_existing,
         external_manager, has_subtitle, preserved_user_tags, fs_path_for_db,
@@ -853,18 +855,8 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
                    nfo_mtime=nfo_mtime, written_uris=extrafanart_res.uris,
                    path_mappings=path_mappings, has_plot=has_plot, stamp_attempt=not _write_failures)
 
-        # 重刮 focal trigger（TASK-98b-T2 + 99a-T1b CD-4）：只在「實際寫入新封面內容」
-        # （cover_written=True）時才作廢舊手動焦點、再排新的背景偵測；reset 必須在
-        # submit 之前（先清舊值、再讓 gate 判斷是否排 worker，避免有碼片極端時序下
-        # 短暫殘留 manual）。cover_written=False（只重寫 NFO，未覆蓋既有封面）→ 完全
-        # 不進此塊，manual 值原樣保留。video_path_uri 須與 _db_upsert 寫入的 key 一致
-        # （:190 / :594 to_file_uri(fs_path_for_db)），複用上方已算過的 path_uri。
-        if cover_written:
-            # TASK-105-T6: reset+submit 收斂至共用 helper（video_uri=path_uri，
-            # 與 reset 現用值同源、byte-identical，見 TASK-105-T6.md 等值證明）。
-            schedule_focal_after_cover_write(
-                repo, path_uri, number, meta.get("maker"), local_cover, path_mappings
-            )
+    if cover_written:  # 換封面收尾不看入庫與 NFO 成敗
+        commit_cover(repo, path_uri, cover_before, path_mappings, wrote=True)
 
     _sync_after_writes(repo, path_uri, meta, number, fs_path, fs_path_for_db, _write_failures, nfo_written, cover_written)
     if first_ingested and nfo_written:
