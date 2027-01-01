@@ -184,6 +184,7 @@ def test_offline_page_shows_the_configured_library(screen, app_sandbox, tmp_path
     assert set(films) == {"AAA-001"}
     film = films["AAA-001"]
     assert (film["title"], film["actor"], film["genre"]) == ('他說"好"', "甲,乙", "單體作品")
+    # [lint-guard: pytest-justified] 驗的是產出的離線網頁，不是原始碼
     assert "user_order = 0;" in (tmp_path / "web" / "gallery_output.html").read_text(encoding="utf-8")
 
 
