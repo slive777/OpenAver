@@ -14,9 +14,10 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from _app_sandbox import jpeg
+from _app_sandbox import color_of, jpeg
 
-from core.database import Video, WishlistRepository
+from core.database import ActressRepository, Video, WishlistRepository
+from core.database import Actress as FavoriteActress
 from core.focal import worker as focal_worker
 from core.focal.subprocess_runner import RunnerOutcome
 from core.gallery_scanner import VideoScanner
@@ -80,6 +81,8 @@ def _nfo(path):
 def test_default_organize_takes_video_with_its_own_subtitles(home, app_sandbox, manager, images):
     """按「整理」→ 影片、四種字幕一起進「女優／番號」夾並改名；旁邊別部片的檔一個都不動；NFO 指的海報真的在。"""
     app_sandbox.write_config(scraper={"external_manager": manager, "actor_avatars": True})
+    ActressRepository(app_sandbox.db_path).save(FavoriteActress(name=ACTOR))   # 收藏過、本機已有她的照片
+    _put(app_sandbox.root / "Gfriends" / f"{ACTOR}.jpg", jpeg("green"))
     video = home.put("SONE-205.mp4", b"the movie")
     subtitles = [".srt", ".cht.srt", ".ass", ".ssa"]
     for ext in subtitles:
@@ -93,6 +96,8 @@ def test_default_organize_takes_video_with_its_own_subtitles(home, app_sandbox, 
     assert result["success"] is True, result
     folder = home.lib / ACTOR / "SONE-205"
     moved = {f"{NAME}{ext}" for ext in [".mp4", ".nfo", *subtitles, *images]}
+    if manager != "off":   # 女優頭像只有 Emby／Kodi 要
+        moved.add(f".actors/{ACTOR}.jpg")
     assert home.tree() == neighbours | {f"{ACTOR}/SONE-205/{name}" for name in moved}
     assert (folder / f"{NAME}.mp4").read_bytes() == b"the movie"
     assert {ext: (folder / f"{NAME}{ext}").read_bytes() for ext in subtitles} == {e: e.encode() for e in subtitles}
@@ -101,7 +106,8 @@ def test_default_organize_takes_video_with_its_own_subtitles(home, app_sandbox, 
     assert "中文字幕" in [t.text for t in nfo.findall("tag")]
     assert (folder / nfo.findtext("poster")).is_file()
     assert (folder / nfo.findtext("fanart")).is_file()
-    assert (("avatar", ACTOR) in app_sandbox.jobs) == (manager != "off")   # 女優頭像在背景抓，只有 Emby／Kodi 要
+    if manager != "off":
+        assert color_of(folder / ".actors" / f"{ACTOR}.jpg") == "green"
 
 
 def test_disk_full_halfway_across_disks_keeps_the_original(home, monkeypatch):
