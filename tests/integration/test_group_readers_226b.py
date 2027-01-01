@@ -56,26 +56,14 @@ def _ok_probe(width: int, height: int, minutes: int) -> ProbeResult:
     )
 
 
-def _cfg(root: Path) -> dict:
-    return {
-        "gallery": {"directories": [str(root)], "path_mappings": {}, "min_size_mb": 0, "thumbnail_width": 400},
-        "scraper": {"video_extensions": [".mp4"], "image_extensions": [".jpg"]},
-        "database": {"path": ":memory:"},
-        "translate": {"provider": "ollama", "ollama_model": "llama3"},
-        "thumbnail_cache_enabled": False,
-    }
-
-
 def _scan_guess(stem: str) -> str | None:
     from core.gallery_scanner import VideoScanner
 
     return VideoScanner().find_num_from_filename(stem) or None
 
 
-def _seed_d3(tmp_path: Path):
+def _seed_d3(tmp_path: Path, db: Path):
     root = tmp_path / "videos"
-    db = tmp_path / "readers.db"
-    init_db(db)
     repo = VideoRepository(db)
     entries = {}
     for folder_num, src_min, files in _D3_SEEDS:
@@ -92,14 +80,10 @@ def _seed_d3(tmp_path: Path):
 
 
 @pytest.mark.parametrize("reader_id", ["R4", "R5", "R6", "R7", "R8", "R10", "R11", "R12"])
-def test_every_reader_sees_the_same_works(client, tmp_path, monkeypatch, reader_id):
-    root, db, entries = _seed_d3(tmp_path)
-    cfg = _cfg(root)
-    for mod in ("showcase", "insights", "gallery_media", "search"):
-        monkeypatch.setattr(f"web.routers.{mod}.load_config", lambda: cfg)
-    for mod in ("showcase", "insights", "gallery_media"):
-        monkeypatch.setattr(f"web.routers.{mod}.get_db_path", lambda: db)
-    monkeypatch.setattr("core.thumbnail_cache.get_db_path", lambda: db)
+def test_every_reader_sees_the_same_works(client, tmp_path, monkeypatch, app_sandbox, reader_id):
+    root, db, entries = _seed_d3(tmp_path, app_sandbox.db_path)
+    app_sandbox.write_config(gallery={"directories": [str(root)]}, scraper={"video_extensions": [".mp4"]},
+                             thumbnail_cache_enabled=False)
 
     if reader_id == "R4":
         body = client.get("/api/showcase/videos").json()
@@ -138,15 +122,11 @@ def test_every_reader_sees_the_same_works(client, tmp_path, monkeypatch, reader_
         assert body["logicalTitles"] == 8 and body["physicalRows"] == 26
     elif reader_id == "R11":
         import web.routers.search as search_mod
-        monkeypatch.setattr(search_mod, "get_configured_gallery_dirs", lambda _: ({to_file_uri(str(root), {})}, {}))
         monkeypatch.setattr(search_mod, "_titles_cache", None)
-        monkeypatch.setattr(search_mod, "get_db_path", lambda: db)
         assert len(search_mod._library_titles(db)) == 8
     elif reader_id == "R12":
-        import core.scraper as scraper_mod
-        monkeypatch.setattr("core.config.get_configured_gallery_dirs", lambda _: ({to_file_uri(str(root), {})}, {}))
-        monkeypatch.setattr(scraper_mod, "load_config", lambda: cfg)
-        assert len(scraper_mod._library_title_list(db)) == 8
+        from core.scraper import _library_title_list  # 片商搜尋的樣本，沒有公開入口看得到部數
+        assert len(_library_title_list(db)) == 8
 
 
 def test_similar_hides_other_parts_and_uses_group_number(tmp_path, monkeypatch):

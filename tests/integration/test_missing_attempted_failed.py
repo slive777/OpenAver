@@ -2,14 +2,9 @@
 
 測試預算 3 支（原 4 支，R6 補判刪 1 支），全部只用自種 DB 列與 tmp 檔。
 """
-import pytest
-
-from core.config import load_config, save_config
 from core.database import Video, VideoRepository, init_db
 from core.media_probe import ProbeResult
 from core.path_utils import to_file_uri
-
-pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
 
 MTIME, SIZE = 1_700_000_000.0, 1234
 
@@ -24,25 +19,15 @@ def _probe(status):
     )
 
 
-def _make_db(tmp_path, videos):
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    repo = VideoRepository(db_path)
-    repo.upsert_batch(videos)
-    return db_path
-
-
-def _get_missing(client, db_path):
-    from unittest.mock import patch
-    with patch("web.routers.scanner.get_db_path", return_value=db_path):
-        resp = client.get("/api/gallery/missing-check")
+def _get_missing(client):
+    resp = client.get("/api/gallery/missing-check")
     assert resp.status_code == 200
     data = resp.json()
     assert data["success"] is True
     return data["data"]
 
 
-def test_attempted_items_membership(client, tmp_path):
+def test_attempted_items_membership(client, app_sandbox, tmp_path):
     videos = [
         Video(path=to_file_uri(str(tmp_path / "both.mp4")), number="ATT-001",
               cover_path="", nfo_mtime=0.0, scrape_attempted_at=111.0),
@@ -60,8 +45,8 @@ def test_attempted_items_membership(client, tmp_path):
         Video(path=to_file_uri(str(tmp_path / "untried.mp4")), number="ATT-007",
               cover_path="", nfo_mtime=0.0),
     ]
-    db_path = _make_db(tmp_path, videos)
-    data = _get_missing(client, db_path)
+    app_sandbox.repo().upsert_batch(videos)
+    data = _get_missing(client)
     got = {i["number"]: i for i in data["attempted_items"]}
     assert set(got) == {"ATT-001", "ATT-002", "ATT-003"}
     assert got["ATT-001"]["category"] == "both"
@@ -73,18 +58,10 @@ def test_attempted_items_membership(client, tmp_path):
     assert data["attempted_count"] == len(data["attempted_items"]) == 3
 
 
-def test_probe_failed_disjoint_from_pending(client, tmp_path):
-    wr = tmp_path / "wr"
-    wr.mkdir()
-    cfg = load_config()
-    cfg["gallery"]["directories"] = [
-        {"path": str(wr), "readonly": False, "output_path": ""},
-    ]
-    save_config(cfg)
+def test_probe_failed_disjoint_from_pending(client, app_sandbox, tmp_path):
+    wr = app_sandbox.folder("wr")
     wr_uri = to_file_uri(str(wr))
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    repo = VideoRepository(db_path)
+    repo = app_sandbox.repo()
 
     def seed(name, number):
         path = to_file_uri(str(wr / name))
@@ -109,7 +86,7 @@ def test_probe_failed_disjoint_from_pending(client, tmp_path):
     repo.upsert(Video(path=strm_path, mtime=MTIME, size_bytes=SIZE, number="P-STRM"))
     assert repo.update_media_probe(strm_path, _probe("no_video"), MTIME, SIZE) is True
 
-    data = _get_missing(client, db_path)
+    data = _get_missing(client)
     assert data["probe_failed_count"] == 1
     assert data["probe_failed_items"] == [{"file_path": fail_path, "number": "FAIL-001"}]
 

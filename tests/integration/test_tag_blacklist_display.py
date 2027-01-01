@@ -4,6 +4,9 @@
 build_context／display_tags／repo 類別（BE-TEST-23）。
 """
 
+import re
+from pathlib import Path
+
 import pytest
 
 from core.database import (
@@ -36,12 +39,12 @@ def _patch_showcase(mocker, db_path, config) -> None:
     mocker.patch("web.routers.showcase.load_config", return_value=config)
 
 
-def _setup_seed_a(tmp_path):
+def _setup_seed_a(tmp_path, db_path=None):
     """種子 A（單檔、有 NFO）：tags＝5 字、user_tags＝2 字。"""
     video_dir = tmp_path / "videos"
     video_dir.mkdir()
     uri = to_file_uri(str(video_dir / "SEED-A.mp4"), {})
-    db_path = tmp_path / "seed_a.db"
+    db_path = db_path or tmp_path / "seed_a.db"
     init_db(db_path)
     VideoRepository(db_path).upsert_batch([
         Video(
@@ -320,26 +323,14 @@ def test_similar_ranking_drops_blacklisted_tag_after_post(client, tmp_path, monk
         SimilarRankerCache.invalidate()
 
 
-def test_offline_page_genre_masks_and_renames_db_hit(client, tmp_path, mocker):
-    from unittest.mock import MagicMock
-
-    setup = _setup_seed_a(tmp_path)
-    _apply_setting_s(setup["db_path"])
-    out_dir = tmp_path / "out"
-    out_dir.mkdir()
-    mocker.patch("web.routers.scanner.get_db_path", return_value=setup["db_path"])
-    mocker.patch("web.routers.scanner.load_config", return_value={
-        "gallery": {"output_dir": str(out_dir), "path_mappings": {}},
-        "general": {"theme": "light"},
-    })
-    mock_generator = MagicMock()
-    mocker.patch("web.routers.scanner.HTMLGenerator", return_value=mock_generator)
+def test_offline_page_genre_masks_and_renames_db_hit(client, tmp_path, app_sandbox):
+    _setup_seed_a(tmp_path, app_sandbox.db_path)
+    _apply_setting_s(app_sandbox.db_path)
 
     resp = client.post("/api/gallery/generate-from-ids", json={"numbers": ["SEED-A"]})
     assert resp.status_code == 200
-    videos = mock_generator.generate.call_args.args[0]
-    assert len(videos) == 1
-    assert videos[0].genre == "中出,巨乳"
+    page = Path(resp.json()["html_path"]).read_text(encoding="utf-8")
+    assert re.findall(r'genre:("[^"]*")', page) == ['"中出,巨乳"']
 
 
 @pytest.mark.parametrize("url", ["/api/showcase/videos", "/api/insights/snapshot"])

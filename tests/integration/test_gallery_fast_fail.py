@@ -38,30 +38,16 @@ def _exists_side_effect(*existing: str):
     return _side
 
 
-@pytest.fixture
-def thumb_dir(tmp_path, mocker):
-    d = tmp_path / "thumb"
-    d.mkdir()
-    mocker.patch("core.thumbnail_cache._thumb_dir", return_value=d)
-    return d
-
-
-@pytest.fixture
-def temp_db(tmp_path, mocker):
-    from core.database import init_db, VideoRepository
-
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    repo = VideoRepository(db_path)
-    mocker.patch("web.routers.scanner.get_db_path", return_value=db_path)
-    return db_path, repo
+def _configure(app_sandbox, folder: Path, mappings=None, **entry):
+    app_sandbox.write_config(gallery={"directories": [{"path": str(folder), **entry}],
+                                      "path_mappings": mappings or {}})
 
 
 # ── DoD 1 / Integration A ──────────────────────────────────────────────
 
 
 def test_unreachable_writable_source_image_fast_fails_404(
-    client, tmp_path, mocker
+    client, tmp_path, mocker, app_sandbox
 ):
     """DoD 1: writable source unreachable → /image 404, no Cache-Control."""
     src = tmp_path / "writable"
@@ -69,17 +55,7 @@ def test_unreachable_writable_source_image_fast_fails_404(
     img = _jpeg(src / "poster.jpg")
     native = uri_to_fs_path(str(src))
 
-    mocker.patch(
-        "web.routers.gallery_media.load_config",
-        return_value={
-            "gallery": {
-                "directories": [
-                    {"path": str(src), "readonly": False, "output_path": ""},
-                ],
-                "path_mappings": {},
-            },
-        },
-    )
+    _configure(app_sandbox, src)
     mocker.patch(
         "core.source_reachability.get_snapshot",
         return_value={native: "unreachable"},
@@ -100,7 +76,7 @@ def test_unreachable_writable_source_image_fast_fails_404(
 
 
 def test_readonly_source_cover_not_blocked(
-    client, tmp_path, mocker, thumb_dir, temp_db
+    client, tmp_path, mocker, app_sandbox
 ):
     """DoD 2: readonly source unreachable but cover on local output_path → not blocked."""
     from core.database import Video
@@ -114,28 +90,12 @@ def test_readonly_source_cover_not_blocked(
     video_uri = to_file_uri(str(src / "MOVIE-001.mp4"))
     cover_uri = to_file_uri(str(cover))
 
-    db_path, repo = temp_db
-    mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
-    repo.upsert_batch(
+    app_sandbox.repo().upsert_batch(
         [Video(path=video_uri, mtime=100.0, cover_path=cover_uri)]
     )
 
-    mocker.patch(
-        "web.routers.gallery_media.load_config",
-        return_value={
-            "thumbnail_cache_enabled": False,
-            "gallery": {
-                "directories": [
-                    {
-                        "path": str(src),
-                        "readonly": True,
-                        "output_path": str(out),
-                    },
-                ],
-                "path_mappings": {},
-            },
-        },
-    )
+    _configure(app_sandbox, src, readonly=True, output_path=str(out))
+    app_sandbox.write_config(thumbnail_cache_enabled=False)
     mocker.patch(
         "core.source_reachability.get_snapshot",
         return_value={native: "unreachable"},
@@ -150,7 +110,7 @@ def test_readonly_source_cover_not_blocked(
 # ── DoD 3 / Integration C ──────────────────────────────────────────────
 
 
-def test_cached_thumb_not_blocked(client, tmp_path, mocker, thumb_dir):
+def test_cached_thumb_not_blocked(client, tmp_path, mocker, app_sandbox):
     """DoD 3: cached thumb hit still 200 even when source is unreachable."""
     src = tmp_path / "cache_src"
     src.mkdir()
@@ -158,27 +118,12 @@ def test_cached_thumb_not_blocked(client, tmp_path, mocker, thumb_dir):
     video_uri = to_file_uri(str(src / "v1.mp4"))
     _webp(thumbnail_cache.thumb_file_for(video_uri))
 
-    mocker.patch(
-        "web.routers.gallery_media.load_config",
-        return_value={
-            "thumbnail_cache_enabled": True,
-            "gallery": {
-                "directories": [
-                    {"path": str(src), "readonly": False, "output_path": ""},
-                ],
-                "path_mappings": {},
-            },
-        },
-    )
+    _configure(app_sandbox, src)
     mocker.patch(
         "core.source_reachability.get_snapshot",
         return_value={native: "unreachable"},
     )
-    # Hit path（tf.exists() → _serve_thumb_file）early-return，根本不會呼叫
-    # VideoRepository / get_db_path；這兩個 patch 只是防禦性保險，不是反向鎖
-    # （即使拿掉，hit 這條路徑的斷言仍然通過）。
-    mocker.patch("web.routers.gallery_media.VideoRepository")
-    mocker.patch("web.routers.gallery_media.get_db_path")
+    app_sandbox.db_path.write_bytes(b"broken" * 1000)  # 有縮圖就不該碰資料庫
 
     resp = client.get("/api/gallery/thumb", params={"path": video_uri})
 
@@ -189,7 +134,7 @@ def test_cached_thumb_not_blocked(client, tmp_path, mocker, thumb_dir):
 # ── DoD 4 / Integration D ──────────────────────────────────────────────
 
 
-def test_unknown_status_not_blocked(client, tmp_path, mocker):
+def test_unknown_status_not_blocked(client, tmp_path, mocker, app_sandbox):
     """DoD 4: unknown for this source → same as today (200 when file exists).
 
     Snapshot also carries an unrelated unreachable entry so the CD-8 healthy-path
@@ -201,17 +146,7 @@ def test_unknown_status_not_blocked(client, tmp_path, mocker):
     img = _jpeg(src / "poster.jpg")
     native = uri_to_fs_path(str(src))
 
-    mocker.patch(
-        "web.routers.gallery_media.load_config",
-        return_value={
-            "gallery": {
-                "directories": [
-                    {"path": str(src), "readonly": False, "output_path": ""},
-                ],
-                "path_mappings": {},
-            },
-        },
-    )
+    _configure(app_sandbox, src)
     mocker.patch(
         "core.source_reachability.get_snapshot",
         return_value={
@@ -234,7 +169,7 @@ def test_unknown_status_not_blocked(client, tmp_path, mocker):
 
 
 def test_path_mappings_still_fast_fails(
-    client, tmp_path, mocker, monkeypatch
+    client, tmp_path, mocker, monkeypatch, app_sandbox
 ):
     """DoD 5: path_mappings mapped namespace still hits fast-fail."""
     import core.path_utils as path_utils
@@ -247,17 +182,7 @@ def test_path_mappings_still_fast_fails(
     mappings = {str(nas): "//NAS/share"}
     native = uri_to_fs_path(str(nas))
 
-    mocker.patch(
-        "web.routers.gallery_media.load_config",
-        return_value={
-            "gallery": {
-                "directories": [
-                    {"path": str(nas), "readonly": False, "output_path": ""},
-                ],
-                "path_mappings": mappings,
-            },
-        },
-    )
+    _configure(app_sandbox, nas, mappings)
     mocker.patch(
         "core.source_reachability.get_snapshot",
         return_value={native: "unreachable"},
@@ -285,7 +210,7 @@ def test_path_mappings_still_fast_fails(
 # ── DoD 8 端點層（owner 明確要求的「沒斷線的使用者零影響」機械證據）──────
 
 
-def test_image_fast_fail_precedes_realpath(client, tmp_path, mocker):
+def test_image_fast_fail_precedes_realpath(client, tmp_path, mocker, app_sandbox):
     """PR#178 R2 缺陷C：字面式早退必須排在任何 os.path.realpath() 之前——斷線來源上的
     封面請求不能在到達 fast-fail 前就已經先付一次遠端 realpath()（safe_realpath 與
     _dir_candidate_forms 都會呼叫它）。
@@ -306,17 +231,7 @@ def test_image_fast_fail_precedes_realpath(client, tmp_path, mocker):
     img = src / "poster.jpg"
     native = uri_to_fs_path(str(src))
 
-    mocker.patch(
-        "web.routers.gallery_media.load_config",
-        return_value={
-            "gallery": {
-                "directories": [
-                    {"path": str(src), "readonly": False, "output_path": ""},
-                ],
-                "path_mappings": {},
-            },
-        },
-    )
+    _configure(app_sandbox, src)
     mocker.patch(
         "core.source_reachability.get_snapshot",
         return_value={native: "unreachable"},
@@ -325,7 +240,7 @@ def test_image_fast_fail_precedes_realpath(client, tmp_path, mocker):
     call_count = {"n": 0}
 
     def _counting_realpath(p):
-        call_count["n"] += 1
+        call_count["n"] += str(p).startswith(str(src))  # 只數碰到斷線來源的
         return p  # 記次數＋回傳輸入值，不得一律回真（BE-TEST-12 同精神）
 
     mocker.patch("os.path.realpath", side_effect=_counting_realpath)

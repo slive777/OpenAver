@@ -1,15 +1,13 @@
 import os
 
 import pytest
+from _app_sandbox import jpeg
 
 from core import thumbnail_cache
 from core.cover_signature_pass import run_cover_signature_pass
 from core.database import VideoRepository, init_db
 from core.database.video import Video
 from core.path_utils import to_file_uri
-
-pytestmark = pytest.mark.usefixtures('isolate_reconcile_db')
-
 
 @pytest.fixture
 def library(tmp_path, monkeypatch, mocker):
@@ -104,11 +102,19 @@ def test_abort_stops_pass(library):
     assert repo.get_cover_sig(second) == old and second_thumb.exists()
 
 
-def test_scan_tail_runs_cover_pass_and_logs(library, mocker):
-    from web.routers import scanner
-    repo, config, add = library
-    uri, _, thumb, live = add('ABF-348')
-    mocker.patch('web.routers.scanner._run_sample_images_cleanup_pass', return_value=0)
-    events = list(scanner._post_scan_cleanup_and_plot_backfill(repo, config, {}, lambda: False))
-    assert any('封面檢查：' in event for event in events)
-    assert repo.get_cover_sig(uri) == live and not thumb.exists()
+def test_scan_tail_runs_cover_pass_and_logs(client, app_sandbox):
+    """在 App 外換了封面 → 更新片庫後舊縮圖丟掉，掃描紀錄說有檢查封面。"""
+    video = app_sandbox.film(app_sandbox.folder('lib') / 'ABF-348.mp4', cover=jpeg('red'))
+    uri, cover = to_file_uri(str(video)), video.with_suffix('.jpg')
+    assert '"type": "done"' in client.get('/api/gallery/generate').text
+    thumb = thumbnail_cache.thumb_file_for(uri)
+    thumb.parent.mkdir(parents=True, exist_ok=True)
+    thumb.write_bytes(b'x')
+    cover.write_bytes(jpeg('blue', size=(640, 400)))
+
+    text = client.get('/api/gallery/generate').text
+
+    assert '封面檢查：' in text
+    st = cover.stat()
+    assert app_sandbox.repo().get_cover_sig(uri) == (st.st_mtime_ns, st.st_size)
+    assert not thumb.exists()

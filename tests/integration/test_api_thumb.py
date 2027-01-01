@@ -4,8 +4,7 @@
 - GET /api/gallery/thumb：hit serve webp + no-cache + 強 ETag；If-None-Match → 304；
   hit 零 DB/零 NAS；miss 生成；無 cover 404；generate 失敗 fallback 原圖。
 
-隔離關鍵：thumbnail_cache._thumb_dir 與 scanner.get_db_path 是兩個獨立 reference，
-兩者都要 patch（見 TASK card 測試隔離坑）。
+隔離交給 `app_sandbox`（縮圖、資料庫、設定都在暫存資料根下）。
 """
 import pytest
 from pathlib import Path
@@ -33,32 +32,14 @@ def _make_webp(path: Path, size=(400, 300)):
 
 
 @pytest.fixture
-def thumb_dir(tmp_path, mocker):
-    """把 thumbnail_cache._thumb_dir 導向 temp，避免污染真 output/thumb。"""
-    d = tmp_path / "thumb"
-    d.mkdir()
-    mocker.patch("core.thumbnail_cache._thumb_dir", return_value=d)
-    return d
+def thumb_dir(app_sandbox):
+    """縮圖跟著資料根走，這裡只是把資料夾位置拿出來看。"""
+    return app_sandbox.root / "thumb"
 
 
-@pytest.fixture
-def thumb_enabled(mocker):
-    """把 thumbnail_cache_enabled 設 True（P2-B gate：預設 False，generate 測試需啟用）。"""
-    mocker.patch(
-        "web.routers.scanner.load_config",
-        return_value={"thumbnail_cache_enabled": True},
-    )
-
-
-@pytest.fixture
-def temp_db(tmp_path, mocker):
-    """建真 temp DB + 把 scanner.get_db_path 導向它，回 (db_path, repo)。"""
-    from core.database import init_db, VideoRepository
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    repo = VideoRepository(db_path)
-    mocker.patch("web.routers.scanner.get_db_path", return_value=db_path)
-    return db_path, repo
+def _seed(app_sandbox, uri, cover: Path):
+    from core.database import Video
+    app_sandbox.repo().upsert_batch([Video(path=uri, mtime=100.0, cover_path=to_file_uri(str(cover)))])
 
 
 # ============ GET /api/gallery/thumb ============
@@ -78,41 +59,25 @@ class TestGetThumbHit:
         assert etag.startswith('"') and etag.endswith('"')
         assert etag.strip('"').isdigit()
 
-    def test_hit_zero_db_zero_nas(self, client, thumb_dir, mocker):
-        """邊界2：hit 路徑零 DB、零 NAS（generate / VideoRepository 未被呼叫）。"""
+    def test_hit_zero_db_zero_nas(self, client, app_sandbox, thumb_dir):
+        """邊界2：有縮圖就直接給，不查資料庫、不碰封面原檔（資料庫壞掉也照給）。"""
         uri = to_file_uri("/movies/v1.mp4")
         _make_webp(thumbnail_cache.thumb_file_for(uri))
-
-        gen_spy = mocker.patch("web.routers.scanner.thumbnail_cache.generate")
-        repo_spy = mocker.patch("web.routers.gallery_media.VideoRepository")
-        db_spy = mocker.patch("web.routers.gallery_media.get_db_path")
+        app_sandbox.db_path.write_bytes(b"broken" * 1000)
 
         resp = client.get("/api/gallery/thumb", params={"path": uri})
 
         assert resp.status_code == 200
-        gen_spy.assert_not_called()
-        repo_spy.assert_not_called()
-        db_spy.assert_not_called()
+        assert resp.headers["content-type"] == "image/webp"
 
 
 class TestGetThumbMiss:
-    def test_miss_generates_webp(self, client, thumb_dir, thumb_enabled, temp_db, tmp_path, mocker):
+    def test_miss_generates_webp(self, client, app_sandbox, thumb_dir, tmp_path):
         """邊界4：miss + DB 有 video + cover 真小圖 → 200 image/webp，thumb 檔被建立。"""
-        from core.database import Video
-        db_path, repo = temp_db
-        mocker.patch(
-            "web.routers.gallery_media.load_config",
-            return_value={"thumbnail_cache_enabled": True},
-        )
-        mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
-        cover = _make_small_jpg(tmp_path / "cover.jpg")
         uri = to_file_uri("/movies/v1.mp4")
-        repo.upsert_batch([
-            Video(path=uri, mtime=100.0, cover_path=to_file_uri(str(cover))),
-        ])
-
+        _seed(app_sandbox, uri, _make_small_jpg(tmp_path / "cover.jpg"))
         tf = thumbnail_cache.thumb_file_for(uri)
-        assert not tf.exists()
+        assert tf.is_relative_to(thumb_dir) and not tf.exists()
 
         resp = client.get("/api/gallery/thumb", params={"path": uri})
 
@@ -120,25 +85,18 @@ class TestGetThumbMiss:
         assert resp.headers["content-type"] == "image/webp"
         assert tf.exists()
 
-
-    def test_generate_fail_fallbacks_to_original(self, client, thumb_dir, temp_db, tmp_path, mocker):
-        """邊界6：generate 失敗 → fallback 原圖（200，非 image/webp、非 404、非破圖）。"""
-        from core.database import Video
-        db_path, repo = temp_db
-        mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
-        cover = _make_small_jpg(tmp_path / "cover.jpg")
+    def test_generate_fail_fallbacks_to_original(self, client, app_sandbox, tmp_path):
+        """邊界6：做不出縮圖（封面檔壞掉）→ 給原圖（200，非 image/webp、非 404）。"""
         uri = to_file_uri("/movies/v1.mp4")
-        repo.upsert_batch([
-            Video(path=uri, mtime=100.0, cover_path=to_file_uri(str(cover))),
-        ])
-        mocker.patch("web.routers.scanner.thumbnail_cache.generate", return_value=False)
+        cover = tmp_path / "cover.jpg"
+        cover.write_bytes(b"not an image")
+        _seed(app_sandbox, uri, cover)
 
         resp = client.get("/api/gallery/thumb", params={"path": uri})
 
         assert resp.status_code == 200
-        assert resp.headers["content-type"] != "image/webp"
         assert resp.headers["content-type"] == "image/jpeg"
-        assert len(resp.content) > 0
+        assert resp.content == cover.read_bytes()
 
 
 # ============ Codex round-2 P2: miss→generate 成功的 serve 在 OSError guard 外 ============
@@ -156,53 +114,28 @@ class TestGetThumbStaleCoverAfterGenerate:
     """
 
     def test_stale_cover_invalidates_and_serves_current_cover(
-        self, client, thumb_dir, thumb_enabled, temp_db, tmp_path, mocker
+        self, client, app_sandbox, tmp_path, monkeypatch
     ):
-        from core.database import Video
-        db_path, repo = temp_db
-        mocker.patch(
-            "web.routers.gallery_media.load_config",
-            return_value={"thumbnail_cache_enabled": True},
-        )
-        mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
         cover_a = _make_small_jpg(tmp_path / "cover_a.jpg", size=(800, 600))
         cover_b = _make_small_jpg(tmp_path / "cover_b.jpg", size=(640, 480))
         uri = to_file_uri("/movies/v1.mp4")
-        # DB 初始 cover A
-        repo.upsert_batch([
-            Video(path=uri, mtime=100.0, cover_path=to_file_uri(str(cover_a))),
-        ])
+        _seed(app_sandbox, uri, cover_a)
+        real_open = Image.open
 
-        invalidate_spy = mocker.patch(
-            "web.routers.scanner.thumbnail_cache.invalidate"
-        )
+        def open_then_swap(fp, *args, **kwargs):  # 做縮圖讀舊封面的同時，重刮把封面換成 B
+            got = real_open(fp, *args, **kwargs)
+            if str(fp) == str(cover_a):
+                _seed(app_sandbox, uri, cover_b)
+            return got
 
-        # generate(cover_a, tf) 「成功」後，模擬 DB 已被換成 cover B：
-        # 讓 generate 真寫一個 thumb（回 True），且在 generate 後把 DB cover_path 改 B。
-        real_generate = thumbnail_cache.generate
-
-        def generate_then_swap(cover_fs, dst):
-            ok = real_generate(cover_fs, dst)
-            # 模擬並發 enrich 換封面
-            repo.upsert_batch([
-                Video(path=uri, mtime=100.0, cover_path=to_file_uri(str(cover_b))),
-            ])
-            return ok
-
-        mocker.patch(
-            "web.routers.scanner.thumbnail_cache.generate",
-            side_effect=generate_then_swap,
-        )
+        monkeypatch.setattr(Image, "open", open_then_swap)
 
         resp = client.get("/api/gallery/thumb", params={"path": uri})
 
-        # 偵測 stale → invalidate(path) 被呼叫丟棄剛寫的舊 thumb
-        invalidate_spy.assert_called_once_with(uri)
-        # serve 的不是 stale thumb（非 image/webp），而是當前封面 B 的原圖
+        # 舊封面做的縮圖丟掉，給當前封面 B 的原圖
+        assert not thumbnail_cache.thumb_file_for(uri).exists()
         assert resp.status_code == 200
-        assert resp.headers["content-type"] != "image/webp"
         assert resp.headers["content-type"] == "image/jpeg"
-        # 內容是 cover B（當前封面），不是 cover A
         assert resp.content == cover_b.read_bytes()
 
 
@@ -229,10 +162,10 @@ class TestThumbClear:
         assert not thumb_dir.exists() or not any(thumb_dir.iterdir()), \
             "thumb_dir 應被清空"
 
-    def test_clear_does_not_touch_videos_db(self, client, thumb_dir, temp_db):
+    def test_clear_does_not_touch_videos_db(self, client, app_sandbox, thumb_dir):
         """硬約束：videos DB row 數清前清後不變（端點絕不碰 DB）。"""
         from core.database import Video
-        _, repo = temp_db
+        repo = app_sandbox.repo()
         repo.upsert_batch([
             Video(path=to_file_uri("/movies/a.mp4"), mtime=1.0),
             Video(path=to_file_uri("/movies/b.mp4"), mtime=2.0),
@@ -256,21 +189,14 @@ class TestGetThumbDoubleDecodeP2A:
     修法：移除 get_thumb 內的 path = unquote(path)，信任 FastAPI 已 decode。
     """
 
-    def test_miss_with_literal_percent_in_path(self, client, thumb_dir, temp_db, tmp_path, mocker):
+    def test_miss_with_literal_percent_in_path(self, client, app_sandbox, tmp_path):
         """P2-A RED → GREEN：path 含字面 %，FastAPI 已 decode，handler 不應再 unquote。
         TestClient 走真 FastAPI decode pipeline（quote → ASGI → FastAPI decode → handler）。
         修前 double-decode → key 失配 → 404（RED）。修後 200（GREEN）。
         """
-        from core.database import Video
-
-        db_path, repo = temp_db
-        mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
         # path 含字面 %（不是 URL encode 序列，而是檔名本身含 % 的字串）
         v_path = to_file_uri("/nas/Test%20File.mp4")  # 字面 % 在 URI 中
-        cover = _make_small_jpg(tmp_path / "cover_percent.jpg")
-        repo.upsert_batch([
-            Video(path=v_path, mtime=100.0, cover_path=to_file_uri(str(cover))),
-        ])
+        _seed(app_sandbox, v_path, _make_small_jpg(tmp_path / "cover_percent.jpg"))
 
         # TestClient(httpx) 自動 percent-encode params → FastAPI decode 一次 → handler 收到的
         # path 應等於原始 v_path（含字面 %）。修前多餘 unquote 會再 decode 一次 → key 失配。
@@ -292,35 +218,15 @@ class TestGetThumbMissDisabledGateP2B:
     修法：generate 前加 gate，disabled → fall through 到 fallback 原圖。
     """
 
-    def test_miss_disabled_does_not_generate(
-        self, client, thumb_dir, temp_db, tmp_path, mocker
-    ):
-        """P2-B RED → GREEN：快取關閉時 miss 路徑不應呼叫 generate。
-        修前：generate 被呼叫（RED）。修後：generate 未被呼叫 + 200 fallback 原圖（GREEN）。
-        """
-        from core.database import Video
-
-        db_path, repo = temp_db
-        mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
-        cover = _make_small_jpg(tmp_path / "cover_disabled.jpg")
+    def test_miss_disabled_does_not_generate(self, client, app_sandbox, tmp_path):
+        """P2-B RED → GREEN：使用者關掉快取後，miss 路徑不再做縮圖，給原圖。"""
+        app_sandbox.write_config(thumbnail_cache_enabled=False)
         uri = to_file_uri("/movies/disabled_test.mp4")
-        repo.upsert_batch([
-            Video(path=uri, mtime=100.0, cover_path=to_file_uri(str(cover))),
-        ])
-
-        # 快取關閉
-        mocker.patch(
-            "web.routers.gallery_media.load_config",
-            return_value={"thumbnail_cache_enabled": False},
-        )
-        gen_spy = mocker.patch("web.routers.scanner.thumbnail_cache.generate")
-
-        # thumb_dir 空（模擬 clear 後 miss），不預建 thumb
+        _seed(app_sandbox, uri, _make_small_jpg(tmp_path / "cover_disabled.jpg"))
 
         resp = client.get("/api/gallery/thumb", params={"path": uri})
 
-        # generate 不得被呼叫（快取已關閉）
-        gen_spy.assert_not_called()
+        assert not thumbnail_cache.thumb_file_for(uri).exists()
         # fallback 原圖：200 image/jpeg（不是 404、不是 image/webp）
         assert resp.status_code == 200, (
             f"disabled miss 應 fallback 原圖 200，實際 {resp.status_code}"
@@ -340,50 +246,21 @@ class TestUriToLocalFsPathReverseMappingThumb:
     """
 
     def test_get_thumb_miss_generate_uses_reverse_mapped_path(
-        self, client, thumb_dir, temp_db, tmp_path, mocker, monkeypatch
+        self, client, app_sandbox, tmp_path, monkeypatch
     ):
-        """#9：miss→generate，DB cover_path 為 mapped UNC URI，config 帶 WSL+mapping
-        → thumbnail_cache.generate 收到的 cover_fs 是反解後的本機路徑（可 open()），
-        而非裸 UNC 字串 //NAS/share/...（該路徑在測試環境不存在，會讓 generate 失敗）。
+        """#9：miss→generate，DB cover_path 為 mapped UNC URI、config 帶 WSL+mapping
+        → 反解成本機路徑才開得到檔、做得出縮圖（裸 UNC 字串在這裡不存在）。
         """
         import core.path_utils as path_utils
         from core.database import Video
 
-        db_path, repo = temp_db
-        mocker.patch("web.routers.gallery_media.get_db_path", return_value=db_path)
         monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
-
-        nas_dir = tmp_path / "nas"
-        nas_dir.mkdir()
-        cover = _make_small_jpg(nas_dir / "cover.jpg")
-        mappings = {str(nas_dir): "//NAS/share"}
-
-        mocker.patch(
-            "web.routers.gallery_media.load_config",
-            return_value={
-                "thumbnail_cache_enabled": True,
-                "gallery": {"path_mappings": mappings},
-            },
-        )
-
+        cover = _make_small_jpg(tmp_path / "nas" / "cover.jpg")
+        app_sandbox.write_config(gallery={"path_mappings": {str(cover.parent): "//NAS/share"}})
         uri = to_file_uri("/movies/wsl_unc.mp4")
-        cover_uri = "file://///NAS/share/cover.jpg"
-        repo.upsert_batch([Video(path=uri, mtime=100.0, cover_path=cover_uri)])
-
-        gen_spy = mocker.spy(thumbnail_cache, "generate")
+        app_sandbox.repo().upsert_batch([Video(path=uri, mtime=100.0, cover_path="file://///NAS/share/cover.jpg")])
 
         resp = client.get("/api/gallery/thumb", params={"path": uri})
 
-        assert resp.status_code == 200, (
-            f"反解後應能真的 open() 本機檔案生成 webp，實際 {resp.status_code}"
-        )
+        assert resp.status_code == 200
         assert resp.headers["content-type"] == "image/webp"
-        gen_spy.assert_called_once()
-        called_cover_fs = gen_spy.call_args[0][0]
-        assert called_cover_fs == str(cover), (
-            f"generate 應收到反解後的本機路徑 {cover}，實際 {called_cover_fs}"
-        )
-        assert "//NAS/share" not in called_cover_fs, (
-            f"generate 不應收到裸 UNC 映射端字串，實際 {called_cover_fs}"
-        )
-

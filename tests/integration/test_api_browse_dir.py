@@ -1,4 +1,7 @@
+import os
 from urllib.parse import quote
+
+import pytest
 
 
 class TestBrowseDirAPI:
@@ -27,14 +30,9 @@ class TestBrowseDirAPI:
         assert "files" not in data
 
 
-    def test_expand_videos_filters_non_video_files(self, client, tmp_path, monkeypatch):
+    def test_expand_videos_filters_non_video_files(self, client, app_sandbox, tmp_path):
         """expand=videos：只回傳第一層影片檔案絕對路徑，過濾非影片檔案，不遞迴。"""
-        test_config = {
-            "scraper": {
-                "video_extensions": [".mp4", ".mkv"]
-            }
-        }
-        monkeypatch.setattr("web.routers.scanner.load_config", lambda: test_config)
+        app_sandbox.write_config(scraper={"video_extensions": [".mp4", ".mkv"]})
 
         work_dir = tmp_path / "expand_test"
         work_dir.mkdir()
@@ -59,10 +57,10 @@ class TestBrowseDirAPI:
         assert data["entries"][0]["name"] == "sub"
 
 
-    def test_browse_dir_windows_virtual_drives(self, client, monkeypatch):
+    def test_browse_dir_windows_virtual_drives(self, client, monkeypatch, app_sandbox):
         """Windows 虛擬節點 path=''：回傳磁碟機清單，parent_path 為 null，current_path 為 ''。"""
         monkeypatch.setattr("web.routers.scanner._is_windows", lambda: True)
-        monkeypatch.setattr("web.routers.scanner._list_windows_drives", lambda: ["C:\\", "D:\\"])
+        monkeypatch.setattr(os, "listdrives", lambda: ["C:\\", "D:\\"], raising=False)
 
         resp = client.get("/api/gallery/browse-dir?path=&expand=videos")
         assert resp.status_code == 200
@@ -75,21 +73,32 @@ class TestBrowseDirAPI:
         ]
         assert data["files"] == []
 
-    def test_browse_dir_default_start_dir(self, client, tmp_path, monkeypatch):
-        """path 參數省略時，透過起點決議取得預設目錄並列舉。"""
-        sub_dir = tmp_path / "library" / "action"
-        sub_dir.mkdir(parents=True)
-        test_config = {
-            "gallery": {
-                "directories": [
-                    {"path": str(sub_dir)}
-                ]
-            }
-        }
-        monkeypatch.setattr("web.routers.scanner.load_config", lambda: test_config)
-        monkeypatch.setattr("web.routers.scanner._is_windows", lambda: False)
+    def test_browse_dir_default_start_dir(self, client, app_sandbox):
+        """path 參數省略時，從第一個片庫資料夾的上一層開始。"""
+        sub_dir = app_sandbox.folder("library/action")
 
         resp = client.get("/api/gallery/browse-dir")
+
         assert resp.status_code == 200
-        data = resp.json()
-        assert data["current_path"] == str(tmp_path / "library")
+        assert resp.json()["current_path"] == str(sub_dir.parent)
+
+    @pytest.mark.parametrize("windows,fallback", [(False, "/"), (True, "")])
+    def test_start_dir_falls_back_when_parent_unlistable(self, client, app_sandbox, monkeypatch, windows, fallback):
+        """起點決議：來源上一層存在但列不出來（traverse-only / NAS 權限壞掉）時退回平台根。
+
+        sonnet review 2026-08-24 MAJOR#1：只查 os.path.isdir 不足 —— 目錄存在但 scandir 拋
+        OSError 時，第一次開彈窗（不帶 path）會直接吃 403，使用者沒有任何畫面可以導去別處。
+        """
+        parent = app_sandbox.folder("library/action").parent
+        monkeypatch.setattr("web.routers.scanner._is_windows", lambda: windows)
+        monkeypatch.setattr(os, "listdrives", lambda: ["C:\\"], raising=False)
+        parent.chmod(0o111)  # 走得進去、列不出來
+        try:
+            if os.access(parent, os.R_OK):
+                pytest.skip("需要列不出的資料夾（root／Windows 做不出來）")
+            resp = client.get("/api/gallery/browse-dir")
+        finally:
+            parent.chmod(0o755)
+
+        assert resp.status_code == 200
+        assert resp.json()["current_path"] == fallback
