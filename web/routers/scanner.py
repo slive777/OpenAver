@@ -50,6 +50,7 @@ from web.routers.gallery_media import safe_realpath
 from web.routers.showcase import cover_outside_readonly_output_root
 from core.readonly_source import SourceScope, readonly_source_prefixes, writable_source_prefixes
 from core.readonly_paths import resolve_owning_output_root
+from core.video_nfo_locate import locate_video_nfo
 from core.cover_attributes import is_source_4k_tag
 from core.tag_display import display_tags, load_context
 from core.generate_state import try_mark_generate_active, mark_generate_done
@@ -1259,9 +1260,15 @@ def _run_safely(step: Callable, *args, **kwargs) -> dict:
         return {'fanart': False, 'poster': False}
 
 
-def _repoint_jellyfin_cover(repo: VideoRepository, item: dict, written: set, path_mappings: dict) -> None:
+def _repoint_jellyfin_cover(repo: VideoRepository, item: dict, written: set, path_mappings: dict, config: dict) -> None:
     """重讀時牆上會改認這次新寫出的圖（同一張的複本）→ 先改指過去、保留手動裁切。"""
     video_fs = uri_to_local_fs_path(item['path'], path_mappings)
+    if resolve_owning_output_root(item['path'], config) is not None:
+        # 唯讀片「重新讀取」是照輸出夾那份 NFO 的檔名找圖（core/video_refresh.py）
+        nfo_fs, err = locate_video_nfo(repo.get_by_path(item['path']), config, path_mappings)
+        if err:
+            return
+        video_fs = str(Path(nfo_fs).with_suffix('.mp4'))
     cover, _ = _scanned_cover(video_fs, path_mappings)
     found = _same_path_key(cover) if cover else ''
     if found in written:
@@ -1341,7 +1348,7 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
                 _same_path_key(img_result[f'{slot}_path'])
                 for slot in absent if img_result[slot] and f'{slot}_path' in img_result
             )
-            _run_safely(_repoint_jellyfin_cover, repo, item, written, path_mappings)
+            _run_safely(_repoint_jellyfin_cover, repo, item, written, path_mappings, config)
 
             if not img_result['fanart']:
                 yield _sse_event({"type": "log", "level": "warn", "message": f"{num} fanart 複製失敗"})

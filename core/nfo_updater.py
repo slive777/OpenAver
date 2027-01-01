@@ -9,6 +9,7 @@ from typing import List, Optional, Tuple
 
 from core.logger import get_logger
 from core.nfo_utils import sanitize_nfo_bytes
+from core.write_failure import artifact_write
 
 logger = get_logger(__name__)
 
@@ -57,8 +58,10 @@ def update_nfo_user_tags(
         for tag in to_write:
             elem = ET.SubElement(root, "user_tag")
             elem.text = tag
-        tree = ET.ElementTree(root)
-        tree.write(nfo_path, encoding="utf-8", xml_declaration=True)
+        # 先寫同目錄暫存檔再換過去：寫到一半斷線、磁碟滿時原檔完整。
+        # realpath：連結的 NFO 改的是它指到的那份，不把連結換成普通檔。
+        with artifact_write(os.path.realpath(nfo_path), "nfo", mode="wb") as f:
+            ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=True)
         return True
     except Exception as e:
         logger.warning("[update_nfo_user_tags] NFO 更新失敗: %s — %s", nfo_path, e)

@@ -267,6 +267,41 @@ def test_newcomer_tags_added_or_reported(home, route, readonly):
         assert sorted(new.user_tags) == sorted(["舊標籤", "新標籤"])
 
 
+def test_disk_full_while_adding_tags_keeps_the_nfo_whole(home, monkeypatch):
+    """標籤寫到一半磁碟滿 → 第一部手改的 NFO 一個位元組都不少，而且講得出標籤沒寫進去。"""
+    folder, _ = _first_film(home)
+    before = _snapshot(folder)
+    mkv = _newcomer(home)
+    home.app.repo().upsert(Video(path=to_file_uri(str(mkv)), number="SONE-205", user_tags=["新標籤"]))
+
+    def disk_full(_tree, dest, *_a, **_k):
+        with (open(dest, "wb") if isinstance(dest, (str, os.PathLike)) else dest) as f:
+            f.write(b"<movie>")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(ET.ElementTree, "write", disk_full)
+    result = _organize(home, mkv)
+
+    assert result["success"] and result["tags_not_saved"]
+    assert _snapshot(folder) == {**before, f"{NAME}.mkv": b"second"}
+
+
+def test_unlistable_target_folder_is_not_taken_as_empty(home):
+    """目的夾寫得進去、列不出內容（權限、網路硬碟閃斷）→ 不知道有沒有別部就不搬、不蓋。"""
+    folder, _ = _first_film(home)
+    before = _snapshot(folder)
+    mkv = _newcomer(home)
+    folder.chmod(0o300)
+    try:
+        result = _organize(home, mkv)
+    finally:
+        folder.chmod(0o755)
+
+    assert not result["success"] and "讀不到目的資料夾" in result["error"]
+    assert mkv.read_bytes() == b"second"
+    assert _snapshot(folder) == before
+
+
 def test_unwritable_new_nfo_is_reported(home):
     """沒有共用者也一樣：資料檔寫不出來要說。"""
     (home.lib / ACTOR / "SONE-205" / f"{NAME}.nfo").mkdir(parents=True)

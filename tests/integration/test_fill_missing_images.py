@@ -111,6 +111,28 @@ def test_two_cards_sharing_one_poster_both_keep_crop(lib):
         assert wall(lib, uri) == ("red", "manual")
 
 
+def test_readonly_film_keeps_crop_after_fill_and_reread(lib):
+    """唯讀片的封面是輸出夾的 -poster：補齊後再「重新讀取」，裁切還在。"""
+    folder = lib.folder("a", readonly=True, output_path=str(lib.media / "out"))
+    video = lib.film(folder / "SONE-205.mp4", nfo="<title>片</title><num>SONE-205</num>", cover=jpeg("red"))
+    update(lib)
+    uri = to_file_uri(str(video))
+    cover = uri_to_local_fs_path(lib.repo().get_by_path(uri).cover_path, {})
+    stem = cover.removesuffix("-fanart.jpg")
+    assert stem != cover
+    os.remove(cover)
+    video.with_suffix(".jpg").unlink()  # 來源旁沒有圖，牆上只剩輸出夾的海報
+    with open(stem + "-poster.jpg", "wb") as f:
+        f.write(jpeg("red", (600, 900)))
+    assert lib.client.post("/api/showcase/video/refresh", json={"path": uri}).json()["success"]
+    crop(lib, uri)
+
+    assert fill(lib)["updated"] == 1
+    assert lib.client.post("/api/showcase/video/refresh", json={"path": uri}).json()["success"]
+
+    assert wall(lib, uri) == ("red", "manual")
+
+
 @pytest.mark.parametrize("with_output", [True, False])
 def test_never_writes_into_readonly_source(lib, with_output):
     extra = {"output_path": str(lib.media / "out")} if with_output else {}

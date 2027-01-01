@@ -52,6 +52,7 @@ def _is_self(target_dir: str, name: str, file_path: str) -> bool:
 
 
 def _list_others(file_path: str, target_path: str, extensions) -> List[str]:
+    """目的夾裡同主檔名的另幾部。列不出內容（沒權限、斷線）照拋：不能當成「沒有別部」而去蓋。"""
     target_dir, target_name = os.path.split(target_path)
     stem = os.path.splitext(target_name)[0]
     others = []
@@ -68,7 +69,7 @@ def _list_others(file_path: str, target_path: str, extensions) -> List[str]:
                                                and os.path.exists(os.path.join(target_dir, stem + ext))):
                     continue
                 others.append(os.path.join(target_dir, entry.name))
-    except OSError:
+    except FileNotFoundError:
         return []
     return others
 

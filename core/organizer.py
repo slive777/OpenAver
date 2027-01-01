@@ -1656,7 +1656,12 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 return result
         # 目的夾同主檔名的另一部（235d）：已有的檔一個都不蓋；原地整理也要問
         extensions = set(DEFAULT_VIDEO_EXTENSIONS) | get_video_extensions({'scraper': config})
-        shared = find_shared(file_path, target_path, extensions, number)
+        try:
+            shared = find_shared(file_path, target_path, extensions, number)
+        except OSError:
+            logger.warning("organize_file: 讀不到目的資料夾 %s", target_dir, exc_info=True)
+            result['error'] = '讀不到目的資料夾的內容，影片沒有搬動。請確認權限或硬碟連線後再試'
+            return result
         if shared and not shared.same_film:
             state = 'duplicate'  # 番號不同只是剛好同名：不佔位、不搬、不寫
         elif file_path == target_path:
