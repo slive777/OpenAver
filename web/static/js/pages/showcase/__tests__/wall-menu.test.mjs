@@ -109,6 +109,16 @@ test('wallmenu_yield_native', () => {
         assert.equal(shiftEv.defaultPrevented, false, 'Shift+右鍵應讓位給系統選單');
         assert.equal(shiftComp.wallMenu, null, 'Shift+右鍵不應開啟 wallMenu');
 
+        // Shift + Ctrl + 點按
+        const shiftCtrlComp = makeComp();
+        const shiftCtrlEv = makeEvent({ target: cardTarget, shiftKey: true, ctrlKey: true, button: 0 });
+        shiftCtrlComp.wallMenuContextMenu(shiftCtrlEv);
+        assert.equal(shiftCtrlEv.defaultPrevented, false, 'Shift+Ctrl+點按應讓位給系統選單');
+        assert.equal(shiftCtrlComp.wallMenu, null, 'Shift+Ctrl+點按不應開啟 wallMenu');
+        const nextClick = makeEvent({ target: cardTarget, button: 0 });
+        shiftCtrlComp.wallMenuClickCapture(nextClick);
+        assert.equal(nextClick.defaultPrevented, false, 'Shift+Ctrl+點按後的下一下點擊不應被吃掉');
+
         // 輸入框
         const inputComp = makeComp();
         const inputEv = makeEvent({ target: makeTarget({ matches: ['input'] }) });
@@ -267,10 +277,11 @@ test('test_lbx_contextmenu_leaves_native_places_alone', () => {
             ['劇照舞台（.lbx-stills-stage）', { inStillsStage: true, moreBtn }],
             ['輸入框', { inEditable: true, moreBtn }],
             ['畫面上沒有 ⋯ 按鈕', { moreBtn: null }],
+            ['Shift＋Ctrl＋點按', { moreBtn }, { shiftKey: true, ctrlKey: true, button: 0 }],
         ];
-        for (const [label, opts] of nativeCases) {
+        for (const [label, opts, evOpts] of nativeCases) {
             const { comp, opened } = makeLbxComp();
-            const ev = makeEvent({ target: makeLbxTarget(opts) });
+            const ev = makeEvent({ target: makeLbxTarget(opts), ...evOpts });
             comp.wallMenuContextMenu(ev);
             assert.equal(ev.defaultPrevented, false, `${label} 應放行系統選單`);
             assert.equal(opened.length, 0, `${label} 不應呼叫 lbxPopOpen`);

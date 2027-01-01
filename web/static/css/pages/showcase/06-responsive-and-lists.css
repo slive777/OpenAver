@@ -266,7 +266,6 @@ body.similar-mobile-active [data-picker-ghost] {
 .lb-action-btn[data-tooltip]:hover::after,
 .lb-action-btn[data-tooltip]:focus-visible::after,
 .lbx-more-btn[data-tooltip]:hover::after,
-.lbx-more-btn[data-tooltip]:focus-visible::after,
 .lbx-sg-btn[data-tooltip]:hover::after,
 .lbx-sg-btn[data-tooltip]:focus-visible::after {
     opacity: 1;
@@ -285,7 +284,6 @@ body.similar-mobile-active [data-picker-ghost] {
 .lbx-more-btn[data-tooltip]::after,
 .lbx-sg-btn[data-tooltip]::after,
 .lbx-more-btn[data-tooltip]:hover::after,
-.lbx-more-btn[data-tooltip]:focus-visible::after,
 .lbx-sg-btn[data-tooltip]:hover::after,
 .lbx-sg-btn[data-tooltip]:focus-visible::after {
     top: calc(100% + 8px);

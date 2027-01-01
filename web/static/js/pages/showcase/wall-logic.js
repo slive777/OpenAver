@@ -4,8 +4,8 @@
  * 無 window／document／import。
  */
 
-export function contextMenuVerdict({ shiftKey, button, pointerType, inEditable, onSelection, blocked, inChrome }) {
-    if (shiftKey && button === 2) return 'native';
+export function contextMenuVerdict({ shiftKey, ctrlKey, button, pointerType, inEditable, onSelection, blocked, inChrome }) {
+    if (shiftKey && (button === 2 || ctrlKey)) return 'native';
     if (inEditable || blocked || inChrome) return 'native';
     if (onSelection) return 'native';
     if (pointerType === 'touch') return 'touch';
