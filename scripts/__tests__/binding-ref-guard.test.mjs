@@ -166,3 +166,16 @@ test('stale_orphan_entry_exits_2', () => {
   assert.equal(r.status, 2, r.output);
   assert.match(r.output, /過期.*showcase:_recentStorage/);
 });
+
+test('include sees parent imported macros', () => {
+  const r = run(`{% from '_macros/m.html' import m %}\n<div x-data="demoPage">{% include '_inc.html' %}</div>\n`, { 'web/templates/_macros/m.html': '{% macro m() %}\n<b @click="gooo()"></b>\n{% endmacro %}\n', 'web/templates/_inc.html': '{{ m() }}\n' });
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /gooo 不在/);
+});
+
+test('unknown macro call exits 2 with file:line', () => {
+  const r = run('<div x-data="demoPage">\n{{ noSuchMacro() }}\n</div>\n');
+  assert.equal(r.status, 2, r.output);
+  assert.match(r.output, /p\.html:2/);
+  assert.match(r.output, /noSuchMacro/);
+});

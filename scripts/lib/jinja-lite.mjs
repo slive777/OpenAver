@@ -310,8 +310,11 @@ export class Expander {
           const inc = this.load(n.path, file, n.line);
           this.expandedFragments.add(inc.rel);
           const via = { kind: 'include', file, line: n.line, parent: ctx.via };
+          // 上層 from…import／巨集併進子模板；子模板自己的優先；不改快取物件
+          const env = new Map(ctx.tpl.env);
+          for (const [k, v] of inc.env) env.set(k, v);
           this.render(inc.tree.children, {
-            tpl: inc, overrides: null, params: null, via, depth: ctx.depth + 1, out,
+            tpl: { ...inc, env }, overrides: null, params: null, via, depth: ctx.depth + 1, out,
           });
           out.push('\n', file, n.line, ctx.via);
           break;
@@ -327,11 +330,16 @@ export class Expander {
     const body = n.body;
     const nl = countNl(n.raw);
     const { out } = ctx;
-    // macro 呼叫
+    // macro 呼叫；不認得的 name(…)（非巨集、也非全域 t）→ ToolError。a.b()／filter 不進此枝
     const mc = body.match(/^([A-Za-z_]\w*)\s*\(/);
-    if (mc && ctx.tpl.env.has(mc[1])) {
-      this.expandMacro(n, mc[1], ctx);
-      return;
+    if (mc) {
+      if (ctx.tpl.env.has(mc[1])) {
+        this.expandMacro(n, mc[1], ctx);
+        return;
+      }
+      if (mc[1] !== 't') {
+        throw new ToolError('unknown-call', `unknown call ${mc[1]}(…)`, file, n.line);
+      }
     }
     // macro 參數代入（唯一的求值）
     if (ctx.params) {

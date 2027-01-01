@@ -1758,7 +1758,7 @@ class TestGenerateAvlistFocalTrigger:
 
         config = {
             "gallery": {
-                "directories": [str(scan_dir)], "output_dir": "output",
+                "directories": [str(scan_dir)], "output_dir": str(tmp_path / "output"),
                 "output_filename": "gallery_output.html", "path_mappings": {},
                 "min_size_mb": 0, "default_mode": "image", "default_sort": "date",
                 "default_order": "descending", "items_per_page": 90,
