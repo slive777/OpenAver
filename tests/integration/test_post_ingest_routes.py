@@ -1,57 +1,36 @@
 """入庫後 AI 後處理的接線（189a-T5）：哪條入庫路、什麼條件下會排。
 
 決策與 lane 由 test_post_ingest_decide／test_post_ingest_lanes 守；本檔讓三條入庫路真的跑，
-看翻譯有沒有寫回片名、焦點排了幾次、連不上時有沒有通知。翻譯服務是唯一多換的替身。
+看翻譯有沒有寫回片名、焦點排了幾次、連不上時有沒有通知。
 """
 import logging
 import threading
-import time
 import xml.etree.ElementTree as ET
 
 import pytest
 from _app_sandbox import jpeg
 
-from core import busy_gate, path_utils
+from core import path_utils
 from core.ai_services import post_ingest
 from core.auto_organize import run_one_round
 from core.config import load_config
 from core.database import Video
 from core.path_utils import to_file_uri
 from core.scrapers.models import Video as ScrapedVideo
-from core.translate_service import OllamaTranslateService
 
 JP, ZH = "あおいの作品", "機器翻的片名"
 UNCENSORED = "10musume"
 
 
-def _wait(ready, seconds=10):
-    deadline = time.monotonic() + seconds
-    while not ready() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert ready()
-
-
-def _idle():
-    """翻譯工作在請求回來前就登記了；閒置＝排過的都做完。"""
-    _wait(lambda: busy_gate.current() is None)
-
-
 @pytest.fixture
-def translations(app_sandbox, monkeypatch, caplog):
+def translations(app_sandbox, caplog):
     """開著自動翻譯；回傳「翻過哪些字」。"""
-    asked = []
-
-    async def translate(_service, text, *_a, **_kw):
-        asked.append(text)
-        return ZH
-
-    monkeypatch.setattr(OllamaTranslateService, "translate_or_raise", translate)
-    app_sandbox.write_config(translate={"enabled": True})
+    app_sandbox.translates(lambda text: ZH)
     app_sandbox.images(lambda url: jpeg())
     app_sandbox.sources(javbus=lambda number: ScrapedVideo(
         number=number, title=JP, maker=UNCENSORED, cover_url="https://img.test/c.jpg"))
     caplog.set_level(logging.INFO, logger=post_ingest.logger.name)
-    return asked
+    return app_sandbox.translated
 
 
 def _routes(caplog):
@@ -99,7 +78,7 @@ def test_scrape_single_translates_unless_title_was_edited(client, app_sandbox, t
     title = "あおいの手改片名" if edited else JP
 
     body = _scrape(client, video, title=title, **({"_titleEdited": True} if edited else {}))
-    _idle()
+    app_sandbox.finish_background()
 
     assert (body["success"], body["db_sync_status"]) == (True, "synced"), body
     expected = title if edited else ZH
@@ -120,7 +99,7 @@ def test_rescrape_translates_the_row_it_wrote(client, app_sandbox, translations,
 
     body = _enrich(client, video, mode="refresh_full", overwrite_existing=True,
                    preserve_title=case == "preserve_title")
-    _idle()
+    app_sandbox.finish_background()
 
     assert body["success"] is True, body
     assert translations == ([] if case == "preserve_title" else [JP])
@@ -135,7 +114,7 @@ def test_readonly_rescrape_translates(client, app_sandbox, translations, caplog,
     video = _in_library(app_sandbox, "ro", readonly=True, output_path=str(tmp_path / "out"))
 
     body = _enrich(client, video, readonly_action="rescrape", preserve_title=preserve)
-    _idle()
+    app_sandbox.finish_background()
 
     assert body["success"] is True, body
     assert translations == ([] if preserve else [JP])
@@ -163,7 +142,7 @@ def test_filling_in_does_not_run_ai(client, app_sandbox, translations, tmp_path,
             "items": [{"file_path": str(video), "number": "ABC-001"}],
             "mode": "refresh_full", "overwrite_existing": True})
         assert '"success": 1' in resp.text, resp.text
-    _idle()
+    app_sandbox.finish_background()
 
     assert translations == []
 
@@ -178,7 +157,7 @@ def test_scrape_single_outside_library_does_not_run_ai(client, app_sandbox, tran
         video.unlink()
 
     body = _scrape(client, video)
-    _idle()
+    app_sandbox.finish_background()
 
     assert body["success"] is (case == "not_linked"), body
     assert translations == []
@@ -200,9 +179,9 @@ def test_scrape_single_ai_unreachable_stays_quiet(client, app_sandbox, translati
     client.delete("/api/notifications")
 
     _scrape(client, app_sandbox.film(app_sandbox.folder("lib") / "ABC-001.mp4"))
-    _wait(lambda: "tags failed reason=unreachable" in caplog.text)
-    _idle()
+    app_sandbox.finish_background()
 
+    assert "tags failed reason=unreachable" in caplog.text
     assert "notif.ai_tags_unreachable" not in _notices(client)
 
 
@@ -224,8 +203,8 @@ def test_auto_organize_translates_detects_faces_and_notifies_each_round(client, 
 
     for count, number in enumerate(["AAA-001", "BBB-002"], 1):
         _auto_round(app_sandbox, number)
-        _wait(lambda: _notices(client).count("notif.ai_tags_unreachable") == count)
-        _idle()
+        app_sandbox.finish_background()
+        assert _notices(client).count("notif.ai_tags_unreachable") == count
 
     assert translations == [JP, JP]
     assert sorted(v.title for v in app_sandbox.repo().get_all()) == [ZH, ZH]
@@ -242,22 +221,22 @@ def test_auto_organize_outside_library_does_not_run_ai(app_sandbox, translations
         cover_path=to_file_uri(str(video.with_suffix(".jpg")))))
 
     _auto_round(app_sandbox, "AAA-001", registered=False)
-    _idle()
+    app_sandbox.finish_background()
 
     assert video.with_suffix(".jpg").exists()
     assert translations == [JP]
     assert _focal_jobs(app_sandbox) == []
 
 
-def test_scrape_single_returns_200_while_translation_blocked(client, app_sandbox, translations, monkeypatch):
+def test_scrape_single_returns_200_while_translation_blocked(client, app_sandbox, translations):
     started, release, done, box = threading.Event(), threading.Event(), threading.Event(), {}
 
-    async def slow_translate(*_a, **_kw):
+    def slow_translate(_text):
         started.set()
         release.wait(10)
         return ZH
 
-    monkeypatch.setattr(OllamaTranslateService, "translate_or_raise", slow_translate)
+    app_sandbox.translates(slow_translate)
     video = app_sandbox.film(app_sandbox.folder("lib") / "ABC-001.mp4")
 
     def post():
@@ -274,4 +253,4 @@ def test_scrape_single_returns_200_while_translation_blocked(client, app_sandbox
     finally:
         release.set()
     thread.join(5)
-    _idle()
+    app_sandbox.finish_background()

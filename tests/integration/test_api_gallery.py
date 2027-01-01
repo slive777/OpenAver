@@ -10,7 +10,6 @@ import re
 from pathlib import Path
 
 import pytest
-import requests
 from _app_sandbox import jpeg
 from starlette.responses import FileResponse, Response
 
@@ -180,46 +179,34 @@ class TestGenerateFromIds:
         row = re.search(r'videos\[0\] = .*?img:("(?:[^"\\]|\\.)*")', page)
         return data, json.loads(row.group(1))
 
-    def _found_online(self, app_sandbox, mocker, status_or_bytes):
+    def _found_online(self, app_sandbox, image):
         """庫裡沒有、來源查得到；圖床收到的請求記下來。"""
         app_sandbox.sources(javbus=lambda n: ScrapedVideo(number=n, title='Test', cover_url=self.COVER_URL, source='javbus'))
-        sent = []
+        app_sandbox.images(lambda url: image)
 
-        def send(_adapter, request, **_kwargs):  # 要看 Referer，`images()` 只給網址
-            sent.append(request)
-            if status_or_bytes is None:
-                raise requests.exceptions.Timeout(request.url)
-            got = requests.Response()
-            got.url, got.status_code, got._content = request.url, 200, status_or_bytes
-            got.headers['Content-Type'] = 'image/jpeg'
-            return got
-
-        mocker.patch.object(requests.adapters.HTTPAdapter, 'send', send)
-        return sent
-
-    def test_embed_covers_downloads_with_site_referer(self, client, app_sandbox, mocker):
+    def test_embed_covers_downloads_with_site_referer(self, client, app_sandbox):
         """網路上查到的片，封面嵌進頁面；下載時帶該站 Referer（不帶會被擋）。"""
-        sent = self._found_online(app_sandbox, mocker, jpeg())
+        self._found_online(app_sandbox, (200, {'Content-Type': 'image/jpeg'}, jpeg()))
 
         data, img = self._generate(client, embed_covers=True)
 
         assert (data['embedded_count'], data['embed_failed_count']) == (1, 0)
         assert img == 'data:image/jpeg;base64,' + base64.b64encode(jpeg()).decode('ascii')
-        assert sent[-1].headers['Referer'] == 'https://www.javbus.com/'
+        assert app_sandbox.fetched[-1][1]['Referer'] == 'https://www.javbus.com/'
 
-    def test_embed_covers_false(self, client, app_sandbox, mocker):
+    def test_embed_covers_false(self, client, app_sandbox):
         """不勾嵌入 → 不下載任何圖，頁面留原網址。"""
-        sent = self._found_online(app_sandbox, mocker, jpeg())
+        self._found_online(app_sandbox, jpeg())
 
         data, img = self._generate(client, embed_covers=False)
 
-        assert sent == []
+        assert app_sandbox.fetched == []
         assert img == self.COVER_URL
         assert 'embedded_count' not in data
 
-    def test_embed_cover_failure_graceful(self, client, app_sandbox, mocker):
+    def test_embed_cover_failure_graceful(self, client, app_sandbox):
         """圖床逾時 → 頁面照樣產生，封面留原網址。"""
-        self._found_online(app_sandbox, mocker, None)
+        self._found_online(app_sandbox, None)
 
         data, img = self._generate(client)
 

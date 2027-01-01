@@ -152,33 +152,20 @@ class TestFavoriteFiles:
 
 # ============ /api/proxy-image ============
 
-class ImageHost:
-    """圖床接點（`HTTPAdapter.send`）。`sent`＝真的送出去的（請求, 代理）；`reply`＝(狀態碼, 標頭, 內容) 或例外。"""
-
-    def __init__(self, monkeypatch):
-        self.sent, self.reply = [], (200, {}, jpeg())
-        monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", lambda _adapter, request, **kwargs: self._send(request, **kwargs))
-
-    def _send(self, request, proxies=None, **_kwargs):
-        self.sent.append((request, proxies))
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        response = requests.Response()
-        response.url, response.request = request.url, request
-        response.status_code, headers, response._content = self.reply
-        response._content_consumed = True
-        response.headers.update(headers)
-        return response
-
-
 class TestProxyImage:
     """Referer 與 SSRF（167 公網規則會解析 host；預設回公網，個別格自己覆寫成私網）"""
 
     @pytest.fixture(autouse=True)
-    def _setup(self, client, public_resolver, monkeypatch):
+    def _setup(self, client, public_resolver, app_sandbox):
         self.resolve = public_resolver()
-        self.host = ImageHost(monkeypatch)
+        self.reply, self.sent = jpeg(), app_sandbox.fetched
+        app_sandbox.images(lambda url: self._answer())
         self.get = lambda url: client.get('/api/proxy-image', params={'url': url})
+
+    def _answer(self):
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
 
     @pytest.fixture
     def metatube(self):
@@ -193,8 +180,8 @@ class TestProxyImage:
     ])
     def test_public_image_is_fetched_once_with_the_right_referer(self, url, referer):
         assert self.get(url).status_code == 200
-        [(request, _)] = self.host.sent
-        assert (request.url, request.headers['Referer']) == (url, referer)
+        [(sent_url, headers, _)] = self.sent
+        assert (sent_url, headers['Referer']) == (url, referer)
         assert self.resolve.calls
 
     @pytest.mark.parametrize("url", [
@@ -203,14 +190,14 @@ class TestProxyImage:
     ])
     def test_ssrf_private_target_blocked(self, url):
         assert self.get(url).status_code == 403
-        assert self.host.sent == []
+        assert self.sent == []
 
     def test_ssrf_redirect_not_followed(self, caplog):
         """白名單內 host 回 302 指向內網 → 不跟過去、回非 200；log 只記兩邊 host，不記完整 Location"""
-        self.host.reply = (302, {'Location': 'http://127.0.0.1/evil'}, b'')
+        self.reply = (302, {'Location': 'http://127.0.0.1/evil'}, b'')
         with caplog.at_level(logging.WARNING):
             assert self.get('https://pics.dmm.co.jp/mono/movie/adult/sone103/sone103pl.jpg').status_code != 200
-        assert len(self.host.sent) == 1
+        assert len(self.sent) == 1
         assert any(all(word in r.getMessage() for word in ('pics.dmm.co.jp', '302', '127.0.0.1')) for r in caplog.records)
         assert 'http://127.0.0.1/evil' not in caplog.text
 
@@ -219,7 +206,7 @@ class TestProxyImage:
         resolve = public_resolver({'evil.com': ['10.0.0.5']})
         with caplog.at_level(logging.WARNING):
             assert self.get('https://evil.com/image.jpg?token=secret123').status_code == 403
-        assert self.host.sent == [] and 'evil.com' in resolve.calls
+        assert self.sent == [] and 'evil.com' in resolve.calls
         assert any('evil.com' in r.getMessage() and '非公網目標' in r.getMessage() for r in caplog.records)
         assert 'secret123' not in caplog.text
 
@@ -231,12 +218,12 @@ class TestProxyImage:
         app_sandbox.write_config(search={"proxy_url": "http://p:1", "proxy_scope": "all"})
         resolve = public_resolver({'cdn.example.com': [address]})
         assert self.get('https://cdn.example.com/c.jpg').status_code == status
-        assert [used['https'] for _, used in self.host.sent] == proxies
+        assert [used['https'] for *_, used in self.sent] == proxies
         assert 'cdn.example.com' in resolve.calls
 
     def test_proxy_image_exception_log_does_not_leak_query_or_userinfo(self, caplog):
         """圖片 URL 常帶簽名／token：抓圖出錯時 log 只記 host 與 path（Codex PR review P1 的相鄰洩漏點）"""
-        self.host.reply = RuntimeError('boom')
+        self.reply = RuntimeError('boom')
         with caplog.at_level(logging.ERROR):
             assert self.get('https://pics.dmm.co.jp/mono/movie/x/xpl.jpg?token=secret123&sig=abc').status_code == 404
         assert 'secret123' not in caplog.text and 'sig=abc' not in caplog.text
@@ -261,7 +248,7 @@ class TestProxyImage:
     ])
     def test_metatube_other_targets_blocked(self, metatube, url):
         assert self.get(url).status_code == 403
-        assert self.host.sent == []
+        assert self.sent == []
 
     @pytest.mark.parametrize("path", [
         'primary/x/y', 'backdrop/P_v2/abc_123.jpg',
@@ -271,7 +258,7 @@ class TestProxyImage:
     def test_metatube_real_image_paths_allowed(self, metatube, path):
         """正向對照：沒有這一組，上面那組「全部 403」用一個 `return False` 就能造假。"""
         assert self.get(f'http://127.0.0.1:8900/v1/images/{path}').status_code == 200
-        assert len(self.host.sent) == 1
+        assert len(self.sent) == 1
 
 
 # ============ since、discovery、POST /api/batch-search ============
