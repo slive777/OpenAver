@@ -65,6 +65,10 @@
     color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
     transition: color var(--fluent-duration-slow) var(--fluent-ease-standard);
     flex-shrink: 0;
+
+    /* 上次狀態可能帶長路徑：限寬在自己那欄換行，短狀態不受影響 */
+    max-width: 45%;
+    overflow-wrap: anywhere;
 }
 
 /* Log Filter Group */

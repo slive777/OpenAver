@@ -4536,7 +4536,7 @@ const RULES = [
   { file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: 'long_paths', note: '[TestLongPathWarning] test_scanner_js_long_path_warning' },
   { file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: 'showToast', note: '[TestLongPathWarning] test_scanner_js_long_path_warning' },
   {
-    file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', anyOf: true, pattern: ["'warn'", '"warn"'],
+    file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', anyOf: true, pattern: ["'warning'", '"warning"'],
     scope: { anchor: /long_paths/, window: 500 },
     note: '[TestLongPathWarning] test_scanner_js_long_path_warning — warn toast type（500-char window）',
   },
@@ -4567,7 +4567,7 @@ const RULES = [
   { file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: 'data.readonly_stats', note: '[TestReadonlySourceErrorToastGuard] test_done_toast_consults_source_errors' },
   { file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', pattern: 'source_errors', note: '[TestReadonlySourceErrorToastGuard] test_done_toast_consults_source_errors' },
   {
-    file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', anyOf: true, pattern: ["'warn'", '"warn"'],
+    file: 'web/static/js/pages/scanner/state-scan.js', kind: 'required-string', anyOf: true, pattern: ["'warning'", '"warning"'],
     scope: { anchor: /const srcErrors/, window: 1600 },
     note: "[TestReadonlySourceErrorToastGuard] test_done_toast_consults_source_errors + test_done_toast_consults_per_video_failed（共用 warn 斷言）。103-T6：文案搬 i18n 後 window.t() 呼叫較原字面長，'warn' 由 1300 外推到 1485，window 1300→1600。實測 anchor 後兩個 'warn' 落在 1485／2022，1600 只涵蓋第一個——刪掉真正的 'warn' 仍會 RED，未因放寬而假綠。",
   },
@@ -9592,9 +9592,7 @@ const RULES = [
     note: '[lint-guard 162c-test_zh_tw_switch_mode_confirm_keys] 使用者切換模式看確認框文字 → 缺 key 會顯示空白或原始 key；body 缺 {mode}／{count} 插值就看不到要移除幾個來源 — 遷自 test_contract_code_shape.py' },
 
   // 162c: TestVideoApiSafetyStrings
-  { file: 'web/routers/scanner.py', kind: 'required-string',
-    pattern: /is_path_under_dir\(\s*\w+\s*,\s*normalized_dir_uri\s*\)/,
-    note: '[lint-guard 162c-test_scanner_py_safety_strings] 使用者移除某媒體資料夾後重掃 → 該資料夾的影片應從牆上消失；scanner.py 的 is_path_under_dir 判斷是這條行為的一環 — 遷自 test_contract_code_shape.py' },
+  // 掃描的刪除範圍（原 162c-test_scanner_py_safety_strings）：由 test_nested_sources、test_scan_results 看結果守
   { file: 'web/routers/gallery_media.py', kind: 'required-string',
     pattern: [
       'def get_video(',

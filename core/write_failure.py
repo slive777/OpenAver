@@ -25,6 +25,8 @@ def reason_for(exc: OSError) -> str:
         return "唯讀檔案系統"
     if exc.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", None)):
         return "磁碟已滿"
+    if exc.errno == errno.ENAMETOOLONG:
+        return "檔名太長"
     return f"無法寫入（{errno.errorcode.get(exc.errno, 'UNKNOWN')}）"
 
 

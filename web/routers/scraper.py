@@ -30,6 +30,7 @@ from core.media_probe_trigger import maybe_submit_media_probe
 from core.enricher import enrich_single, fetch_samples_only, resolve_nfo_cover_paths
 from core.enrich_contract import did_enrich_something, enrich_success, should_preserve_cover
 from core.nfo_updater import update_nfo_user_tags
+from core.organize_shared import Shared, add_shared_tags, carry_manual_crop
 from core.organizer import fetch_cover_for_prefetch, organize_file
 from core.path_utils import normalize_path, to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
 from core.user_tags_write import hold_nfo_write, read_sidecar_user_tags
@@ -239,13 +240,16 @@ def get_scrape_cover(token: str):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
-def _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, *, skip_translate: bool = False) -> None:
+def _post_ingest_after_scrape(
+    target_file, db_sync_status, path_mappings, *, skip_translate: bool = False, keep_nfo: bool = False,
+) -> None:
     """整理入庫後排 AI 後處理（189a-T5）：只在片庫追蹤夾內（有 DB 列）才叫；失敗不影響整理結果。"""
     if db_sync_status != "synced":
         return
     try:
         post_ingest.run_after_ingest(
             to_file_uri(target_file, path_mappings), route="scrape_single", skip_faces=True, skip_translate=skip_translate,
+            keep_nfo=keep_nfo,
         )
     except Exception:
         logger.warning("scrape_single: 入庫後 AI 掛勾排程失敗（不影響整理結果）", exc_info=True)
@@ -300,12 +304,13 @@ def _collect_initial_user_tags(file_path: str, incoming: Any, path_mappings: dic
 
 def _settle_user_tags_and_upsert(
     file_path: str,
-    target_file: str,
-    nfo_path: Optional[str],
     initial: List[str],
     path_mappings: dict,
+    result: dict,
+    shared: Optional[Shared] = None,
 ) -> str:
     """收尾 user_tags（讀舊列到入庫全程持有 NFO 寫入鎖，勿在內層呼叫 apply_user_tags）。"""
+    target_file, nfo_path = result["new_filename"], result.get("nfo_path")
     with hold_nfo_write():  # 收尾：讀舊列到入庫
         try:
             repo = VideoRepository()
@@ -316,13 +321,59 @@ def _settle_user_tags_and_upsert(
             base = old_row.user_tags if old_row else initial
             new_tags = list(new_row.user_tags or []) if new_row else []
             final = list(dict.fromkeys([*base, *new_tags]))
-            if final != initial and nfo_path:
+            if shared:  # 共用的 NFO 不准整組換掉標籤，只加
+                if not add_shared_tags(shared, nfo_path, list(dict.fromkeys([*initial, *final]))):
+                    result["nfo_failed"] = True
+                    result["tags_not_saved"] = True
+            elif final != initial and nfo_path:
                 update_nfo_user_tags(nfo_path, final)
             if new_row and new_row.user_tags != final:
                 repo.update_user_tags(new_uri, final)
         except Exception:
             logger.warning("scrape_single: 收尾 user_tags 失敗，仍繼續入庫", exc_info=True)
+            if shared:
+                result.update(nfo_failed=True, tags_not_saved=True)
         return try_inflow_upsert(target_file, old_file_path=file_path)
+
+
+def _crop_and_focal_after_scrape(target_file, path_mappings, number, metadata, shared: Optional[Shared]) -> None:
+    """入庫後（synced）：先抄同一張封面的手動裁切，再排首刮 focal。失敗都不影響整理結果。"""
+    if shared:
+        try:
+            carry_manual_crop(shared, target_file)
+        except Exception:
+            logger.warning("scrape_single: 抄手動裁切失敗（不影響整理結果）", exc_info=True)
+    # 首刮 focal trigger（TASK-98b-T2 / 99b-T2 read-back 重構）：只在 file 在
+    # Scanner 追蹤夾（有 DB row）才排——非 synced 無 row，submit 也 silent-miss。
+    # 重建 to_file_uri(target_file, path_mappings) 必等於 db_inflow 寫入的
+    # video.path（禁 normalize 疊加）。
+    #
+    # ⚠️ 99b-T2 CD-99b-4：不可用 result['cover_path']（scraper 分析用的封面）
+    # 當分析檔 + expected URI——db_inflow.try_inflow_upsert 內部呼叫
+    # VideoScanner().scan_file() 在磁碟上重新偵測封面/sidecar，external-manager
+    # 模式下可能選到不同的 poster/fanart 檔，與 result['cover_path'] 不同源
+    # （db_inflow.py 全檔 grep cover 零命中）。改為 read-back 權威 `row.cover_path`
+    # ——分析檔與 expected URI 同源，免除任何推導證明，且順手修正「焦點對 A
+    # 算、render 卻裁 B」的既有隱性錯誤。
+    #
+    # ⚠️ 致命細節 1：focal 區塊自建 focal_repo，獨立於 _settle_user_tags_and_upsert。
+    # ⚠️ 致命細節 2：`VideoRepository()`/`get_by_path()`/`uri_to_local_fs_path()`
+    # 都在 maybe_submit_video_focal 內部 try/except 的保護邊界外，此區塊必須
+    # 自帶 try/except，否則任何例外會把已成功的刮削請求打成 500（CD-99b-7）。
+    try:
+        focal_repo = VideoRepository()
+        row = focal_repo.get_by_path(to_file_uri(target_file, path_mappings))
+        if row and row.cover_path:  # row is None 或 cover_path='' → 不排、不炸
+            cover_fs = uri_to_local_fs_path(row.cover_path, path_mappings)
+            maybe_submit_video_focal(
+                number,
+                metadata.get("maker") if isinstance(metadata, dict) else "",
+                row.path,
+                cover_fs,
+                cover_path_uri=row.cover_path,
+            )
+    except Exception:
+        logger.warning("scrape_single: 首刮 focal 排程失敗（不影響整理結果）", exc_info=True)
 
 
 @router.post("/scrape-single")
@@ -403,6 +454,8 @@ def scrape_single(request: ScrapeRequest) -> dict:
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)
 
+    shared = result.pop('shared_with', None)  # 伺服器路徑清單，不回前端
+
     # 覆蓋保護：目標路徑已存在時回傳 duplicate 狀態（不覆蓋）
     if result.get('duplicate'):
         return {
@@ -423,50 +476,14 @@ def scrape_single(request: ScrapeRequest) -> dict:
     if result.get("success"):
         target_file = result.get("new_filename")
         if target_file:
-            db_sync_status = _settle_user_tags_and_upsert(
-                file_path,
-                target_file,
-                result.get("nfo_path"),
-                initial,
-                path_mappings,
-            )
+            db_sync_status = _settle_user_tags_and_upsert(file_path, initial, path_mappings, result, shared)
         else:
             logger.warning("scrape_single: organize_file 回傳缺 new_filename，skip in-flow upsert")
 
-        # 首刮 focal trigger（TASK-98b-T2 / 99b-T2 read-back 重構）：只在 file 在
-        # Scanner 追蹤夾（有 DB row）才排——非 synced 無 row，submit 也 silent-miss。
-        # 重建 to_file_uri(target_file, path_mappings) 必等於 db_inflow 寫入的
-        # video.path（禁 normalize 疊加）。
-        #
-        # ⚠️ 99b-T2 CD-99b-4：不可用 result['cover_path']（scraper 分析用的封面）
-        # 當分析檔 + expected URI——db_inflow.try_inflow_upsert 內部呼叫
-        # VideoScanner().scan_file() 在磁碟上重新偵測封面/sidecar，external-manager
-        # 模式下可能選到不同的 poster/fanart 檔，與 result['cover_path'] 不同源
-        # （db_inflow.py 全檔 grep cover 零命中）。改為 read-back 權威 `row.cover_path`
-        # ——分析檔與 expected URI 同源，免除任何推導證明，且順手修正「焦點對 A
-        # 算、render 卻裁 B」的既有隱性錯誤。
-        #
-        # ⚠️ 致命細節 1：focal 區塊自建 focal_repo，獨立於 _settle_user_tags_and_upsert。
-        # ⚠️ 致命細節 2：`VideoRepository()`/`get_by_path()`/`uri_to_local_fs_path()`
-        # 都在 maybe_submit_video_focal 內部 try/except 的保護邊界外，此區塊必須
-        # 自帶 try/except，否則任何例外會把已成功的刮削請求打成 500（CD-99b-7）。
         if target_file and db_sync_status == "synced":
-            try:
-                focal_repo = VideoRepository()
-                row = focal_repo.get_by_path(to_file_uri(target_file, path_mappings))
-                if row and row.cover_path:  # row is None 或 cover_path='' → 不排、不炸
-                    cover_fs = uri_to_local_fs_path(row.cover_path, path_mappings)
-                    maybe_submit_video_focal(
-                        number,
-                        metadata.get("maker") if isinstance(metadata, dict) else "",
-                        row.path,
-                        cover_fs,
-                        cover_path_uri=row.cover_path,
-                    )
-            except Exception:
-                logger.warning("scrape_single: 首刮 focal 排程失敗（不影響整理結果）", exc_info=True)
+            _crop_and_focal_after_scrape(target_file, path_mappings, number, metadata, shared)
         _media_probe_after_scrape(target_file, db_sync_status, path_mappings)
-        _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, skip_translate=metadata.get('_titleEdited') is True)
+        _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, skip_translate=metadata.get('_titleEdited') is True, keep_nfo=bool(shared))
 
     return {**result, "db_sync_status": db_sync_status}
 
@@ -1145,15 +1162,12 @@ def _batch_item_source(requested: str) -> str:
     return "auto"
 
 
-def _batch_dmm_numbers(items, request, path_mappings, ro_prefixes, wr_prefixes) -> List[str]:
+def _batch_dmm_numbers(items, request) -> List[str]:
     if request.mode == 'db_to_sidecar':
         return []
     numbers: List[str] = []
     for item in items:
         if _batch_item_source(item.source or request.source or "auto") != "auto":
-            continue
-        # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
-        if item.category == 'cover' and is_path_readonly(coerce_to_file_uri(item.file_path, path_mappings), ro_prefixes, wr_prefixes):
             continue
         numbers.append(item.number)
     return numbers
@@ -1212,7 +1226,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
         scraper_cache: dict = {}
 
         try:
-            dmm = await asyncio.get_running_loop().run_in_executor(None, contextvars.copy_context().run, prefetch_dmm, _batch_dmm_numbers(deduped_items, request, _ro_mappings, _ro_prefixes, _ro_writable))
+            dmm = await asyncio.get_running_loop().run_in_executor(None, contextvars.copy_context().run, prefetch_dmm, _batch_dmm_numbers(deduped_items, request))
             for idx, item in enumerate(deduped_items, start=1):
                 requested_source = item.source or request.source or "auto"
                 effective_source = _batch_item_source(requested_source)

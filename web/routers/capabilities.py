@@ -99,7 +99,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "scrape_single",
-        "description": "新片整理：搜尋 metadata → 下載封面 → 生成 NFO → 重命名搬移。帶 metadata 時直接採用你給的那份，不重查來源。不帶 metadata 時：number 是完整番號格式 → 問第一家有結果的來源、整包拿，不跨站合併（與搜尋頁整理、定時整理同一套規則）；number 不是完整番號格式（打錯、傳成標題或女優名）→ 退回逐站精確查詢並跨站合併欄位，也就是今天的既有行為（無碼模式開啟時例外：改問無碼來源白名單、命中第一家即回，與定時整理一致）。想要多來源聚合，自己對每個來源各查一次 /api/search、組好 metadata 再傳進來。所有來源都查不到這片時（/api/search 無結果、或本端點回查無），你可以自行決定要不要用自己的工具（例如網路搜尋）找到這片的資料，自己組好 metadata（番號、標題、演員、片商、發行日、封面圖網址 cover 等）再呼叫本端點補完；要不要這樣做由你判斷，資料正確性由你負責。這種自己查來的 metadata 請帶 manual_entry: true：資料夾、檔名、NFO 才會用你給的標題，不會被檔名裡殘留的中文字蓋掉；番號欄不檢查格式，沒有標準番號的片可給可辨識的字串。整理成功且該片進了片庫追蹤資料夾後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；不會拖慢本端點的回應；已排進背景的不必再叫 AI 標籤端點，背景沒跑成（見 debug.log 或該片仍無 AI 標籤）才單片補。三項全關則不發任何請求。目標檔名已存在時：新檔原檔名帶版本標記（中字／破解／LTX／流出／4K）且與既有檔的版本類型不同，會自動在檔名尾補上該標記後照常入庫（既有檔不動）；版本類型相同、或原檔名看不出任何標記，仍回 duplicate、檔案留在原處。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。同資料夾的分段片整理後保留段號（cd1／part1 照原字樣，其他寫法統一 -partN），各段放同一資料夾、用同一片名；仍是一次搬你指定的那一檔。",
+        "description": "新片整理：搜尋 metadata → 下載封面 → 生成 NFO → 重命名搬移。帶 metadata 時直接採用你給的那份，不重查來源。不帶 metadata 時：number 是完整番號格式 → 問第一家有結果的來源、整包拿，不跨站合併（與搜尋頁整理、定時整理同一套規則）；number 不是完整番號格式（打錯、傳成標題或女優名）→ 退回逐站精確查詢並跨站合併欄位，也就是今天的既有行為（無碼模式開啟時例外：改問無碼來源白名單、命中第一家即回，與定時整理一致）。想要多來源聚合，自己對每個來源各查一次 /api/search、組好 metadata 再傳進來。所有來源都查不到這片時（/api/search 無結果、或本端點回查無），你可以自行決定要不要用自己的工具（例如網路搜尋）找到這片的資料，自己組好 metadata（番號、標題、演員、片商、發行日、封面圖網址 cover 等）再呼叫本端點補完；要不要這樣做由你判斷，資料正確性由你負責。這種自己查來的 metadata 請帶 manual_entry: true：資料夾、檔名、NFO 才會用你給的標題，不會被檔名裡殘留的中文字蓋掉；番號欄不檢查格式，沒有標準番號的片可給可辨識的字串。整理成功且該片進了片庫追蹤資料夾後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；不會拖慢本端點的回應；已排進背景的不必再叫 AI 標籤端點，背景沒跑成（見 debug.log 或該片仍無 AI 標籤）才單片補。三項全關則不發任何請求。目標檔名已存在時：新檔原檔名帶版本標記（中字／破解／LTX／流出／4K）且與既有檔的版本類型不同，會自動在檔名尾補上該標記後照常入庫（既有檔不動）；版本類型相同、或原檔名看不出任何標記，仍回 duplicate、檔案留在原處。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。同資料夾的分段片整理後保留段號（cd1／part1 照原字樣，其他寫法統一 -partN），各段放同一資料夾、用同一片名；仍是一次搬你指定的那一檔。目的地已有同番號、異副檔名的片時：它有 NFO 就沿用那份，你給的 metadata 不寫進去（user_tags 例外：只加不改）；有封面就沿用那張；缺的才用這次的資料補。",
         "method": "POST",
         "path": "/api/scrape-single",
         "input_schema": {
@@ -115,8 +115,11 @@ _TOOLS: list[dict] = [
             "success": "boolean",
             "new_folder": "string — 新目錄路徑",
             "new_filename": "string — 新檔名",
-            "cover_path": "string — 封面圖路徑",
+            "cover_path": "string — 封面圖路徑；null＝沒抓到封面",
             "nfo_path": "string — NFO 檔路徑",
+            "reused_existing": "boolean — 沿用了目的地同番號另一個格式的 NFO／封面",
+            "nfo_failed": "boolean — 影片搬好了但資料檔沒寫成",
+            "tags_not_saved": "boolean — 標籤沒寫進資料檔，更新片庫後會不見",
         },
         "side_effect": True,
         "confirmation_required": True,
@@ -195,7 +198,7 @@ _TOOLS: list[dict] = [
     },
     {
         "name": "enrich_single",
-        "description": "舊片原地補完：補齊 NFO/封面/劇照，不搬移不改名。refresh_full 搭配 overwrite_existing=true 才覆蓋既有 NFO/封面；若只想更新 DB 不覆蓋檔案，用 overwrite_existing=false（預設）。overwrite_existing=true 時必須先讓用戶確認。劇照只補缺的：extrafanart 資料夾裡已經存在的圖一律不會被覆蓋，overwrite_existing 對劇照不適用。write_extrafanart=true 時，資料夾裡有別部片或認不出番號的檔就不下載劇照（extrafanart_written=0，success 與 NFO／封面照常；唯讀來源的片不受此限）。有下載時，同一張卡的每個檔都更新 sample_images（唯讀來源只更新指定的那一檔）。唯讀來源已有 NFO、只缺封面，且 overwrite_existing=false、readonly_action 省略或為 ingest 時只補封面；輸出夾只有使用者自己的 movie.nfo 時不適用，會整份產出。metadata 帶番號與 DB 既有值不符會被拒絕，除非帶 allow_number_change=true；分集片（-cd1/-cd2）要逐段各自呼叫本端點，一次只吃一個 file_path。重刮（refresh_full 搭配 overwrite_existing=true；唯讀來源的片則是重刮：readonly_action=rescrape，或省略 readonly_action 但帶 metadata 時的預設，都不看 mode 與 overwrite_existing）成功後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。要改「已有 NFO 的片」的個別欄位（片名、女優、片商、系列、發行日、簡介、標籤），請改用 video_edit_field，不要帶整份 metadata 重產 NFO；本端點仍用於沒有 NFO 的片、補封面與整片重抓。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
+        "description": "舊片原地補完：補齊 NFO/封面/劇照，不搬移不改名。refresh_full 搭配 overwrite_existing=true 才覆蓋既有 NFO/封面；若只想更新 DB 不覆蓋檔案，用 overwrite_existing=false（預設）。overwrite_existing=true 時必須先讓用戶確認。劇照只補缺的：extrafanart 資料夾裡已經存在的圖一律不會被覆蓋，overwrite_existing 對劇照不適用。write_extrafanart=true 時，資料夾裡有別部片或認不出番號的檔就不下載劇照（extrafanart_written=0，success 與 NFO／封面照常；唯讀來源的片不受此限）。有下載時，同一張卡的每個檔都更新 sample_images（唯讀來源只更新指定的那一檔）。唯讀來源已有 NFO、只缺封面，且 overwrite_existing=false、readonly_action 省略或為 ingest 時只補封面（來源旁沒有圖就照來源順序上網查，只拿封面）；輸出夾只有使用者自己的 movie.nfo 時不適用，會整份產出。metadata 帶番號與 DB 既有值不符會被拒絕，除非帶 allow_number_change=true；分集片（-cd1/-cd2）要逐段各自呼叫本端點，一次只吃一個 file_path。重刮（refresh_full 搭配 overwrite_existing=true；唯讀來源的片則是重刮：readonly_action=rescrape，或省略 readonly_action 但帶 metadata 時的預設，都不看 mode 與 overwrite_existing）成功後，設定頁「AI 功能」卡開著的項目（翻譯、圖片相似、AI 標籤）會在背景自動替這部片向使用者選的 AI 服務發請求，可能產生費用；補完碰到沒有 NFO、且資料來自這次刮削的片時，若翻譯開著而標題仍是日文，會在背景只發翻譯請求（不發圖片相似、AI 標籤）；已有 NFO 的片補完不會。要改「已有 NFO 的片」的個別欄位（片名、女優、片商、系列、發行日、簡介、標籤），請改用 video_edit_field，不要帶整份 metadata 重產 NFO；本端點仍用於沒有 NFO 的片、補封面與整片重抓。若使用者在設定頁開啟「抓取女優頭像」（外部媒體管理器模式為 Emby 或 Kodi，且「建立資料夾」為開；Emby 另需資料夾層級最後一層是番號），寫入 NFO 時會順手在影片旁新增 .actors 資料夾放女優頭像，並把片中女優自動加入收藏；開關預設關閉，關閉時沒有這項副作用。",
         "method": "POST",
         "path": "/api/enrich-single",
         "input_schema": {

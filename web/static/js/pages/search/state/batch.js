@@ -25,6 +25,33 @@ function collectPrefetchCovers(files) {
 let scrapeRun = null;
 const singleRunning = new Set();
 
+// 235d：整理結果要說的事。標籤沒寫進時只說標籤那句（它同時也帶 nfo_failed）。
+function organizeFlags(result, metadata) {
+    return {
+        reused: result.reused_existing === true,
+        tags: result.tags_not_saved === true,
+        nfo: result.nfo_failed === true && result.tags_not_saved !== true,
+        noCover: 'cover_path' in result && !result.cover_path && metadata.manual_entry !== true,
+    };
+}
+
+// 235d：單片整理併成一則（沿用 → 標籤或資料檔 → 沒封面 → 預設值）；沒話要說回 null
+function singleNotice(result, metadata) {
+    const flags = organizeFlags(result, metadata);
+    const parts = [];
+    if (flags.reused) parts.push(window.t('search.toast.organize_reused'));
+    if (flags.tags) parts.push(window.t('search.toast.organize_tags_not_saved'));
+    if (flags.nfo) parts.push(window.t('search.toast.organize_nfo_failed'));
+    if (flags.noCover) parts.push(window.t('search.toast.organize_no_cover'));
+    const hasNew = parts.length > 0;
+    if (result.used_fallbacks?.length) {
+        parts.push(window.t('search.toast.fields_defaulted', { fields: result.used_fallbacks.join('、') }));
+    }
+    if (!parts.length) return null;
+    const onlyReused = flags.reused && parts.length === 1;
+    return { msg: parts.join('；'), type: onlyReused ? 'info' : 'warning', ms: hasNew ? 4000 : 2500 };
+}
+
 // CD-106-5/CD-106-8: 純函式，讀 per-file selectedCandidateIndex（未設 fallback 0）
 // T7: date 隨候選 raw 直通，不再正規化——picker 產生的已是合法 YYYY-MM-DD、scraper 契約
 // 亦 YYYY-MM-DD（models.py:20），且新設計中有日期走唯讀 raw span、無日期才出 picker，
@@ -175,7 +202,12 @@ export function searchStateBatch() {
         toEl.classList.add('pulse-once');
     },
 
-    _handleDbSyncFeedback(result, file, rowEl, index) {
+    // notice＝單片整理自己要說的話：toast 只有一格，連動提示要跟它併成一則
+    _handleDbSyncFeedback(result, file, rowEl, index, notice = null) {
+        const say = (msg, type, ms) => (notice
+            ? this.showToast(`${notice.msg}；${msg}`, 'warning', 4000)
+            : this.showToast(msg, type, ms));
+        if (notice) this.showToast(notice.msg, notice.type, notice.ms);
         const syncStatus = result?.db_sync_status;
         if (syncStatus === 'synced') {
             const toEl = document.getElementById('sidebar-showcase-link');
@@ -191,7 +223,7 @@ export function searchStateBatch() {
                     toEl: toEl,
                     onLanding: () => this._pulseShowcaseLink(toEl),
                     fallback: {
-                        toastFn: (msg) => this.showToast(msg, 'success', 1500),
+                        toastFn: (msg) => say(msg, 'success', 1500),
                         message: window.t('search.toast.db_synced_mobile')
                     }
                 });
@@ -199,9 +231,9 @@ export function searchStateBatch() {
                 this._pulseShowcaseLink(toEl);
             }
         } else if (syncStatus === 'not_linked') {
-            this.showToast(window.t('search.toast.db_not_synced'), 'info', 1500);
+            say(window.t('search.toast.db_not_synced'), 'info', 1500);
         } else if (syncStatus === 'failed') {
-            this.showToast(window.t('search.toast.db_sync_failed'), 'warning', 2000);
+            say(window.t('search.toast.db_sync_failed'), 'warning', 2000);
         }
     },
 
@@ -598,6 +630,10 @@ export function searchStateBatch() {
         let successCount = 0;
         let failCount = 0;
         let duplicateCount = 0;
+        let reusedCount = 0;
+        let tagsCount = 0;
+        let nfoCount = 0;
+        let noCoverCount = 0;
         let stopped = false;
         let remaining = 0;
 
@@ -657,6 +693,11 @@ export function searchStateBatch() {
                     file.scraped = true;
                     file.scrapeStatus = 'done';
                     successCount++;
+                    const flags = organizeFlags(result, metadata);
+                    if (flags.reused) reusedCount++;
+                    if (flags.tags) tagsCount++;
+                    if (flags.nfo) nfoCount++;
+                    if (flags.noCover) noCoverCount++;
                     // 新增：fallback 提示
                     if (result.used_fallbacks?.length) {
                         const fields = result.used_fallbacks.join('、');
@@ -703,21 +744,30 @@ export function searchStateBatch() {
         this.scrapeProgress.isProcessing = false;
         scrapeRun = null;
 
-        const scrapeType = (failCount > 0) ? 'warning' : 'success';
+        let suffix = '';
+        if (reusedCount > 0) suffix += window.t('search.toast.organize_reused_suffix', { count: reusedCount });
+        if (tagsCount > 0) suffix += window.t('search.toast.organize_tags_not_saved_suffix', { count: tagsCount });
+        if (nfoCount > 0) suffix += window.t('search.toast.organize_nfo_failed_suffix', { count: nfoCount });
+        if (noCoverCount > 0) suffix += window.t('search.toast.organize_no_cover_suffix', { count: noCoverCount });
+        const scrapeType = (failCount > 0 || tagsCount > 0 || nfoCount > 0 || noCoverCount > 0) ? 'warning' : 'success';
         const skippedSuffix = skipped > 0
             ? window.t('search.toast.scrape_skipped_suffix', { count: skipped })
             : '';
+        let summary;
         if (stopped) {
-            let msg = window.t('search.toast.scrape_stopped', { success: successCount, remaining });
-            if (failCount > 0) msg += window.t('search.toast.scrape_stopped_failed', { failed: failCount });
-            if (duplicateCount > 0) msg += window.t('search.toast.scrape_stopped_duplicate', { duplicate: duplicateCount });
-            msg += skippedSuffix;
-            this.showToast(msg, scrapeType, 4000);
+            summary = window.t('search.toast.scrape_stopped', { success: successCount, remaining });
+            if (failCount > 0) summary += window.t('search.toast.scrape_stopped_failed', { failed: failCount });
+            if (duplicateCount > 0) summary += window.t('search.toast.scrape_stopped_duplicate', { duplicate: duplicateCount });
+            summary += skippedSuffix;
         } else if (duplicateCount > 0) {
-            this.showToast(window.t('search.toast.scrape_complete_dup', { success: successCount, failed: failCount, duplicate: duplicateCount }) + skippedSuffix, scrapeType, 4000);
+            summary = window.t('search.toast.scrape_complete_dup', { success: successCount, failed: failCount, duplicate: duplicateCount }) + skippedSuffix;
         } else {
-            this.showToast(window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }) + skippedSuffix, scrapeType, 4000);
+            summary = window.t('search.toast.scrape_complete', { success: successCount, failed: failCount }) + skippedSuffix;
         }
+        const showSummary = () => this.showToast(summary + suffix, scrapeType, 4000);
+        // 最後一部的連動提示排在 $nextTick：總結有新後綴時排在它後面，才不會被蓋掉
+        if (suffix) this.$nextTick(showSummary);
+        else showSummary();
         if (this.scrapeConfirm.open && this.scrapeConfirm.kind === 'stop') this.acceptScrapeConfirm();
     },
 
@@ -787,20 +837,18 @@ export function searchStateBatch() {
             if (result.success) {
                 file.scraped = true;
                 file.scrapeStatus = 'done';
-                // 新增：fallback 提示
-                if (result.used_fallbacks?.length) {
-                    const fields = result.used_fallbacks.join('、');
-                    this.showToast(window.t('search.toast.fields_defaulted', { fields }), 'warning');
-                }
+                const notice = singleNotice(result, metadata);
                 // 動畫：成功 pop-in + row flash
                 this.$nextTick(() => {
                     const rows = document.querySelectorAll('#fileList .file-item');
                     const rowEl = rows[index];
-                    if (!rowEl) return;
-                    const btn = [...rowEl.querySelectorAll('.btn-scrape-single')]
-                        .find(b => b.offsetParent !== null);
-                    window.SearchAnimations?.playOrganizeSuccess?.(btn, rowEl);
-                    this._handleDbSyncFeedback(result, file, rowEl, index);
+                    if (rowEl) {
+                        const btn = [...rowEl.querySelectorAll('.btn-scrape-single')]
+                            .find(b => b.offsetParent !== null);
+                        window.SearchAnimations?.playOrganizeSuccess?.(btn, rowEl);
+                    }
+                    // 找不到檔案列也要把整理結果講出來
+                    if (rowEl || notice) this._handleDbSyncFeedback(result, file, rowEl, index, notice);
                 });
             } else {
                 console.error('[Scrape]', file.filename, result.error);

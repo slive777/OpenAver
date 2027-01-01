@@ -3,6 +3,7 @@ Organizer 模組 - 檔案整理功能（重命名、資料夾、封面、NFO）
 從 jav_scraper.py 簡化而來，只處理檔案操作，不含搜尋功能
 """
 
+import errno
 import os
 import re
 import sys
@@ -32,6 +33,7 @@ from core import cover_prefetch
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.image_codec import decode_image_payload, looks_like_image
 from core.image_host_policy import codec_for_host
+from core.organize_shared import adopt_cover, find_shared, nfo_image_args
 from core.multipart_tokens import (  # noqa: F401 — 舊 import 路徑轉手
     _VR_AMBIGUOUS,
     _VR_UNIQUE,
@@ -563,12 +565,41 @@ def crop_to_poster(src_path: str, dst_path: str, number: str = '', maker: str = 
         return False
 
 
-def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', maker: str = '') -> dict:
+def have_image(stem: str) -> Optional[str]:
+    """`stem`（不含副檔名）已經有圖就回那個路徑，否則 None。"""
+    from core.gallery_scanner import IMAGE_EXTENSIONS  # 頂層匯入會循環
+
+    return next((stem + ext for ext in IMAGE_EXTENSIONS if os.path.isfile(stem + ext)), None)
+
+
+def _name_too_long(path: str) -> bool:
+    try:
+        os.stat(path)
+    except OSError as e:
+        return e.errno == errno.ENAMETOOLONG
+    return False
+
+
+def _drop_half_written(path: str, existed: bool) -> None:
+    """這次寫失敗留下的半張圖要拿掉，不然下次會被當成「已經有」。原本就在的檔不碰。"""
+    if existed:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', maker: str = '',
+                             only_missing: bool = False) -> dict:
     """為單部影片產生 Jellyfin poster + fanart（供批次補齊用）。
 
     Args:
         cover_path: 封面圖片的完整檔案系統路徑
         base_stem: 目標檔名 stem（不含副檔名，已移除 -poster/-fanart 後綴）
+        only_missing: 該格已有任一格式的圖就不寫、算成功，`*_path` 指原有檔
+
+    有一格因檔名太長失敗時，回傳值多 `too_long: True`。
 
     同檔情境（CD-112-8 / feature/112 T2c；Codex PR review 三輪 P1 逐步收斂而成）
     ——**兩個 slot 都必須先用 `cover_layout.same_target_verdict()` preflight，
@@ -622,14 +653,19 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
     # 對同 inode 別名會截斷原檔（見上方 docstring「同檔情境」段落的實測）。
     # SameFileError 只是 preflight 之後才變成同檔的 race backstop，不是替代品；
     # 它繼承 OSError/Exception，必須排在 except Exception 之前才不會被吃掉。
+    existing = have_image(base_stem + '-fanart') if only_missing else None
     is_same, certain = same_target_verdict(cover_path, fanart_path)
-    if is_same:
+    if existing:
+        result['fanart'] = True
+        result['fanart_path'] = existing
+    elif is_same:
         # 只有確定同檔（certain=True）才敢宣稱成功；未知 OSError 之下 is_same
         # 仍是 True（跳過寫入），但 certain=False，result['fanart'] 老實回 False。
         result['fanart'] = certain
         if certain:
             result['fanart_path'] = fanart_path
     else:
+        existed = os.path.lexists(fanart_path)
         try:
             shutil.copy2(cover_path, fanart_path)
             result['fanart'] = True
@@ -639,17 +675,31 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
             result['fanart_path'] = fanart_path
         except Exception as e:
             logger.warning(f"[!] generate_jellyfin_images fanart 複製失敗: {e}")
+            _drop_half_written(fanart_path, existed)
 
     # poster = 裁切；src/dst 同檔（字串相等或 inode 別名）代表這張本來就是 poster，
     # 不該再裁一次（絕不可就地寫）
+    existing = have_image(base_stem + '-poster') if only_missing else None
     is_same, certain = same_target_verdict(cover_path, poster_path)
-    if is_same:
+    if existing:
+        result['poster'] = True
+        result['poster_path'] = existing
+    elif is_same:
         result['poster'] = certain
         if certain:
             result['poster_path'] = poster_path
-    elif crop_to_poster(cover_path, poster_path, number=number, maker=maker):
-        result['poster'] = True
-        result['poster_path'] = poster_path
+    else:
+        existed = os.path.lexists(poster_path)
+        if crop_to_poster(cover_path, poster_path, number=number, maker=maker):
+            result['poster'] = True
+            result['poster_path'] = poster_path
+        else:
+            _drop_half_written(poster_path, existed)
+
+    # 太長的目標名在 preflight 就被當「無法判定」跳過、不會拋到寫入那步，這裡另外認
+    if any(not result[slot] and _name_too_long(path)
+           for slot, path in (('fanart', fanart_path), ('poster', poster_path))):
+        result['too_long'] = True
 
     return result
 
@@ -720,8 +770,13 @@ def _land_image(save_path, payload):
         with artifact_write(save_path, "cover", mode="wb") as f:
             f.write(payload)
         return True
-    with open(save_path, "wb") as f:
-        f.write(payload)
+    existed = os.path.lexists(save_path)
+    try:
+        with open(save_path, "wb") as f:
+            f.write(payload)
+    except OSError:
+        _drop_half_written(save_path, existed)
+        raise
     return True
 
 
@@ -874,6 +929,7 @@ def generate_nfo(
     nfo_title_format: str = '[{num}]{title}',
     original_summary: str = '',
     strict: bool = False,
+    write_poster: bool = True, write_fanart: bool = True,  # False＝不寫那種圖片標籤
 ) -> bool:
     """
     生成 NFO 檔案
@@ -978,6 +1034,10 @@ def generate_nfo(
   <thumb>{fanart_tag}</thumb>
   <fanart>{fanart_tag}</fanart>
 '''
+    if not write_poster:
+        nfo_content = nfo_content.replace('  <poster>' + poster_tag + '</poster>\n', '')
+    if not write_fanart:
+        nfo_content = nfo_content.replace('  <thumb>' + fanart_tag + '</thumb>\n  <fanart>' + fanart_tag + '</fanart>\n', '')
 
     # 演員
     for actor in actors:
@@ -1081,30 +1141,33 @@ def find_subtitle_files(video_path: str) -> List[str]:
     if not p.parent.exists():
         return []
 
-    stem = p.stem
-    stem_dot = stem.casefold() + '.'
+    stem_dot = p.stem.casefold() + '.'
+    names = []
     other_prefixes = []
     try:
         for entry in os.scandir(p.parent):
+            names.append(entry.name)
             other_stem, other_ext = os.path.splitext(entry.name)
             if other_ext.lower() in DEFAULT_VIDEO_EXTENSIONS and other_stem.casefold().startswith(stem_dot):
                 other_prefixes.append(other_stem.casefold() + '.')
     except OSError:
-        other_prefixes = []
+        return []
 
-    # escape glob 特殊字元（如 [ ] ? *），防止檔名被誤解讀
-    from glob import escape as glob_escape
-    stem_esc = glob_escape(stem)
+    # 副檔名不分大小寫；主幹比對走 normcase（Windows 不分大小寫、其他分）
+    stem = os.path.normcase(p.stem)
     results = []
-    for ext in ('srt', 'ass', 'ssa'):
-        # 完全同名：aaa.srt
-        for match in p.parent.glob(f"{stem_esc}.{ext}"):
-            results.append(str(match))
-        # 帶語言後綴：aaa.*.srt（.cht.srt, .chs.srt 等）
-        for match in p.parent.glob(f"{stem_esc}.*.{ext}"):
-            if other_prefixes and match.name.casefold().startswith(tuple(other_prefixes)):
+    for name in names:
+        root, ext = os.path.splitext(name)
+        if ext.lower() not in ('.srt', '.ass', '.ssa'):
+            continue
+        root = os.path.normcase(root)
+        if root != stem:
+            # 帶語言後綴（aaa.cht.srt）；較長主幹的影片自己的字幕不搶
+            if not root.startswith(stem + '.'):
                 continue
-            results.append(str(match))
+            if other_prefixes and name.casefold().startswith(tuple(other_prefixes)):
+                continue
+        results.append(str(p.parent / name))
     return results
 
 
@@ -1256,6 +1319,9 @@ def _read_nfo_tags(nfo_path: str) -> List[str]:
         return []
 
 
+_UNREADABLE = "<unreadable>"
+
+
 def _same_stem_others(target_dir: str, stem: str, file_path: str) -> List[str]:
     """同主幹的其他檔名（扣掉來源檔自身）。"""
     others: List[str] = []
@@ -1268,11 +1334,11 @@ def _same_stem_others(target_dir: str, stem: str, file_path: str) -> List[str]:
             if os.path.splitext(folded_name)[0] == folded_stem or folded_name.startswith(folded_stem + '-') or folded_name.startswith(folded_stem + '.'):
                 others.append(entry.name)
     except OSError:
-        return ["<unreadable>"]
+        return [_UNREADABLE]
     return others
 
 
-def _claim_target(file_path: str, target_dir: str, target_path: str, original_filename: str, original_ext: str, assemble: Callable[[str], str]) -> Tuple[str, str, str]:
+def _claim_target(file_path: str, target_dir: str, target_path: str, original_filename: str, original_ext: str, assemble: Callable[[str], str], extensions=DEFAULT_VIDEO_EXTENSIONS) -> Tuple[str, str, str]:
     """佔位＋撞名重試；回 (state, filename_base, target_path)。"""
     filename_base = os.path.splitext(os.path.basename(target_path))[0]
     try:
@@ -1294,7 +1360,8 @@ def _claim_target(file_path: str, target_dir: str, target_path: str, original_fi
     new_target = os.path.join(target_dir, new_base + original_ext)
     others = _same_stem_others(target_dir, new_base, file_path)
     if new_target == file_path:
-        if [name for name in others if os.path.splitext(name)[1].lower() in DEFAULT_VIDEO_EXTENSIONS]:
+        # 列不出內容＝不知道有沒有別部共用，當成有
+        if others == [_UNREADABLE] or [name for name in others if os.path.splitext(name)[1].lower() in extensions]:
             return ('duplicate', new_base, new_target)
         return ('in_place', new_base, new_target)
     if others:
@@ -1416,7 +1483,10 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         'cover_path': None,
         'nfo_path': None,
         'error': None,
-        'used_fallbacks': []
+        'used_fallbacks': [],
+        'reused_existing': False,
+        'nfo_failed': False,
+        'tags_not_saved': False,
     }
 
     # 轉換路徑為當前環境格式
@@ -1593,42 +1663,62 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             if containment_error:
                 result['error'] = containment_error
                 return result
+        # 目的夾同主檔名的另一部（235d）：已有的檔一個都不蓋；原地整理也要問
+        extensions = (set(DEFAULT_VIDEO_EXTENSIONS) | get_video_extensions({'scraper': config})) - {'.nfo'}
+        try:
+            shared = find_shared(file_path, target_path, extensions, number)
+        except OSError:
+            logger.warning("organize_file: 讀不到目的資料夾 %s", target_dir, exc_info=True)
+            result['error'] = '讀不到目的資料夾的內容，影片沒有搬動。請確認權限或硬碟連線後再試'
+            return result
+        if shared and not shared.same_film:
+            state = 'duplicate'  # 番號不同只是剛好同名：不佔位、不搬、不寫
+        elif file_path == target_path:
+            state = 'in_place'
+        else:
             state, filename_base, target_path = _claim_target(
                 file_path, target_dir, target_path, parse_name, original_ext,
-                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part))
-            if state == 'duplicate':
-                result['success'] = False
-                result['duplicate'] = True
-                result['duplicate_target'] = os.path.basename(target_path)
-                return result
-            if state == 'claimed':
-                try:
-                    atomic_move(file_path, target_path)
-                except Exception:
-                    _reclaim_placeholder(file_path, target_path)
-                    raise
-                moved_video = True
+                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part), extensions)
+        if state == 'duplicate':
+            result['success'] = False
+            result['duplicate'] = True
+            result['duplicate_target'] = os.path.basename(target_path)
+            return result
+        if state == 'claimed':
+            try:
+                atomic_move(file_path, target_path)
+            except Exception:
+                _reclaim_placeholder(file_path, target_path)
+                raise
+            moved_video = True
 
-            # 搬移字幕檔（影片有搬移時才執行）
-            if moved_video:
-                _move_subtitles(subtitle_files, Path(file_path).stem, target_dir, filename_base)
+        # 撞名後改掛版本標記的不算共用
+        shared = shared if shared and shared.stem == filename_base else None
+        if shared:
+            result['shared_with'] = shared  # 呼叫端收尾用，回應前要 pop 掉
+
+        # 搬移字幕檔（影片有搬移時才執行）
+        if moved_video:
+            _move_subtitles(subtitle_files, Path(file_path).stem, target_dir, filename_base)
 
         result['new_filename'] = target_path
         remember_part(part, file_path, target_path, target_dir, title, filename_base, number)
 
-        cover_path = _acquire_cover(
-            os.path.join(target_dir, filename_base), ext_mode, metadata, uploaded_cover)
+        base_stem = os.path.join(target_dir, filename_base)
+        kept_cover = adopt_cover(shared, base_stem, ext_mode) if shared else None
+        cover_path = kept_cover or _acquire_cover(base_stem, ext_mode, metadata, uploaded_cover)
         if cover_path:
             result['cover_path'] = cover_path
 
         # 外部管理器模式：依 ext_mode 決定 poster/fanart 命名規則（ext_mode 已在早偵測層定義）
         # jellyfin/emby 與 kodi 均使用 stem 長格式（{stem}-poster.jpg / {stem}-fanart.jpg），
         # Kodi 在所有資料夾 layout 下均識別此命名，無需 per-folder 偵測。
-        if ext_mode in STEM_IMAGE_MODES and result.get('cover_path'):
+        # 沿用既有封面時不產圖：補出的 -fanart 排在舊圖前面，之後更新片庫會換檔、重設裁切
+        if ext_mode in STEM_IMAGE_MODES and result.get('cover_path') and not kept_cover:
             cover_jpg = result['cover_path']
             imgs = generate_jellyfin_images(
                 cover_jpg, os.path.join(target_dir, filename_base),
-                number=number, maker=metadata.get('maker', ''),
+                number=number, maker=metadata.get('maker', ''), only_missing=bool(shared),
             )
             if imgs.get('fanart_path'):
                 result['fanart_path'] = imgs['fanart_path']
@@ -1640,7 +1730,14 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         tags = metadata.get('tags', [])
         user_tags = metadata.get('user_tags', [])
         plot, original_plot = resolve_plot_pair(metadata.get('_summary'), metadata.get('translated_summary'))
-        if generate_nfo(
+        image_args = nfo_image_args(base_stem) if shared else {
+            'has_poster': bool(result.get('poster_path')), 'has_fanart': bool(result.get('fanart_path'))}
+        keep_nfo = bool(shared) and os.path.lexists(nfo_path)  # 讀不出也不重寫
+        result['reused_existing'] = keep_nfo or bool(kept_cover)
+        if keep_nfo:
+            shared.kept_nfo = True
+            result['nfo_path'] = nfo_path
+        elif generate_nfo(
             number=number,
             title=title,
             original_title=original_title,  # 日文原始標題
@@ -1653,8 +1750,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             has_subtitle=has_subtitle,
             has_vr=(vr_cluster is not None),
             output_path=nfo_path,
-            has_poster=bool(result.get('poster_path')),
-            has_fanart=bool(result.get('fanart_path')),
+            **image_args,
             director=metadata.get('director', ''),
             duration=metadata.get('duration'),
             series=metadata.get('series', ''),
@@ -1672,6 +1768,8 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 )
             from core.actor_avatars import on_nfo_written
             on_nfo_written(nfo_path, config)
+        else:
+            result['nfo_failed'] = True
 
         _download_organize_samples(target_path, metadata, config)
         result['used_fallbacks'] = used_fallbacks

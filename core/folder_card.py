@@ -4,6 +4,7 @@
 注意：`VideoScanner` 只准在函式內 import，避免與 `core.organizer` 形成循環匯入。
 """
 
+import errno
 import os
 from pathlib import Path
 from typing import NamedTuple
@@ -37,7 +38,9 @@ def temp_row(fs_path: str, path_mappings: dict = None) -> Video:
     nfo_exists = True
     try:
         nfo_mtime = nfo.stat().st_mtime
-    except FileNotFoundError:
+    except OSError as e:
+        if e.errno not in (errno.ENOENT, errno.ENAMETOOLONG):
+            raise
         nfo_mtime = 0.0
         nfo_exists = False
 

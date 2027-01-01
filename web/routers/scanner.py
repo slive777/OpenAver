@@ -32,7 +32,7 @@ from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from core import busy_gate
-from core.gallery_scanner import VideoScanner, fast_scan_directory, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
+from core.gallery_scanner import VideoScanner, fast_scan_directory, has_video, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name, storable_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
 from core.cover_layout import cover_base_stem
 from core.video_extensions import get_video_extensions, is_apple_double
 from core.gallery_generator import HTMLGenerator
@@ -42,12 +42,15 @@ from core.database import VideoRepository, Video, init_db, get_db_path, migrate_
 from core.focal import requires_face_detection
 from core.focal_trigger import maybe_submit_video_focal
 from core.media_probe_trigger import maybe_submit_media_probe
-from core.organizer import generate_jellyfin_images, HEADERS as _EMBED_HEADERS
+from core.organizer import generate_jellyfin_images, have_image, HEADERS as _EMBED_HEADERS
 from core.config import load_config, iter_gallery_sources, get_gallery_source_paths, get_configured_gallery_dirs, STEM_IMAGE_MODES
 from core.data_root import resolve_gallery_output_path
 from core.readonly_producer import produce_source
 from web.routers.gallery_media import safe_realpath
-from core.readonly_source import readonly_source_prefixes, writable_source_prefixes
+from web.routers.showcase import cover_outside_readonly_output_root
+from core.readonly_source import SourceScope, readonly_source_prefixes, writable_source_prefixes
+from core.readonly_paths import resolve_owning_output_root
+from core.video_nfo_locate import locate_video_nfo
 from core.cover_attributes import is_source_4k_tag
 from core.tag_display import display_tags, load_context
 from core.generate_state import try_mark_generate_active, mark_generate_done
@@ -185,7 +188,18 @@ def _unlisted_extension_counts(paths: list, path_mappings: dict) -> dict:
     return dict(sorted(Counter(os.path.splitext(u)[1].lower() for u in uris).items()))
 
 
-def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None, unlisted_paths: Optional[list] = None) -> Generator[str, None, None]:
+def _general_stats(unreachable_dirs: list, failed: int, bad_name_dirs: list) -> dict:
+    """更新片庫沒做到的部分：數字不去重，名單去重、最多 3 個（bad_names 含唯讀來源）。"""
+    return {
+        "unreachable": len(unreachable_dirs),
+        "unreachable_names": list(dict.fromkeys(unreachable_dirs))[:3],
+        "failed": failed,
+        "bad_names": len(bad_name_dirs),
+        "bad_name_folders": list(dict.fromkeys(bad_name_dirs))[:3],
+    }
+
+
+def _run_readonly_source(src, config, repo, summary, reachable: bool = True, should_abort: Optional[Callable[[], bool]] = None, strm_mappings_getter: Optional[Callable[[], dict]] = None, unlisted_paths: Optional[list] = None, bad_name_dirs: Optional[list] = None) -> Generator[str, None, None]:
     """在 daemon worker thread 跑 produce_source，drain 無界 queue 逐片 yield SSE。
 
     worker 例外（含 produce_source 迴圈前的 normalize/列檔/DB 拋錯，未被 producer
@@ -236,6 +250,8 @@ def _run_readonly_source(src, config, repo, summary, reachable: bool = True, sho
         _accumulate_readonly(summary, result)
         if unlisted_paths is not None:
             unlisted_paths.extend(result.unlisted_paths)
+        if bad_name_dirs is not None:
+            bad_name_dirs.extend(result.bad_name_dirs)
         yield from _yield_source_summary(result)
 
 
@@ -422,6 +438,8 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
         scan_error_count = 0
         long_paths: list[str] = []  # a5: Windows 長路徑收集（只在 win32 填充）
         unlisted_paths: list[str] = []
+        bad_name_dirs: list[str] = []  # 亂碼影片／資料夾的上一層，一個一筆
+        unreachable_dirs: list[str] = []  # 這次沒更新到的一般資料夾
 
         # TASK-88c-T2: readonly 來源生成摘要（跨來源累計，迴圈前初始化避免清零）
         readonly_summary = {
@@ -455,6 +473,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     should_abort=should_abort,
                     strm_mappings_getter=lambda: load_config().get('scraper', {}).get('strm_path_mappings', {}),
                     unlisted_paths=unlisted_paths,
+                    bad_name_dirs=bad_name_dirs,
                 )
                 continue
 
@@ -466,6 +485,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                 normalized_dir = uri_to_fs_path(directory)  # uri-no-reverse: native config path (DirectoryConfig.path), no DB-mapped namespace
             except ValueError:
                 logger.exception("路徑轉換失敗: %s", directory)
+                unreachable_dirs.append(directory)
                 yield _sse_event({"type": "log", "level": "warn", "message": "路徑轉換失敗"})
                 continue
 
@@ -477,6 +497,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
             })
             skip_message = _scan_root_skip_message(directory, normalized_dir)
             if skip_message is not None:
+                unreachable_dirs.append(directory)
                 yield _sse_event({"type": "log", "level": "warn", "message": skip_message})
                 continue
 
@@ -487,15 +508,28 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                 # a5 Codex fix: 收集因 OSError/PermissionError 被跳過的路徑
                 # （含 Windows 長路徑觸發的 OSError — 這些 entry 根本不會進 all_files）
                 skipped_paths: dict[str, OSError] = {}  # path → 例外（159-T10a：分辨「沒有權限」）
+                # 235d-T3a：裡面另外設定的資料夾歸它自己管——列檔、接續、刪除同一個範圍
+                scope = SourceScope(src, gallery_config, path_mappings)
+                nested_roots: list[str] = []
                 all_files = fast_scan_directory(
                     normalized_dir,
                     video_extensions,
                     min_size_bytes,
                     on_skip=lambda p, e: skipped_paths.__setitem__(p, e),  # noqa: B023 — callback consumed synchronously within same iteration, not deferred
                     on_unlisted=unlisted_paths.append,
+                    on_bad_name=bad_name_dirs.append,
+                    is_foreign_dir=scope.is_foreign_dir,
+                    on_foreign_dir=nested_roots.append,
                 )
+                if normalized_dir in skipped_paths:  # 根目錄進得了 stat、列不出內容
+                    unreachable_dirs.append(directory)
 
-                if not all_files and not skipped_paths:
+                # 自己這層沒片、但裡面另設的資料夾有片＝整棵樹不是空的，照常做刪除偵測
+                nested_has_video = not all_files and any(has_video(d, video_extensions, min_size_bytes) for d in nested_roots)
+                if not all_files and not skipped_paths and not nested_has_video:
+                    # 片庫有這個夾的卡片卻整棵樹沒片＝多半是掛載沒掛上；剛加的空夾不算
+                    if any(scope.owns(p) for p in repo.get_mtime_index()):
+                        unreachable_dirs.append(directory)
                     yield _sse_event({"type": "log", "level": "info", "message": f"{directory}: 沒有影片檔案"})
                     continue
 
@@ -509,7 +543,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
 
                 # 取得現有 mtime 索引
                 db_index = repo.get_mtime_index()
-                continued_uris = continue_renamed_videos(repo, db_index, all_files, normalized_dir, path_mappings, skipped_paths)
+                continued_uris = continue_renamed_videos(repo, db_index, all_files, scope, path_mappings, skipped_paths)
 
                 # 比對決定需要處理的檔案
                 needs_scan = []
@@ -541,8 +575,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                         "message": _skipped_scan_warning(directory, normalized_dir, skipped_paths)
                     })
                 else:
-                    normalized_dir_uri = to_file_uri(normalized_dir, path_mappings)
-                    deleted_paths = [p for p in db_index.keys() if is_path_under_dir(p, normalized_dir_uri) and p not in current_paths]
+                    deleted_paths = [p for p in db_index.keys() if scope.owns(p) and p not in current_paths]
                     if deleted_paths:
                         deleted_count = repo.delete_by_paths(deleted_paths)
                         # feature/71 T8: prune 連動失效縮圖。deleted_paths 已是 DB URI
@@ -774,11 +807,18 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
             _readonly_no_output = readonly_summary["no_output"]
             _readonly_unreachable = readonly_summary["unreachable"]
             _readonly_partial = readonly_summary["partial"]
-            if (scan_error_count > 0 or _source_errors > 0 or _readonly_failed > 0
-                    or _readonly_no_output > 0 or _readonly_unreachable > 0 or _readonly_partial > 0):
+            general_stats = _general_stats(unreachable_dirs, scan_error_count, bad_name_dirs)
+            any_general_problem = any(general_stats[k] > 0 for k in ("unreachable", "failed", "bad_names"))
+            any_readonly_problem = (_source_errors > 0 or _readonly_failed > 0
+                                    or _readonly_no_output > 0 or _readonly_unreachable > 0 or _readonly_partial > 0)
+            if any_general_problem or any_readonly_problem:
                 _err_parts = []
                 if scan_error_count > 0:
                     _err_parts.append(f"{scan_error_count} 部失敗")
+                if general_stats["unreachable"] > 0:
+                    _err_parts.append(f"{general_stats['unreachable']} 個資料夾連不上，或裡面是空的")
+                if general_stats["bad_names"] > 0:
+                    _err_parts.append(f"{general_stats['bad_names']} 個檔名是亂碼")
                 if _source_errors > 0:
                     _err_parts.append(f"{_source_errors} 個來源失敗")
                 if _readonly_failed > 0:
@@ -817,6 +857,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                     "deleted": total_deleted
                 },
                 "readonly_stats": readonly_summary,  # TASK-88c-T2: 加法式新欄位
+                "general_stats": general_stats,
                 "unlisted_extensions": _unlisted_extension_counts(unlisted_paths, path_mappings),
             })
 
@@ -1139,21 +1180,59 @@ def get_actress_stats(name: str = Query(..., description="女優名稱")):
 
 # === Jellyfin 圖片批次補齊 ===
 
-def check_jellyfin_images_needed(repo: VideoRepository, path_mappings: dict = None) -> dict:
-    """檢查 DB 中有多少影片缺少 poster/fanart"""
+def _same_path_key(fs_path: str) -> str:
+    return os.path.normcase(os.path.normpath(fs_path))
+
+
+def _scanned_cover(video_fs: str, path_mappings: dict) -> tuple:
+    """照掃描器的選圖順序（含 NFO <thumb>）找這部片現在的封面；回 (封面, <thumb> 指到的檔)。"""
+    scanner = VideoScanner(path_mappings=path_mappings)
+    nfo_fs = os.path.splitext(video_fs)[0] + '.nfo'
+    info = scanner.parse_nfo(nfo_fs) if os.path.isfile(nfo_fs) else None
+    thumb = info.nfo_thumb if info else None
+    named = scanner._resolve_thumb_path(thumb, Path(video_fs).parent) if thumb else None
+    return scanner.find_cover_image(video_fs, thumb), named
+
+
+def _jellyfin_stem(cover_fs: str, video_fs: str, path_mappings: dict) -> str:
+    """poster/fanart 要用的檔名 stem。
+
+    只靠「夾裡唯一的圖」認到的封面要改跟影片走：夾裡一多圖那條規則就不成立、封面會不見。
+    必須在寫任何圖之前判。
+    """
+    base_stem = cover_base_stem(cover_fs)
+    if _same_path_key(os.path.dirname(cover_fs)) != _same_path_key(os.path.dirname(video_fs)):
+        return base_stem
+    video_stem = os.path.splitext(video_fs)[0]
+    name = os.path.normcase(os.path.splitext(os.path.basename(cover_fs))[0])
+    own = os.path.basename(video_stem)
+    known = (own, f'{own}-fanart', f'{own}-poster', 'fanart', 'poster', 'cover', 'folder')
+    if name in (os.path.normcase(k) for k in known) or not os.path.isfile(video_fs):
+        return base_stem
+    found, thumb = _scanned_cover(video_fs, path_mappings)
+    cover_key = _same_path_key(cover_fs)
+    if _same_path_key(found) != cover_key or (thumb and _same_path_key(thumb) == cover_key):
+        return base_stem
+    return video_stem
+
+
+def check_jellyfin_images_needed(repo: VideoRepository, path_mappings: dict = None, config: dict = None) -> dict:
+    """檢查 DB 中有多少影片缺少 poster/fanart（任一圖檔格式都算有）"""
+    config = load_config() if config is None else config
     videos = repo.get_all()
     need_update = []
     for v in videos:
         if not v.cover_path:
             continue
+        ro_owner = resolve_owning_output_root(v.path, config)
+        if cover_outside_readonly_output_root(ro_owner, v.cover_path):
+            continue  # 封面在唯讀來源裡：補圖會寫進去
         cover_fs = uri_to_local_fs_path(v.cover_path, path_mappings)
         if not os.path.exists(cover_fs):
             continue
-        base_stem = cover_base_stem(cover_fs)
-        poster = base_stem + '-poster.jpg'
-        fanart = base_stem + '-fanart.jpg'
-        poster_missing = not os.path.exists(poster)
-        fanart_missing = not os.path.exists(fanart)
+        base_stem = _jellyfin_stem(cover_fs, uri_to_local_fs_path(v.path, path_mappings), path_mappings)
+        poster_missing = not have_image(base_stem + '-poster')
+        fanart_missing = not have_image(base_stem + '-fanart')
         if poster_missing or fanart_missing:
             missing = []
             if poster_missing:
@@ -1166,9 +1245,34 @@ def check_jellyfin_images_needed(repo: VideoRepository, path_mappings: dict = No
                 'number': v.number or '',
                 'maker': v.maker or '',
                 'path': v.path,
+                'cover_uri': v.cover_path,
                 'missing': missing,
             })
     return {'need_update': len(need_update), 'items': need_update}
+
+
+def _run_safely(step: Callable, *args, **kwargs) -> dict:
+    """批次裡一部拋例外只算它失敗，後面的照補。"""
+    try:
+        return step(*args, **kwargs)
+    except Exception as e:
+        logger.warning("補齊圖片失敗: %s", e)
+        return {'fanart': False, 'poster': False}
+
+
+def _repoint_jellyfin_cover(repo: VideoRepository, item: dict, written: set, path_mappings: dict, config: dict) -> None:
+    """重讀時牆上會改認這次新寫出的圖（同一張的複本）→ 先改指過去、保留手動裁切。"""
+    video_fs = uri_to_local_fs_path(item['path'], path_mappings)
+    if resolve_owning_output_root(item['path'], config) is not None:
+        # 唯讀片「重新讀取」是照輸出夾那份 NFO 的檔名找圖（core/video_refresh.py）
+        nfo_fs, err = locate_video_nfo(repo.get_by_path(item['path']), config, path_mappings)
+        if err:
+            return
+        video_fs = str(Path(nfo_fs).with_suffix('.mp4'))
+    cover, _ = _scanned_cover(video_fs, path_mappings)
+    found = _same_path_key(cover) if cover else ''
+    if found in written:
+        repo.update_cover_path_preserve_focal(item['path'], to_file_uri(cover, path_mappings), item['cover_uri'])
 
 
 def generate_jellyfin_images_stream() -> Generator[str, None, None]:
@@ -1199,7 +1303,7 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
 
         repo = VideoRepository(db_path)
         path_mappings = config.get('gallery', {}).get('path_mappings', {})
-        result = check_jellyfin_images_needed(repo, path_mappings)
+        result = check_jellyfin_images_needed(repo, path_mappings, config)
         items = result['items']
         total = len(items)
 
@@ -1211,7 +1315,8 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
 
         yield _sse_event({"type": "log", "level": "info", "message": f"需補齊 {total} 部影片的圖片..."})
 
-        completed = 0
+        updated = failed = too_long = 0
+        written: set = set()  # 這次整批新寫出的圖（共用一張封面的第二部也要認得）
         for i, item in enumerate(items, 1):
             # Codex PR#122 P2-b：開頭 gate 一次不夠——批次跑到一半使用者可能把
             # external_manager 切成 off（或非白名單），剩餘項目仍會繼續產生
@@ -1234,9 +1339,16 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
                 "status": f"處理 {num}"
             })
 
-            img_result = generate_jellyfin_images(
-                cover, stem, number=item['number'], maker=item['maker']
+            absent = [slot for slot in ('fanart', 'poster') if not have_image(f'{stem}-{slot}')]
+            img_result = _run_safely(
+                generate_jellyfin_images,
+                cover, stem, number=item['number'], maker=item['maker'], only_missing=True,
             )
+            written.update(
+                _same_path_key(img_result[f'{slot}_path'])
+                for slot in absent if img_result[slot] and f'{slot}_path' in img_result
+            )
+            _run_safely(_repoint_jellyfin_cover, repo, item, written, path_mappings, config)
 
             if not img_result['fanart']:
                 yield _sse_event({"type": "log", "level": "warn", "message": f"{num} fanart 複製失敗"})
@@ -1246,15 +1358,21 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
             else:
                 yield _sse_event({"type": "log", "level": "warn", "message": f"{num} poster 裁切失敗"})
 
-            completed += 1
+            if img_result['fanart'] and img_result['poster']:
+                updated += 1
+            else:
+                failed += 1
+                too_long += bool(img_result.get('too_long'))
 
         # T3(40c): 清空快取，讓下次 check 反映最新圖片狀態
         _jellyfin_cache_result = None
         _jellyfin_cache_time = 0
         yield _sse_event({
             "type": "done",
-            "message": f"完成！已補齊 {completed} 部影片的圖片",
-            "updated": completed,
+            "message": f"完成！已補齊 {updated} 部影片的圖片",
+            "updated": updated,
+            "failed": failed,
+            "too_long": too_long,
         })
 
     except Exception as e:
@@ -1294,7 +1412,7 @@ def _check_jellyfin_needed() -> dict | None:
         return None
     repo = VideoRepository(db_path)
     path_mappings = config.get('gallery', {}).get('path_mappings', {})
-    result = check_jellyfin_images_needed(repo, path_mappings)
+    result = check_jellyfin_images_needed(repo, path_mappings, config)
 
     # T3(40c): 更新快取
     _jellyfin_cache_result = result
@@ -1639,6 +1757,8 @@ def browse_dir(path: Optional[str] = Query(None), expand: Optional[str] = Query(
         with os.scandir(resolved_path) as it:
             for entry in it:
                 try:
+                    if not storable_name(entry.name):  # 亂碼項目放進回應會整個 500
+                        continue
                     if entry.is_dir():
                         if is_nas_system_dir_name(entry.name):
                             continue

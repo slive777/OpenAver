@@ -41,7 +41,7 @@ from core.enrich_contract import (
 )
 from core.focal import requires_face_detection
 from core.focal_trigger import maybe_submit_video_focal, schedule_focal_after_cover_write
-from core.gallery_scanner import IMAGE_EXTENSIONS, VideoScanner, fast_scan_directory
+from core.gallery_scanner import IMAGE_EXTENSIONS, VideoScanner, fast_scan_directory, has_video
 from core.logger import get_logger
 from core.nfo_read import (
     nfo_actor_names,
@@ -54,10 +54,10 @@ from core.nfo_read import (
 )
 from core.nfo_title_format import resolve_preserved_title_for_write, resolve_title_body
 from core.nfo_updater import parse_nfo
+from core.readonly_source import SourceScope
 from core.first_ingest import is_first_ingest_readonly, pick_title
 from core.path_utils import (
     is_fs_path_under_dir,
-    is_path_under_dir,
     normalize_path,
     to_file_uri,
     uri_to_fs_path,
@@ -100,6 +100,7 @@ class ProduceResult:
     skipped_paths: list = field(default_factory=list)  # TASK-89b-T5: paths dropped by fast_scan_directory on_skip
     pruned: int = 0  # TASK-89b-T6: DB rows deleted by the DB-row-only prune below
     unlisted_paths: list = field(default_factory=list)
+    bad_name_dirs: list = field(default_factory=list)  # 亂碼影片／資料夾的上一層，一個一筆
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +121,9 @@ def _list_source_videos(
     source_path: str, extensions: set, min_size_bytes: int,
     on_skip: Optional[Callable[[str, Exception], None]] = None,
     on_unlisted: Optional[Callable[[str], None]] = None,
+    is_foreign_dir: Optional[Callable[[str], bool]] = None,
+    on_foreign_dir: Optional[Callable[[str], None]] = None,
+    on_bad_name: Optional[Callable[[str], None]] = None,
 ) -> list[dict]:
     """List video files under source_path. Delegates to fast_scan_directory (CD-88b-1).
 
@@ -135,7 +139,8 @@ def _list_source_videos(
     (path, exception) for entries/subdirectories dropped due to OSError/PermissionError.
     """
     fs_dir = uri_to_fs_path(source_path)  # uri-no-reverse: native config path (DirectoryConfig.path), no DB-mapped namespace
-    return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip, on_unlisted=on_unlisted)
+    return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip, on_unlisted=on_unlisted,
+                               is_foreign_dir=is_foreign_dir, on_foreign_dir=on_foreign_dir, on_bad_name=on_bad_name)
 
 
 def _should_skip(source_uri: str, attempted_index: dict, force: bool = False) -> bool:
@@ -367,6 +372,7 @@ def _nfo_to_producer_meta(
         'duration': duration,
         'url': nfo_text(root, 'website'),
         '_summary': nfo_text(root, 'plot'),
+        '_original_summary': nfo_text(root, 'originalplot'),
         '_rating': rating_val,
         'cover': '',
         'sample_images': [],
@@ -374,6 +380,13 @@ def _nfo_to_producer_meta(
         'preview_cover_url': '',
         'preview_sample_images': [],
     }
+
+
+def _search_for_ingest(number, source, javbus_lang, trace) -> Optional[dict]:
+    """ingest 的網站查詢：沿用呼叫端指定的 source/javbus_lang（None/'auto' 走 search_jav）。"""
+    if source and source != 'auto':
+        return search_jav_single_source(number, source, javbus_lang=javbus_lang)
+    return search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True, trace=trace)
 
 
 def resolve_ingest_plan(
@@ -385,6 +398,7 @@ def resolve_ingest_plan(
     scraper_data: Optional[dict] = None,
     source: Optional[str] = None,
     javbus_lang: Optional[str] = None, skip_format_check: bool = False, trace: Optional[dict] = None,
+    ask_site_for_cover: bool = False,
 ) -> tuple:
     """Metadata + cover two-axis decision for one source file (CD-104-3a).
 
@@ -463,7 +477,7 @@ def resolve_ingest_plan(
     """
     nfo_path = Path(src_fs_path).with_suffix('.nfo')
     root = None
-    if nfo_path.exists():
+    if os.path.exists(nfo_path):  # 檔名太長回 False，不拋
         _, root = parse_nfo(str(nfo_path))
     valid_nfo = root is not None
 
@@ -479,13 +493,8 @@ def resolve_ingest_plan(
             meta['source'] = 'nfo'
         elif not number:
             meta = None
-        # P2 fix (round-3 review 2026-07-21): honor the caller's own source/
-        # javbus_lang instead of hardcoding source="auto" — mirrors the
-        # rescrape branch's dispatch below.
-        elif source and source not in (None, 'auto'):
-            meta = search_jav_single_source(number, source, javbus_lang=javbus_lang)
         else:
-            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True, trace=trace)
+            meta = _search_for_ingest(number, source, javbus_lang, trace)
 
         nfo_thumb = root.findtext('thumb') if valid_nfo else None
         cover_fs = VideoScanner().find_cover_image(src_fs_path, nfo_thumb=nfo_thumb)
@@ -494,12 +503,12 @@ def resolve_ingest_plan(
             stem = Path(src_fs_path).stem
             poster_fs = next(
                 (str(p) for ext in IMAGE_EXTENSIONS
-                 if (p := src_dir / f"{stem}-poster{ext}").exists()),
+                 if os.path.exists(p := src_dir / f"{stem}-poster{ext}")),
                 None,
             )
             fanart_fs = next(
                 (str(p) for ext in IMAGE_EXTENSIONS
-                 if (p := src_dir / f"{stem}-fanart{ext}").exists()),
+                 if os.path.exists(p := src_dir / f"{stem}-fanart{ext}")),
                 None,
             )
             # CD-112-7 (T3, feature/112b; corrected per Opus review — the first
@@ -551,6 +560,13 @@ def resolve_ingest_plan(
             cover_strategy = ('copy', curator_cover_source, {'poster': poster_fs, 'fanart': fanart_fs})
         elif valid_nfo:
             cover_strategy = ('none',)
+            # 本機沒有封面且呼叫端要補：只拿網站的封面網址，其他全用 NFO 的
+            wanted = number or meta.get('number')
+            if ask_site_for_cover and wanted:
+                site = _search_for_ingest(wanted, source, javbus_lang, trace)
+                if site and site.get('cover'):
+                    cover_strategy = ('download', site['cover'])
+                    meta['preview_cover_url'] = site.get('preview_cover_url', '')
         else:
             cover_strategy = ('download', meta['cover']) if meta and meta.get('cover') else ('none',)
     else:  # 'rescrape'
@@ -572,32 +588,38 @@ def resolve_ingest_plan(
     return meta, cover_strategy
 
 
-def _resolve_readonly_preserved_fields(meta, movie_dir, observed, reused_existing_output_dir):
-    """Read missing fields from the selected NFO before writing any assets."""
-    if all(key in meta for key in ('_summary', '_rating', 'url')):
+def _resolve_readonly_preserved_fields(meta, movie_dir, observed, reused_existing_output_dir, keep_output_nfo=False):
+    """Read missing fields from the selected NFO before writing any assets.
+
+    ``keep_output_nfo``（補資料）：輸出夾 NFO 有的簡介／評分／網址優先於來源旁 NFO
+    與網站；輸出沒有的才留 meta 原值。"""
+    complete = all(key in meta for key in ('_summary', '_rating', 'url'))
+    if complete and not keep_output_nfo:
         return True
     if observed.listing == 'absent':
-        return not reused_existing_output_dir
+        return complete or not reused_existing_output_dir
     if observed.listing == 'unreadable' or observed.nfo_state in ('ambiguous', 'link_outside'):
-        return False
+        return complete
     if observed.nfo_name is None:
         return True
     selected = Path(movie_dir) / observed.nfo_name
     _, root = parse_nfo(str(selected))
     if root is None:
-        return False
+        return complete
 
-    if '_summary' not in meta:
-        meta['_summary'] = nfo_text(root, 'plot')
-    if '_rating' not in meta:
+    plot, original = nfo_text(root, 'plot'), nfo_text(root, 'originalplot')
+    if '_summary' not in meta or (keep_output_nfo and (plot or original)):
+        meta['_summary'], meta['_original_summary'] = plot, original
+    if '_rating' not in meta or keep_output_nfo:
         raw = nfo_text(root, 'rating')
         if raw:
             try:
                 meta['_rating'] = float(raw) / 2.0
             except ValueError:
                 pass
-    if 'url' not in meta:
-        meta['url'] = nfo_text(root, 'website')
+    url = nfo_text(root, 'website')
+    if 'url' not in meta or (keep_output_nfo and url):
+        meta['url'] = url
     return True
 
 
@@ -632,6 +654,7 @@ def _produce_one(
     path_mappings: dict,
     strm_mappings_getter=None,
     fill_cover_only: bool = False,
+    keep_output_nfo: bool = False,
 ) -> tuple[Path, dict]:
     """Resolve movie_dir, write assets, upsert DB for ONE file. Returns
     ``(movie_dir, assets)`` (contract change, P2 review 2026-07-21 — was a
@@ -741,7 +764,7 @@ def _produce_one(
         if fill_cover_only and existing and observed.base_source == 'nfo':
             base_stem = str(Path(movie_dir_str) / observed.base)
             manager = normalize_external_manager(config.get('external_manager', 'off'))
-            cover_fs, has_cover, _, _ = readonly_assets._write_cover_set(cover_strategy, base_stem, meta, manager)
+            cover_fs, has_cover, _, _ = readonly_assets._write_cover_set(cover_strategy, base_stem, meta, manager, only_missing=True)
             if has_cover:
                 cover_cas_ok = repo.update_cover_path_preserve_focal(src_uri, to_file_uri(cover_fs, path_mappings), existing.cover_path or '')
                 if not cover_cas_ok:
@@ -757,7 +780,7 @@ def _produce_one(
             assets = {'cover_fs': cover_fs if has_cover else '', 'sample_fs': [], 'nfo_written': False}
             return movie_dir, assets
         reused = bool(existing and existing.output_dir and output_dir_uri == existing.output_dir)
-        if not _resolve_readonly_preserved_fields(meta, movie_dir_str, observed, reused):
+        if not _resolve_readonly_preserved_fields(meta, movie_dir_str, observed, reused, keep_output_nfo):
             raise ReadonlyProduceError('readonly preserved-fields read-back failed (fail-closed)')
     # FIX P1 (Codex PR#113 round-6, 2026-07-21; feature/105 T3: extracted to
     # effective_original_title helper): synthesize the EFFECTIVE original_title
@@ -779,7 +802,7 @@ def _produce_one(
         str(movie_dir), meta, fd, file_info["path"], config,
         cover_strategy=cover_strategy, assets_mode=assets_mode,
         base=base, strm_mappings_getter=strm_mappings_getter,
-        user_tags=(existing.user_tags if existing else []),
+        user_tags=(existing.user_tags if existing else []), only_missing=fill_cover_only,
     )
 
     _upsert_db(
@@ -1019,10 +1042,17 @@ def enrich_one_readonly(
     fs_path = uri_to_local_fs_path(file_path, path_mappings)
     # step 2
     trace = {}
+    # 補缺、要寫封面：卡片現在看不到封面時，resolve 才可以為了封面上網
+    wants_cover = action == 'ingest' and not overwrite_existing and write_cover
+    ask_site = False
+    if wants_cover:
+        row = repo_factory().get_by_path(canonical)
+        ask_site = not cover_uri_is_servable(row.cover_path if row else "", path_mappings)
     meta, cover_strategy = resolve_ingest_plan(
         fs_path, number, scraper_cfg,
         action=action, scraper_data=scraper_data, source=scrape_source,
         javbus_lang=javbus_lang, skip_format_check=skip_format_check, trace=trace,
+        ask_site_for_cover=ask_site,
     )
     if not meta:
         # FIX P2-A / FIX#4 (P2 parity closeout): mirror non-readonly
@@ -1063,7 +1093,8 @@ def enrich_one_readonly(
             repo, ro_source, scraper_cfg, file_info=file_info,
             meta=meta, cover_strategy=cover_strategy, assets_mode='full',
             existing=existing, output_root=output_root, output_uri=output_uri,
-            allocated_this_run=set(), path_mappings=path_mappings, fill_cover_only=(action == 'ingest' and not overwrite_existing and write_cover and not had_cover),
+            allocated_this_run=set(), path_mappings=path_mappings, fill_cover_only=(wants_cover and not had_cover),
+            keep_output_nfo=(action == 'ingest'),
         )
     except ReadonlyOutputRefused:
         raise
@@ -1132,7 +1163,7 @@ def enrich_one_readonly(
         extrafanart_written=len(assets.get('sample_fs', [])),
         fields_filled=_readonly_fields_filled(meta) if assets.get('nfo_written', True) else [],
         source_used=meta.get('source', ''),
-        has_servable_cover=has_servable_cover,
+        has_servable_cover=has_servable_cover, lookup=trace.get('lookup'),
     )
 
 
@@ -1249,11 +1280,17 @@ def produce_source(source, config, repo, *, on_progress=None, should_abort=None,
     allocated_this_run: set = set()
     probe_ctx = _readonly_probe_context(gallery, path_mappings, should_abort)
 
+    # 235d-T3a：裡面另外設定的資料夾歸它自己管——列檔與 prune 同一個範圍
+    scope = SourceScope(source, gallery, path_mappings)
+    nested_roots: list = []
+    extensions, min_size_bytes = get_video_extensions(config), _min_size_bytes(gallery)
     files = _list_source_videos(
-        source.path, get_video_extensions(config), _min_size_bytes(gallery),
+        source.path, extensions, min_size_bytes,
         on_skip=lambda p, _e: result.skipped_paths.append(p),  # noqa: B023 — result consumed synchronously, same call stack
         on_unlisted=result.unlisted_paths.append,
-    )
+        on_bad_name=result.bad_name_dirs.append,
+        is_foreign_dir=scope.is_foreign_dir, on_foreign_dir=nested_roots.append,
+    ) if scope.is_owner else []  # 同一路徑也設成可寫：由可寫那筆管
 
     for fi in files:
         if should_abort is not None and should_abort():
@@ -1362,13 +1399,12 @@ def produce_source(source, config, repo, *, on_progress=None, should_abort=None,
     # list non-empty AND no skipped_paths. reachable is implicitly True here —
     # the "unreachable" guard above already returned before this point, so any
     # execution path reaching here has aborted_reason == "" (empty).
-    if files and not result.skipped_paths:
-        source_root_fs = uri_to_fs_path(source.path)  # uri-no-reverse: native config path (SourceConfig.path), comparison-only
-        source_root_uri = to_file_uri(source_root_fs, path_mappings)
+    nested_has_video = not files and any(has_video(d, extensions, min_size_bytes) for d in nested_roots)
+    if (files or nested_has_video) and not result.skipped_paths:
         this_run_uris = {to_file_uri(fi["path"], path_mappings) for fi in files}
         candidates = [
             v.path for v in repo.get_all()
-            if is_path_under_dir(v.path, source_root_uri)
+            if scope.owns(v.path)
             and (v.scrape_attempted_at > 0 or v.output_dir)
             and v.path not in this_run_uris
         ]

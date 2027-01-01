@@ -20,7 +20,7 @@ from core.cover_layout import (
 )
 from core.logger import get_logger
 from core.nfo_stat import NFO_MTIME_REFRESH, nfo_mtime_or_none
-from core.organizer import crop_to_poster, download_image, generate_jellyfin_images, generate_nfo
+from core.organizer import crop_to_poster, download_image, generate_jellyfin_images, generate_nfo, have_image
 from core.path_utils import to_file_uri
 
 logger = get_logger(__name__)
@@ -231,7 +231,7 @@ def _copy_curator_sidecar(src: str, dst: str, slot: str) -> Optional[bool]:
 
 
 def _write_media_images(
-    cover_fs: str, base_stem: str, meta: dict, source_media: Optional[dict]
+    cover_fs: str, base_stem: str, meta: dict, source_media: Optional[dict], only_missing: bool = False
 ) -> tuple[bool, bool]:
     """Write ``-poster``/``-fanart`` images for one movie. Returns
     ``(has_poster, has_fanart)``.
@@ -258,12 +258,16 @@ def _write_media_images(
         — a different pair — and would crop the cover over the curator's file.
       - A missing slot (``None``) always falls back to that generate step —
         this is the pre-fix behaviour for that slot, unchanged.
+
+    ``only_missing``: a slot that already has an image in any supported format
+    is left alone and counts as present.
     """
     number = meta['number']
     maker = meta.get('maker', '')
 
     if source_media is None:
-        imgs = generate_jellyfin_images(cover_fs, base_stem, number=number, maker=maker)
+        keep = {'only_missing': True} if only_missing else {}
+        imgs = generate_jellyfin_images(cover_fs, base_stem, number=number, maker=maker, **keep)
         return imgs.get('poster', False), imgs.get('fanart', False)
 
     fanart_path = base_stem + '-fanart.jpg'
@@ -272,7 +276,10 @@ def _write_media_images(
     # fanart: verbatim copy of curator sidecar, else generate (copy2 of cover
     # — matches generate_jellyfin_images's own fanart step byte-for-byte).
     src_fanart = source_media.get('fanart')
-    has_fanart = _copy_curator_sidecar(src_fanart, fanart_path, 'fanart') if src_fanart else None
+    if only_missing and have_image(base_stem + '-fanart'):
+        has_fanart = True
+    else:
+        has_fanart = _copy_curator_sidecar(src_fanart, fanart_path, 'fanart') if src_fanart else None
     if has_fanart is None:
         is_same, certain = same_target_verdict(cover_fs, fanart_path)
         if is_same:
@@ -290,7 +297,10 @@ def _write_media_images(
     # poster: verbatim copy of curator sidecar, else generate (crop_to_poster
     # of cover — matches generate_jellyfin_images's own poster step).
     src_poster = source_media.get('poster')
-    has_poster = _copy_curator_sidecar(src_poster, poster_path, 'poster') if src_poster else None
+    if only_missing and have_image(base_stem + '-poster'):
+        has_poster = True
+    else:
+        has_poster = _copy_curator_sidecar(src_poster, poster_path, 'poster') if src_poster else None
     if has_poster is None:
         is_same, certain = same_target_verdict(cover_fs, poster_path)
         if is_same:
@@ -411,11 +421,15 @@ def _download_sample(url: str, dest: str, previews: list, idx: int) -> bool:
     return download_image(url, dest)
 
 
-def _write_cover_set(cover_strategy, base_stem, meta, external_manager) -> tuple[str, bool, bool, bool]:
+def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_missing: bool = False) -> tuple[str, bool, bool, bool]:
     # 1) Cover: 3-state strategy (CD-104-2) — see docstring above.
     cover_fs = resolve_cover_target(base_stem, external_manager)
     strategy_kind = cover_strategy[0]
-    if strategy_kind == 'copy':
+    # only_missing：同名或 -fanart 已有任一格式的圖就沿用它（順序同 resolve_cover_target）
+    existing = (have_image(base_stem) or have_image(base_stem + '-fanart')) if only_missing else None
+    if existing:
+        cover_fs, has_cover = existing, True
+    elif strategy_kind == 'copy':
         has_cover = _write_cover_copy(cover_strategy[1], cover_fs)
     elif strategy_kind == 'none':
         has_cover = False
@@ -458,7 +472,7 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager) -> tuple
             if raw_source_media and (raw_source_media.get('poster') or raw_source_media.get('fanart'))
             else None
         )
-        has_poster, has_fanart = _write_media_images(cover_fs, base_stem, meta, source_media)
+        has_poster, has_fanart = _write_media_images(cover_fs, base_stem, meta, source_media, only_missing)
     else:
         has_poster = has_fanart = False
 
@@ -476,10 +490,12 @@ def _write_movie_assets(
     base: Optional[str] = None,
     strm_mappings_getter=None,
     user_tags: Optional[list[str]] = None,
+    only_missing: bool = False,
 ) -> dict:
     """Write the selected NFO, images, and stream file into the output directory.
 
     Full mode uses the supplied base, or the naming format for a new set.
+    ``only_missing``: images already in the output directory are kept as they are.
     Samples-only mode writes only extrafanart. Cover writes precede NFO writes.
     """
     os.makedirs(movie_dir, exist_ok=True)
@@ -501,7 +517,7 @@ def _write_movie_assets(
 
     external_manager = normalize_external_manager(config.get('external_manager', 'off'))
     cover_fs, has_cover, has_poster, has_fanart = _write_cover_set(
-        cover_strategy, base_stem, meta, external_manager
+        cover_strategy, base_stem, meta, external_manager, only_missing
     )
 
     # Replace samples only when this run supplies new ones.
@@ -539,13 +555,14 @@ def _write_movie_assets(
         maker=meta.get('maker', ''),
         url=meta.get('url', ''),
         output_path=nfo_fs,
-        has_poster=nfo_image_flag(base_stem, '-poster', has_poster),
-        has_fanart=nfo_image_flag(base_stem, '-fanart', has_fanart),
+        # only_missing 時 has_* 可能是別種格式的舊圖；NFO 寫的是 .jpg，只認磁碟上的 .jpg
+        has_poster=nfo_image_flag(base_stem, '-poster', has_poster and not only_missing),
+        has_fanart=nfo_image_flag(base_stem, '-fanart', has_fanart and not only_missing),
         director=meta.get('director', ''),
         duration=meta.get('duration'),
         series=meta.get('series', ''),
         label=meta.get('label', ''),
-        summary=meta.get('_summary', ''), rating=meta.get('_rating'),
+        summary=meta.get('_summary', ''), original_summary=meta.get('_original_summary', ''), rating=meta.get('_rating'),
         external_manager=external_manager,
         strict=True,
         user_tags=user_tags or [],

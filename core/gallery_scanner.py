@@ -119,6 +119,15 @@ def is_nas_system_dir_name(name: str) -> bool:
     return name.lower() in _NAS_SYSTEM_DIR_NAMES or name.startswith('@')
 
 
+def storable_name(name: str) -> bool:
+    """檔名能不能編成 UTF-8。不能的（big5／shift_jis 等亂碼位元組）進不了 DB、網址、日誌與頁面。"""
+    try:
+        name.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def is_scannable_video(ext: str, size: int, extensions, min_size_bytes: int) -> bool:
     """Apply the same extension and size rules used by the directory scanner."""
     return (ext != '.nfo' and ext in extensions and
@@ -131,6 +140,9 @@ def fast_scan_directory(
     min_size_bytes: int = 0,
     on_skip: Optional[Callable[[str, Exception], None]] = None,
     on_unlisted: Optional[Callable[[str], None]] = None,
+    is_foreign_dir: Optional[Callable[[str], bool]] = None,
+    on_foreign_dir: Optional[Callable[[str], None]] = None,
+    on_bad_name: Optional[Callable[[str], None]] = None,
 ) -> List[dict]:
     """快速掃描目錄，一次取得所有檔案資訊
 
@@ -148,6 +160,11 @@ def fast_scan_directory(
             callback 本身拋的例外會被吞掉，不影響掃描進度。
         on_unlisted: 可選 callback，簽名 (path) -> None。
             每當檔案屬於預設影片格式但不在 extensions 且通過大小門檻時呼叫。
+        is_foreign_dir: 可選，簽名 (path) -> bool。回 True 的子資料夾不進去。
+        on_foreign_dir: 可選 callback，簽名 (path) -> None。每個沒進去的子資料夾呼叫一次。
+        on_bad_name: 可選 callback，簽名 (parent_path) -> None。亂碼檔名的影片（副檔名
+            在 extensions 內且過大小門檻）與資料夾直接跳過，每個呼叫一次、傳上一層路徑
+            （不去重）。不算讀不到，不走 on_skip。
     """
     logger.debug(f"[FastScan] 掃描目錄: {directory}")
     results = []
@@ -200,12 +217,27 @@ def fast_scan_directory(
                         if entry.is_dir(follow_symlinks=False):
                             if is_nas_system_dir_name(entry.name):
                                 continue
+                            if not storable_name(entry.name):
+                                if on_bad_name is not None:
+                                    on_bad_name(path)
+                                continue
+                            if is_foreign_dir is not None and is_foreign_dir(entry.path):
+                                if on_foreign_dir is not None:
+                                    on_foreign_dir(entry.path)
+                                continue
                             scan_recursive(entry.path)
                         elif entry.is_file(follow_symlinks=False):
                             ext = os.path.splitext(entry.name)[1].lower()
                             stem = os.path.splitext(entry.name)[0]
 
-                            if ext == '.nfo':
+                            readable = storable_name(entry.name)
+
+                            if not readable:
+                                # 亂碼：圖、NFO 當沒有；啟用格式的影片記上一層
+                                if (on_bad_name is not None and ext in extensions and not is_apple_double(entry.name)
+                                        and is_scannable_video(ext, entry.stat().st_size, extensions, min_size_bytes)):
+                                    on_bad_name(path)
+                            elif ext == '.nfo':
                                 # 記錄 NFO 的 mtime
                                 _NFO_MTIME_POLICY = NFO_MTIME_REFRESH
                                 mt = nfo_mtime_or_none(
@@ -231,7 +263,8 @@ def fast_scan_directory(
                                     continue  # 不可走 on_skip：一走整個來源就停掉刪除偵測
                     except (OSError, PermissionError) as e:
                         # entry.path 是 os.DirEntry 的純拼接屬性，通常不會拋
-                        _safe_on_skip(entry.path, e)
+                        if storable_name(entry.name):  # 亂碼路徑不往外送，也不停刪除
+                            _safe_on_skip(entry.path, e)
 
                 # 只有「這層真的有影片」才去問 extrafanart/ 在不在（沒有影片的目錄
                 # 一次 syscall 都不多花）。放在 entry 迴圈**之後**：此時 dir_files 已定，
@@ -255,6 +288,32 @@ def fast_scan_directory(
     scan_recursive(directory)
     logger.debug(f"[FastScan] 找到 {len(results)} 個檔案")
     return results
+
+
+def has_video(directory: str, extensions: set, min_size_bytes: int = 0) -> bool:
+    """`fast_scan_directory` 會不會在這棵樹列出任何影片；找到第一部就停。
+
+    讀不到的當作沒看到。
+    """
+    subdirs = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    if not storable_name(entry.name):  # 同列檔：亂碼不算看到影片
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        if not is_nas_system_dir_name(entry.name):
+                            subdirs.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False) and not is_apple_double(entry.name):
+                        ext = os.path.splitext(entry.name)[1].lower()
+                        if ext in extensions and is_scannable_video(ext, entry.stat().st_size, extensions, min_size_bytes):
+                            return True
+                except OSError:
+                    continue
+    except OSError:
+        return False
+    return any(has_video(d, extensions, min_size_bytes) for d in subdirs)
 
 
 class VideoScanner:
@@ -443,7 +502,8 @@ class VideoScanner:
                     ext = os.path.splitext(entry.name)[1].lower()
                     if ext in VIDEO_EXTENSIONS:
                         videos.append(entry.path)
-                    elif ext in IMAGE_EXTENSIONS:
+                    elif ext in IMAGE_EXTENSIONS and storable_name(entry.name):
+                        # 亂碼影片仍算一部（L4 才不會把它的圖配給別片），亂碼圖當沒有
                         images.append(entry.path)
             videos.sort()
             images.sort()
@@ -498,7 +558,7 @@ class VideoScanner:
             # WSL 環境下 backslash UNC 會拋 ValueError → fall through
             return None
 
-        return fs if Path(fs).is_file() else None
+        return fs if os.path.isfile(fs) else None  # 檔名太長回 False，不拋
 
     def find_cover_image(self, video_path: str, nfo_thumb: Optional[str] = None) -> str:
         """尋找封面圖片（5 層 fallback）
@@ -516,7 +576,7 @@ class VideoScanner:
         # L1: 同名圖片
         for ext in IMAGE_EXTENSIONS:
             img_path = video_dir / f"{video_stem}{ext}"
-            if img_path.exists():
+            if os.path.exists(img_path):  # 檔名太長回 False；Path.exists 在 3.12 會拋
                 return str(img_path)
 
         # L1.5: {stem}-fanart / {stem}-poster（外部管理器工具慣用命名：MDCX/Javinizer + OpenAver jellyfin/emby 輸出）
@@ -524,14 +584,14 @@ class VideoScanner:
         for suffix in ['-fanart', '-poster']:
             for ext in IMAGE_EXTENSIONS:
                 img_path = video_dir / f"{video_stem}{suffix}{ext}"
-                if img_path.exists():
+                if os.path.exists(img_path):
                     return str(img_path)
 
         # L2: 標準名稱
         for name in ['fanart', 'poster', 'cover', 'folder']:
             for ext in IMAGE_EXTENSIONS:
                 img_path = video_dir / f"{name}{ext}"
-                if img_path.exists():
+                if os.path.exists(img_path):
                     return str(img_path)
 
         # L3: NFO <thumb>
@@ -560,7 +620,7 @@ class VideoScanner:
         for img_path in extrafanart_dir.iterdir():
             if not img_path.is_file():
                 continue
-            if img_path.name.startswith('.'):
+            if img_path.name.startswith('.') or not storable_name(img_path.name):
                 continue
             if img_path.suffix.lower() not in _EXTRAFANART_IMAGE_EXTS:
                 continue
@@ -605,7 +665,7 @@ class VideoScanner:
         nfo_path = video_path.with_suffix('.nfo')
         t_nfo_check = time.time()
         info.has_plot = False  # 無 NFO／parse 失敗＝已確認沒有（CD-187b-2）
-        if nfo_path.exists():
+        if os.path.exists(nfo_path):
             logger.debug(f"[Scan]   nfo_exists: {t_nfo_check - t_start:.2f}s")
             nfo_info = self.parse_nfo(str(nfo_path))
             t_parse = time.time()

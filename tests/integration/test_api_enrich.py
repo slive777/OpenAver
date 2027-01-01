@@ -1318,6 +1318,7 @@ class TestReadonlyRoutingE2E:
         db_path = self._init_db(tmp_path)
         config = _e2e_off_config(src)
         self._wire(mocker, monkeypatch, config, db_path)
+        mocker.patch('core.readonly_producer.search_jav', return_value=None)  # 沒封面，放大鏡會上網找
         canonical = to_file_uri(str(video))
         request = {'file_path': canonical, 'number': 'TC-001', 'readonly_action': 'ingest'}
         assert client.post('/api/enrich-single', json=request).json()['success'] is True

@@ -5,7 +5,7 @@ from collections import defaultdict
 
 from core import thumbnail_cache
 from core.logger import get_logger
-from core.path_utils import is_path_under_dir, to_file_uri, uri_to_local_fs_path
+from core.path_utils import to_file_uri, uri_to_local_fs_path
 
 logger = get_logger(__name__)
 
@@ -30,7 +30,7 @@ def match_renamed_videos(deleted_uris, new_uris, exists_fn):
     return matches
 
 
-def continue_renamed_videos(repo, db_index, all_files, normalized_dir, path_mappings, skipped_paths):
+def continue_renamed_videos(repo, db_index, all_files, scope, path_mappings, skipped_paths):
     """Repath matching rows before the normal incremental and deletion checks."""
     if skipped_paths:
         return set()
@@ -38,8 +38,7 @@ def continue_renamed_videos(repo, db_index, all_files, normalized_dir, path_mapp
     new = [uri for uri in current if uri not in db_index]
     if not new:
         return set()
-    dir_uri = to_file_uri(normalized_dir, path_mappings)
-    deleted = [uri for uri in db_index if uri not in current and is_path_under_dir(uri, dir_uri)]
+    deleted = [uri for uri in db_index if uri not in current and scope.owns(uri)]
 
     def exists(uri):
         try:

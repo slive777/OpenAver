@@ -257,7 +257,8 @@ def _emit_round_summary(result: dict) -> None:
     if event_count == 0:
         return
 
-    level = "warn" if (result["failed"] or result["cover_missing"]) else "success"
+    nfo_problem = result.get("nfo_failed") or result.get("tags_not_saved")
+    level = "warn" if (result["failed"] or result["cover_missing"] or nfo_problem) else "success"
     message = _format_summary_message(result)
     emit_notification(level, "notif.auto_organize_summary", message=message,
                        task_type="auto_organize")
@@ -274,6 +275,9 @@ def _format_summary_message(result: dict, *, aborted_after: int | None = None) -
     cover_missing = result["cover_missing"]
     failed = result["failed"]
     duplicate_numbers = [item["number"] for item in result["skipped"]["duplicate"]]
+    tags_not_saved = result.get("tags_not_saved") or []
+    # 標籤沒寫進的那部同時也在 nfo_failed，只列在標籤那一類
+    nfo_failed = [n for n in (result.get("nfo_failed") or []) if n not in tags_not_saved]
 
     if aborted_after:
         header = f"處理 {aborted_after} 部後因手動操作中止"
@@ -283,6 +287,10 @@ def _format_summary_message(result: dict, *, aborted_after: int | None = None) -
             parts.append(f"失敗 {len(failed)} 部")
         if cover_missing:
             parts.append(f"缺封面 {len(cover_missing)} 部")
+        if nfo_failed:
+            parts.append(f"資料檔沒寫成 {len(nfo_failed)} 部")
+        if tags_not_saved:
+            parts.append(f"標籤沒寫進資料檔 {len(tags_not_saved)} 部")
         if duplicate_numbers:
             parts.append(f"略過 {len(duplicate_numbers)} 部")
         header = "、".join(parts)
@@ -302,6 +310,10 @@ def _format_summary_message(result: dict, *, aborted_after: int | None = None) -
         detail.append(f"失敗：{_fmt(failed)}")
     if cover_missing:
         detail.append(f"缺封面：{_fmt(cover_missing)}")
+    if nfo_failed:
+        detail.append(f"資料檔沒寫成：{_fmt(nfo_failed)}")
+    if tags_not_saved:
+        detail.append(f"標籤沒寫進資料檔（更新片庫後會不見）：{_fmt(tags_not_saved)}")
     if duplicate_numbers:
         detail.append(f"目標已存在：{_fmt(duplicate_numbers)}")
 

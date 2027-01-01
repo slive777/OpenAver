@@ -352,7 +352,7 @@ export function stateBatch() {
                     const summary = this.missingEnrichFailed > 0
                         ? window.t('scanner.stats.missing_enrich_toast_mixed', { success: this.missingEnrichSuccess, failed: this.missingEnrichFailed })
                         : window.t('scanner.stats.missing_enrich_toast_success', { success: this.missingEnrichSuccess });
-                    this.showToast(summary, this.missingEnrichFailed > 0 ? 'warn' : 'success');
+                    this.showToast(summary, this.missingEnrichFailed > 0 ? 'warning' : 'success');
                     this.flushLogs();
                     this.checkMissing();
                 };

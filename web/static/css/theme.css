@@ -2269,6 +2269,12 @@ body {
     max-width: 420px;
 }
 
+/* 長路徑等沒有斷點的文字在框內換行（短訊息的寬高不受影響） */
+.fluent-toast > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 /* Toast Icon 尺寸 */
 .fluent-toast .bi {
     font-size: 1.125rem;

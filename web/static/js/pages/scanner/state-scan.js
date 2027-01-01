@@ -912,7 +912,6 @@ export function stateScan() {
                         this.outputPath = data.output_path;
 
                         localStorage.setItem('avlist_generating', 'false');
-                        localStorage.setItem('avlist_last_status', window.t('scanner.stats.status_done'));
                         localStorage.removeItem('avlist_state');  // 清除 viewer 狀態
 
                         // 88c-P2: 唯讀來源整源失敗（source_errors）或個別影片失敗（failed）時
@@ -933,30 +932,37 @@ export function stateScan() {
                         const noOutput = (data.readonly_stats && data.readonly_stats.no_output) || 0;
                         const unreachable = (data.readonly_stats && data.readonly_stats.unreachable) || 0;
                         const partial = (data.readonly_stats && data.readonly_stats.partial) || 0;
-                        if (srcErrors > 0 || failedCount > 0 || noOutput > 0 || unreachable > 0 || partial > 0) {
+                        // 一般資料夾沒做到的（連不上、有檔讀壞、亂碼檔名）同樣要警告
+                        const general = data.general_stats || {};
+                        const generalProblem = general.unreachable > 0 || general.failed > 0 || general.bad_names > 0;
+                        let problem = false;
+                        let toastType = 'success';
+                        let summary = window.t('scanner.toast.generate_success', { count: data.video_count });
+                        if (srcErrors > 0 || failedCount > 0 || noOutput > 0 || unreachable > 0 || partial > 0 || generalProblem) {
+                            problem = true;
+                            toastType = 'warning';
                             const parts = [];
+                            const allFailed = failedCount + (general.failed || 0);
                             if (srcErrors > 0) parts.push(window.t('scanner.toast.readonly_failed_count', { count: srcErrors }));
-                            if (failedCount > 0) parts.push(window.t('scanner.toast.failed_count', { count: failedCount }));
+                            if (allFailed > 0) parts.push(window.t('scanner.toast.failed_count', { count: allFailed }));
+                            if (general.unreachable > 0) parts.push(window.t('scanner.toast.folders_unreachable', { names: (general.unreachable_names || []).join('、') }));
+                            if (general.bad_names > 0) parts.push(window.t('scanner.toast.bad_names', { count: general.bad_names, folders: (general.bad_name_folders || []).join('、') }));
                             if (unreachable > 0) parts.push(window.t('scanner.toast.unreachable_count', { count: unreachable }));
                             if (partial > 0) parts.push(window.t('scanner.toast.partial_count', { count: partial }));
                             if (noOutput > 0) parts.push(window.t('scanner.toast.no_output_count', { count: noOutput }));
-                            this.showToast(
-                                window.t('scanner.toast.done_with_warnings', { count: data.video_count, parts: parts.join('、') }) + skippedSuffix,
-                                'warn',
-                                skippedMs
-                            );
-                        } else {
-                            this.showToast(window.t('scanner.toast.generate_success', { count: data.video_count }) + skippedSuffix, 'success', skippedMs);
+                            summary = window.t('scanner.toast.done_with_warnings', { count: data.video_count, parts: parts.join('、') });
                         }
-
-                        // a5: Windows 長路徑警告
-                        if (data.long_paths && data.long_paths.length > 0) {
-                            this.showToast(
-                                window.t('scanner.toast.long_paths_warning', { count: data.long_paths.length }),
-                                'warn',
-                                6000
-                            );
+                        summary += skippedSuffix;
+                        // a5: Windows 長路徑警告。提示只有一格，併成一則，免得蓋掉上面的警告
+                        const longPaths = (data.long_paths || []).length;
+                        if (longPaths > 0) {
+                            summary += '；' + window.t('scanner.toast.long_paths_warning', { count: longPaths });
+                            toastType = 'warning';
                         }
+                        this.showToast(summary, toastType, toastType === 'warning' ? 6000 : skippedMs);
+                        // 畫面上那行和重新整理頁面後的「上次狀態」也不能說成完成
+                        if (problem) this.progressStatus = summary;
+                        localStorage.setItem('avlist_last_status', problem ? summary : window.t('scanner.stats.status_done'));
 
                         this.flushLogs();
 
@@ -1037,8 +1043,17 @@ export function stateScan() {
                             ? data.updated
                             : this.progressTotal;
 
+                        // 有片沒補成就不說「補齊完成」；檔名太長的另外算，兩個數字不重複
+                        const failed = data.failed || 0;
+                        const tooLong = data.too_long || 0;
+                        const problems = [];
+                        if (failed > tooLong) problems.push(window.t('scanner.toast.jellyfin_partial', { count: failed - tooLong }));
+                        if (tooLong > 0) problems.push(window.t('scanner.toast.jellyfin_name_too_long', { count: tooLong }));
+                        const warning = problems.join('；');
+                        if (warning) this.progressStatus = warning;
+
                         localStorage.setItem('avlist_generating', 'false');
-                        localStorage.setItem('avlist_last_status', data.message || window.t('scanner.stats.status_done'));
+                        localStorage.setItem('avlist_last_status', warning || data.message || window.t('scanner.stats.status_done'));
 
                         // T3(40c) Codex fix: update 完成後重設 jellyfin check 狀態，讓觸發列重新出現
                         this.jellyfinImageVisible = false;
@@ -1046,7 +1061,11 @@ export function stateScan() {
                         this.jellyfinItems = [];
                         this.jellyfinCheckState = 'idle';
 
-                        this.showToast(window.t('scanner.toast.jellyfin_update_done'), 'success');
+                        if (warning) {
+                            this.showToast(warning, 'warning', 4000);
+                        } else {
+                            this.showToast(window.t('scanner.toast.jellyfin_update_done'), 'success');
+                        }
                         if (data.message) {
                             this.addLog('info', data.message);
                         }
