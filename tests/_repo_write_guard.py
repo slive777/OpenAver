@@ -236,7 +236,8 @@ class RepoRootScanEmptyError(RuntimeError):
 
 # `.pytest_cache/` 不在專案 .gitignore 裡（由使用者的全域 gitignore 排除），
 # 但它是穩定存在的第一層目錄，明文補上避免它被誤判成「新增」。
-_EXTRA_IGNORE_PATTERNS = [".pytest_cache/"]
+# ruff／import-linter 的快取夾同理：和測試同時第一次跑時會在中途長出來。
+_EXTRA_IGNORE_PATTERNS = [".pytest_cache/", ".ruff_cache/", ".import_linter_cache/"]
 
 # 🔴 例外中的例外：即使 .gitignore 有 `<MagicMock*` / `<Mock*` 這兩行 pattern
 # （見 .gitignore:94-97——那兩行 pattern 是為了擋「MagicMock repr 當檔名」而加的），
