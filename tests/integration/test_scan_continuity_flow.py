@@ -1,61 +1,29 @@
 import os
 import sqlite3
-import types
-from contextlib import ExitStack
-from unittest.mock import patch
 
 import pytest
 
-from core.database import VideoRepository, init_db
-from core.gallery_scanner import VideoScanner, fast_scan_directory
+from core.gallery_scanner import VideoScanner
 from core.media_probe import ProbeResult
 from core.path_utils import to_file_uri
 
-pytestmark = pytest.mark.usefixtures('isolate_reconcile_db')
+
+def _run_generate(client):
+    assert '"type": "done"' in client.get('/api/gallery/generate').text
 
 
-def _run_generate(db, directory, out):
-    from web.routers.scanner import generate_avlist
-
-    config = {'gallery': {'directories': [{'path': str(directory), 'readonly': False, 'output_path': ''}],
-                          'output_dir': str(out), 'output_filename': 'gallery_output.html',
-                          'path_mappings': {}, 'min_size_mb': 0, 'default_mode': 'image',
-                          'default_sort': 'date', 'default_order': 'descending', 'items_per_page': 90},
-              'general': {'theme': 'light'}, 'search': {'proxy_url': ''},
-              'scraper': {'video_extensions': ['.mp4', '.mkv'], 'nfo_title_format': '[{num}]{title}'}}
-    patches = [
-        patch('web.routers.scanner.load_config', return_value=config),
-        patch('web.routers.scanner.get_gallery_source_paths', return_value=[str(directory)]),
-        patch('web.routers.scanner.get_db_path', return_value=db),
-        patch('web.routers.scanner.HTMLGenerator'),
-        patch('web.routers.scanner._run_sample_images_cleanup_pass', return_value=0),
-        patch('web.routers.scanner._emit_notif'),
-        patch('core.similar.ranker_cache.SimilarRankerCache'),
-        patch('web.routers.scanner._schedule_ai_incremental'),
-        patch('web.routers.scanner.maybe_submit_video_focal'),
-        patch('web.routers.scanner._schedule_media_probes'),
-        patch('web.routers.scanner.iter_gallery_sources', return_value=[types.SimpleNamespace(path=str(directory), readonly=False, output_path='')]),
-    ]
-    with ExitStack() as stack:
-        for p in patches:
-            stack.enter_context(p)
-        list(generate_avlist())
-
-
-def _setup(tmp_path, monkeypatch):
+@pytest.fixture
+def lib(tmp_path, app_sandbox, client):
     directory = tmp_path / 'lib'
     directory.mkdir()
-    out = tmp_path / 'out'
-    out.mkdir()
-    db = tmp_path / 'test.db'
-    init_db(db)
-    monkeypatch.setattr('core.database.connection.get_db_path', lambda: db)
+    app_sandbox.write_config(gallery={'directories': [{'path': str(directory)}], 'output_dir': str(tmp_path / 'out'),
+                                      'min_size_mb': 0})
     old = directory / 'ABF-348.mp4'
     old.write_bytes(b'old video')
     os.utime(old, (1700000000, 1700000000))
     (directory / 'ABF-348.jpg').write_bytes(b'cover')
-    _run_generate(db, directory, out)
-    return directory, out, db, VideoRepository(db), old
+    _run_generate(client)
+    return directory, app_sandbox.db_path, app_sandbox.repo(), old
 
 
 def _id(db, uri):
@@ -71,8 +39,8 @@ def _replace(old):
     return new
 
 
-def test_continuation_keeps_user_data(tmp_path, monkeypatch):
-    directory, out, db, repo, old = _setup(tmp_path, monkeypatch)
+def test_continuation_keeps_user_data(lib, client, monkeypatch):
+    directory, db, repo, old = lib
     old_uri = to_file_uri(str(old))
     assert repo.set_user_rating(old_uri, 5)
     assert repo.update_user_tags(old_uri, ['kept'], ai_tagged=True)
@@ -90,7 +58,7 @@ def test_continuation_keeps_user_data(tmp_path, monkeypatch):
     invalidated = []
     monkeypatch.setattr('core.thumbnail_cache.invalidate', invalidated.append)
     new_uri = to_file_uri(str(_replace(old)))
-    _run_generate(db, directory, out)
+    _run_generate(client)
     after = repo.get_by_path(new_uri)
     assert _id(db, new_uri) == before_id
     assert repo.get_by_path(old_uri) is None
@@ -104,23 +72,25 @@ def test_continuation_keeps_user_data(tmp_path, monkeypatch):
     assert invalidated == [old_uri]
 
 
-def test_skipped_paths_block_continuation(tmp_path, monkeypatch):
-    directory, out, db, repo, old = _setup(tmp_path, monkeypatch)
+def test_skipped_paths_block_continuation(lib, client):
+    directory, db, repo, old = lib
     old_uri = to_file_uri(str(old))
     old_id = _id(db, old_uri)
     new_uri = to_file_uri(str(_replace(old)))
-    def partial(directory, extensions, minimum, on_skip=None, on_unlisted=None):
-        result = fast_scan_directory(directory, extensions, minimum)
-        on_skip(str(directory), PermissionError('denied'))
-        return result
-    monkeypatch.setattr('web.routers.scanner.fast_scan_directory', partial)
-    _run_generate(db, directory, out)
+    locked = directory / 'locked'
+    locked.mkdir(mode=0o000)
+    if os.access(locked, os.R_OK):
+        pytest.skip('需要讀不到的資料夾（root／Windows 做不出來）')
+    try:
+        _run_generate(client)
+    finally:
+        locked.chmod(0o700)
     assert repo.get_by_path(old_uri) is not None
     assert _id(db, new_uri) != old_id
 
 
-def test_coexisting_files_not_continued(tmp_path, monkeypatch):
-    directory, out, db, repo, old = _setup(tmp_path, monkeypatch)
+def test_coexisting_files_not_continued(lib, client, monkeypatch):
+    directory, db, repo, old = lib
     old_uri = to_file_uri(str(old))
     assert repo.set_user_rating(old_uri, 5)
     assert repo.update_user_tags(old_uri, ['old'])
@@ -130,7 +100,7 @@ def test_coexisting_files_not_continued(tmp_path, monkeypatch):
     new.write_bytes(b'new video')
     invalidated = []
     monkeypatch.setattr('core.thumbnail_cache.invalidate', invalidated.append)
-    _run_generate(db, directory, out)
+    _run_generate(client)
     new_uri = to_file_uri(str(new))
     assert _id(db, old_uri) == old_id
     assert _id(db, new_uri) != old_id
@@ -141,8 +111,8 @@ def test_coexisting_files_not_continued(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('tags,concurrent', [(['nfo', 'extra'], False), (['other'], False), ([], False), (['other'], True)])
-def test_continued_row_tags_follow_db_not_nfo(tmp_path, monkeypatch, tags, concurrent):
-    directory, out, db, repo, old = _setup(tmp_path, monkeypatch)
+def test_continued_row_tags_follow_db_not_nfo(lib, client, monkeypatch, tags, concurrent):
+    directory, db, repo, old = lib
     old_uri = to_file_uri(str(old))
     assert repo.update_user_tags(old_uri, tags)
     before = repo.get_by_path(old_uri).user_tags
@@ -155,5 +125,5 @@ def test_continued_row_tags_follow_db_not_nfo(tmp_path, monkeypatch, tags, concu
             assert repo.update_user_tags(new_uri, before + ['concurrent'])
             return info
         monkeypatch.setattr(VideoScanner, 'scan_file', scan)
-    _run_generate(db, directory, out)
+    _run_generate(client)
     assert repo.get_by_path(new_uri).user_tags == before + (['concurrent'] if concurrent else [])

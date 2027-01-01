@@ -267,7 +267,8 @@ def _g1_repo_write_guard(request, monkeypatch, tmp_path_factory):
                     f"[repo_write_guard/G1] 拒絕的 sqlite3.connect 呼叫："
                     f"nodeid={nodeid} reason={decision.case} "
                     f"raw={decision.raw_repr} resolved={decision.resolved}\n"
-                    "怎麼修（四種既有慣例，挑對得上的那個）：\n"
+                    "怎麼修：新測試直接要 `app_sandbox` 這個 fixture（tests/_app_sandbox.py）。"
+                    "改舊測試時，四種既有慣例挑對得上的那個：\n"
                     "  1. patch 使用端的 `get_db_path`（**不是定義端**——24 個 import "
                     "landing point 會漂）：`patch(\"<被測模組>.get_db_path\", "
                     "lambda: tmp_path / \"x.db\")`\n"
@@ -748,6 +749,16 @@ def isolate_secret_store(tmp_path, monkeypatch):
     _secret_store.prime()
     yield root
     _secret_store.reset_state_for_tests()
+
+
+# ============ 235b：一份乾淨的 App（named fixture，非 autouse）====
+#
+# 新測試搭環境用這個，不要逐模組換 `X.get_db_path`／`X.load_config`。用法見 tests/_app_sandbox.py。
+# 不做 autouse：忘記隔離的測試要繼續被 G1 擋下（同 isolate_reconcile_db 的理由）。
+@pytest.fixture
+def app_sandbox(isolate_secret_store, tmp_path, monkeypatch):
+    from _app_sandbox import AppSandbox
+    return AppSandbox(isolate_secret_store, tmp_path / "media", monkeypatch)
 
 
 @pytest.fixture

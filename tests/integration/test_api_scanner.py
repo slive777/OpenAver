@@ -362,25 +362,6 @@ class TestGenerateFromIds:
         assert data['video_count'] == 0
 
 
-# ============ GET /api/gallery/jellyfin-check ============
-
-class TestJellyfinCheck:
-    """測試 GET /api/gallery/jellyfin-check"""
-
-    @pytest.fixture(autouse=True)
-    def reset_jellyfin_cache(self):
-        """每個測試前後重置 jellyfin 快取，避免測試間污染"""
-        import web.routers.scanner as scanner_mod
-        scanner_mod._jellyfin_cache_result = None
-        scanner_mod._jellyfin_cache_time = 0
-        yield
-        scanner_mod._jellyfin_cache_result = None
-        scanner_mod._jellyfin_cache_time = 0
-
-
-    # ---- T3(40c): TTL 快取相關測試 ----
-
-
 class TestJellyfinExternalManagerGate:
     """Codex PR#122 P2 回歸：/jellyfin-check、/jellyfin-update 必須看 external_manager，
     off 模式下直接回零項、不得呼叫底層 check/generate（spec-111 CD-111-2 停產 -poster/
@@ -1808,28 +1789,6 @@ class TestGenerateAvlistFocalTrigger:
         mock_submit.assert_called_once()
         args = mock_submit.call_args[0]
         assert args[0] == "SIRO-1234"
-
-
-class TestJellyfinFanartCoverSelfHealRoundTrip:
-    """TASK-112-T2c 端到端回歸鎖：DB `cover_path` 指向 `<stem>-fanart.jpg` 的片
-    （外部庫掃描 find_cover_image L1.5 命中即如此）。P0-2c 修好後，
-    /jellyfin-update 補齊該片時不應留下誤導性的「fanart 複製失敗」SSE 警告
-    （fanart == cover 本來就是同一個檔案，內容已經對了），且補完後再
-    /jellyfin-check 一次必須回 0（poster 已補齊，fanart 本來就存在）。
-
-    真跑（不 mock check_jellyfin_images_needed / generate_jellyfin_images），
-    仿 TestJellyfinUpdateStationWiring._run_station4 的手法：真 DB row +
-    真封面檔 + external_manager='jellyfin'（不能是 'off'，會被 CD-111-2 gate 擋掉）。
-    """
-
-    @pytest.fixture(autouse=True)
-    def reset_jellyfin_cache(self):
-        import web.routers.scanner as scanner_mod
-        scanner_mod._jellyfin_cache_result = None
-        scanner_mod._jellyfin_cache_time = 0
-        yield
-        scanner_mod._jellyfin_cache_result = None
-        scanner_mod._jellyfin_cache_time = 0
 
 
 # ============ feature/122 T5：播放頁多段接續 ============

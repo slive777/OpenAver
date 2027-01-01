@@ -1,40 +1,20 @@
-"""
-tests/unit/test_scraper_locale.py — JavBus 語系接線單元測試
+"""JavBus 語系接線：設定頁選的語言決定去 JavBus 哪個語系查（不連網）。"""
 
-測試 get_javbus_lang() 與各搜尋函數的 lang 參數傳遞。
-全 mock，不連網。
-"""
+import pytest
 
-from unittest.mock import patch, MagicMock
-from core.scraper import get_javbus_lang, search_prefix
+from core.scraper import search_prefix
+from core.scrapers import JavBusScraper
 
 
-class TestGetJavbusLang:
-    """get_javbus_lang() 對各 locale 轉換的測試"""
-
-
-    def test_zh_cn_uses_zh_tw(self):
-        """zh-CN 無簡中版 JavBus，應使用繁中 zh-tw"""
-        with patch('core.scraper.load_config', return_value={'general': {'locale': 'zh-CN'}}):
-            assert get_javbus_lang() == "zh-tw"
-
-    def test_ko_uses_ja_javbus(self):
-        """ko 無韓文版 JavBus，應使用日文 ja（標題含假名才會被翻成韓文）"""
-        with patch('core.scraper.load_config', return_value={'general': {'locale': 'ko'}}):
-            assert get_javbus_lang() == "ja"
-
-
-class TestSearchPrefixLangParam:
-    """search_prefix 建立的 JavBusScraper 應傳入正確 lang"""
-
-    def test_javbus_receives_ja_lang(self):
-        with patch('core.scraper.load_config', return_value={'general': {'locale': 'ja'}}):
-            with patch('core.scraper.get_all_source_ids_ordered', return_value=['javbus']), \
-                 patch('core.scraper.JavBusScraper') as MockScraper:
-                mock_instance = MagicMock()
-                mock_instance.get_ids_from_search.return_value = []
-                MockScraper.return_value = mock_instance
-                search_prefix("SONE")
-                MockScraper.assert_called_once_with(lang="ja")
-
-
+@pytest.mark.parametrize("locale,lang", [
+    ("zh-CN", "zh-tw"),  # JavBus 無簡中版
+    ("ko", "ja"),        # 無韓文版；標題含假名才會被翻成韓文
+    ("ja", "ja"),
+])
+def test_prefix_search_asks_javbus_in_configured_language(app_sandbox, monkeypatch, locale, lang):
+    app_sandbox.write_config(general={"locale": locale})
+    app_sandbox.sources(javbus=None)
+    asked = []
+    monkeypatch.setattr(JavBusScraper, "get_ids_from_search", lambda self, *a, **k: asked.append(self.lang) or [])
+    search_prefix("SONE")
+    assert asked and set(asked) == {lang}

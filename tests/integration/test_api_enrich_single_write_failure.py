@@ -2,26 +2,18 @@
 import errno
 import os
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from core.database import Video, VideoRepository, init_db
+from core.database import Video, VideoRepository
 from core.path_utils import to_file_uri
 
 
 @pytest.fixture
-def setup_env(tmp_path, monkeypatch):
-    import core.config
-    monkeypatch.setenv('OPENAVER_DATA_DIR', str(tmp_path))
-    monkeypatch.setattr(core.config, 'CONFIG_PATH', tmp_path / 'isolated-settings.json')
-    db = tmp_path / 'test.db'
-    init_db(db)
-    monkeypatch.setattr('core.database.connection.get_db_path', lambda: db)
-    monkeypatch.setattr('web.routers.scanner.get_db_path', lambda: db)
-    monkeypatch.setattr('core.enricher.search_jav', lambda *a, **kw: None)
-    monkeypatch.setattr('core.organizer.requests.get', lambda *a, **kw: SimpleNamespace(status_code=200, content=b'x' * 1200))
-    monkeypatch.setattr('core.thumbnail_cache.invalidate', lambda *a, **kw: None)
+def setup_env(tmp_path, app_sandbox):
+    app_sandbox.sources(javbus=None)
+    app_sandbox.images(lambda url: b'x' * 1200)
+    db = app_sandbox.db_path
     video = tmp_path / 'ABC-123.mp4'
     video.write_bytes(b'video')
     uri = to_file_uri(str(video))

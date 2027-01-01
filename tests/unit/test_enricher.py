@@ -861,61 +861,6 @@ class TestDbUpsertCoverAndSampleUrisForwardMapped:
             )
 
 
-# ── TASK-98b-T2: 重刮 focal trigger 接線 ─────────────────────────────────────
-
-class TestEnrichFocalTrigger:
-    """重刮無碼片 → maybe_submit_video_focal 被呼（wire-point 契約）。
-
-    helper 本體 gate 於 test_focal_trigger.py 覆蓋；此處只驗 enricher 有接線、
-    且傳入的 (number, maker, video_path_uri, cover_fs) 對齊 _db_upsert 的 DB key。
-    """
-
-    def _run_refresh(self, number="SIRO-1234", maker="SOD"):
-        from unittest.mock import patch, MagicMock
-        scraper_data = {
-            "number": number,
-            "title": "Test",
-            "actors": [],
-            "cover": "http://example.com/cover.jpg",
-            "date": "2024-01-01",
-            "maker": maker,
-            "director": "",
-            "series": "",
-            "label": "",
-            "tags": [],
-            "sample_images": [],
-            "source": "javbus",
-        }
-        with (
-            patch("os.path.exists", return_value=True),
-            patch("core.enricher.VideoRepository") as mock_repo_cls,
-            patch("core.enricher.search_jav", return_value=scraper_data),
-            patch("core.enricher.generate_nfo", return_value=True),
-            patch("core.enricher.download_image", return_value=True),
-            patch("core.enricher.find_subtitle_files", return_value=[]),
-            patch("core.focal_trigger.maybe_submit_video_focal") as mock_submit,
-        ):
-            mock_repo = MagicMock()
-            mock_existing = MagicMock()
-            mock_existing.sample_images = []
-            mock_existing.user_tags = []
-            mock_existing.cover_path = ""
-            mock_repo.get_by_path.return_value = mock_existing
-            mock_repo_cls.return_value = mock_repo
-
-            from core.enricher import enrich_single
-            enrich_single(
-                file_path="/tmp/SIRO-1234.mp4",
-                number=number,
-                mode="refresh_full",
-                write_nfo=False,
-                write_cover=True,
-                write_extrafanart=False,
-                overwrite_existing=True,
-            )
-        return mock_submit
-
-
 class TestEnrichFocalReset:
     """99a-T1b CD-4：重刮實際寫入新封面時同步作廢手動焦點。
 

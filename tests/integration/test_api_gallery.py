@@ -220,45 +220,12 @@ class TestGalleryView:
 class TestGenerateFromIds:
     """測試 POST /api/gallery/generate-from-ids（封面嵌入功能）"""
 
-    # ---- helper: 共用的 mock HTML generator ----
-
-    def _mock_generator(self, mocker, html_content: bytes = b"<html>fake</html>"):
-        """Mock HTMLGenerator.generate() — 直接寫 html_content 到 output path。"""
-        def _fake_generate(videos, out_path, **kwargs):
-            Path(out_path).write_bytes(html_content)
-
-        mocker.patch(
-            'web.routers.scanner.HTMLGenerator.generate',
-            side_effect=_fake_generate,
-        )
-
     def _mock_db_miss(self, mocker, tmp_path):
         """Mock VideoRepository.get_by_numbers → 空 dict（全 DB miss）。"""
         mock_repo = MagicMock()
         mock_repo.get_by_numbers.return_value = {}
         mocker.patch('web.routers.scanner.VideoRepository', return_value=mock_repo)
         mocker.patch('web.routers.scanner.get_db_path', return_value=tmp_path / 'isolated.db')
-
-    def _mock_db_hit(self, mocker, number: str, cover_path: str):
-        """Mock VideoRepository.get_by_numbers → DB hit，含指定 cover_path。"""
-        from core.database import Video
-        fake_video = MagicMock(spec=Video)
-        fake_video.path = to_file_uri(f'/fake/{number}.mp4')
-        fake_video.title = f'Test {number}'
-        fake_video.original_title = ''
-        fake_video.actresses = []
-        fake_video.number = number
-        fake_video.maker = 'TestMaker'
-        fake_video.release_date = '2024-01-01'
-        fake_video.tags = []
-        fake_video.size_bytes = 1024
-        fake_video.mtime = 1700000000.0
-        fake_video.cover_path = cover_path
-
-        mock_repo = MagicMock()
-        mock_repo.get_by_numbers.return_value = {number: [fake_video]}
-        mocker.patch('web.routers.scanner.VideoRepository', return_value=mock_repo)
-        mocker.patch('web.routers.scanner.get_db_path', return_value=Path('/fake/db.db'))
 
     # ---- 端點層測試 ----
 

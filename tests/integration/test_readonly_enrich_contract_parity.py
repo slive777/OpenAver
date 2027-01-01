@@ -90,24 +90,9 @@ def _assert_parity(readonly: dict, nonreadonly: dict):
 
 NUMBER = "ABC-001"
 NR_FILE = "/video/ABC-001.mp4"          # 非唯讀影片路徑（全 mock，實體不需存在）
-RO_DIR = "/tmp/ro_src"                   # 唯讀來源目錄（E batch 走真 is_path_readonly，需真前綴）
+RO_DIR = "/tmp/ro_src"                   # 唯讀來源目錄（走真 is_path_readonly，需真前綴）
 RO_FILE = "/tmp/ro_src/ABC-001.mp4"
 COVER_URL = "http://x/new.jpg"
-
-
-def parse_sse(text: str) -> list:
-    """解析 SSE 文字回傳事件 dict 列表（複製自 test_api_batch_enrich.py:16）。"""
-    events = []
-    for line in text.splitlines():
-        if line.startswith("data: "):
-            import json
-            events.append(json.loads(line[6:]))
-    return events
-
-
-def _strip_sse_wrapper(item: dict) -> dict:
-    """去掉 result-item 的 SSE 包裝欄（type/number/file_path），剩 EnrichResult 8 欄。"""
-    return {k: v for k, v in item.items() if k not in ("type", "number", "file_path")}
 
 
 def _video_exists_only(path):
@@ -147,7 +132,7 @@ def _patch_os_exists(mocker, targets, os_exists):
             mocker.patch(t, return_value=os_exists)
 
 
-# ── 非唯讀路徑 runner（A/B，直接 import + call，asdict 正規化）──────────────────
+# ── 非唯讀路徑 runner（直接 import + call，asdict 正規化）──────────────────
 
 def _scraper_meta(cover=COVER_URL, sample_images=None):
     return {
@@ -204,21 +189,7 @@ def _run_nonreadonly_enrich(*, search_result, os_exists, row_cover_path="",
     return asdict(result)
 
 
-def _run_nonreadonly_samples(*, search_meta, sample_uris):
-    """B：core.enricher.fetch_samples_only 直呼。"""
-    from core.enricher import ExtrafanartResult, fetch_samples_only
-    with ExitStack() as es:
-        es.enter_context(patch("os.path.exists", return_value=True))
-        es.enter_context(patch("core.enricher.VideoRepository"))
-        es.enter_context(patch("core.enricher.search_jav_first_with", return_value=search_meta))
-        es.enter_context(patch("core.enricher._write_extrafanart",
-                               return_value=ExtrafanartResult(sample_uris, len(sample_uris), 0)))
-        es.enter_context(patch("core.enricher._db_upsert_samples_only"))
-        result = fetch_samples_only(file_path=NR_FILE, number=NUMBER)
-    return asdict(result)
-
-
-# ── 唯讀路徑 runner（C/D/E，TestClient，response.json()/SSE-parse 正規化）─────────
+# ── 唯讀路徑 runner（TestClient，response.json()）─────────
 
 _RO_OS_EXISTS_TARGETS = ["web.routers.scraper.os.path.exists", "core.enrich_contract.os.path.exists"]
 
@@ -244,49 +215,6 @@ def _run_readonly_enrich(client, mocker, *, plan_meta, os_exists, existing_cover
         "file_path": RO_FILE, "number": NUMBER, "readonly_action": readonly_action,
         "mode": mode, "write_cover": write_cover, "overwrite_existing": overwrite_existing,
     })
-    assert resp.status_code == 200
-    return resp.json()
-
-
-def _run_readonly_batch(client, mocker, *, plan_meta, os_exists, existing_cover_path="",
-                        produce_cover_fs="", mode="refresh_full", write_cover=True,
-                        overwrite_existing=False):
-    """E：POST /api/batch-enrich 唯讀分支（SSE）。同 C 的決策碼，另多跑 run_in_executor +
-    SSE reason 正規化（:987 'no_scrape'→'not_found'）。is_path_readonly 不 mock（走真前綴），
-    故 item 檔須在 RO_DIR 下。"""
-    mocker.patch("web.routers.scraper.load_config", return_value=_readonly_gallery_config(RO_DIR))
-    mocker.patch("web.routers.scraper.resolve_owning_output_root", return_value=_owning_stub(RO_DIR))
-    mocker.patch("core.readonly_producer.resolve_ingest_plan",
-                 return_value=(plan_meta, ("download", COVER_URL)))
-    mocker.patch("core.readonly_producer._produce_one",
-                 return_value=(Path("/out/ro/ABC-001"),
-                               {"cover_fs": produce_cover_fs, "sample_fs": [], "nfo_mtime": 1.0}))
-    mock_repo = mocker.patch("web.routers.scraper.VideoRepository")
-    mock_repo.return_value.get_by_path.return_value = MagicMock(
-        size_bytes=1000, mtime=1.0, cover_path=existing_cover_path)
-    _patch_os_exists(mocker, _RO_OS_EXISTS_TARGETS, os_exists)
-    mocker.patch("core.focal_trigger.maybe_submit_video_focal")
-    resp = client.post("/api/batch-enrich", json={
-        "items": [{"file_path": RO_FILE, "number": NUMBER}],
-        "mode": mode, "write_cover": write_cover, "overwrite_existing": overwrite_existing,
-    })
-    assert resp.status_code == 200
-    items = [e for e in parse_sse(resp.text) if e["type"] == "result-item"]
-    assert len(items) == 1
-    return _strip_sse_wrapper(items[0])
-
-
-def _run_readonly_samples(client, mocker, *, search_meta, produce_sample_fs):
-    """D：POST /api/scraper/fetch-samples 唯讀分支。"""
-    mocker.patch("web.routers.scraper.load_config", return_value=_readonly_gallery_config(RO_DIR))
-    mocker.patch("web.routers.scraper.resolve_owning_output_root", return_value=_owning_stub(RO_DIR))
-    mocker.patch("web.routers.scraper.search_jav_first_with", return_value=search_meta)
-    mocker.patch("web.routers.scraper._produce_one",
-                 return_value=(Path("/out/ro/ABC-001"),
-                               {"cover_fs": "", "sample_fs": produce_sample_fs, "nfo_mtime": 1.0}))
-    mocker.patch("web.routers.scraper.VideoRepository")
-    mocker.patch("web.routers.scraper.os.path.exists", return_value=True)
-    resp = client.post("/api/scraper/fetch-samples", json={"file_path": RO_FILE, "number": NUMBER})
     assert resp.status_code == 200
     return resp.json()
 

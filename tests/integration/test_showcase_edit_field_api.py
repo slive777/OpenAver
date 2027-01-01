@@ -172,7 +172,8 @@ def test_multi_version_edit_touches_only_requested_version(client, env):
 
 def test_tags_net_effect_and_batch_atomic(client, env):
     repo, uri, mp4, nfo, _ = env
-    nfo.write_text('<movie><title>Old</title><num>MIAA-456</num><tag>4K</tag><tag>Keep</tag><tag>Drop</tag></movie>')
+    nfo.write_text('<movie><title>Old</title><num>MIAA-456</num><tag>4K</tag><tag>Keep</tag><tag>Drop</tag>'
+                   '<user_tag>Drop</user_tag></movie>')
     os.utime(nfo, ns=(1700000000000000000, 1700000000000000000))
     video = Video.from_video_info(VideoScanner().scan_file(str(mp4)))
     video.nfo_mtime = nfo.stat().st_mtime
@@ -182,6 +183,8 @@ def test_tags_net_effect_and_batch_atomic(client, env):
     assert client.post(POST, json=req).json()['success']
     tags = set(VideoScanner().scan_file(str(mp4)).genre.split(','))
     assert 'Both' not in tags and 'New' in tags and 'Drop' not in tags and 'Keep' in tags and '4K' in tags
+    # 同名的手打標籤是另一回事，不能跟著刪
+    assert VideoScanner().scan_file(str(mp4)).user_tags == repo.get_by_path(uri).user_tags == ['Drop']
     before = _file_state(nfo)
     assert client.post(POST, json=req).json()['unchanged'] is True
     assert _file_state(nfo) == before

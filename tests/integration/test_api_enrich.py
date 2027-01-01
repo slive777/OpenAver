@@ -673,56 +673,6 @@ class TestSourceJavbusLangParams:
 
 # ── CD-62-4: refresh_full + overwrite_existing=false 分裂陷阱智慧防呆 ──────────
 
-class TestEnrichRefreshFullOverwriteGuard:
-    """智慧版守衛：refresh_full+overwrite=false 時，若這組設定不會寫出任何 sidecar
-    （NFO/cover）卻仍 _db_upsert（純分裂）才回 400。一個 sidecar「會寫」= write 旗標開
-    且檔案缺。兩者皆不會寫 → 400；任一會寫 → 放行（缺封面 quick-enrich 零回歸）。
-    涵蓋 write_nfo/write_cover 皆 false 的純 DB-only 路徑（Codex P1）。
-    mock 由 patch resolve_nfo_cover_paths（router 命名空間）+ os.path.exists。"""
-
-    def _patch_paths(self, mocker, nfo_exists, cover_exists):
-        """mock resolve_nfo_cover_paths 回固定路徑 + os.path.exists 依旗標回應。"""
-        mocker.patch(
-            "web.routers.scraper.resolve_nfo_cover_paths",
-            return_value=("/video/SONE-205.nfo", "/video/SONE-205.jpg"),
-        )
-        exists_map = {
-            "/video/SONE-205.nfo": nfo_exists,
-            "/video/SONE-205.jpg": cover_exists,
-        }
-        mocker.patch(
-            "web.routers.scraper.os.path.exists",
-            side_effect=lambda p: exists_map.get(p, False),
-        )
-
-
-    def _patch_paths_jellyfin(self, mocker, nfo_exists, cover_exists, poster_exists, fanart_exists):
-        """jellyfin モード用：mock resolve_nfo_cover_paths + load_config(jellyfin) +
-        uri_to_fs_path + os.path.exists（NFO/cover/poster/fanart の 4 経路すべて）。"""
-        mocker.patch(
-            "web.routers.scraper.resolve_nfo_cover_paths",
-            return_value=("/video/SONE-205.nfo", "/video/SONE-205.jpg"),
-        )
-        mocker.patch(
-            "web.routers.scraper.load_config",
-            return_value={"scraper": {"external_manager": "jellyfin"}, "search": {}},
-        )
-        mocker.patch(
-            "web.routers.scraper.uri_to_fs_path",
-            return_value="/video/SONE-205.mp4",
-        )
-        exists_map = {
-            "/video/SONE-205.nfo": nfo_exists,
-            "/video/SONE-205.jpg": cover_exists,
-            "/video/SONE-205-poster.jpg": poster_exists,
-            "/video/SONE-205-fanart.jpg": fanart_exists,
-        }
-        mocker.patch(
-            "web.routers.scraper.os.path.exists",
-            side_effect=lambda p: exists_map.get(p, False),
-        )
-
-
 class TestEnrichRefreshFullOverwriteGuardRealFlavourResolution:
     """TASK-112b-T6b DoD-1：refresh_full+ovw=false 400 防呆四格，走**真實**
     resolve_nfo_cover_paths → resolve_cover_target 三步規則（不 mock），對照
@@ -930,33 +880,7 @@ class TestEnrichEndpointExternalManagerThreading:
         )
 
 
-# ── TASK-91-T3 站台4：enrich_single_endpoint external_manager 分支 WSL+UNC path_mappings ──
-
 _WSL_UNC_MAPPINGS = {"/home/user/nas": "//NAS/share"}
-_WSL_UNC_URI = "file://///NAS/share/dir/movie.mp4"
-_WSL_UNC_REVERSED_DIR = "/home/user/nas/dir"
-
-
-class TestEnrichSingleExternalManagerPathMappingReverse:
-    """站台4（:322 stem = os.path.splitext(uri_to_fs_path(...))[0]）改用
-    uri_to_local_fs_path 後，poster/fanart_path 存在性檢查必須落在反解後的本機目錄
-    （mutation-sensitive）；並確認與站台3 cover_path 的 dirname 一致（邊界5）。"""
-
-    def _patch_common(self, mocker):
-        mocker.patch(
-            "web.routers.scraper.resolve_nfo_cover_paths",
-            return_value=(
-                f"{_WSL_UNC_REVERSED_DIR}/movie.nfo",
-                f"{_WSL_UNC_REVERSED_DIR}/movie.jpg",
-            ),
-        )
-        mocker.patch("web.routers.scraper.load_config", return_value={
-            "search": {},
-            "scraper": {"external_manager": "jellyfin"},
-            "gallery": {"path_mappings": _WSL_UNC_MAPPINGS},
-        })
-        mocker.patch("web.routers.scraper.enrich_single", return_value=_ok_result())
-
 
 # ── TASK-91-T3 站台5：fetch_samples_endpoint outer to_file_uri 補傳 path_mappings ──
 
