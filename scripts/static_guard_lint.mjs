@@ -9592,9 +9592,7 @@ const RULES = [
     note: '[lint-guard 162c-test_zh_tw_switch_mode_confirm_keys] 使用者切換模式看確認框文字 → 缺 key 會顯示空白或原始 key；body 缺 {mode}／{count} 插值就看不到要移除幾個來源 — 遷自 test_contract_code_shape.py' },
 
   // 162c: TestVideoApiSafetyStrings
-  { file: 'web/routers/scanner.py', kind: 'required-string',
-    pattern: /is_path_under_dir\(\s*\w+\s*,\s*normalized_dir_uri\s*\)/,
-    note: '[lint-guard 162c-test_scanner_py_safety_strings] 使用者移除某媒體資料夾後重掃 → 該資料夾的影片應從牆上消失；scanner.py 的 is_path_under_dir 判斷是這條行為的一環 — 遷自 test_contract_code_shape.py' },
+  // 掃描的刪除範圍（原 162c-test_scanner_py_safety_strings）：由 test_nested_sources、test_scan_results 看結果守
   { file: 'web/routers/gallery_media.py', kind: 'required-string',
     pattern: [
       'def get_video(',

@@ -35,6 +35,42 @@ def _canonical_source_prefix(path: str, path_mappings) -> str:
     return to_file_uri(uri_to_fs_path(path), path_mappings)  # uri-no-reverse: native config source path, no DB-mapped namespace
 
 
+class SourceScope:
+    """一輪掃描裡，這個來源管哪些片：每部片只看離它最近的設定。
+
+    列檔（`is_foreign_dir`）、改名接續與刪除（`owns`）必須用同一個範圍。
+    同一路徑設兩次：可寫的管（同 `is_path_readonly`）。
+    """
+
+    def __init__(self, source, gallery_config, path_mappings):
+        self.path_mappings = path_mappings
+        self.prefix = _canonical_source_prefix(source.path, path_mappings)
+        self.is_owner = True
+        self._deeper = []
+        own = self.prefix.rstrip('/')
+        for other in iter_gallery_sources(gallery_config):
+            try:
+                prefix = _canonical_source_prefix(other.path, path_mappings)
+            except ValueError:
+                continue
+            bare = prefix.rstrip('/')
+            if is_path_under_dir(bare, own) and is_path_under_dir(own, bare):
+                if source.readonly and not other.readonly:
+                    self.is_owner = False
+            elif is_path_under_dir(prefix, self.prefix):
+                self._deeper.append(prefix)
+
+    def owns(self, uri: str) -> bool:
+        return self.is_owner and is_path_under_dir(uri, self.prefix) and not any(is_path_under_dir(uri, p) for p in self._deeper)
+
+    def is_foreign_dir(self, fs_path: str) -> bool:
+        """這個子資料夾是不是另一筆更近設定的範圍（列檔不進去）。"""
+        if not self._deeper:
+            return False
+        uri = to_file_uri(fs_path, self.path_mappings) + '/'
+        return any(is_path_under_dir(uri, p) for p in self._deeper)
+
+
 def is_path_readonly(file_uri: str, readonly_prefixes, writable_prefixes=None) -> bool:
     """純比對、無 IO：由**最具體（最長匹配前綴）的來源**決定歸屬 → 唯讀勝才 True。
 

@@ -41,7 +41,7 @@ from core.enrich_contract import (
 )
 from core.focal import requires_face_detection
 from core.focal_trigger import maybe_submit_video_focal, schedule_focal_after_cover_write
-from core.gallery_scanner import IMAGE_EXTENSIONS, VideoScanner, fast_scan_directory
+from core.gallery_scanner import IMAGE_EXTENSIONS, VideoScanner, fast_scan_directory, has_video
 from core.logger import get_logger
 from core.nfo_read import (
     nfo_actor_names,
@@ -54,10 +54,10 @@ from core.nfo_read import (
 )
 from core.nfo_title_format import resolve_preserved_title_for_write, resolve_title_body
 from core.nfo_updater import parse_nfo
+from core.readonly_source import SourceScope
 from core.first_ingest import is_first_ingest_readonly, pick_title
 from core.path_utils import (
     is_fs_path_under_dir,
-    is_path_under_dir,
     normalize_path,
     to_file_uri,
     uri_to_fs_path,
@@ -120,6 +120,8 @@ def _list_source_videos(
     source_path: str, extensions: set, min_size_bytes: int,
     on_skip: Optional[Callable[[str, Exception], None]] = None,
     on_unlisted: Optional[Callable[[str], None]] = None,
+    is_foreign_dir: Optional[Callable[[str], bool]] = None,
+    on_foreign_dir: Optional[Callable[[str], None]] = None,
 ) -> list[dict]:
     """List video files under source_path. Delegates to fast_scan_directory (CD-88b-1).
 
@@ -135,7 +137,8 @@ def _list_source_videos(
     (path, exception) for entries/subdirectories dropped due to OSError/PermissionError.
     """
     fs_dir = uri_to_fs_path(source_path)  # uri-no-reverse: native config path (DirectoryConfig.path), no DB-mapped namespace
-    return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip, on_unlisted=on_unlisted)
+    return fast_scan_directory(fs_dir, extensions, min_size_bytes, on_skip=on_skip, on_unlisted=on_unlisted,
+                               is_foreign_dir=is_foreign_dir, on_foreign_dir=on_foreign_dir)
 
 
 def _should_skip(source_uri: str, attempted_index: dict, force: bool = False) -> bool:
@@ -1249,11 +1252,16 @@ def produce_source(source, config, repo, *, on_progress=None, should_abort=None,
     allocated_this_run: set = set()
     probe_ctx = _readonly_probe_context(gallery, path_mappings, should_abort)
 
+    # 235d-T3a：裡面另外設定的資料夾歸它自己管——列檔與 prune 同一個範圍
+    scope = SourceScope(source, gallery, path_mappings)
+    nested_roots: list = []
+    extensions, min_size_bytes = get_video_extensions(config), _min_size_bytes(gallery)
     files = _list_source_videos(
-        source.path, get_video_extensions(config), _min_size_bytes(gallery),
+        source.path, extensions, min_size_bytes,
         on_skip=lambda p, _e: result.skipped_paths.append(p),  # noqa: B023 — result consumed synchronously, same call stack
         on_unlisted=result.unlisted_paths.append,
-    )
+        is_foreign_dir=scope.is_foreign_dir, on_foreign_dir=nested_roots.append,
+    ) if scope.is_owner else []  # 同一路徑也設成可寫：由可寫那筆管
 
     for fi in files:
         if should_abort is not None and should_abort():
@@ -1362,13 +1370,12 @@ def produce_source(source, config, repo, *, on_progress=None, should_abort=None,
     # list non-empty AND no skipped_paths. reachable is implicitly True here —
     # the "unreachable" guard above already returned before this point, so any
     # execution path reaching here has aborted_reason == "" (empty).
-    if files and not result.skipped_paths:
-        source_root_fs = uri_to_fs_path(source.path)  # uri-no-reverse: native config path (SourceConfig.path), comparison-only
-        source_root_uri = to_file_uri(source_root_fs, path_mappings)
+    nested_has_video = not files and any(has_video(d, extensions, min_size_bytes) for d in nested_roots)
+    if (files or nested_has_video) and not result.skipped_paths:
         this_run_uris = {to_file_uri(fi["path"], path_mappings) for fi in files}
         candidates = [
             v.path for v in repo.get_all()
-            if is_path_under_dir(v.path, source_root_uri)
+            if scope.owns(v.path)
             and (v.scrape_attempted_at > 0 or v.output_dir)
             and v.path not in this_run_uris
         ]

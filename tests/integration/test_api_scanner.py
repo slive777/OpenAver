@@ -159,7 +159,7 @@ class TestScannerAPI:
 
         # A different root error retains the generic warning. This also locks
         # the reason check instead of merely checking that a path was skipped.
-        def other_error(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
+        def other_error(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None, **_kw):
             on_skip(str(scan_dir), OSError(206, "long path"))
             return []
 
@@ -925,7 +925,7 @@ class TestScannerGenerateLongPathsField:
         long_skip_path = "C:\\" + "a" * 280  # len > 260
         short_skip_path = "C:\\short-denied.mp4"  # len < 260（權限拒絕，不是長路徑）
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None, **_kw):
             if on_skip is not None:
                 on_skip(long_skip_path, OSError(206, "too long"))
                 on_skip(short_skip_path, PermissionError(13, "denied"))
@@ -1153,7 +1153,7 @@ class TestGenerateReadonlyBridge:
                                   extra_config=None):
         """sources_scan_map: {src_dir_name: [{"path": fs_path, "size": n, "mtime": t}, ...]}"""
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None, **_kw):
             key = Path(directory).name
             return sources_scan_map.get(key, [])
 
@@ -1260,7 +1260,7 @@ class TestGenerateReadonlyBridge:
         monkeypatch.setattr("web.routers.scanner.load_config", lambda: cfg)
         monkeypatch.setattr("web.routers.scanner.get_db_path", lambda: db_path)
 
-        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
+        def stub_fast_scan(directory, extensions, min_size_bytes, on_skip=None, on_unlisted=None, **_kw):
             # 回報一筆讀取失敗路徑 + 回傳空列表 → skipped_paths 非空
             if on_skip is not None:
                 on_skip(str(src_a / "unreadable_dir"), OSError("denied"))

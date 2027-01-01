@@ -131,6 +131,8 @@ def fast_scan_directory(
     min_size_bytes: int = 0,
     on_skip: Optional[Callable[[str, Exception], None]] = None,
     on_unlisted: Optional[Callable[[str], None]] = None,
+    is_foreign_dir: Optional[Callable[[str], bool]] = None,
+    on_foreign_dir: Optional[Callable[[str], None]] = None,
 ) -> List[dict]:
     """快速掃描目錄，一次取得所有檔案資訊
 
@@ -148,6 +150,8 @@ def fast_scan_directory(
             callback 本身拋的例外會被吞掉，不影響掃描進度。
         on_unlisted: 可選 callback，簽名 (path) -> None。
             每當檔案屬於預設影片格式但不在 extensions 且通過大小門檻時呼叫。
+        is_foreign_dir: 可選，簽名 (path) -> bool。回 True 的子資料夾不進去。
+        on_foreign_dir: 可選 callback，簽名 (path) -> None。每個沒進去的子資料夾呼叫一次。
     """
     logger.debug(f"[FastScan] 掃描目錄: {directory}")
     results = []
@@ -199,6 +203,10 @@ def fast_scan_directory(
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             if is_nas_system_dir_name(entry.name):
+                                continue
+                            if is_foreign_dir is not None and is_foreign_dir(entry.path):
+                                if on_foreign_dir is not None:
+                                    on_foreign_dir(entry.path)
                                 continue
                             scan_recursive(entry.path)
                         elif entry.is_file(follow_symlinks=False):
@@ -255,6 +263,30 @@ def fast_scan_directory(
     scan_recursive(directory)
     logger.debug(f"[FastScan] 找到 {len(results)} 個檔案")
     return results
+
+
+def has_video(directory: str, extensions: set, min_size_bytes: int = 0) -> bool:
+    """`fast_scan_directory` 會不會在這棵樹列出任何影片；找到第一部就停。
+
+    讀不到的當作沒看到。
+    """
+    subdirs = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if not is_nas_system_dir_name(entry.name):
+                            subdirs.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False) and not is_apple_double(entry.name):
+                        ext = os.path.splitext(entry.name)[1].lower()
+                        if ext in extensions and is_scannable_video(ext, entry.stat().st_size, extensions, min_size_bytes):
+                            return True
+                except OSError:
+                    continue
+    except OSError:
+        return False
+    return any(has_video(d, extensions, min_size_bytes) for d in subdirs)
 
 
 class VideoScanner:

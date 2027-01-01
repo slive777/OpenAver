@@ -1728,7 +1728,7 @@ class TestProduceSourcePrune:
         config = _make_config()
         files = this_run_files if this_run_files is not None else []
 
-        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
+        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None, **_kw):
             if on_skip is not None and on_skip_paths:
                 for p in on_skip_paths:
                     on_skip(p, OSError("unreadable"))
@@ -1738,6 +1738,7 @@ class TestProduceSourcePrune:
              patch("core.readonly_producer._should_skip", return_value=True), \
              patch("core.readonly_producer.normalize_path", return_value="/output/dest"), \
              patch("core.readonly_producer.to_file_uri", side_effect=_fake_to_file_uri), \
+             patch("core.readonly_source.to_file_uri", side_effect=_fake_to_file_uri), \
              patch("core.readonly_producer.thumbnail_cache") as mock_thumb:
             result = produce_source(source, config, repo)
         return result, repo, mock_thumb
@@ -1831,7 +1832,7 @@ class TestProduceSourcePrune:
             _make_file_info(path="/src/videos/C-003.mp4"),
         ]
 
-        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None):
+        def fake_list_source_videos(src_path, extensions, min_size_bytes, on_skip=None, on_unlisted=None, **_kw):
             return files
 
         # should_abort is checked at the top of each iteration: let A through
@@ -1846,6 +1847,7 @@ class TestProduceSourcePrune:
              patch("core.readonly_producer._should_skip", return_value=True), \
              patch("core.readonly_producer.normalize_path", return_value="/output/dest"), \
              patch("core.readonly_producer.to_file_uri", side_effect=_fake_to_file_uri), \
+             patch("core.readonly_source.to_file_uri", side_effect=_fake_to_file_uri), \
              patch("core.readonly_producer.thumbnail_cache") as mock_thumb:
             result = produce_source(source, config, repo, should_abort=fake_should_abort)
 

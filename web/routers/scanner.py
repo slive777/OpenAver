@@ -32,7 +32,7 @@ from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from core import busy_gate
-from core.gallery_scanner import VideoScanner, fast_scan_directory, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
+from core.gallery_scanner import VideoScanner, fast_scan_directory, has_video, VideoInfo, _run_sample_images_cleanup_pass, is_nas_system_dir_name  # noqa: PLC2701 — scanner 的 rescan 端點需要在特定時機主動觸發 gallery_scanner 內部的樣本圖清理 pass（該 pass 平常只在 scanner 自身流程內被呼叫），避免把整段清理邏輯複製一份到 router 層
 from core.cover_layout import cover_base_stem
 from core.video_extensions import get_video_extensions, is_apple_double
 from core.gallery_generator import HTMLGenerator
@@ -47,7 +47,7 @@ from core.config import load_config, iter_gallery_sources, get_gallery_source_pa
 from core.data_root import resolve_gallery_output_path
 from core.readonly_producer import produce_source
 from web.routers.gallery_media import safe_realpath
-from core.readonly_source import readonly_source_prefixes, writable_source_prefixes
+from core.readonly_source import SourceScope, readonly_source_prefixes, writable_source_prefixes
 from core.cover_attributes import is_source_4k_tag
 from core.tag_display import display_tags, load_context
 from core.generate_state import try_mark_generate_active, mark_generate_done
@@ -487,15 +487,22 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                 # a5 Codex fix: 收集因 OSError/PermissionError 被跳過的路徑
                 # （含 Windows 長路徑觸發的 OSError — 這些 entry 根本不會進 all_files）
                 skipped_paths: dict[str, OSError] = {}  # path → 例外（159-T10a：分辨「沒有權限」）
+                # 235d-T3a：裡面另外設定的資料夾歸它自己管——列檔、接續、刪除同一個範圍
+                scope = SourceScope(src, gallery_config, path_mappings)
+                nested_roots: list[str] = []
                 all_files = fast_scan_directory(
                     normalized_dir,
                     video_extensions,
                     min_size_bytes,
                     on_skip=lambda p, e: skipped_paths.__setitem__(p, e),  # noqa: B023 — callback consumed synchronously within same iteration, not deferred
                     on_unlisted=unlisted_paths.append,
+                    is_foreign_dir=scope.is_foreign_dir,
+                    on_foreign_dir=nested_roots.append,
                 )
 
-                if not all_files and not skipped_paths:
+                # 自己這層沒片、但裡面另設的資料夾有片＝整棵樹不是空的，照常做刪除偵測
+                nested_has_video = not all_files and any(has_video(d, video_extensions, min_size_bytes) for d in nested_roots)
+                if not all_files and not skipped_paths and not nested_has_video:
                     yield _sse_event({"type": "log", "level": "info", "message": f"{directory}: 沒有影片檔案"})
                     continue
 
@@ -509,7 +516,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
 
                 # 取得現有 mtime 索引
                 db_index = repo.get_mtime_index()
-                continued_uris = continue_renamed_videos(repo, db_index, all_files, normalized_dir, path_mappings, skipped_paths)
+                continued_uris = continue_renamed_videos(repo, db_index, all_files, scope, path_mappings, skipped_paths)
 
                 # 比對決定需要處理的檔案
                 needs_scan = []
@@ -541,8 +548,7 @@ def generate_avlist(should_abort: Optional[Callable[[], bool]] = None) -> Genera
                         "message": _skipped_scan_warning(directory, normalized_dir, skipped_paths)
                     })
                 else:
-                    normalized_dir_uri = to_file_uri(normalized_dir, path_mappings)
-                    deleted_paths = [p for p in db_index.keys() if is_path_under_dir(p, normalized_dir_uri) and p not in current_paths]
+                    deleted_paths = [p for p in db_index.keys() if scope.owns(p) and p not in current_paths]
                     if deleted_paths:
                         deleted_count = repo.delete_by_paths(deleted_paths)
                         # feature/71 T8: prune 連動失效縮圖。deleted_paths 已是 DB URI
