@@ -1037,8 +1037,16 @@ export function stateScan() {
                             ? data.updated
                             : this.progressTotal;
 
+                        // 有片沒補成就不說「補齊完成」；全部都是檔名太長時只說那一句
+                        const failed = data.failed || 0;
+                        const tooLong = data.too_long || 0;
+                        const problems = [];
+                        if (failed > tooLong) problems.push(window.t('scanner.toast.jellyfin_partial', { count: failed }));
+                        if (tooLong > 0) problems.push(window.t('scanner.toast.jellyfin_name_too_long', { count: tooLong }));
+                        const warning = problems.join('；');
+
                         localStorage.setItem('avlist_generating', 'false');
-                        localStorage.setItem('avlist_last_status', data.message || window.t('scanner.stats.status_done'));
+                        localStorage.setItem('avlist_last_status', warning || data.message || window.t('scanner.stats.status_done'));
 
                         // T3(40c) Codex fix: update 完成後重設 jellyfin check 狀態，讓觸發列重新出現
                         this.jellyfinImageVisible = false;
@@ -1046,7 +1054,11 @@ export function stateScan() {
                         this.jellyfinItems = [];
                         this.jellyfinCheckState = 'idle';
 
-                        this.showToast(window.t('scanner.toast.jellyfin_update_done'), 'success');
+                        if (warning) {
+                            this.showToast(warning, 'warning', 4000);
+                        } else {
+                            this.showToast(window.t('scanner.toast.jellyfin_update_done'), 'success');
+                        }
                         if (data.message) {
                             this.addLog('info', data.message);
                         }

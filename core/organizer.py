@@ -580,6 +580,16 @@ def _name_too_long(path: str) -> bool:
     return False
 
 
+def _drop_half_written(path: str, existed: bool) -> None:
+    """這次寫失敗留下的半張圖要拿掉，不然下次會被當成「已經有」。原本就在的檔不碰。"""
+    if existed:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', maker: str = '',
                              only_missing: bool = False) -> dict:
     """為單部影片產生 Jellyfin poster + fanart（供批次補齊用）。
@@ -655,6 +665,7 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
         if certain:
             result['fanart_path'] = fanart_path
     else:
+        existed = os.path.lexists(fanart_path)
         try:
             shutil.copy2(cover_path, fanart_path)
             result['fanart'] = True
@@ -664,6 +675,7 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
             result['fanart_path'] = fanart_path
         except Exception as e:
             logger.warning(f"[!] generate_jellyfin_images fanart 複製失敗: {e}")
+            _drop_half_written(fanart_path, existed)
 
     # poster = 裁切；src/dst 同檔（字串相等或 inode 別名）代表這張本來就是 poster，
     # 不該再裁一次（絕不可就地寫）
@@ -676,9 +688,13 @@ def generate_jellyfin_images(cover_path: str, base_stem: str, number: str = '', 
         result['poster'] = certain
         if certain:
             result['poster_path'] = poster_path
-    elif crop_to_poster(cover_path, poster_path, number=number, maker=maker):
-        result['poster'] = True
-        result['poster_path'] = poster_path
+    else:
+        existed = os.path.lexists(poster_path)
+        if crop_to_poster(cover_path, poster_path, number=number, maker=maker):
+            result['poster'] = True
+            result['poster_path'] = poster_path
+        else:
+            _drop_half_written(poster_path, existed)
 
     # 太長的目標名在 preflight 就被當「無法判定」跳過、不會拋到寫入那步，這裡另外認
     if any(not result[slot] and _name_too_long(path)

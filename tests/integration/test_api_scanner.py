@@ -283,7 +283,9 @@ class TestScannerAPI:
 
         path_arg = to_file_uri(r'\\AnotherNAS\evil\a.mp4')
 
-        with patch('os.path.realpath', return_value=r'\\AnotherNAS\evil\a.mp4'), \
+        # 只換請求的那條；允許的資料夾也會過 realpath，一起換掉就變成「在白名單內」
+        outside = r'\\AnotherNAS\evil\a.mp4'
+        with patch('os.path.realpath', side_effect=lambda p: outside if 'AnotherNAS' in str(p) else p), \
              patch('os.path.exists', return_value=True):
             response = client.get(f'/api/gallery/video?path={quote(path_arg)}')
 
@@ -448,7 +450,8 @@ class TestJellyfinExternalManagerGate:
         mock_db_path.exists.return_value = True
         mock_repo = MagicMock()
         check_result = {'need_update': 3, 'items': [
-            {'cover_path': '/a/1.jpg', 'base_stem': '/a/1', 'number': 'ABC-001', 'maker': 'M'}
+            {'cover_path': '/a/1.jpg', 'base_stem': '/a/1', 'number': 'ABC-001', 'maker': 'M',
+             'path': 'file:///a/1.mp4', 'cover_uri': 'file:///a/1.jpg'}
         ]}
 
         # /jellyfin-check：check_jellyfin_images_needed 確實被呼叫

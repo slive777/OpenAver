@@ -42,12 +42,14 @@ from core.database import VideoRepository, Video, init_db, get_db_path, migrate_
 from core.focal import requires_face_detection
 from core.focal_trigger import maybe_submit_video_focal
 from core.media_probe_trigger import maybe_submit_media_probe
-from core.organizer import generate_jellyfin_images, HEADERS as _EMBED_HEADERS
+from core.organizer import generate_jellyfin_images, have_image, HEADERS as _EMBED_HEADERS
 from core.config import load_config, iter_gallery_sources, get_gallery_source_paths, get_configured_gallery_dirs, STEM_IMAGE_MODES
 from core.data_root import resolve_gallery_output_path
 from core.readonly_producer import produce_source
 from web.routers.gallery_media import safe_realpath
+from web.routers.showcase import cover_outside_readonly_output_root
 from core.readonly_source import SourceScope, readonly_source_prefixes, writable_source_prefixes
+from core.readonly_paths import resolve_owning_output_root
 from core.cover_attributes import is_source_4k_tag
 from core.tag_display import display_tags, load_context
 from core.generate_state import try_mark_generate_active, mark_generate_done
@@ -1150,21 +1152,59 @@ def get_actress_stats(name: str = Query(..., description="女優名稱")):
 
 # === Jellyfin 圖片批次補齊 ===
 
-def check_jellyfin_images_needed(repo: VideoRepository, path_mappings: dict = None) -> dict:
-    """檢查 DB 中有多少影片缺少 poster/fanart"""
+def _same_path_key(fs_path: str) -> str:
+    return os.path.normcase(os.path.normpath(fs_path))
+
+
+def _scanned_cover(video_fs: str, path_mappings: dict) -> tuple:
+    """照掃描器的選圖順序（含 NFO <thumb>）找這部片現在的封面；回 (封面, <thumb> 指到的檔)。"""
+    scanner = VideoScanner(path_mappings=path_mappings)
+    nfo_fs = os.path.splitext(video_fs)[0] + '.nfo'
+    info = scanner.parse_nfo(nfo_fs) if os.path.isfile(nfo_fs) else None
+    thumb = info.nfo_thumb if info else None
+    named = scanner._resolve_thumb_path(thumb, Path(video_fs).parent) if thumb else None
+    return scanner.find_cover_image(video_fs, thumb), named
+
+
+def _jellyfin_stem(cover_fs: str, video_fs: str, path_mappings: dict) -> str:
+    """poster/fanart 要用的檔名 stem。
+
+    只靠「夾裡唯一的圖」認到的封面要改跟影片走：夾裡一多圖那條規則就不成立、封面會不見。
+    必須在寫任何圖之前判。
+    """
+    base_stem = cover_base_stem(cover_fs)
+    if _same_path_key(os.path.dirname(cover_fs)) != _same_path_key(os.path.dirname(video_fs)):
+        return base_stem
+    video_stem = os.path.splitext(video_fs)[0]
+    name = os.path.normcase(os.path.splitext(os.path.basename(cover_fs))[0])
+    own = os.path.basename(video_stem)
+    known = (own, f'{own}-fanart', f'{own}-poster', 'fanart', 'poster', 'cover', 'folder')
+    if name in (os.path.normcase(k) for k in known) or not os.path.isfile(video_fs):
+        return base_stem
+    found, thumb = _scanned_cover(video_fs, path_mappings)
+    cover_key = _same_path_key(cover_fs)
+    if _same_path_key(found) != cover_key or (thumb and _same_path_key(thumb) == cover_key):
+        return base_stem
+    return video_stem
+
+
+def check_jellyfin_images_needed(repo: VideoRepository, path_mappings: dict = None, config: dict = None) -> dict:
+    """檢查 DB 中有多少影片缺少 poster/fanart（任一圖檔格式都算有）"""
+    config = load_config() if config is None else config
     videos = repo.get_all()
     need_update = []
     for v in videos:
         if not v.cover_path:
             continue
+        ro_owner = resolve_owning_output_root(v.path, config)
+        if cover_outside_readonly_output_root(ro_owner, v.cover_path):
+            continue  # 封面在唯讀來源裡：補圖會寫進去
         cover_fs = uri_to_local_fs_path(v.cover_path, path_mappings)
         if not os.path.exists(cover_fs):
             continue
-        base_stem = cover_base_stem(cover_fs)
-        poster = base_stem + '-poster.jpg'
-        fanart = base_stem + '-fanart.jpg'
-        poster_missing = not os.path.exists(poster)
-        fanart_missing = not os.path.exists(fanart)
+        base_stem = _jellyfin_stem(cover_fs, uri_to_local_fs_path(v.path, path_mappings), path_mappings)
+        poster_missing = not have_image(base_stem + '-poster')
+        fanart_missing = not have_image(base_stem + '-fanart')
         if poster_missing or fanart_missing:
             missing = []
             if poster_missing:
@@ -1177,9 +1217,28 @@ def check_jellyfin_images_needed(repo: VideoRepository, path_mappings: dict = No
                 'number': v.number or '',
                 'maker': v.maker or '',
                 'path': v.path,
+                'cover_uri': v.cover_path,
                 'missing': missing,
             })
     return {'need_update': len(need_update), 'items': need_update}
+
+
+def _run_safely(step: Callable, *args, **kwargs) -> dict:
+    """批次裡一部拋例外只算它失敗，後面的照補。"""
+    try:
+        return step(*args, **kwargs)
+    except Exception as e:
+        logger.warning("補齊圖片失敗: %s", e)
+        return {'fanart': False, 'poster': False}
+
+
+def _repoint_jellyfin_cover(repo: VideoRepository, item: dict, written: set, path_mappings: dict) -> None:
+    """重讀時牆上會改認這次新寫出的圖（同一張的複本）→ 先改指過去、保留手動裁切。"""
+    video_fs = uri_to_local_fs_path(item['path'], path_mappings)
+    cover, _ = _scanned_cover(video_fs, path_mappings)
+    found = _same_path_key(cover) if cover else ''
+    if found in written:
+        repo.update_cover_path_preserve_focal(item['path'], to_file_uri(cover, path_mappings), item['cover_uri'])
 
 
 def generate_jellyfin_images_stream() -> Generator[str, None, None]:
@@ -1210,7 +1269,7 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
 
         repo = VideoRepository(db_path)
         path_mappings = config.get('gallery', {}).get('path_mappings', {})
-        result = check_jellyfin_images_needed(repo, path_mappings)
+        result = check_jellyfin_images_needed(repo, path_mappings, config)
         items = result['items']
         total = len(items)
 
@@ -1222,7 +1281,8 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
 
         yield _sse_event({"type": "log", "level": "info", "message": f"需補齊 {total} 部影片的圖片..."})
 
-        completed = 0
+        updated = failed = too_long = 0
+        written: set = set()  # 這次整批新寫出的圖（共用一張封面的第二部也要認得）
         for i, item in enumerate(items, 1):
             # Codex PR#122 P2-b：開頭 gate 一次不夠——批次跑到一半使用者可能把
             # external_manager 切成 off（或非白名單），剩餘項目仍會繼續產生
@@ -1245,9 +1305,16 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
                 "status": f"處理 {num}"
             })
 
-            img_result = generate_jellyfin_images(
-                cover, stem, number=item['number'], maker=item['maker']
+            absent = [slot for slot in ('fanart', 'poster') if not have_image(f'{stem}-{slot}')]
+            img_result = _run_safely(
+                generate_jellyfin_images,
+                cover, stem, number=item['number'], maker=item['maker'], only_missing=True,
             )
+            written.update(
+                _same_path_key(img_result[f'{slot}_path'])
+                for slot in absent if img_result[slot] and f'{slot}_path' in img_result
+            )
+            _run_safely(_repoint_jellyfin_cover, repo, item, written, path_mappings)
 
             if not img_result['fanart']:
                 yield _sse_event({"type": "log", "level": "warn", "message": f"{num} fanart 複製失敗"})
@@ -1257,15 +1324,21 @@ def generate_jellyfin_images_stream() -> Generator[str, None, None]:
             else:
                 yield _sse_event({"type": "log", "level": "warn", "message": f"{num} poster 裁切失敗"})
 
-            completed += 1
+            if img_result['fanart'] and img_result['poster']:
+                updated += 1
+            else:
+                failed += 1
+                too_long += bool(img_result.get('too_long'))
 
         # T3(40c): 清空快取，讓下次 check 反映最新圖片狀態
         _jellyfin_cache_result = None
         _jellyfin_cache_time = 0
         yield _sse_event({
             "type": "done",
-            "message": f"完成！已補齊 {completed} 部影片的圖片",
-            "updated": completed,
+            "message": f"完成！已補齊 {updated} 部影片的圖片",
+            "updated": updated,
+            "failed": failed,
+            "too_long": too_long,
         })
 
     except Exception as e:
@@ -1305,7 +1378,7 @@ def _check_jellyfin_needed() -> dict | None:
         return None
     repo = VideoRepository(db_path)
     path_mappings = config.get('gallery', {}).get('path_mappings', {})
-    result = check_jellyfin_images_needed(repo, path_mappings)
+    result = check_jellyfin_images_needed(repo, path_mappings, config)
 
     # T3(40c): 更新快取
     _jellyfin_cache_result = result

@@ -126,3 +126,14 @@ test('一鍵補完：只補缺的、每部都送到；成功數照真的有補�
     assert.match(page.toasts.at(-1).msg, /"success":2,"failed":23/);
     assert.equal(localStorage.getItem('avlist_enrich_pending'), null);
 });
+
+test('補齊圖片有片沒補成：照實警告，不說補齊完成', async () => {
+    const page = await openScanner({});
+    const s = page.state;
+    s.jellyfinImageCount = 1;
+    s.runJellyfinImageUpdate();
+    page.streams.at(-1).onmessage({ data: JSON.stringify({ type: 'done', updated: 1, failed: 2, too_long: 1 }) });
+    assert.equal(page.toasts.at(-1).type, 'warning');
+    assert.match(page.toasts.at(-1).msg, /jellyfin_partial.*；.*jellyfin_name_too_long/);
+    assert.equal(localStorage.getItem('avlist_last_status'), page.toasts.at(-1).msg);
+});
