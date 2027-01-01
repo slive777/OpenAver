@@ -2,6 +2,7 @@
 enricher.py - 舊片原地補完（NFO / 封面 / 劇照），絕對不搬移、不改名、不建目錄
 """
 
+import errno
 import os
 import shutil
 import time
@@ -61,6 +62,17 @@ def _reraise_nfo_stat_error(e: OSError) -> None:
     call sites, primitive only takes over the `.stat()` call itself).
     """
     raise e
+
+
+def _exists(path: Path) -> bool:
+    """`Path.exists`，但檔名太長當成不存在。沒權限等其他錯誤照舊拋出——
+    `os.path.exists` 會把它們也回 False，看不到的 NFO 會被當成沒有而整份重寫。"""
+    try:
+        return path.exists()
+    except OSError as e:
+        if e.errno != errno.ENAMETOOLONG:
+            raise
+        return False
 
 
 # EnrichResult 定義已遷入 core.enrich_contract（中性合約模組），此處 re-export
@@ -248,6 +260,8 @@ def _merge_meta(base: dict, supplement: dict) -> tuple:
         merged["summary"] = supplement["summary"]
     if merged.get("rating") is None and supplement.get("rating") is not None:
         merged["rating"] = supplement["rating"]
+    if not merged.get("url") and supplement.get("url"):  # 網址同 summary/rating，不列 fields_filled
+        merged["url"] = supplement["url"]
     return merged, filled
 
 
@@ -303,6 +317,7 @@ def _write_nfo(
         # 63c-5：canonical key（無 _ 前綴，已於 _scraper_to_meta crossing 去前綴）。
         # DB/NFO base meta 無此欄 → default 空 plot / 無 rating tag。
         summary=meta.get("summary", ""),
+        original_summary=meta.get("original_summary", ""),
         rating=meta.get("rating"),
         # 72b-T6：外部媒體管理器模式 F3 欄位 + poster/fanart tag 切換。
         # off 模式：三者皆用 default，generate_nfo 行為 byte-identical。
@@ -386,10 +401,10 @@ def _write_external_images(
     # 底圖不存在 → 無法產生 poster/fanart；
     # 但若 stem-poster/fanart 已獨立存在（MDCX/Javinizer 匯入）且 overwrite=False，
     # 則直接認可磁碟現況，不嘗試生成（72d-P2B）
-    if not cover_path.exists():
+    if not _exists(cover_path):
         if not overwrite_existing or not write_cover:
-            poster_ok = poster_path.exists()
-            fanart_ok = fanart_path.exists()
+            poster_ok = _exists(poster_path)
+            fanart_ok = _exists(fanart_path)
             if poster_ok or fanart_ok:
                 return {"poster": poster_ok, "fanart": fanart_ok}
         return {"poster": False, "fanart": False}
@@ -398,7 +413,7 @@ def _write_external_images(
     fanart_ok = False
 
     # fanart = 原圖複製
-    if fanart_path.exists() and (not overwrite_existing or not write_cover):
+    if _exists(fanart_path) and (not overwrite_existing or not write_cover):
         fanart_ok = True  # 存在即算 True，NFO tag 對得上磁碟現況
     elif write_cover:
         is_same, certain = same_target_verdict(str(cover_path), str(fanart_path))
@@ -414,7 +429,7 @@ def _write_external_images(
                 logger.warning("_write_external_images fanart 複製失敗 (%s): %s", fs_path, e)
 
     # poster = 裁切
-    if poster_path.exists() and (not overwrite_existing or not write_cover):
+    if _exists(poster_path) and (not overwrite_existing or not write_cover):
         poster_ok = True  # 同上
     elif write_cover:
         is_same, certain = same_target_verdict(str(cover_path), str(poster_path))
@@ -495,19 +510,22 @@ def _write_extrafanart(
 
 
 def _preserve_nfo_only_fields(meta: dict, scraper_data: dict, fs_path: str) -> None:
-    """T4（CD-135-5 / CD-135-13）：NFO-only 三欄位（plot/rating/url）在「原始 packet
-    沒帶這個 key」時才沿用既有 NFO——判準問 scraper_data（映射前），不是 meta（映射後）。
-    原地修改 meta，無回傳值。"""
+    """NFO-only 欄位（plot/originalplot/rating/url）沿用既有 NFO，原地修改 meta。
+
+    refresh_full 傳原始 packet：沒帶這個 key 才沿用（CD-135-5，判準是映射前的 packet，
+    空字串＝明白清空）。其他 mode 傳 {}＝補缺：NFO 有值就用 NFO 的，沒有才留網站的。"""
     if "_summary" in scraper_data and "_rating" in scraper_data and "url" in scraper_data:
         return
     nfo_p = Path(fs_path).with_suffix(".nfo")
-    if not nfo_p.exists():
+    if not _exists(nfo_p):
         return
     _, root = parse_nfo(str(nfo_p))
     if root is None:
         return
-    if "_summary" not in scraper_data:
+    # 譯文與原文成對：一起讀回、一起不讀
+    if "_summary" not in scraper_data and (nfo_text(root, "plot") or nfo_text(root, "originalplot")):
         meta["summary"] = nfo_text(root, "plot")
+        meta["original_summary"] = nfo_text(root, "originalplot")
     if "_rating" not in scraper_data:
         raw = nfo_text(root, "rating")
         if raw:
@@ -515,7 +533,7 @@ def _preserve_nfo_only_fields(meta: dict, scraper_data: dict, fs_path: str) -> N
                 meta["rating"] = float(raw) / 2.0
             except ValueError:
                 pass
-    if "url" not in scraper_data:
+    if "url" not in scraper_data and nfo_text(root, "website"):
         meta["url"] = nfo_text(root, "website")
 
 
@@ -717,7 +735,6 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
             return _enrich_not_found(repo, fs_path_for_db, number, _empty, trace)
         meta = _scraper_to_meta(scraper_data)
         source_used = scraper_data.get("source", "scraper") or "scraper"
-        _preserve_nfo_only_fields(meta, scraper_data, fs_path)
 
     elif mode == "db_to_sidecar":
         db_hits = repo.get_by_numbers([number])
@@ -738,7 +755,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
             source_used = "db"
         else:
             nfo_p = Path(fs_path).with_suffix(".nfo")
-            if nfo_p.exists():
+            if _exists(nfo_p):
                 _, root = parse_nfo(str(nfo_p))
                 if root is not None:
                     meta = _nfo_to_meta(root, number, nfo_title_format)
@@ -792,6 +809,7 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
         if _is_placeholder_title and not meta.get('title'):
             meta['title'] = _placeholder_title
 
+    _preserve_nfo_only_fields(meta, scraper_data if mode == "refresh_full" else {}, fs_path)
     has_subtitle, meta['tags'] = _resolve_subtitle_and_tags(fs_path, meta)
 
     # 讀取 DB 現有 user_tags，在 NFO 寫出和 DB upsert 時保留（path_uri 已於函式開頭算好）
@@ -912,7 +930,7 @@ def _sync_nfo_mtime(  # ranker-invalidate-ok: (SET 的是 nfo_mtime，不是 cor
     """
     nfo_path = Path(fs_path).with_suffix(".nfo")
     _NFO_MTIME_POLICY = NFO_MTIME_FILL_MISSING
-    if not nfo_path.exists():
+    if not _exists(nfo_path):
         return
     try:
         nfo_mt = nfo_mtime_or_none(nfo_path, on_error=_reraise_nfo_stat_error)

@@ -53,14 +53,15 @@ def test_batch_enrich_asks_dmm_once_and_hits_skip_single_lookup(client, tmp_path
     assert len(state["batch"]) == 1 and state["single"] > 0
 
 
-def test_batch_enrich_readonly_cover_only_asks_nothing(client, tmp_path, monkeypatch, app_sandbox):
+def test_batch_enrich_readonly_cover_only_asks_too(client, tmp_path, monkeypatch, app_sandbox):
     ro_dir = tmp_path / "ro"; ro_dir.mkdir()
     app_sandbox.write_config(**_batch_cfg(ro_dir))
     state = _setup_dmm(monkeypatch, app_sandbox)
     rf = ro_dir / "SSIS-001.mp4"; rf.write_bytes(b"x")
     (ro_dir / "SSIS-001.nfo").write_text("<movie><title>T</title><num>SSIS-001</num></movie>", encoding="utf-8")
     assert client.post("/api/batch-enrich", json={"items": [{"file_path": str(rf), "number": "SSIS-001", "category": "cover"}], "mode": "fill_missing"}).status_code == 200
-    assert state["batch"] == [] and state["single"] == 0
+    assert state["batch"] == [["SSIS-001"]] and state["single"] == 0  # 缺封面的唯讀片現在會上網找
+    state["batch"].clear()
     assert client.post("/api/batch-enrich", json={"items": [{"file_path": str(rf), "number": "SSIS-001", "category": "both"}], "mode": "fill_missing"}).status_code == 200
     assert state["batch"] == [["SSIS-001"]]
 

@@ -1162,15 +1162,12 @@ def _batch_item_source(requested: str) -> str:
     return "auto"
 
 
-def _batch_dmm_numbers(items, request, path_mappings, ro_prefixes, wr_prefixes) -> List[str]:
+def _batch_dmm_numbers(items, request) -> List[str]:
     if request.mode == 'db_to_sidecar':
         return []
     numbers: List[str] = []
     for item in items:
         if _batch_item_source(item.source or request.source or "auto") != "auto":
-            continue
-        # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
-        if item.category == 'cover' and is_path_readonly(coerce_to_file_uri(item.file_path, path_mappings), ro_prefixes, wr_prefixes):
             continue
         numbers.append(item.number)
     return numbers
@@ -1229,7 +1226,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
         scraper_cache: dict = {}
 
         try:
-            dmm = await asyncio.get_running_loop().run_in_executor(None, contextvars.copy_context().run, prefetch_dmm, _batch_dmm_numbers(deduped_items, request, _ro_mappings, _ro_prefixes, _ro_writable))
+            dmm = await asyncio.get_running_loop().run_in_executor(None, contextvars.copy_context().run, prefetch_dmm, _batch_dmm_numbers(deduped_items, request))
             for idx, item in enumerate(deduped_items, start=1):
                 requested_source = item.source or request.source or "auto"
                 effective_source = _batch_item_source(requested_source)

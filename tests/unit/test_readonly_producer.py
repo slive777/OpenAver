@@ -3261,7 +3261,7 @@ class TestNfoToProducerMeta:
         assert set(meta.keys()) == {
             'number', 'title', 'original_title', 'actors', 'tags', 'date',
             'maker', 'director', 'series', 'label', 'duration', 'url',
-            '_summary', '_rating', 'cover', 'sample_images',
+            '_summary', '_original_summary', '_rating', 'cover', 'sample_images',
             # TASK-126-T4b（CD-126-2）：本地 NFO 沒有代理可言，但這兩個鍵必須存在——
             # 否則下游 `.get()` 的預設值會散落在四個地方。值恆為空。
             'preview_cover_url', 'preview_sample_images',
@@ -4303,6 +4303,8 @@ class TestFirstIngestReadonly:
                 '<movie><num>ABC-123</num><title>來源標題</title><originaltitle>原文標題</originaltitle></movie>',
                 encoding='utf-8',
             )
+            # 來源沒有封面：放大鏡會上網找，這裡當成查不到
+            monkeypatch.setattr('core.readonly_producer.search_jav', lambda *a, **kw: None)
         else:
             monkeypatch.setattr('core.readonly_producer.resolve_ingest_plan', lambda *a, **kw: (None, ('none',)))
         repo = MagicMock()

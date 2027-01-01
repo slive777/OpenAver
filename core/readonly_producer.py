@@ -372,6 +372,7 @@ def _nfo_to_producer_meta(
         'duration': duration,
         'url': nfo_text(root, 'website'),
         '_summary': nfo_text(root, 'plot'),
+        '_original_summary': nfo_text(root, 'originalplot'),
         '_rating': rating_val,
         'cover': '',
         'sample_images': [],
@@ -379,6 +380,13 @@ def _nfo_to_producer_meta(
         'preview_cover_url': '',
         'preview_sample_images': [],
     }
+
+
+def _search_for_ingest(number, source, javbus_lang, trace) -> Optional[dict]:
+    """ingest 的網站查詢：沿用呼叫端指定的 source/javbus_lang（None/'auto' 走 search_jav）。"""
+    if source and source != 'auto':
+        return search_jav_single_source(number, source, javbus_lang=javbus_lang)
+    return search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True, trace=trace)
 
 
 def resolve_ingest_plan(
@@ -390,6 +398,7 @@ def resolve_ingest_plan(
     scraper_data: Optional[dict] = None,
     source: Optional[str] = None,
     javbus_lang: Optional[str] = None, skip_format_check: bool = False, trace: Optional[dict] = None,
+    ask_site_for_cover: bool = False,
 ) -> tuple:
     """Metadata + cover two-axis decision for one source file (CD-104-3a).
 
@@ -484,13 +493,8 @@ def resolve_ingest_plan(
             meta['source'] = 'nfo'
         elif not number:
             meta = None
-        # P2 fix (round-3 review 2026-07-21): honor the caller's own source/
-        # javbus_lang instead of hardcoding source="auto" — mirrors the
-        # rescrape branch's dispatch below.
-        elif source and source not in (None, 'auto'):
-            meta = search_jav_single_source(number, source, javbus_lang=javbus_lang)
         else:
-            meta = search_jav(number, source="auto", javbus_lang=javbus_lang, first_hit=True, trace=trace)
+            meta = _search_for_ingest(number, source, javbus_lang, trace)
 
         nfo_thumb = root.findtext('thumb') if valid_nfo else None
         cover_fs = VideoScanner().find_cover_image(src_fs_path, nfo_thumb=nfo_thumb)
@@ -556,6 +560,13 @@ def resolve_ingest_plan(
             cover_strategy = ('copy', curator_cover_source, {'poster': poster_fs, 'fanart': fanart_fs})
         elif valid_nfo:
             cover_strategy = ('none',)
+            # 本機沒有封面且呼叫端要補：只拿網站的封面網址，其他全用 NFO 的
+            wanted = number or meta.get('number')
+            if ask_site_for_cover and wanted:
+                site = _search_for_ingest(wanted, source, javbus_lang, trace)
+                if site and site.get('cover'):
+                    cover_strategy = ('download', site['cover'])
+                    meta['preview_cover_url'] = site.get('preview_cover_url', '')
         else:
             cover_strategy = ('download', meta['cover']) if meta and meta.get('cover') else ('none',)
     else:  # 'rescrape'
@@ -577,32 +588,38 @@ def resolve_ingest_plan(
     return meta, cover_strategy
 
 
-def _resolve_readonly_preserved_fields(meta, movie_dir, observed, reused_existing_output_dir):
-    """Read missing fields from the selected NFO before writing any assets."""
-    if all(key in meta for key in ('_summary', '_rating', 'url')):
+def _resolve_readonly_preserved_fields(meta, movie_dir, observed, reused_existing_output_dir, keep_output_nfo=False):
+    """Read missing fields from the selected NFO before writing any assets.
+
+    ``keep_output_nfo``（補資料）：輸出夾 NFO 有的簡介／評分／網址優先於來源旁 NFO
+    與網站；輸出沒有的才留 meta 原值。"""
+    complete = all(key in meta for key in ('_summary', '_rating', 'url'))
+    if complete and not keep_output_nfo:
         return True
     if observed.listing == 'absent':
-        return not reused_existing_output_dir
+        return complete or not reused_existing_output_dir
     if observed.listing == 'unreadable' or observed.nfo_state in ('ambiguous', 'link_outside'):
-        return False
+        return complete
     if observed.nfo_name is None:
         return True
     selected = Path(movie_dir) / observed.nfo_name
     _, root = parse_nfo(str(selected))
     if root is None:
-        return False
+        return complete
 
-    if '_summary' not in meta:
-        meta['_summary'] = nfo_text(root, 'plot')
-    if '_rating' not in meta:
+    plot, original = nfo_text(root, 'plot'), nfo_text(root, 'originalplot')
+    if '_summary' not in meta or (keep_output_nfo and (plot or original)):
+        meta['_summary'], meta['_original_summary'] = plot, original
+    if '_rating' not in meta or keep_output_nfo:
         raw = nfo_text(root, 'rating')
         if raw:
             try:
                 meta['_rating'] = float(raw) / 2.0
             except ValueError:
                 pass
-    if 'url' not in meta:
-        meta['url'] = nfo_text(root, 'website')
+    url = nfo_text(root, 'website')
+    if 'url' not in meta or (keep_output_nfo and url):
+        meta['url'] = url
     return True
 
 
@@ -637,6 +654,7 @@ def _produce_one(
     path_mappings: dict,
     strm_mappings_getter=None,
     fill_cover_only: bool = False,
+    keep_output_nfo: bool = False,
 ) -> tuple[Path, dict]:
     """Resolve movie_dir, write assets, upsert DB for ONE file. Returns
     ``(movie_dir, assets)`` (contract change, P2 review 2026-07-21 — was a
@@ -746,7 +764,7 @@ def _produce_one(
         if fill_cover_only and existing and observed.base_source == 'nfo':
             base_stem = str(Path(movie_dir_str) / observed.base)
             manager = normalize_external_manager(config.get('external_manager', 'off'))
-            cover_fs, has_cover, _, _ = readonly_assets._write_cover_set(cover_strategy, base_stem, meta, manager)
+            cover_fs, has_cover, _, _ = readonly_assets._write_cover_set(cover_strategy, base_stem, meta, manager, only_missing=True)
             if has_cover:
                 cover_cas_ok = repo.update_cover_path_preserve_focal(src_uri, to_file_uri(cover_fs, path_mappings), existing.cover_path or '')
                 if not cover_cas_ok:
@@ -762,7 +780,7 @@ def _produce_one(
             assets = {'cover_fs': cover_fs if has_cover else '', 'sample_fs': [], 'nfo_written': False}
             return movie_dir, assets
         reused = bool(existing and existing.output_dir and output_dir_uri == existing.output_dir)
-        if not _resolve_readonly_preserved_fields(meta, movie_dir_str, observed, reused):
+        if not _resolve_readonly_preserved_fields(meta, movie_dir_str, observed, reused, keep_output_nfo):
             raise ReadonlyProduceError('readonly preserved-fields read-back failed (fail-closed)')
     # FIX P1 (Codex PR#113 round-6, 2026-07-21; feature/105 T3: extracted to
     # effective_original_title helper): synthesize the EFFECTIVE original_title
@@ -784,7 +802,7 @@ def _produce_one(
         str(movie_dir), meta, fd, file_info["path"], config,
         cover_strategy=cover_strategy, assets_mode=assets_mode,
         base=base, strm_mappings_getter=strm_mappings_getter,
-        user_tags=(existing.user_tags if existing else []),
+        user_tags=(existing.user_tags if existing else []), only_missing=fill_cover_only,
     )
 
     _upsert_db(
@@ -1024,10 +1042,17 @@ def enrich_one_readonly(
     fs_path = uri_to_local_fs_path(file_path, path_mappings)
     # step 2
     trace = {}
+    # 補缺、要寫封面：卡片現在看不到封面時，resolve 才可以為了封面上網
+    wants_cover = action == 'ingest' and not overwrite_existing and write_cover
+    ask_site = False
+    if wants_cover:
+        row = repo_factory().get_by_path(canonical)
+        ask_site = not cover_uri_is_servable(row.cover_path if row else "", path_mappings)
     meta, cover_strategy = resolve_ingest_plan(
         fs_path, number, scraper_cfg,
         action=action, scraper_data=scraper_data, source=scrape_source,
         javbus_lang=javbus_lang, skip_format_check=skip_format_check, trace=trace,
+        ask_site_for_cover=ask_site,
     )
     if not meta:
         # FIX P2-A / FIX#4 (P2 parity closeout): mirror non-readonly
@@ -1068,7 +1093,8 @@ def enrich_one_readonly(
             repo, ro_source, scraper_cfg, file_info=file_info,
             meta=meta, cover_strategy=cover_strategy, assets_mode='full',
             existing=existing, output_root=output_root, output_uri=output_uri,
-            allocated_this_run=set(), path_mappings=path_mappings, fill_cover_only=(action == 'ingest' and not overwrite_existing and write_cover and not had_cover),
+            allocated_this_run=set(), path_mappings=path_mappings, fill_cover_only=(wants_cover and not had_cover),
+            keep_output_nfo=(action == 'ingest'),
         )
     except ReadonlyOutputRefused:
         raise
@@ -1137,7 +1163,7 @@ def enrich_one_readonly(
         extrafanart_written=len(assets.get('sample_fs', [])),
         fields_filled=_readonly_fields_filled(meta) if assets.get('nfo_written', True) else [],
         source_used=meta.get('source', ''),
-        has_servable_cover=has_servable_cover,
+        has_servable_cover=has_servable_cover, lookup=trace.get('lookup'),
     )
 
 
