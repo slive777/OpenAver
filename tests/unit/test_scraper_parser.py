@@ -13,13 +13,12 @@ import pytest
 import json
 from pathlib import Path
 
-from unittest.mock import patch
-
 # 測試目標模組
 from core.scraper import (
     extract_number, normalize_number, is_number_format, smart_search,
     is_partial_number, is_prefix_only
 )
+from core.scrapers.models import Video
 from core.scrapers.utils import (
     is_strict_uncensored_number,
     is_uncensored_route,
@@ -140,18 +139,12 @@ class TestValidateNumber:
         """含內嵌換行（非整串單一番號）"""
         assert self._scraper().validate_number('SONE-103\nSSIS-001') is False
 
-    def test_hitma_16_reaches_http_layer(self, monkeypatch):
-        """HITMA-16（68 個收回形狀之一）經 JavBusScraper.search 真的發出 HTTP 請求（spy 數，不出網）。"""
-        from unittest.mock import MagicMock
-        scraper = self._scraper()
-        mock_resp = MagicMock()
-        mock_resp.status_code = 404   # 不進 _parse_detail_page，只驗證有沒有發出去
-        spy = MagicMock(return_value=mock_resp)
-        monkeypatch.setattr(scraper._session, 'get', spy)
-        result = scraper.search('HITMA-16')
-        assert spy.call_count == 1
-        assert 'HITMA-16' in spy.call_args[0][0]   # URL 含正規化後的番號
-        assert result is None   # 404 → 乾淨回 None，不拋例外
+    def test_hitma_16_reaches_http_layer(self, app_sandbox):
+        """HITMA-16（68 個收回形狀之一）經 JavBusScraper.search 真的送出查詢（圖床接點記網址，不出網）。"""
+        sent = []
+        app_sandbox.images(lambda url: sent.append(url) or 404)
+        assert self._scraper().search('HITMA-16') is None
+        assert [url.rsplit('/', 1)[1] for url in sent] == ['HITMA-16']
 
 
 # ============ TestIsNumberFormat ============
@@ -243,17 +236,11 @@ class TestExtractNumberFromSamples:
 class TestSmartSearchUncensoredAndConsistency:
     """TASK-139-T3: G（smart_search is_uncensored）、C-G 一致性與 F3-b must-not-break 測試"""
 
-    @pytest.mark.parametrize("query", [
-        "FC2-4943690",
-    ])
-    def test_smart_search_uncensored_routing(self, query: str):
-        """F3-a G 正向：無碼番號由 smart_search 自動偵測並標記 _mode='uncensored'"""
-        mock_result = {"number": query, "title": "Test Title"}
-        with patch("core.scraper._get_uncensored_sources", return_value=["fc2"]), \
-             patch("core.scraper.search_jav", return_value=mock_result):
-            results = smart_search(query)
-            assert len(results) == 1
-            assert results[0]["_mode"] == "uncensored"
+    def test_smart_search_uncensored_routing(self, app_sandbox):
+        """F3-a G 正向：無碼番號由 smart_search 自動偵測，問的是無碼來源"""
+        app_sandbox.sources(javbus=None, fc2=lambda number: Video(number=number, source="fc2"))
+        [card] = smart_search("FC2-4943690")
+        assert (card["_mode"], card["_source"]) == ("uncensored", "fc2")
 
 
     def test_oracle_a_smart_search_routing(self):
@@ -387,54 +374,18 @@ class TestSmartSearchUncensoredAndConsistency:
         assert [q for q, a, b in diff if (a, b) == ('actress', 'uncensored')] == expected_a2u
 
 
-    def test_bracket_wrapped_query_reaches_source_with_clean_number(self):
-        """[ABC-123] 貼進搜尋框，實際送去 source 查詢的是 'ABC-123'（residual #6 有碼那半）。"""
-        with patch("core.scraper.search_jav_single_source", return_value=None) as mock_search:
-            smart_search("[ABC-123]")
-            assert mock_search.call_count >= 1
-            called_number = mock_search.call_args[0][0]
-            assert called_number == "ABC-123"
-
-    def test_numeric_prefix_number_reaches_source_intact(self):
-        """數字前綴番號送去來源查的必須是**完整原字串**，不是被 A 咬掉前綴的子串。
-
-        139-T9 第 3 輪（grok-4.6 branch review P1）：resolve_route_target() 原本無條件
-        先跑 extract_number()，而 A 的 ([A-Za-z]{1,7}-\d{3,5}) 會咬到子串——
-        200GANA-3360 被改寫成 GANA-3360 送去查，那是**另一部片**。
-
-        這四種正是 0.15.7 CHANGELOG 明文承諾「現在會走精準搜尋」的形狀，
-        T9 讓它們確實走了 exact，但查錯番號 ⇒ 招牌功能被自己打壞。
-
-        🔴 這條測的是 **search term**，不是 mode 標籤——T9 的兩支 oracle 只鎖 mode，
-        而這四筆的 mode 前後都是 exact，所以 oracle 對它是隱形的。
-        """
-        for raw in ("200GANA-3360", "259LUXU-1234", "529STCV-152", "7IPZ-154"):
-            with patch("core.scraper.get_enabled_source_ids", return_value=["javbus"]), \
-                 patch("core.scraper.search_jav_single_source", return_value=None) as mock:
-                smart_search(raw, limit=1)
-            assert mock.call_count >= 1, f"{raw!r} 沒有到達 exact 分支，這條測試等於沒測"
-            for call in mock.call_args_list:
-                assert call.args[0] == raw, (
-                    f"{raw!r} 送出的是 {call.args[0]!r}——數字前綴被咬掉了"
-                )
-
-    def test_t9_raw_noise_never_reaches_scraper(self):
-        """路徑／網址雜訊可以路由到 exact，但送給來源的必須是抽取後的番號，不是原字串。"""
-        cases = [
-            ("../etc/passwd/SONE-103", "SONE-103"),
-            ("https://evil.com/SONE-103", "SONE-103"),
-            ("hhd800.com@SONE-103", "HHD-800"),  # extract_number("hhd800.com@...") 先抽取 hhd800 為 HHD-800 (corpus U3)
-        ]
-        for raw, expected_number in cases:
-            # ❶ exact 分支呼叫的是 search_jav_single_source（core/scraper.py:885），**不是** search_jav
-            # ❷ enabled sources 必須釘死，否則 config 只要回空清單，迴圈跑 0 次、斷言 vacuous pass
-            with patch('core.scraper.get_enabled_source_ids', return_value=['javbus']), \
-                 patch('core.scraper.search_jav_single_source', return_value=None) as mock:
-                smart_search(raw, limit=1)
-            # ❸ 先證明「真的攔到了」——沒有這行，上面兩條斷言在零呼叫時恆真
-            assert mock.call_count >= 1, f'{raw!r} 沒有到達 exact 分支，這條測試等於沒測'
-            for call in mock.call_args_list:
-                assert call.args[0] == expected_number   # 只送抽取值
-                assert raw not in str(call)              # raw 字串不得出現在任何參數
-
-
+    @pytest.mark.parametrize("query,sent", [
+        ("[ABC-123]", "ABC-123"),  # residual #6 有碼那半
+        # 數字前綴要整串送：200GANA-3360 被咬成 GANA-3360 會查到另一部片（0.15.7 承諾的形狀）。
+        # 這幾筆前後都是 exact，只看 mode 的 oracle 看不出來，所以要看送出去的番號。
+        ("200GANA-3360", "200GANA-3360"), ("259LUXU-1234", "259LUXU-1234"),
+        ("529STCV-152", "529STCV-152"), ("7IPZ-154", "7IPZ-154"),
+        # 路徑／網址雜訊只送抽出來的番號
+        ("../etc/passwd/SONE-103", "SONE-103"), ("https://evil.com/SONE-103", "SONE-103"),
+        ("hhd800.com@SONE-103", "HHD-800"),  # 先抽到 hhd800（corpus U3）
+    ])
+    def test_number_sent_to_source(self, app_sandbox, query, sent):
+        """搜尋框貼什麼，送去來源查的就是這個番號，不多不少。"""
+        app_sandbox.sources(javbus=None)
+        smart_search(query, limit=1)
+        assert app_sandbox.asked == [("javbus", sent)]

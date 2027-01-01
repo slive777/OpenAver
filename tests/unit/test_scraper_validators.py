@@ -1,6 +1,5 @@
 """
-寫於 tests/unit/test_scraper_validators.py
-涵蓋 is_number_format, is_partial_number, is_prefix_only 的單元測試
+涵蓋 is_number_format, is_partial_number, is_prefix_only，以及 search_jav 依 source 參數去問哪幾家
 
 注意：測試按照 TASK-139 委派 is_strict_number 行為撰寫：
 - is_number_format: 委派 is_strict_number (先清除 -UC/-UNCEN 等後綴)
@@ -11,7 +10,6 @@
 
 import pytest
 
-import core.scraper as scraper_mod
 from core.scraper import (
     is_number_format,
     is_partial_number,
@@ -71,148 +69,17 @@ class TestIsPrefixOnly:
         assert is_prefix_only("ABCDEF") is True  # 6 chars = max
 
 
-# ============ search_jav source routing (TASK-61a-3) ============
+# ============ search_jav：依 source 參數去問哪幾家、送出什麼番號 ============
 
-# Scraper classes patched in core.scraper that may get constructed by search_jav.
-# Construction must be cheap & must NOT hit the network; we patch them with
-# spies recording instantiation and stub .search() so nothing real runs.
-_SCRAPER_ATTRS = [
-    'DMMScraper', 'JavBusScraper', 'JAV321Scraper', 'JavDBScraper',
-    'D2PassScraper', 'HEYZOScraper', 'FC2OfficialScraper', 'AVSOXScraper',
-]
-
-# id -> scraper class attr name in core.scraper
-_ID_TO_ATTR = {
-    'dmm': 'DMMScraper',
-    'javbus': 'JavBusScraper',
-    'jav321': 'JAV321Scraper',
-    'javdb': 'JavDBScraper',
-    'd2pass': 'D2PassScraper',
-    'heyzo': 'HEYZOScraper',
-    'fc2': 'FC2OfficialScraper',
-    'avsox': 'AVSOXScraper',
-}
-
-
-def _install_scraper_spies(monkeypatch):
-    """Replace each Scraper class on core.scraper with a spy.
-
-    Returns a dict {attr_name: list_of_calls}. Each spy:
-    - records its construction (args/kwargs ignored for the count),
-    - returns an object whose .search() returns None (no result, no network).
-    """
-    constructed: dict[str, int] = {attr: 0 for attr in _SCRAPER_ATTRS}
-
-    def make_spy(attr_name):
-        def factory(*args, **kwargs):
-            constructed[attr_name] += 1
-
-            class _Stub:
-                def search(self, number):
-                    return None
-
-            return _Stub()
-
-        return factory
-
-    for attr in _SCRAPER_ATTRS:
-        monkeypatch.setattr(scraper_mod, attr, make_spy(attr))
-
-    # normalize_number() was previously proxied through JavBusScraper(); now it calls
-    # normalize_number_impl() directly. Stub to identity so scraper spies remain isolated.
-    monkeypatch.setattr(scraper_mod, 'normalize_number', lambda n: n)
-
-    return constructed
-
-
-class TestValidateSourceIntegration:
-    """validate_source_id wiring: known ids + 'auto' accepted; unknown -> None."""
-
-    def test_unknown_source_returns_none_no_raise(self, monkeypatch):
-        # Should not raise; should short-circuit to None before constructing scrapers.
-        _install_scraper_spies(monkeypatch)
-        result = search_jav("ABP-001", source="not-a-real-source")
-        assert result is None
-
-
-    def test_known_explicit_source_accepted(self, monkeypatch):
-        # 'javbus' must pass validation and construct exactly JavBusScraper.
-        constructed = _install_scraper_spies(monkeypatch)
-        result = search_jav("ABP-001", source="javbus")
-        assert result is None  # stub .search returns None
-        assert constructed['JavBusScraper'] == 1
-        # No other scrapers constructed for an explicit single source.
-        for attr in _SCRAPER_ATTRS:
-            if attr != 'JavBusScraper':
-                assert constructed[attr] == 0
-
-
-class TestAutoFanOutReadsEnabledIds:
-    """auto path fans out over get_enabled_source_ids()."""
-
-    def test_auto_only_constructs_enabled_subset(self, monkeypatch):
-        constructed = _install_scraper_spies(monkeypatch)
-        monkeypatch.setattr(
-            scraper_mod, 'get_enabled_source_ids', lambda availability_map=None: ['javbus', 'javdb']
-        )
-        search_jav("ABP-001", source="auto")
-        assert constructed['JavBusScraper'] == 1
-        assert constructed['JavDBScraper'] == 1
-        # Everything else (incl. DMM) must not be constructed.
-        for attr in _SCRAPER_ATTRS:
-            if attr not in ('JavBusScraper', 'JavDBScraper'):
-                assert constructed[attr] == 0
-
-
-class TestDmmBuiltRegardlessOfProxyField:
-    """DMM 能不能被用只看膠囊（auto fan-out 的 enabled 清單），與 Proxy 欄無關（163a）。"""
-
-    def test_search_jav_builds_dmm_regardless_of_proxy_field(self, monkeypatch):
-        # explicit 指定 dmm：Proxy 欄空白（預設）也照建，不再被靜默略過。
-        constructed = _install_scraper_spies(monkeypatch)
-        search_jav("ABP-001", source="dmm")
-        assert constructed['DMMScraper'] == 1
-
-    def test_auto_dmm_in_enabled_list_constructed(self, monkeypatch):
-        # 膠囊開（在 enabled 清單內）→ auto fan-out 建 DMM。
-        constructed = _install_scraper_spies(monkeypatch)
-        monkeypatch.setattr(
-            scraper_mod, 'get_enabled_source_ids', lambda availability_map=None: ['dmm', 'javbus']
-        )
-        search_jav("ABP-001", source="auto")
-        assert constructed['DMMScraper'] == 1
-        assert constructed['JavBusScraper'] == 1
-
-
-# ============ TASK-73a-T1: 入口 gate + search_jav 整合 ============
-
-
-class TestTokyoHotSearchJavIntegration:
-    """search_jav('n0762', source='javbus') 傳進 scraper 的番號必須是 N0762（不是 N-0762）"""
-
-    def test_search_jav_n0762_passes_N0762_to_scraper(self, monkeypatch):
-        """n0762 normalize 後以 N0762 傳入 scraper.search()"""
-        received_numbers = []
-
-        # Subclass the REAL JavBusScraper so the inherited (real) normalize_number
-        # runs through the production module-level wrapper
-        # (scraper.py → normalize_number_impl()); only .search() is
-        # overridden to capture. No normalize_number patching → the full real
-        # normalize path is exercised, not a stand-in wrapper.
-        from core.scrapers import JavBusScraper as _RealJavBusScraper
-
-        class _CapturingJavBusScraper(_RealJavBusScraper):
-            def search(self, number):
-                received_numbers.append(number)
-                return None
-
-        # Patch the USE-SITE binding in core.scraper (same pattern as existing tests).
-        monkeypatch.setattr(scraper_mod, 'JavBusScraper', _CapturingJavBusScraper)
-
-        search_jav('n0762', source='javbus')
-
-        # scraper must have been called exactly once with N0762 (not N-0762)
-        assert len(received_numbers) == 1, f"expected 1 call, got {received_numbers}"
-        assert received_numbers[0] == 'N0762', (
-            f"expected 'N0762' but scraper received {received_numbers[0]!r}"
-        )
+@pytest.mark.parametrize("enabled,number,source,asked", [
+    (("dmm", "javbus"), "ABP-001", "not-a-real-source", []),
+    (("dmm", "javdb"), "ABP-001", "javbus", [("javbus", "ABP-001")]),       # 指定來源：只問它，關著也照問
+    (("javbus", "javdb"), "ABP-001", "auto", [("javbus", "ABP-001"), ("javdb", "ABP-001")]),
+    (("dmm", "javbus"), "ABP-001", "auto", [("dmm", "ABP-001"), ("javbus", "ABP-001")]),
+    (("javbus",), "ABP-001", "dmm", [("dmm", "ABP-001")]),                  # Proxy 欄空著（預設）也照問 DMM
+    (("javbus",), "n0762", "javbus", [("javbus", "N0762")]),                # Tokyo Hot：不是 N-0762
+])
+def test_search_jav_asks_exactly_these_sources(app_sandbox, enabled, number, source, asked):
+    app_sandbox.sources(**dict.fromkeys(enabled))
+    assert search_jav(number, source=source) is None
+    assert app_sandbox.asked == asked

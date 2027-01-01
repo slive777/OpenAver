@@ -1,76 +1,58 @@
+"""補資料沒補到時，畫面要說「查無」「連不上」還是不下定論（`lookup`）。"""
+import os
+
 import pytest
 
-import core.scraper as sc
+from core.database import Video
+from core.enricher import enrich_single
+from core.path_utils import to_file_uri
+from core.scraper import search_jav, smart_search
 from core.scrapers.errors import SourceUnreachable
 
 
-@pytest.fixture
-def chain(monkeypatch):
-    monkeypatch.setattr(sc, 'load_config', lambda: {})
-    monkeypatch.setattr(sc, 'is_uncensored_mode_effective', lambda config: False)
-    monkeypatch.setattr(sc, 'get_javbus_lang', lambda: 'ja')
-    monkeypatch.setattr(sc, 'is_uncensored_route', lambda target: False)
-    monkeypatch.setattr(sc.metatube_state, 'routing_availability_map', lambda: {})
-    monkeypatch.setattr(type(sc.metatube_state), 'is_connected', property(lambda self: False))
+@pytest.mark.parametrize("number,source,error,expected", [
+    ("SONE-205", "dmm", None, "empty"),
+    ("SONE-205", "dmm", SourceUnreachable("offline"), "unreachable"),
+    ("SONE-205", "dmm", TimeoutError("timeout"), "unknown"),
+    ("SONE-205", "d2pass", None, "unknown"),  # 有碼來源全關：問的都不是這部片會在的地方
+    ("not a number", "dmm", None, "unknown"),
+])
+def test_says_not_found_only_when_really_asked(app_sandbox, number, source, error, expected):
+    def no_answer(_number):
+        if error:
+            raise error
 
-    def setup(sources, error=None):
-        monkeypatch.setattr(sc, 'get_enabled_source_ids', lambda availability_map=None: sources)
-
-        class Fake:
-            def search(self, number):
-                if error:
-                    raise error
-                return None
-
-        for name in ('DMMScraper', 'D2PassScraper', 'HEYZOScraper', 'FC2OfficialScraper', 'AVSOXScraper'):
-            monkeypatch.setattr(sc, name, Fake)
-
-    return setup
-
-
-@pytest.mark.parametrize(('sources', 'expected'), [(['dmm'], 'empty'), ([], 'unknown'), (['metatube:missing'], 'unknown')])
-def test_lookup_empty_requires_asked_and_clean(chain, sources, expected):
-    chain(sources)
+    app_sandbox.sources(**{source: no_answer})
     trace = {}
-    assert sc.search_jav('SONE-205', first_hit=True, trace=trace) is None
-    assert trace['lookup'] == expected
+    assert search_jav(number, first_hit=True, trace=trace) is None
+    assert trace["lookup"] == expected
 
 
-@pytest.mark.parametrize(('error', 'expected'), [(SourceUnreachable('offline'), 'unreachable'), (TimeoutError('timeout'), 'unknown')])
-def test_lookup_not_empty_on_source_error(chain, error, expected):
-    chain(['dmm'], error)
-    trace = {}
-    assert sc.search_jav('SONE-205', first_hit=True, trace=trace) is None
-    assert trace['lookup'] == expected
+def test_asking_nobody_is_not_not_found(app_sandbox):
+    """來源全關、一家都沒問到：不能算查無。"""
+    app_sandbox.sources()
+    meta = {}
+    assert smart_search("SONE-205", meta=meta, trace={}) == []
+    assert not meta.get("exact_empty")
 
 
-@pytest.mark.parametrize(('number', 'uncensored'), [('SONE-205', True), ('not a number', False)])
-def test_lookup_unknown_on_unverifiable_path(chain, monkeypatch, number, uncensored):
-    chain([])
-    monkeypatch.setattr(sc, 'is_uncensored_mode_effective', lambda config: uncensored)
-    trace = {}
-    assert sc.search_jav(number, first_hit=True, trace=trace) is None
-    assert trace['lookup'] == 'unknown'
+def test_write_failure_is_not_reported_as_not_found(app_sandbox, monkeypatch):
+    """資料列都齊、只差片名：查無照樣把 NFO 寫出去；這時寫檔失敗要說失敗，不能說查無。"""
+    app_sandbox.sources(dmm=None)
+    video = app_sandbox.film(app_sandbox.folder() / "SONE-205.mp4")
+    app_sandbox.repo().upsert(Video(
+        path=to_file_uri(str(video)), number="SONE-205", title="[SONE-205]", actresses=["A"], maker="M",
+        director="D", series="S", label="L", tags=["T"], release_date="2024-01-01"))
 
+    def enrich():
+        return enrich_single(str(video), "SONE-205", write_cover=False, overwrite_existing=True)
 
-def test_write_failure_does_not_report_empty_lookup(chain, monkeypatch, tmp_path):
-    from unittest.mock import MagicMock
+    result = enrich()
+    assert (result.nfo_written, result.lookup) == (True, "empty")
 
-    import core.enricher as enricher
-    from tests.unit.test_enricher import _make_video
+    def denied(*_a, **_k):
+        raise PermissionError("denied")
 
-    chain(['dmm'])
-    video_path = tmp_path / 'SONE-205.mp4'
-    video_path.write_bytes(b'video')
-    repo = MagicMock()
-    repo.get_by_numbers.return_value = {'SONE-205': [_make_video(title='[SONE-205]')]}
-    repo.get_by_path.return_value = None
-    monkeypatch.setattr(enricher, 'VideoRepository', lambda: repo)
-
-    def fail_write(**kwargs):
-        raise PermissionError('denied')
-
-    monkeypatch.setattr(enricher, '_write_nfo', fail_write)
-    result = enricher.enrich_single(str(video_path), 'SONE-205', mode='fill_missing', write_cover=False)
-    assert result.reason == 'error'
-    assert result.lookup is None
+    monkeypatch.setattr(os, "replace", denied)
+    result = enrich()
+    assert (result.reason, result.lookup) == ("error", None)

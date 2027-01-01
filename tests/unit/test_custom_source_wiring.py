@@ -4,13 +4,11 @@ import shutil
 
 import pytest
 
-import core.config as core_config
 import core.scraper as scraper_mod
-from core.config import load_config, save_config
-from core.custom_source import gate, registry, state
+from core.custom_source import registry, state
 from core.scrapers.errors import CustomSourceRefused, SourceParseEmpty
 from core.scrapers.models import Video
-from tests.unit._custom_source_fake import FakeTransport, finalize_root, page
+from tests.unit._custom_source_fake import FakeTransport, page
 from tests.unit._custom_source_pages import FIXTURE_DIR, PAGES
 
 NUMBER = "SONE-205"
@@ -27,20 +25,10 @@ def _offline(monkeypatch):
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
-    root = tmp_path / "root"
-    root.mkdir()
-    cfg_path = tmp_path / "cfg" / "config.json"
-    cfg_path.parent.mkdir()
-    monkeypatch.setenv("OPENAVER_DATA_DIR", str(root))
-    monkeypatch.setattr(core_config, "CONFIG_PATH", cfg_path)
-    monkeypatch.setattr(core_config, "CONFIG_DEFAULT_PATH", tmp_path / "none.json")
+def env(app_sandbox, monkeypatch):
     monkeypatch.setattr(state, "_gens", {})
     monkeypatch.setattr(state, "_running_id", None)
-    finalize_root(root)
-    save_config(load_config())
-    load_config()
-    return root
+    return app_sandbox.root
 
 
 def _wire(monkeypatch, routes):
@@ -91,14 +79,10 @@ def _s_disabled(env):
 def test_gate_refusals_raise_and_never_send(env, monkeypatch, setup, reason):
     sid, number = setup(env)
     transport = _wire(monkeypatch, {OG_URL: page(PAGES["single-og"])})
-    calls = []
-    real = gate.check_usable
-    monkeypatch.setattr(gate, "check_usable", lambda *a, **k: calls.append(a) or real(*a, **k))
     with pytest.raises(CustomSourceRefused) as ei:
         scraper_mod.search_jav(number, source=f"custom:{sid}", surface_access_errors=True)
     assert ei.value.reason == reason
     assert scraper_mod.search_jav(number, source=f"custom:{sid}", surface_access_errors=False) is None
-    assert calls, "真 gate 必須被呼叫"
     assert transport.calls == []
 
 
@@ -125,35 +109,15 @@ def test_parse_empty_surfaces_only_when_requested(env, monkeypatch):
 
 # ---- auto 路徑不碰 custom ----
 
-def _fake_builtins(monkeypatch, record):
-    for name in ("DMMScraper", "JavBusScraper", "JAV321Scraper", "JavDBScraper", "D2PassScraper",
-                 "HEYZOScraper", "FC2OfficialScraper", "AVSOXScraper", "JavLibraryScraper", "FC2JavtenScraper"):
-        def make(n):
-            class Fake:
-                def __init__(self, *a, **k):
-                    record.append(("new", n))
-
-                def search(self, number):
-                    record.append(("search", n))
-                    return None
-            return Fake
-        monkeypatch.setattr(f"core.scraper.{name}", make(name))
-
-
-def _auto_record(monkeypatch):
-    record = []
-    _fake_builtins(monkeypatch, record)
-    assert scraper_mod.search_jav(NUMBER, source="auto") is None
-    return record
-
-
-def test_auto_ignores_custom_files(env, monkeypatch):
+def test_auto_ignores_custom_files(app_sandbox, env, monkeypatch):
     transport = _wire(monkeypatch, {})
-    baseline = _auto_record(monkeypatch)
-    assert len([r for r in baseline if r[0] == "search"]) >= 2
-    _put(env, "single-og")
-    _pass("single-og")
-    assert _auto_record(monkeypatch) == baseline
+    app_sandbox.sources(dmm=None, javbus=None)
+    for _ in ("還沒有自訂來源", "放了一個通過驗證、開著的"):
+        app_sandbox.asked.clear()
+        assert scraper_mod.search_jav(NUMBER, source="auto") is None
+        assert app_sandbox.asked == [("dmm", NUMBER), ("javbus", NUMBER)]
+        _put(env, "single-og")
+        _pass("single-og")
     assert transport.calls == []
 
 
