@@ -3,7 +3,15 @@
                          :class="{'is-placed': lbxPop.placed}"
                          :data-mode="lbxPop.mode"
                          :data-kind="lbxPop.kind"
-                         :style="lbxPop.style">
+                         :style="lbxPop.style"
+                         @pointerenter="_lbxPopClearTimer()"
+                         @pointerleave="lbxPopHoverEnd()">
+                        <button type="button" class="lbx-pop-close"
+                                x-show="['info', 'plot', 'actresses'].includes(lbxPop.kind)"
+                                @click.stop="lbxPopClose({ restoreFocus: true })"
+                                aria-label="{{ t('showcase.lightbox.close') }}">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
                         <template x-if="lbxPop.kind === 'title'">
                             <div class="lbx-pop-text lbx-pop-text--title" x-text="lbxView()?.title || t('showcase.grid.unknown_title')"></div>
                         </template>

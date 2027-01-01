@@ -430,8 +430,8 @@ const RULES = [
     note: '[TestMaskToggleGuard] 99a-T4：✗ 鈕綁 cancelMask',
   },
   {
-    file: 'web/templates/_macros/focal_mask.html', kind: 'required-string', pattern: '@click.self="cancelMask()"',
-    note: '[TestMaskToggleGuard] 99a-T4：overlay 點窗外 = ✗（owner 定案，非 closeMask）',
+    file: 'web/templates/_macros/focal_mask.html', kind: 'forbidden-string', pattern: [/(?:@|x-on:)click/, 'cancelMask'],
+    note: '[TestMaskToggleGuard] 233e-T2：裁切中點亮框旁不得取消裁切',
   },
   {
     file: 'web/static/js/pages/showcase/state-lightbox-mask.js', kind: 'required-string', pattern: 'cancelMask() {',
@@ -686,7 +686,7 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/animations.js', kind: 'required-string', stripLineComments: true, pattern: 'ShowcaseAnimations.killGhosts();', scope: { anchor: /killLightboxAnimations: function \(options\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-kill] 換片若未清替身，舊浮層會留在畫面上。' },
   { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string', stripLineComments: true, pattern: 'createGhost', scope: { anchor: /lbxPopClose\(\{ restoreFocus = false, immediate = false \} = \{\}\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-create] 關閉浮層若未建立替身，使用者看不到淡出。' },
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', stripLineComments: true, pattern: 'this.lbxPopClose?.({ immediate: true })', scope: { anchor: /searchFromMetadata\([^)]*\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-search] 篩選跳轉若未立即關閉，舊浮層會拖尾。' },
-  { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string', stripLineComments: true, pattern: 'killGhosts', scope: { anchor: /lbxPopOpen\(kind, anchorEl, \{ mode = 'click', anchorKey = '' \} = \{\}\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-open] 開新浮層若未清替身，使用者會看到重疊。' },
+  { file: 'web/static/js/pages/showcase/state-lightbox-pop.js', kind: 'required-string', stripLineComments: true, pattern: 'killGhosts', scope: { anchor: /lbxPopOpen\(kind, anchorEl, \{ mode = 'click', anchorKey = '', point = null \} = \{\}\) \{/, braceBalanced: true }, note: '[lint-guard:202-T3-open] 開新浮層若未清替身，使用者會看到重疊。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit.js', kind: 'required-string', stripLineComments: true, pattern: '/api/showcase/video/files?path=', scope: { anchor: /loadAdvEditInfo\(\) \{/, braceBalanced: true }, note: '[lint-guard:200b-T11a-endpoints] 使用者開啟編輯窗 → 缺少端點就看不到檔案現況。' },
   { file: 'web/static/js/pages/showcase/state-adv-edit.js', kind: 'required-string', stripLineComments: true, pattern: '/api/showcase/video/thumb-regenerate', scope: { anchor: /regenAdvEditThumb\(\) \{/, braceBalanced: true }, note: '[lint-guard:200b-T14-endpoint] 縮圖重產端點必須接線。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', stripLineComments: true, pattern: [/(?<![\w:-])x-show="advEditFiles\(\)\.canRegenThumb"/, /(?<![\w:-])@click="regenAdvEditThumb\(\)"/, /(?<![\w:-]):disabled="!!_advEditBusy"/], scope: /<button\b[^>]*adv-edit-thumb-regen[^>]*>/, note: '[lint-guard:200b-T14-wired] 縮圖重產按鈕必須接線。' },
@@ -1021,7 +1021,7 @@ const RULES = [
   {
     file: 'web/templates/showcase.html', kind: 'required-string',
     pattern: "lbxPop.kind === 'plot'",
-    scope: { anchor: /<div class="lbx-pop-host"/, window: 12500 }, // 實測 anchor 到 plot template 的 kind 判斷結尾 9500 字元（隔著 verTip／title／otitle／menu／actresses／info），加約 31% 餘裕
+    scope: { anchor: /<div class="lbx-pop-host"/, window: 12932 }, // 實測 anchor 到 plot template 的 kind 判斷結尾 12683 字元（隔著 ✕／verTip／title／otitle／menu／actresses／info），保留 249 餘裕
     note: '[lint-guard:199a-T6-plot-pop-in-host] 簡介全文必須畫在浮層宿主 .lbx-pop-host 內 → 被畫進卡片內會被 overflow:hidden 裁掉，使用者點簡介列看不到全文',
   },
   {
@@ -6879,7 +6879,7 @@ const RULES = [
 
   { file: 'web/templates/showcase.html', kind: 'required-string', pattern: ['showcase.video.delete_modal.title', 'confirmDeleteVideo()', 'cancelDeleteVideo()'], scope: /<dialog\b[^>]*deleteVideoModalOpen[^>]*>([\s\S]*?)<\/dialog>/, note: '[lint-guard 162c-test_t7_delete_modal_contract] 使用者按垃圾桶 → 刪除確認視窗必須有標題/確認/取消 handler；缺了則無法完成或放棄刪除 — 遷自 test_frontend_lint.py' },
   { file: 'web/templates/showcase.html', kind: 'required-string', stripLineComments: true,
-    pattern: [":class=\"{ 'modal-open': actressEditOpen }\"", '@click.self="dismissActressEdit()"', 'x-trap.inert.noscroll="actressEditOpen"'],
+    pattern: [":class=\"{ 'modal-open': actressEditOpen }\"", '@click.self="lbActressEditDimmerClick()"', 'x-trap.inert.noscroll="actressEditOpen"'],
     scope: /<dialog\b[^>]*\bactress-edit-dialog\b[^>]*>/, note: '[lint-guard:220-T6-dialog] 使用者開啟女優編輯窗時需要焦點限制及點外關閉。' },
   { file: 'web/templates/showcase.html', kind: 'forbidden-string', stripLineComments: true,
     pattern: '@keydown.escape.window', scope: /<dialog\b[^>]*\bactress-edit-dialog\b[^>]*>/, note: '[lint-guard:220-T6-escape] 使用者按 Esc 時不得一次關閉兩層。' },
@@ -6888,7 +6888,7 @@ const RULES = [
   { file: 'web/static/js/pages/showcase/state-lightbox.js', kind: 'required-string', pattern: 'this.closeActressEdit?.()', scope: { anchor: /closeLightbox\(\) \{/, braceBalanced: true }, note: '[lint-guard:220-T6-close] 使用者關燈箱時編輯窗跟著關閉。' },
   { file: 'web/static/js/pages/showcase/state-actress-edit.js', kind: 'forbidden-string', pattern: /\binit\s*\(/, note: '[lint-guard:220-T6-no-init] 使用者開頁時既有初始化不可被分片覆蓋。' },
   { file: 'web/templates/showcase.html', kind: 'required-string', stripLineComments: true,
-    pattern: [":class=\"{ 'modal-open': advEditOpen }\"", '@click.self="closeAdvEdit()"', 'x-trap.inert.noscroll="advEditOpen"'],
+    pattern: [":class=\"{ 'modal-open': advEditOpen }\"", '@click.self="lbAdvEditDimmerClick()"', 'x-trap.inert.noscroll="advEditOpen"'],
     scope: /<dialog\b[^>]*\badv-edit-dialog\b[^>]*>/, note: '[lint-guard:200b-T10-dialog-wired] 使用者開窗後需要焦點限制及點外關閉。' },
   { file: 'web/templates/showcase.html', kind: 'forbidden-string', stripLineComments: true,
     pattern: '@keydown.escape.window', scope: /<dialog\b[^>]*\badv-edit-dialog\b[^>]*>/,

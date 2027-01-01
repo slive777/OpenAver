@@ -10,7 +10,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="search-container ds-page page-layer" x-data="searchPage" @keydown.window="handleKeydown($event)" @paste.window="imgSearchOnPaste($event)" @wheel="handleWheel($event)">
+<div class="search-container ds-page page-layer" x-data="searchPage" :class="{ 'lbx-pointer-input': _lbxPopPointerInput }" @keydown.window="handleKeydown($event)" @paste.window="imgSearchOnPaste($event)" @pointerdown.window.capture="lbxPopNoteInput(true)" @keydown.window.capture="lbxPopNoteInput(false)" @wheel="handleWheel($event)">
     <!-- 拖拽覆蓋層（必須在 x-data scope 內） -->
     <div class="drag-overlay" id="dragOverlay" :class="{ active: dragActive }">
         <div class="drag-overlay-content">

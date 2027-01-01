@@ -640,6 +640,7 @@ export function searchStateWishlist() {
                 this._lbxPopSwallowClick = false;
                 return;
             }
+            if (this.lbxPressedInBox?.()) return;
             this.closeWishlistLightbox();
         },
 

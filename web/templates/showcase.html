@@ -1064,12 +1064,14 @@
 
         <!-- Lightbox (M3a) -->
         <div class="showcase-lightbox"
-             :class="{ 'show': lightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"
+             :class="{ 'show': lightboxOpen, 'lbx-stills-on': lbxStillsActive?.(), 'lbx-pointer-input': _lbxPopPointerInput }"
              x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen && !actressEditOpen"
              @touchstart.passive="_lbTouchStart($event)"
              @touchend.passive="_lbTouchEnd($event)"
              @pointerdown.window="lbxPopOnPointerDown($event)"
              @resize.window="lbxPopClose()"
+             @pointerdown.window.capture="lbxPopNoteInput(true)"
+             @keydown.window.capture="lbxPopNoteInput(false)"
              @click="handleLightboxBackdropClick($event)">
 
             <div class="lightbox-content" @click.stop
@@ -1551,7 +1553,7 @@
                             <div class="lbx-title-row">
                                 <div tabindex="0" data-lbx-anchor="title"
                                      :aria-expanded="lbxPopIs('title', 'title')"
-                                     @pointerenter="lbxPopHoverStart($event, 'title', 'title')"
+                                     @pointerenter="lbxPopHoverStart($event, 'title', 'title', { dwell: true })"
                                      @focus="lbxPopHoverStart($event, 'title', 'title')"
                                      @pointerleave="lbxPopHoverEnd()"
                                      @blur="lbxPopHoverEnd()"
@@ -1590,7 +1592,7 @@
                             <template x-if="lbxHasOtitle()">
                                 <div class="lbx-otitle" tabindex="0" data-lbx-anchor="otitle"
                                      :aria-expanded="lbxPopIs('otitle', 'otitle')"
-                                     @pointerenter="lbxPopHoverStart($event, 'otitle', 'otitle')"
+                                     @pointerenter="lbxPopHoverStart($event, 'otitle', 'otitle', { dwell: true })"
                                      @focus="lbxPopHoverStart($event, 'otitle', 'otitle')"
                                      @pointerleave="lbxPopHoverEnd()"
                                      @blur="lbxPopHoverEnd()"
@@ -1619,10 +1621,12 @@
                                 <div class="lbx-works">
                                     <span class="lb-tag lbx-work lbx-work--num" x-show="lbxInfoHas('number')" x-text="currentLightboxVideo?.number"></span>
                                     <a href="#" class="lb-tag lbx-work lbx-work--maker" x-show="lbxInfoHas('maker')"
+                                       :class="{ 'is-short': currentLightboxVideo?.maker?.length <= 5 }"
                                        :title="currentLightboxVideo?.maker"
                                        @click.prevent="searchFromMetadata(currentLightboxVideo?.maker, 'maker')"
                                        x-text="currentLightboxVideo?.maker"></a>
                                     <a href="#" class="lb-tag lbx-work lbx-work--series" x-show="lbxInfoHas('series')"
+                                       :class="{ 'is-short': currentLightboxVideo?.series?.length <= 5 }"
                                        :title="currentLightboxVideo?.series"
                                        @click.prevent="searchFromMetadata(currentLightboxVideo?.series, 'series')"
                                        x-text="currentLightboxVideo?.series"></a>
@@ -1729,7 +1733,15 @@
                          :class="{'is-placed': lbxPop.placed}"
                          :data-mode="lbxPop.mode"
                          :data-kind="lbxPop.kind"
-                         :style="lbxPop.style">
+                         :style="lbxPop.style"
+                         @pointerenter="_lbxPopClearTimer()"
+                         @pointerleave="lbxPopHoverEnd()">
+                        <button type="button" class="lbx-pop-close"
+                                x-show="['info', 'plot', 'actresses'].includes(lbxPop.kind)"
+                                @click.stop="lbxPopClose({ restoreFocus: true })"
+                                aria-label="{{ t('showcase.lightbox.close') }}">
+                            <i class="bi bi-x-lg" aria-hidden="true"></i>
+                        </button>
                         <template x-if="lbxPop.kind === 'verTip'">
                             <div class="lbx-pop-vertip">
                                 <div class="lbx-pop-vertip__name" x-text="lbxVerTipParts().name"></div>
@@ -2374,7 +2386,7 @@
 
     <dialog class="modal fluent-modal adv-edit-dialog" x-cloak
             :class="{ 'modal-open': advEditOpen }"
-            @click.self="closeAdvEdit()"
+            @click.self="lbAdvEditDimmerClick()"
             x-trap.inert.noscroll="advEditOpen">
         <div class="modal-box fluent-modal-box adv-edit-box">
             <header class="adv-edit-head">
@@ -2510,7 +2522,7 @@
 
     <dialog class="modal fluent-modal actress-edit-dialog" x-cloak
             :class="{ 'modal-open': actressEditOpen }"
-            @click.self="dismissActressEdit()"
+            @click.self="lbActressEditDimmerClick()"
             x-trap.inert.noscroll="actressEditOpen">
         <div class="modal-box fluent-modal-box adv-edit-box">
             <header class="adv-edit-head">
@@ -2532,7 +2544,8 @@
                     <template x-for="alias in actressAliases" :key="alias.name"><span class="adv-edit-tag"><span class="adv-edit-tag-text" x-text="alias.name"></span><button type="button" class="adv-edit-tag-x" data-actress-alias-remove @click="requestActressAliasRemove(alias)" :disabled="_actressAliasBusy || !!actressAliasRemove || actressPrimaryPickOpen" :aria-label="t('showcase.actress_edit.alias_remove', { name: alias.name })"><i class="bi bi-x" aria-hidden="true"></i></button></span></template>
                     <span class="adv-edit-data-text adv-edit-data-text--empty" x-show="actressAliasLoaded && !actressAliases.length" x-text="t('showcase.actress_edit.alias_empty')"></span>
                     <button type="button" class="adv-edit-tag-add" x-show="!actressAliasInputOpen" :disabled="!actressAliasLoaded || _actressAliasBusy || !!actressAliasRemove || actressPrimaryPickOpen" @click="startActressAliasInput()" :aria-label="t('showcase.actress_edit.alias_add')" :title="t('showcase.actress_edit.alias_add')"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
-                    <template x-if="actressAliasInputOpen"><input type="text" class="adv-edit-tag-input" x-ref="actressAliasInput" x-model="actressAliasDraft" :disabled="_actressAliasBusy" :aria-label="t('showcase.actress_edit.alias_add')" :placeholder="t('showcase.actress_edit.alias_placeholder')" @keydown.enter.prevent.stop="onActressAliasEnter($event)"></template>
+                    <template x-if="actressAliasInputOpen"><input type="text" class="adv-edit-tag-input" x-ref="actressAliasInput" x-model="actressAliasDraft" :disabled="_actressAliasBusy" :aria-label="t('showcase.actress_edit.alias_add')" :placeholder="t('showcase.actress_edit.alias_placeholder')" @keydown.escape.stop.prevent="!$event.isComposing && cancelActressAliasLayer()" @keydown.enter.prevent.stop="onActressAliasEnter($event)"></template>
+                    <button type="button" class="adv-edit-icon-btn" x-show="actressAliasInputOpen" :disabled="_actressAliasBusy" @click="cancelActressAliasLayer()" :aria-label="t('showcase.actress_edit.cancel')"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                 </div>
                 <div class="adv-edit-alias-suggestions" x-show="actressAliasInputOpen && actressAliasSuggestions().length"><span x-text="t('showcase.actress_edit.alias_suggestions')"></span><template x-for="suggestion in actressAliasSuggestions()" :key="suggestion"><button type="button" class="adv-edit-tag" :disabled="_actressAliasBusy || !!actressAliasRemove" @click="changeActressAlias('POST', suggestion)" x-text="suggestion"></button></template></div>
                 <div x-show="actressAliasRemove" x-cloak><p x-text="t('showcase.actress_edit.alias_confirm', { n: actressAliasRemove?.video_count })"></p><button type="button" class="btn btn-ghost" x-ref="actressAliasCancel" :disabled="_actressAliasBusy" @click="cancelActressAliasLayer()" x-text="t('showcase.actress_edit.alias_cancel')"></button><button type="button" class="btn btn-error" :disabled="_actressAliasBusy" @click="changeActressAlias('DELETE', actressAliasRemove?.name)" x-text="t('showcase.actress_edit.alias_delete')"></button></div>

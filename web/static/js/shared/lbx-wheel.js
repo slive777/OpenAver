@@ -15,7 +15,7 @@ export function shouldYieldVerticalWheel(target) {
 // 199a-T1：女優 .lightbox-metadata（無 .lbx-meta）一律交還；影片的 .lbx-meta 排除在外，改由
 // shouldYieldVerticalWheel 看實際可捲狀態決定；.lbx-pop 為影片燈箱浮層（T3 起才有此 DOM）。
 // 199b-T4：女優資料區 .lbx-ap-meta 平常 overflow:hidden（捲不動）→ 與 .lbx-meta 同一套「可捲且真溢出才交還」。
-const WHEEL_VERTICAL_EXCLUDE_SELECTOR = '.lightbox-metadata:not(.lbx-meta):not(.lbx-ap-meta), .lbx-pop';
+const WHEEL_VERTICAL_EXCLUDE_SELECTOR = '.lightbox-metadata:not(.lbx-meta):not(.lbx-ap-meta), .lbx-pop:not([data-kind="title"]):not([data-kind="otitle"])';
 
 
 export function shouldYieldHorizontalWheel(target) {

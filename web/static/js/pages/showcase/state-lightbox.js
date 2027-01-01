@@ -630,6 +630,7 @@ export function stateLightbox() {
             // 插在它們之後＝「不換片但靜靜把 picker 關掉」，那是半套。
             // 切片會 _resetMask()，正在調的對焦位置就沒了。
             if (this._navBlockedByFocalEdit()) return;
+            if (this._lbTagDraftPending?.()) return;
             if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return;   // [T7a-sv-prev]
             // C18: interrupt — kill open + switch timeline
             _killLightboxTimelines();
@@ -708,6 +709,7 @@ export function stateLightbox() {
             // 插在它們之後＝「不換片但靜靜把 picker 關掉」，那是半套。
             // 切片會 _resetMask()，正在調的對焦位置就沒了。
             if (this._navBlockedByFocalEdit()) return;
+            if (this._lbTagDraftPending?.()) return;
             if ((this.showFavoriteActresses && !this.currentLightboxActress) || this.similarExitVideo) return;   // [T7a-sv-next]
             // C18: interrupt — kill open + switch timeline
             _killLightboxTimelines();
@@ -845,6 +847,8 @@ export function stateLightbox() {
                 this._lbxPopSwallowClick = false;
                 return;
             }
+            if (this.lbxPressedInBox?.()) return;
+            if (this._maskVisible || this._lbTagDraftPending?.()) return;
             // 如果點擊的是 lightbox-content 內部，不處理
             if (e.target.closest('.lightbox-content')) return;
             if (this.lbxStillsActive?.()) { this.closeLightbox(); return; }

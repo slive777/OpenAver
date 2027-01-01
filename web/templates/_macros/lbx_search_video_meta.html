@@ -2,7 +2,7 @@
 <div class="lbx-title-row">
                                 <div tabindex="0" data-lbx-anchor="title"
                                      :aria-expanded="lbxPopIs('title', 'title')"
-                                     @pointerenter="lbxPopHoverStart($event, 'title', 'title')"
+                                     @pointerenter="lbxPopHoverStart($event, 'title', 'title', { dwell: true })"
                                      @focus="lbxPopHoverStart($event, 'title', 'title')"
                                      @pointerleave="lbxPopHoverEnd()"
                                      @blur="lbxPopHoverEnd()"
@@ -22,7 +22,7 @@
                             <template x-if="lbxHasOtitle()">
                                 <div class="lbx-otitle" tabindex="0" data-lbx-anchor="otitle"
                                      :aria-expanded="lbxPopIs('otitle', 'otitle')"
-                                     @pointerenter="lbxPopHoverStart($event, 'otitle', 'otitle')"
+                                     @pointerenter="lbxPopHoverStart($event, 'otitle', 'otitle', { dwell: true })"
                                      @focus="lbxPopHoverStart($event, 'otitle', 'otitle')"
                                      @pointerleave="lbxPopHoverEnd()"
                                      @blur="lbxPopHoverEnd()"
@@ -47,9 +47,11 @@
                                 <div class="lbx-works">
                                     <span class="lb-tag lbx-work lbx-work--num" x-show="lbxInfoHas('number')" x-text="lbxView()?.number"></span>
                                     <span class="lb-tag lbx-work lbx-work--maker" x-show="lbxInfoHas('maker')"
+                                       :class="{ 'is-short': lbxView()?.maker?.length <= 5 }"
                                        :title="lbxView()?.maker"
                                        x-text="lbxView()?.maker"></span>
                                     <span class="lb-tag lbx-work lbx-work--series" x-show="lbxInfoHas('series')"
+                                       :class="{ 'is-short': lbxView()?.series?.length <= 5 }"
                                        :title="lbxView()?.series"
                                        x-text="lbxView()?.series"></span>
                                     <span class="lb-tag lbx-work lbx-work--release" x-show="lbxInfoHas('release')" x-text="lbxView()?.release_date"></span>

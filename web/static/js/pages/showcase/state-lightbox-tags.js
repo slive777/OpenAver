@@ -14,6 +14,7 @@ export function stateLightboxTags() {
         // User Tags 狀態
         addingLbTag: false,
         newLbTagValue: '',
+        _lbTagRemoveUntil: {},
 
         // 199a-T7 第 5 列：作品標籤／你的標籤清單
         lbxWorkTags() { return lightboxWorkTags(this.currentLightboxVideo, _hiddenTagKeys); },
@@ -65,9 +66,30 @@ export function stateLightboxTags() {
             this._lbTagFocusPlus();
         },
 
+        _lbTagDraftPending() {
+            return !!(this.addingLbTag && (this.newLbTagValue || '').trim());
+        },
+
+        lbAdvEditDimmerClick() {
+            if (this.lbxPressedInBox?.()) return;
+            if (this._advEditCell) return;
+            this.closeAdvEdit();
+        },
+
+        lbActressEditDimmerClick() {
+            if (this.lbxPressedInBox?.()) return;
+            if (this._actressEditCell || this.actressAliasInputOpen || this.actressAliasRemove || this.actressPrimaryPickOpen || this.actressMergeView) return;
+            this.dismissActressEdit();
+        },
+
         // 刪除 user tag — 呼叫 POST /api/user-tags {remove: [tag]}
         async removeLbUserTag(tag) {
-            await this._applyUserTagsChange({ remove: [tag] });
+            const path = this.currentLightboxVideo?.path;
+            if (!path) return;
+            if (Date.now() < (this._lbTagRemoveUntil[path] || 0)) return;
+            this._lbTagRemoveUntil[path] = Infinity;
+            const ok = await this._applyUserTagsChange({ remove: [tag] });
+            this._lbTagRemoveUntil[path] = ok ? Date.now() + 500 : 0;
         },
 
         async _applyUserTagsChange({ add = [], remove = [] }) {

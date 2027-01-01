@@ -188,15 +188,108 @@ test('test_pop_placement_table', async () => {
     }
 });
 
-test('test_is_outside_pop_anchor_click_is_not_outside', () => {
-    const inner = { closest: (sel) => (sel === '[data-lbx-anchor]' ? {} : null) };
-    const stranger = { closest: () => null };
-    const insidePanel = { closest: () => null };
-    const panel = { contains: (t) => t === insidePanel };
+test('test_outside_press_closes_pop_except_pop_and_own_opener', () => {
+    const prevDoc = globalThis.document;
+    const docClasses = new Set();
+    globalThis.document = {
+        ...prevDoc,
+        documentElement: {
+            classList: {
+                add(c) { docClasses.add(c); },
+                remove(c) { docClasses.delete(c); },
+                contains(c) { return docClasses.has(c); },
+            },
+        },
+    };
+    const makeClassList = () => {
+        const set = new Set();
+        return {
+            add(c) { set.add(c); },
+            remove(c) { set.delete(c); },
+            contains(c) { return set.has(c); },
+        };
+    };
+    try {
+        const insidePanel = { closest: () => null };
+        const panel = { contains: (t) => t === insidePanel };
+        const insideOwn = { closest: (sel) => (sel === '[data-lbx-anchor]' ? {} : null) };
+        const starInOwn = {
+            closest: (sel) => {
+                if (sel === '.pick-star') return {};
+                if (sel === '[data-lbx-anchor]') return {};
+                return null;
+            },
+        };
+        const ownAnchor = { contains: (t) => t === insideOwn || t === starInOwn };
+        const otherOpener = { closest: (sel) => (sel === '[data-lbx-anchor]' ? {} : null) };
 
-    assert.equal(isOutsidePop(inner, panel, '[data-lbx-anchor]'), false);
-    assert.equal(isOutsidePop(insidePanel, panel, '[data-lbx-anchor]'), false);
-    assert.equal(isOutsidePop(stranger, panel, '[data-lbx-anchor]'), true);
+        const makeComp = () => {
+            const c = popComponent();
+            c.$refs = { lbxPopHost: { querySelector: (sel) => (sel === '.lbx-pop' ? panel : null) } };
+            return c;
+        };
+
+        // 1. 按在浮窗裡 → 不收
+        let c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: insidePanel, button: 0, pointerType: 'mouse' });
+        assert.ok(c.lbxPop, '按在浮窗裡不應收掉');
+        assert.equal(c._lbxPopSwallowClick, false);
+
+        // 2. 按在自己的開鈕裡 → 不收
+        c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: insideOwn, button: 0, pointerType: 'mouse' });
+        assert.ok(c.lbxPop, '按在自己的開鈕裡不應收掉');
+        assert.equal(c._lbxPopSwallowClick, false);
+
+        // 3. 按在別的開鈕 → 收
+        c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: otherOpener, button: 0, pointerType: 'mouse' });
+        assert.equal(c.lbxPop, null, '按在別的開鈕應收掉浮窗');
+        assert.equal(c._lbxPopSwallowClick, true);
+
+        // 4. 按在自己開鈕裡的星星（.pick-star）→ 收
+        c = makeComp();
+        c.lbxPopOpen('title', ownAnchor, { mode: 'hover', anchorKey: 'title' });
+        c.lbxPopOnPointerDown({ target: starInOwn, button: 0, pointerType: 'mouse' });
+        assert.equal(c.lbxPop, null, '按在星星上應收掉浮窗');
+        assert.equal(c._lbxPopSwallowClick, true);
+
+        // 5. 有浮窗時按片名：浮窗收了，框選鎖也要上（不得被 lbxPopClose 拆掉）
+        const titleEl = { classList: makeClassList() };
+        const titleTarget = {
+            closest: (sel) => {
+                if (sel === '[data-lbx-anchor]') return {};
+                if (sel.includes('.lb-title')) return titleEl;
+                return null;
+            },
+        };
+        c = makeComp();
+        c.lbxPopOpen('info', ownAnchor, { mode: 'click', anchorKey: 'info' });
+        c.lbxPopOnPointerDown({ target: titleTarget, button: 0, pointerType: 'mouse' });
+        assert.equal(c.lbxPop, null, '有浮窗時按片名應收掉浮窗');
+        assert.equal(c._lbxPopIsPressing, true, '有浮窗時按片名應保持框選鎖');
+        assert.equal(titleEl.classList.contains('lbx-select-target'), true);
+        assert.equal(docClasses.has('lbx-select-lock'), true);
+        c._lbxPopClearSelectLock();
+
+        // 6. 沒浮窗時按片名：一樣要上框選鎖
+        const titleEl2 = { classList: makeClassList() };
+        const titleTarget2 = {
+            closest: (sel) => (sel.includes('.lb-title') ? titleEl2 : null),
+        };
+        c = makeComp();
+        assert.equal(c.lbxPop, null);
+        c.lbxPopOnPointerDown({ target: titleTarget2, button: 0, pointerType: 'mouse' });
+        assert.equal(c._lbxPopIsPressing, true, '沒浮窗時按片名也要上框選鎖');
+        assert.equal(titleEl2.classList.contains('lbx-select-target'), true);
+        assert.equal(docClasses.has('lbx-select-lock'), true);
+        c._lbxPopClearSelectLock();
+    } finally {
+        globalThis.document = prevDoc;
+    }
 });
 
 function escEvent() {
@@ -495,4 +588,89 @@ test('test_ghost_preserves_scroll_after_append', () => {
     } };
     const handle = window.ShowcaseAnimations.createGhost(src, { parent, kind: 'pop' });
     try { assert.equal(clone.scrollTop, 37); } finally { handle.kill(); }
+});
+
+function selectorMatches(classes, selector) {
+    return selector.split(',').some((sel) => {
+        const cls = sel.trim();
+        return cls.startsWith('.') && classes.includes(cls.slice(1));
+    });
+}
+
+function makeTarget(classes) {
+    return {
+        matches: (selector) => selectorMatches(classes, selector),
+        closest: (selector) => (selectorMatches(classes, selector) ? {} : null),
+    };
+}
+
+test('test_lbx_pop_selection_keeps_hover_pop', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const prevGetSelection = globalThis.window.getSelection;
+    t.after(() => { globalThis.window.getSelection = prevGetSelection; });
+
+    const insideNode = { id: 'inside' };
+    const outsideNode = { id: 'outside' };
+    const panel = {
+        offsetWidth: 300,
+        offsetHeight: 60,
+        matches: () => false,
+        contains: (node) => node === insideNode,
+    };
+    const anchor = { matches: () => false };
+    const c = popComponent();
+    c.$refs = { lbxPopHost: { querySelector: (sel) => (sel === '.lbx-pop' ? panel : null) } };
+
+    let currentSel = {
+        isCollapsed: false,
+        rangeCount: 1,
+        anchorNode: insideNode,
+        focusNode: insideNode,
+        getRangeAt: () => ({ commonAncestorContainer: insideNode }),
+    };
+    globalThis.window.getSelection = () => currentSel;
+
+    c.lbxPopOpen('title', anchor, { mode: 'hover', anchorKey: 'title' });
+    c.lbxPopHoverEnd();
+    t.mock.timers.tick(160);
+    assert.ok(c.lbxPop, 'non-collapsed selection inside pop keeps hover pop open');
+
+    // control: non-collapsed selection outside pop still closes after 160ms
+    currentSel = {
+        isCollapsed: false,
+        rangeCount: 1,
+        anchorNode: outsideNode,
+        focusNode: outsideNode,
+        getRangeAt: () => ({ commonAncestorContainer: outsideNode }),
+    };
+    c.lbxPopHoverEnd();
+    t.mock.timers.tick(160);
+    assert.equal(c.lbxPop, null, 'selection outside pop does not keep hover pop open');
+});
+
+test('test_backdrop_press_in_box_showcase', (t) => {
+    const prevDoc = globalThis.document;
+    t.after(() => { globalThis.document = prevDoc; });
+    globalThis.document = { ...prevDoc, elementFromPoint: () => null };
+
+    const c = popComponent();
+    let closeCount = 0;
+    c.closeLightbox = () => { closeCount++; };
+    assert.equal(c.lbxPop, null);
+
+    const backdropClick = () => ({
+        target: { closest: () => null },
+        currentTarget: { style: {} },
+        clientX: 1,
+        clientY: 1,
+    });
+
+    c.lbxPopOnPointerDown({ target: makeTarget(['lb-title', 'lightbox-content']) });
+    c.handleLightboxBackdropClick(backdropClick());
+    assert.equal(closeCount, 0, 'press inside box dragged out does not close lightbox');
+
+    // control: press outside box → click closes lightbox
+    c.lbxPopOnPointerDown({ target: makeTarget(['showcase-lightbox']) });
+    c.handleLightboxBackdropClick(backdropClick());
+    assert.equal(closeCount, 1, 'press outside box still closes lightbox');
 });

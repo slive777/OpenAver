@@ -16,6 +16,7 @@ import { formatPartLabel } from '@/shared/part-label.js';
 import { computeActorAgesMap, singleActorAge } from '@/shared/actress-release-age.js';
 import { versionsOf } from './work-versions.js';
 import { isSameWork } from './lbx-logic.js';
+import { installBackClose } from '@/shared/back-close.js';
 
 // 53a codex F3: $persist 對 localStorage 壞 JSON 沒 try/catch（會在 Alpine init 階段拋錯炸整頁），
 // 必須在 Alpine.data 註冊前先清掃壞值，讓 $persist fallback 走預設物件
@@ -597,6 +598,9 @@ export function stateBase() {
             // 場景的主力 + 其餘場景的 defense-in-depth。既有 gate 寫法照抄，不「修正」
             // （state-lightbox.js:1027-1029 一類註解落差屬影片路徑既有碼，範圍外）。
             this.$watch('currentLightboxActress?.name', () => { if (this._maskVisible) this._resetMask(); })
+            const syncBackClose = installBackClose(this);
+            this.$watch('lightboxOpen', syncBackClose);
+            syncBackClose();
         },
 
         // 129-T1a / CD-129-1：分頁感知的「是否有啟用中篩選」判準——只看當前分頁。

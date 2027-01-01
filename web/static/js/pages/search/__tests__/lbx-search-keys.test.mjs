@@ -7,6 +7,21 @@ register(new URL('./alias-loader.mjs', import.meta.url), import.meta.url);
 const { searchStateNavigation } = await import('../state/navigation.js');
 const { searchStateGridMode } = await import('../state/grid-mode.js');
 const { searchStateWishlist } = await import('../state/wishlist.js');
+const { stateLightboxPop } = await import('../../showcase/state-lightbox-pop.js');
+
+function selectorMatches(classes, selector) {
+    return selector.split(',').some((sel) => {
+        const cls = sel.trim();
+        return cls.startsWith('.') && classes.includes(cls.slice(1));
+    });
+}
+
+function makeTarget(classes) {
+    return {
+        matches: (selector) => selectorMatches(classes, selector),
+        closest: (selector) => (selectorMatches(classes, selector) ? {} : null),
+    };
+}
 
 test('test_lbx_search_esc_closes_pop_before_lightbox', (t) => {
     const previousDocument = globalThis.document;
@@ -71,5 +86,53 @@ test('test_lbx_wishlist_backdrop_swallow_after_pop_close', (t) => {
     assert.equal(closes, 0);
     assert.equal(fake._lbxPopSwallowClick, false);
     fake.handleWishlistBackdropClick({});
+    assert.equal(closes, 1);
+});
+
+test('test_backdrop_press_in_box_search', (t) => {
+    const previousDocument = globalThis.document;
+    t.after(() => { globalThis.document = previousDocument; });
+    let clicks = 0, closes = 0;
+    globalThis.document = { elementFromPoint: () => ({ closest: () => ({ click() { clicks++; } }) }) };
+    const fake = {
+        ...searchStateGridMode(),
+        ...stateLightboxPop(),
+        lbxStillsActive: () => true,
+        closeLightbox() { closes++; },
+    };
+    assert.equal(fake.lbxPop, null);
+    const backdropClick = () => ({ target: { closest: () => null }, currentTarget: { style: {} } });
+
+    fake.lbxPopOnPointerDown({ target: makeTarget(['lb-title', 'lightbox-content']) });
+    fake.handleLightboxBackdropClick(backdropClick());
+    assert.equal(closes, 0);
+    assert.equal(clicks, 0);
+
+    // control: press outside box → backdrop click closes lightbox
+    fake.lbxPopOnPointerDown({ target: makeTarget(['showcase-lightbox']) });
+    fake.handleLightboxBackdropClick(backdropClick());
+    assert.equal(closes, 1);
+});
+
+test('test_backdrop_press_in_box_wishlist', (t) => {
+    const previousDocument = globalThis.document;
+    t.after(() => { globalThis.document = previousDocument; });
+    globalThis.document = { activeElement: { tagName: 'DIV' } };
+    let closes = 0;
+    const fake = {
+        ...searchStateWishlist(),
+        ...stateLightboxPop(),
+        closeWishlistLightbox() { closes++; },
+    };
+    assert.equal(fake.lbxPop, null);
+    const backdropClick = () => ({ target: { closest: () => null } });
+
+    fake.lbxPopOnPointerDown({ target: makeTarget(['lb-title', 'lightbox-content']) });
+    fake.handleWishlistBackdropClick(backdropClick());
+    assert.equal(closes, 0);
+
+    // control: press outside box → backdrop click closes wishlist lightbox
+    fake.lbxPopOnPointerDown({ target: makeTarget(['showcase-lightbox']) });
+    fake.handleWishlistBackdropClick(backdropClick());
     assert.equal(closes, 1);
 });
