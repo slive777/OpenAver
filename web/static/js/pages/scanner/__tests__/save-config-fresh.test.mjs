@@ -11,8 +11,9 @@ async function addFolderWhile(readNow) {
     const page = await openPage('scanner', (method, path) => (path === '/api/config' ? (method === 'PUT' ? { success: true } : reading) : undefined));
     await page.state.loadConfig();
     page.state.addFolderPath('/newdir');
+    const prior = structuredClone({ configDirty: page.state.configDirty, folderSnapshot: page.state.folderSnapshot, config: page.state.config });
     reading = readNow;
-    return { page, saved: await page.state.saveConfig() };
+    return { page, prior, saved: await page.state.saveConfig() };
 }
 
 test('save_config_uses_fresh_snapshot', async () => {
@@ -21,13 +22,16 @@ test('save_config_uses_fresh_snapshot', async () => {
     assert.equal(saved, true);
     assert.deepEqual(body, { ...after, gallery: { ...after.gallery, directories: [{ path: '/a' }, { path: '/newdir', readonly: false, output_path: '' }] } });
     assert.equal(page.state.isFolderDirty, false);
+    assert.equal(page.state.configDirty, false);
+    assert.deepEqual(page.state.config, body);
     assert.deepEqual(page.toasts.map((x) => [x.msg, x.type]), [['scanner.toast.config_saved', 'success']]);
     assert.deepEqual(page.events, ['media-probe-refresh']);
 });
 
 test('save_config_get_failure_sends_no_put', async () => {
-    const { page, saved } = await addFolderWhile({ success: false, error: 'boom' });
+    const { page, prior, saved } = await addFolderWhile({ success: false, error: 'boom' });
     assert.equal(saved, false);
+    assert.deepEqual({ configDirty: page.state.configDirty, folderSnapshot: page.state.folderSnapshot, config: page.state.config }, prior);
     assert.equal(page.sent('PUT', '/api/config').length, 0);
     assert.equal(page.state.isFolderDirty, true);
     assert.deepEqual(page.toasts.map((x) => x.type), ['error']);

@@ -41,19 +41,45 @@ function nameOf(node, state, scope) {
 }
 
 /** 目前看得到、文案是 label（i18n key）的按鈕；scope 放 x-for 的迴圈變數。 */
-export function buttons(page, name, label, scope = {}) {
+function matches(page, name, label, requested) {
     const found = [];
-    (function walk(node) {
+    function walk(node, scope) {
+        const loop = attr(node, 'x-for');
+        if (loop !== undefined) {
+            const match = loop.match(/^\s*(?:([\w$]+)|\(\s*([\w$]+)\s*,\s*([\w$]+)\s*\))\s+in\s+(.+)\s*$/);
+            if (!match) throw new Error(`無法解析 x-for: ${loop}`);
+            const item = match[1] || match[2];
+            const index = match[3];
+            let list = run(match[4], page.state, scope, true);
+            if (typeof list === 'number') list = Array.from({ length: list }, (_, i) => i + 1);
+            if (!Array.isArray(list)) throw new Error(`x-for 清單無效: ${loop}`);
+            list.forEach((entry, i) => {
+                const next = { ...scope, [item]: entry, ...(index ? { [index]: i } : {}) };
+                if (Object.hasOwn(requested, item) && requested[item] !== entry) return;
+                if (index && Object.hasOwn(requested, index) && requested[index] !== i) return;
+                if (!hidden(node, page.state, next)) (node.content?.childNodes || node.childNodes || []).forEach((child) => walk(child, next));
+            });
+            return;
+        }
         if (hidden(node, page.state, scope)) return;
-        if (clickOf(node) !== undefined && nameOf(node, page.state, scope) === label) found.push(node);
-        (node.content?.childNodes || node.childNodes || []).forEach(walk);
-    })(tree(name));
+        if (clickOf(node) !== undefined && nameOf(node, page.state, scope) === label) found.push({ node, scope });
+        (node.content?.childNodes || node.childNodes || []).forEach((child) => walk(child, scope));
+    }
+    walk(tree(name), requested);
     return found;
 }
 
-/** 按下去。文案對不到剛好一顆就紅（改了文案或多了一顆同名的，都該回來看一眼）。 */
+export function buttons(page, name, label, scope = {}) {
+    return matches(page, name, label, scope).map((hit) => hit.node);
+}
+
+/** 按下去。文案對不到剛好一顆就紅。 */
 export async function press(page, name, label, scope = {}) {
-    const hit = buttons(page, name, label, scope);
+    const hit = matches(page, name, label, scope);
     if (hit.length !== 1) throw new Error(`畫面上寫著「${label}」的按鈕有 ${hit.length} 顆`);
-    await run(`return (async () => { ${clickOf(hit[0])} })()`, page.state, scope);
+    const { node, scope: actual } = hit[0];
+    if (attr(node, 'disabled') !== undefined || [':disabled', 'x-bind:disabled'].some((key) => attr(node, key) !== undefined && value(attr(node, key), page.state, actual))) {
+        throw new Error(`畫面上寫著「${label}」的按鈕已停用`);
+    }
+    await run(`return (async () => { ${clickOf(node)} })()`, page.state, actual);
 }

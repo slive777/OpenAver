@@ -6,6 +6,7 @@ import sys
 import time
 import pytest
 from pathlib import Path
+from tests.server_data_dir import isolated_data_dir
 
 
 def is_port_in_use(port: int) -> bool:
@@ -30,11 +31,8 @@ def ensure_e2e_server():
         from core import data_root
 
         repo = Path(__file__).resolve().parents[2]
-        raw = (data_root._test_original_data_dir or "").strip()
-        root = Path(raw).expanduser() if raw else None
-        if root is not None and not root.is_absolute():
-            root = repo / root
-        if root is None or root.resolve() == (repo / "output").resolve():
+        root = isolated_data_dir(data_root._test_original_data_dir, repo)
+        if root is None:
             pytest.exit("請設定 OPENAVER_DATA_DIR 為隔離資料夾；資料夾須為空或已定版（.layout.json 和 config.json）。", returncode=1)
         env = os.environ.copy()
         env["OPENAVER_DATA_DIR"] = str(root.resolve())
