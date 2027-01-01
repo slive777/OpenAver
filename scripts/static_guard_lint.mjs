@@ -62,6 +62,7 @@
  */
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { expandPageTemplate, findMovedMethod } from './lib/page-template.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve, sep } from 'node:path';
 
@@ -4732,11 +4733,11 @@ const RULES = [
     scope: /<button\b(?=[^>]*class="[^"]*(?<![\w-])lbx-menu-item--samples(?![\w-])[^"]*")[^>]*:disabled=["']([^"']+)["'][^>]*>/,
     note: '[TestFetchSamplesButton] test_html_contains — :disabled boolean coercion（!! 開頭或 === true，§11 gotcha #1 AV capture-group scope）',
   },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'x-text=', note: '[TestFetchSamplesButton] test_html_contains（pytest 原斷言 or-html 恆等 WF，照抄行為）' },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'showcase.samples.fetch_btn', note: '[TestFetchSamplesButton] test_html_contains' },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'bi bi-cloud-download', note: '[TestFetchSamplesButton] test_html_contains' },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: '_fetchSamplesLoading', note: '[TestFetchSamplesButton] test_html_contains' },
-  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'showcase.samples.fetching', note: '[TestFetchSamplesButton] test_html_contains' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'x-text=', scope: /<button\b(?=[^>]*class="[^"]*\blbx-menu-item--samples\b[^"]*")[^>]*>[\s\S]*?<\/button>/, note: '[TestFetchSamplesButton] test_html_contains（pytest 原斷言 or-html 恆等 WF，照抄行為）' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'showcase.samples.fetch_btn', scope: /<button\b(?=[^>]*class="[^"]*\blbx-menu-item--samples\b[^"]*")[^>]*>[\s\S]*?<\/button>/, note: '[TestFetchSamplesButton] test_html_contains' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'bi bi-cloud-download', scope: /<button\b(?=[^>]*class="[^"]*\blbx-menu-item--samples\b[^"]*")[^>]*>[\s\S]*?<\/button>/, note: '[TestFetchSamplesButton] test_html_contains' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: '_fetchSamplesLoading', scope: /<button\b(?=[^>]*class="[^"]*\blbx-menu-item--samples\b[^"]*")[^>]*>[\s\S]*?<\/button>/, note: '[TestFetchSamplesButton] test_html_contains' },
+  { file: 'web/templates/showcase.html', kind: 'required-string', pattern: 'showcase.samples.fetching', scope: /<span\b(?=[^>]*class="[^"]*\blbx-menu-item--busy\b[^"]*")[^>]*>[\s\S]*?<\/span>/, note: '[TestFetchSamplesButton] test_html_contains' },
   {
     file: 'web/templates/showcase.html', kind: 'forbidden-string', pattern: '☁',
     scope: /<button\b(?=[^>]*class="[^"]*(?<![\w-])lbx-menu-item--samples(?![\w-])[^"]*")[^>]*>[\s\S]*?<\/button>/,
@@ -11274,6 +11275,13 @@ function readTarget(relPath) {
     fileCache.set(full, null);
     return null;
   }
+  if (/^web\/templates\/(?:showcase|search|settings|scanner)\.html$/.test(relPath)) {
+    try { text = expandPageTemplate(text, join(ROOT, 'web/templates'), relPath); } catch (e) {
+      err(e.message);
+      fileCache.set(full, null);
+      return null;
+    }
+  }
   fileCache.set(full, text);
   return text;
 }
@@ -11916,7 +11924,13 @@ for (const rule of RULES) {
       err(`${rule.note} — ${rule.file}: 檔案不存在或無法讀取`);
       continue;
     }
-    evalRule(rule, text, rule.file);
+    let targetText = text;
+    let targetFile = rule.file;
+    if (rule.scope?.braceBalanced && !new RegExp(rule.scope.anchor.source, rule.scope.anchor.flags).test(text)) {
+      const moved = findMovedMethod(ROOT, rule.file, rule.scope.anchor);
+      if (moved) { targetText = moved.text; targetFile = moved.file; }
+    }
+    evalRule(rule, targetText, targetFile);
   } else {
     const { dir, ext, recursive, exclude } = rule.file;
     const files = listDirFiles(dir, ext, { recursive, exclude });

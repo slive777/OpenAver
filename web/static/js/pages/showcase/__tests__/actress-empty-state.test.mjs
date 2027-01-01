@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expandPageTemplate } from '../../../../../../scripts/lib/page-template.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // 本檔：web/static/js/pages/showcase/__tests__/ → 上五層 = repo root
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..');
-const SHOWCASE_HTML = readFileSync(
-    path.join(REPO_ROOT, 'web/templates/showcase.html'),
-    'utf8',
+const SHOWCASE_HTML = expandPageTemplate(
+    readFileSync(path.join(REPO_ROOT, 'web/templates/showcase.html'), 'utf8'),
+    path.join(REPO_ROOT, 'web/templates'), 'showcase.html',
 );
 
 /**
