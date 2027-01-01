@@ -1051,6 +1051,15 @@ export function stateConfig() {
         // 168c-T4：伺服器 + 這台電腦各存各的；互不阻擋。
         async saveConfig() {
             if (this.configReadState === 'reading' || this.configReadState === 'failed') return;
+            // 播放端路徑替換只填一邊：整頁都不存（含這台電腦），指到缺的那格
+            const half = this.strmMappingVisible()
+                ? this.form.strmRules.findIndex(r => !r.local.trim() !== !(r.remote || '').trim()) : -1;
+            if (half >= 0) {
+                const side = this.form.strmRules[half].local.trim() ? 'Remote' : 'Local';
+                this.showToast(window.t('settings.toast.strm_rule_half'), 'error');
+                this.$dispatch('settings:reveal-field', { id: `strmRule${half}${side}` });
+                return;
+            }
             const localChanged = this.localMachineState === 'ready'
                 && localDiff(this.form, this._localSaved).length > 0;
             const patch = localChanged ? buildLocalPatch(this.form) : null;

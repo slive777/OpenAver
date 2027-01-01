@@ -749,11 +749,11 @@
                                 <template x-for="(rule, idx) in form.strmRules" :key="idx">
                                     <div class="flex items-center gap-2 flex-wrap">
                                         <input type="text" class="input input-bordered input-sm flex-1 min-w-0"
-                                               x-model="rule.local"
+                                               x-model="rule.local" :id="`strmRule${idx}Local`"
                                                :placeholder="window.t('settings.scraper.strm_mapping.local_placeholder')">
                                         <span class="text-base-content/50" aria-hidden="true">→</span>
                                         <input type="text" class="input input-bordered input-sm flex-1 min-w-0"
-                                               x-model="rule.remote"
+                                               x-model="rule.remote" :id="`strmRule${idx}Remote`"
                                                :placeholder="window.t('settings.scraper.strm_mapping.remote_placeholder')">
                                         <button class="btn btn-xs btn-outline" type="button"
                                                 @click="removeStrmRule(idx)"
