@@ -304,6 +304,7 @@ def _settle_user_tags_and_upsert(
     nfo_path: Optional[str],
     initial: List[str],
     path_mappings: dict,
+    shared: bool = False,
 ) -> str:
     """收尾 user_tags（讀舊列到入庫全程持有 NFO 寫入鎖，勿在內層呼叫 apply_user_tags）。"""
     with hold_nfo_write():  # 收尾：讀舊列到入庫
@@ -316,7 +317,7 @@ def _settle_user_tags_and_upsert(
             base = old_row.user_tags if old_row else initial
             new_tags = list(new_row.user_tags or []) if new_row else []
             final = list(dict.fromkeys([*base, *new_tags]))
-            if final != initial and nfo_path:
+            if final != initial and nfo_path and not shared:  # 共用的 NFO 不准整組換掉標籤
                 update_nfo_user_tags(nfo_path, final)
             if new_row and new_row.user_tags != final:
                 repo.update_user_tags(new_uri, final)
@@ -403,6 +404,8 @@ def scrape_single(request: ScrapeRequest) -> dict:
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)
 
+    shared = bool(result.pop('shared_with', None))  # 伺服器路徑清單，不回前端
+
     # 覆蓋保護：目標路徑已存在時回傳 duplicate 狀態（不覆蓋）
     if result.get('duplicate'):
         return {
@@ -429,6 +432,7 @@ def scrape_single(request: ScrapeRequest) -> dict:
                 result.get("nfo_path"),
                 initial,
                 path_mappings,
+                shared=shared,
             )
         else:
             logger.warning("scrape_single: organize_file 回傳缺 new_filename，skip in-flow upsert")

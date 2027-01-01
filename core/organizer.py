@@ -33,6 +33,7 @@ from core import cover_prefetch
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.image_codec import decode_image_payload, looks_like_image
 from core.image_host_policy import codec_for_host
+from core.organize_shared import adopt_cover, find_shared, nfo_image_args
 from core.multipart_tokens import (  # noqa: F401 — 舊 import 路徑轉手
     _VR_AMBIGUOUS,
     _VR_UNIQUE,
@@ -907,6 +908,7 @@ def generate_nfo(
     nfo_title_format: str = '[{num}]{title}',
     original_summary: str = '',
     strict: bool = False,
+    write_poster: bool = True, write_fanart: bool = True,  # False＝不寫那種圖片標籤
 ) -> bool:
     """
     生成 NFO 檔案
@@ -1011,6 +1013,10 @@ def generate_nfo(
   <thumb>{fanart_tag}</thumb>
   <fanart>{fanart_tag}</fanart>
 '''
+    if not write_poster:
+        nfo_content = nfo_content.replace('  <poster>' + poster_tag + '</poster>\n', '')
+    if not write_fanart:
+        nfo_content = nfo_content.replace('  <thumb>' + fanart_tag + '</thumb>\n  <fanart>' + fanart_tag + '</fanart>\n', '')
 
     # 演員
     for actor in actors:
@@ -1449,7 +1455,8 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         'cover_path': None,
         'nfo_path': None,
         'error': None,
-        'used_fallbacks': []
+        'used_fallbacks': [],
+        'reused_existing': False,
     }
 
     # 轉換路徑為當前環境格式
@@ -1626,42 +1633,57 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             if containment_error:
                 result['error'] = containment_error
                 return result
+        # 目的夾同主檔名的另一部（235d）：已有的檔一個都不蓋；原地整理也要問
+        extensions = set(DEFAULT_VIDEO_EXTENSIONS) | get_video_extensions({'scraper': config})
+        shared = find_shared(file_path, target_path, extensions, number)
+        if shared and not shared.same_film:
+            state = 'duplicate'  # 番號不同只是剛好同名：不佔位、不搬、不寫
+        elif file_path == target_path:
+            state = 'in_place'
+        else:
             state, filename_base, target_path = _claim_target(
                 file_path, target_dir, target_path, parse_name, original_ext,
                 lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part))
-            if state == 'duplicate':
-                result['success'] = False
-                result['duplicate'] = True
-                result['duplicate_target'] = os.path.basename(target_path)
-                return result
-            if state == 'claimed':
-                try:
-                    atomic_move(file_path, target_path)
-                except Exception:
-                    _reclaim_placeholder(file_path, target_path)
-                    raise
-                moved_video = True
+        if state == 'duplicate':
+            result['success'] = False
+            result['duplicate'] = True
+            result['duplicate_target'] = os.path.basename(target_path)
+            return result
+        if state == 'claimed':
+            try:
+                atomic_move(file_path, target_path)
+            except Exception:
+                _reclaim_placeholder(file_path, target_path)
+                raise
+            moved_video = True
 
-            # 搬移字幕檔（影片有搬移時才執行）
-            if moved_video:
-                _move_subtitles(subtitle_files, Path(file_path).stem, target_dir, filename_base)
+        # 撞名後改掛版本標記的不算共用
+        shared = shared if shared and shared.stem == filename_base else None
+        if shared:
+            result['shared_with'] = shared.others
+
+        # 搬移字幕檔（影片有搬移時才執行）
+        if moved_video:
+            _move_subtitles(subtitle_files, Path(file_path).stem, target_dir, filename_base)
 
         result['new_filename'] = target_path
         remember_part(part, file_path, target_path, target_dir, title, filename_base, number)
 
-        cover_path = _acquire_cover(
-            os.path.join(target_dir, filename_base), ext_mode, metadata, uploaded_cover)
+        base_stem = os.path.join(target_dir, filename_base)
+        kept_cover = adopt_cover(shared, base_stem, ext_mode) if shared else None
+        cover_path = kept_cover or _acquire_cover(base_stem, ext_mode, metadata, uploaded_cover)
         if cover_path:
             result['cover_path'] = cover_path
 
         # 外部管理器模式：依 ext_mode 決定 poster/fanart 命名規則（ext_mode 已在早偵測層定義）
         # jellyfin/emby 與 kodi 均使用 stem 長格式（{stem}-poster.jpg / {stem}-fanart.jpg），
         # Kodi 在所有資料夾 layout 下均識別此命名，無需 per-folder 偵測。
-        if ext_mode in STEM_IMAGE_MODES and result.get('cover_path'):
+        # 沿用既有封面時不產圖：補出的 -fanart 排在舊圖前面，之後更新片庫會換檔、重設裁切
+        if ext_mode in STEM_IMAGE_MODES and result.get('cover_path') and not kept_cover:
             cover_jpg = result['cover_path']
             imgs = generate_jellyfin_images(
                 cover_jpg, os.path.join(target_dir, filename_base),
-                number=number, maker=metadata.get('maker', ''),
+                number=number, maker=metadata.get('maker', ''), only_missing=bool(shared),
             )
             if imgs.get('fanart_path'):
                 result['fanart_path'] = imgs['fanart_path']
@@ -1673,7 +1695,13 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         tags = metadata.get('tags', [])
         user_tags = metadata.get('user_tags', [])
         plot, original_plot = resolve_plot_pair(metadata.get('_summary'), metadata.get('translated_summary'))
-        if generate_nfo(
+        image_args = nfo_image_args(base_stem) if shared else {
+            'has_poster': bool(result.get('poster_path')), 'has_fanart': bool(result.get('fanart_path'))}
+        keep_nfo = bool(shared) and os.path.lexists(nfo_path)  # 讀不出也不重寫
+        result['reused_existing'] = keep_nfo or bool(kept_cover)
+        if keep_nfo:
+            result['nfo_path'] = nfo_path
+        elif generate_nfo(
             number=number,
             title=title,
             original_title=original_title,  # 日文原始標題
@@ -1686,8 +1714,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
             has_subtitle=has_subtitle,
             has_vr=(vr_cluster is not None),
             output_path=nfo_path,
-            has_poster=bool(result.get('poster_path')),
-            has_fanart=bool(result.get('fanart_path')),
+            **image_args,
             director=metadata.get('director', ''),
             duration=metadata.get('duration'),
             series=metadata.get('series', ''),
