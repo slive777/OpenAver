@@ -126,3 +126,12 @@ def test_hand_tags_in_nfo_survive_rescrape(home, tracked):
     nfo.write_text("<movie><num>SONE-205</num><title>舊</title><user_tag>外部手打</user_tag></movie>", encoding="utf-8")
     rescrape(home, video)
     assert (nfo_tags(nfo), home.row(video).user_tags) == (["外部手打"], ["外部手打"])
+
+
+def test_tag_with_spaces_does_not_split_in_two(home):
+    """AI 貼的標籤前後帶空白 → 重刮後仍是同一個，不會多出一個去掉空白的分身。"""
+    video = home.app.film(home.lib / "a" / "SONE-205.mp4", nfo="<num>SONE-205</num><title>舊</title>")
+    scan(home)
+    tag(video, " 珍藏　")
+    rescrape(home, video)
+    assert (nfo_tags(video.with_suffix(".nfo")), home.row(video).user_tags) == (["珍藏"], ["珍藏"])

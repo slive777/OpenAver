@@ -766,17 +766,14 @@ def build_download_headers(url: str, referer: str = "") -> dict:
 
 
 def _land_image(save_path, payload):
-    if landing_is_strict():
+    """先寫暫存檔再換上去：寫到一半磁碟滿、斷線，原本那張完整留著；舊檔是別的檔的硬連結時，那個檔也不會被改到。"""
+    try:
         with artifact_write(save_path, "cover", mode="wb") as f:
             f.write(payload)
-        return True
-    existed = os.path.lexists(save_path)
-    try:
-        with open(save_path, "wb") as f:
-            f.write(payload)
-    except OSError:
-        _drop_half_written(save_path, existed)
-        raise
+    except ArtifactWriteError as e:
+        if landing_is_strict():
+            raise
+        raise e.__cause__ from None
     return True
 
 
@@ -1385,7 +1382,8 @@ def _acquire_cover(base_stem: str, ext_mode: str, metadata: Dict[str, Any],
     if uploaded_cover:
         cover_path = resolve_cover_target(base_stem, ext_mode)
         try:
-            shutil.copyfile(uploaded_cover, cover_path)  # copyfile 不是 copy2（BE-SEC-02）
+            with open(uploaded_cover, "rb") as f:
+                _land_image(cover_path, f.read())
         except Exception:
             logger.warning("上傳封面複製失敗 %s", uploaded_cover, exc_info=True)
             return None

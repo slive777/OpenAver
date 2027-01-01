@@ -63,7 +63,7 @@ def tags_for_nfo(repo, uri: str, tags: List[str], nfo_path: str) -> List[str]:
                 tags = list(row.user_tags or [])
         except Exception:
             logger.warning("[user-tags] 讀取片庫標籤失敗（忽略）: %s", uri, exc_info=True)
-    merged = list(dict.fromkeys([*tags, *old]))
+    merged = list(dict.fromkeys(t.strip() for t in [*tags, *old] if t.strip()))  # 讀 NFO 會去空白，兩邊要同一個寫法
     try:
         if row is not None and set(merged) - set(row.user_tags or []):
             repo.update_user_tags(uri, merged)

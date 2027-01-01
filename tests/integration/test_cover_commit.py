@@ -8,6 +8,7 @@ import pytest
 from _app_sandbox import color_of, jpeg
 
 from core.database import Video, VideoRepository
+from core.organizer import organize_file
 from core.path_utils import to_file_uri, uri_to_fs_path
 from core.scrapers import models
 from web.app import app
@@ -232,3 +233,20 @@ def test_same_image_under_new_name_still_gets_autofocus(home):
     row = card(home, video)[2]
     assert (row.cover_path, row.auto_focal) == (to_file_uri(str(video.with_suffix(".jpg"))), "")
     assert ("focal", uri) in home.jobs
+
+
+@pytest.mark.parametrize("source", ["download", "upload"])
+def test_organize_cover_never_writes_into_the_old_file(home, tmp_path, source):
+    """舊封面是自己另一張圖的硬連結 → 整理換封面，那張圖不變（先寫暫存檔再換上去，寫到一半失敗也傷不到舊圖）。"""
+    home.config(create_folder=False, filename_format="{num}")
+    video = home.film(home.lib / "SONE-205.mp4")
+    mine, cover = home.lib / "mine.jpg", video.with_suffix(".jpg")
+    mine.write_bytes(jpeg("red"))
+    cover.hardlink_to(mine)
+    home.images(lambda _url: jpeg("blue"))
+    upload = tmp_path / "upload.jpg"
+    upload.write_bytes(jpeg("blue"))
+    meta = {"number": "SONE-205", "title": "新", "cover": "https://t/c.jpg"}
+    config = {"create_folder": False, "filename_format": "{num}"}
+    assert organize_file(str(video), meta, config, uploaded_cover=str(upload) if source == "upload" else None)["cover_path"]
+    assert (color_of(cover), color_of(mine)) == ("blue", "red")
