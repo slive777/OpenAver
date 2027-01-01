@@ -24,7 +24,7 @@ import functools
 import os
 import queue
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Optional
 
 from core import busy_gate
@@ -427,11 +427,13 @@ def run_after_ingest(
     skip_faces: bool = False,
     notify: bool = False,
     skip_translate: bool = False,
+    keep_nfo: bool = False,
 ) -> None:
+    """keep_nfo：這部沿用別部的 NFO，之後不再自動翻譯／貼 AI 標籤（圖片相似、人臉照做）。"""
     try:
         _run_after_ingest(
             video_uri, route=route, skip_faces=skip_faces, notify=notify,
-            skip_translate=skip_translate,
+            skip_translate=skip_translate, keep_nfo=keep_nfo,
         )
     except Exception:
         logger.exception(
@@ -446,11 +448,14 @@ def _run_after_ingest(
     skip_faces: bool,
     notify: bool,
     skip_translate: bool = False,
+    keep_nfo: bool = False,
 ) -> None:
     cfg = load_config()
     translate_on = _flag_on(cfg, "translate", "enabled")
     similar_on = _flag_on(cfg, "ai_services", "image_similar", "enabled")
     tags_on = _flag_on(cfg, "ai_services", "tags", "enabled")
+    if keep_nfo:  # 更新片庫收尾的補標只看這個戳記
+        VideoRepository().mark_ai_tagged(video_uri)
     if skip_faces and not (translate_on or similar_on or tags_on):
         return
     row = VideoRepository().get_by_path(video_uri)
@@ -475,6 +480,9 @@ def _run_after_ingest(
         skip_translate=skip_translate,
         fresh_site_title=_fresh_site_title(route),
     )
+    if keep_nfo:
+        kept = Verdict(False, "keep_nfo")
+        plan = replace(plan, translate=kept, tags=kept)
     logger.info("%s", format_log(route, row, plan))
     ctx = IngestContext(
         video_uri=video_uri, route=route, notify=notify, cfg=cfg, row=row, skip_title=skip_translate,

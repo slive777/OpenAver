@@ -27,6 +27,7 @@ _ZH_PLOT = "這是完整的中文譯文簡介，內容足夠長且品質良好�
 _ROUND_KEYS = {
     "added", "cover_missing", "failed", "skipped",
     "newly_recorded", "wishlist_removed", "wishlist_reconcile_failed", "aborted_after",
+    "nfo_failed", "tags_not_saved",
 }
 
 

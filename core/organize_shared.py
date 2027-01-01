@@ -2,6 +2,7 @@
 
 已經有的檔一個都不蓋。`find_shared` 必須在佔位與搬移之前呼叫（搬完夾裡多一部，
 「夾裡唯一的圖」就認不出來了，BE-DATA-37／45）；`adopt_cover` 在影片搬成功之後呼叫。
+影片搬完之後：`add_shared_tags` 把新來的標籤加進共用 NFO（只加不改），`carry_manual_crop` 抄手動裁切。
 `core.organizer`／`core.gallery_scanner` 在函式內匯入（頂層會循環）。
 """
 
@@ -17,6 +18,7 @@ from core.cover_layout import COVER_EXT, nfo_image_flag, resolve_cover_target
 from core.database import VideoRepository
 from core.logger import get_logger
 from core.nfo_read import nfo_first_text, nfo_text
+from core.nfo_updater import parse_nfo, update_nfo_user_tags
 from core.nfo_utils import sanitize_nfo_bytes
 from core.path_utils import to_file_uri, uri_to_local_fs_path
 from core.scrapers.utils import extract_number, normalize_number_impl
@@ -37,6 +39,7 @@ class Shared:
     provider: str = ''                 # 提供 cover 的那一部
     rows: dict = field(default_factory=dict)
     mappings: dict = field(default_factory=dict)
+    kept_nfo: bool = False             # 沿用了目的地原有的 NFO（organize_file 填）
 
 
 def _is_self(target_dir: str, name: str, file_path: str) -> bool:
@@ -203,3 +206,35 @@ def adopt_cover(shared: Shared, base_stem: str, external_manager: str) -> Option
             return shared.cover
     _repoint(shared, cover)
     return cover
+
+
+def add_shared_tags(shared: Shared, nfo_path: Optional[str], newcomer: List[str]) -> bool:
+    """新來的標籤加進共用 NFO：原有的一個不少。False＝有標籤沒寫進去（壞掉、唯讀、寫不進、沒有 NFO）。
+
+    呼叫端必須持有 `hold_nfo_write()`（不可重入），讀 NFO 到寫入之間才沒有別人寫標籤。
+    沿用的 NFO 只看新來的缺不缺；缺了就連另幾部「只在卡片上」的一起寫（NFO 一變，
+    下次更新片庫會用它蓋掉那幾張卡）。這次新產生的 NFO 則一定要含另幾部卡片上的。
+    """
+    repo = VideoRepository()
+    rows = [repo.get_by_path(to_file_uri(path, shared.mappings)) for path in shared.others]
+    theirs = [tag for row in rows if row for tag in (row.user_tags or [])]
+    _, root = parse_nfo(nfo_path) if nfo_path else (None, None)
+    have = set() if root is None else {(el.text or '').strip() for el in root.findall('user_tag')}
+    required = newcomer if shared.kept_nfo else [*theirs, *newcomer]
+    if all(tag.strip() in have for tag in required if tag.strip()):
+        return True
+    wanted = list(dict.fromkeys([*theirs, *newcomer]))
+    return bool(nfo_path) and update_nfo_user_tags(nfo_path, wanted, keep_except=[])
+
+
+def carry_manual_crop(shared: Shared, target_file: str) -> None:
+    """新卡沿用同一張封面、另一部手動調過裁切 → 抄過來（入庫後呼叫，新列才存在）。"""
+    repo = VideoRepository()
+    new = repo.get_by_path(to_file_uri(target_file, shared.mappings))
+    if not new or not new.cover_path or new.crop_mode == 'manual':
+        return
+    for path in shared.others:
+        row = repo.get_by_path(to_file_uri(path, shared.mappings))
+        if row and row.crop_mode == 'manual' and row.cover_path == new.cover_path:
+            repo.update_manual_focal(new.path, row.auto_focal, new.cover_path)
+            return

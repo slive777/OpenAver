@@ -1457,6 +1457,8 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         'error': None,
         'used_fallbacks': [],
         'reused_existing': False,
+        'nfo_failed': False,
+        'tags_not_saved': False,
     }
 
     # 轉換路徑為當前環境格式
@@ -1660,7 +1662,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         # 撞名後改掛版本標記的不算共用
         shared = shared if shared and shared.stem == filename_base else None
         if shared:
-            result['shared_with'] = shared.others
+            result['shared_with'] = shared  # 呼叫端收尾用，回應前要 pop 掉
 
         # 搬移字幕檔（影片有搬移時才執行）
         if moved_video:
@@ -1700,6 +1702,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         keep_nfo = bool(shared) and os.path.lexists(nfo_path)  # 讀不出也不重寫
         result['reused_existing'] = keep_nfo or bool(kept_cover)
         if keep_nfo:
+            shared.kept_nfo = True
             result['nfo_path'] = nfo_path
         elif generate_nfo(
             number=number,
@@ -1732,6 +1735,8 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 )
             from core.actor_avatars import on_nfo_written
             on_nfo_written(nfo_path, config)
+        else:
+            result['nfo_failed'] = True
 
         _download_organize_samples(target_path, metadata, config)
         result['used_fallbacks'] = used_fallbacks

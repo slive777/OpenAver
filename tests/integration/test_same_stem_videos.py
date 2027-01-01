@@ -5,6 +5,7 @@
 import asyncio
 import io
 import os
+import sqlite3
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +14,10 @@ import httpx
 import pytest
 from _app_sandbox import color_of, jpeg
 
-from core.database import Video
+from core.ai_services import post_ingest
+from core.auto_organize import run_one_round
+from core.config import load_config
+from core.database import Video, VideoRepository
 from core.path_utils import to_file_uri
 from core.scrapers.models import Actress
 from core.scrapers.models import Video as ScrapedVideo
@@ -216,3 +220,115 @@ def test_new_nfo_only_points_at_existing_jpg(home, ext, tags):
     root = ET.parse(folder / f"{NAME}.nfo").getroot()
     named = [root.findtext(tag) for tag in ("poster", "thumb", "fanart") if root.find(tag) is not None]
     assert named == [f"{NAME}.jpg"] * tags
+
+
+def _tag(home, video, tags):
+    uri = to_file_uri(str(video))
+    home.app.repo().upsert(Video(path=uri, number="SONE-205", title="x"))
+    home.app.repo().update_user_tags(uri, tags)
+
+
+def _save_crop(home, video):
+    home.client.get("/api/gallery/generate")
+    home.client.post("/api/showcase/video/save-focal", json={
+        "path": to_file_uri(str(video)), "focal": "0.2,0.3", "expected_cover_path": home.row(video).cover_path})
+
+
+def _nfo_tags(path):
+    return [t.text for t in ET.parse(path).getroot().findall("user_tag")]
+
+
+@pytest.mark.parametrize("route", ["single", "auto"])
+@pytest.mark.parametrize("readonly", [False, True])
+def test_newcomer_tags_added_or_reported(home, route, readonly):
+    """新來那部的標籤只加不改（裁切一起抄）；寫不進去要說。"""
+    folder, video = _first_film(home)
+    _save_crop(home, video)
+    nfo = folder / f"{NAME}.nfo"
+    before = nfo.read_bytes()
+    if readonly:
+        nfo.chmod(0o444)
+        assert not os.access(nfo, os.W_OK)
+    mkv = _newcomer(home)
+    _tag(home, mkv, ["舊標籤", "新標籤"])
+
+    result = run_one_round(load_config()) if route == "auto" else _organize(home, mkv)
+
+    new = home.row(folder / f"{NAME}.mkv")
+    assert (new.crop_mode, new.auto_focal) == ("manual", "0.2000,0.3000")
+    expected = (["SONE-205"] if readonly else []) if route == "auto" else readonly
+    assert (result["nfo_failed"], result["tags_not_saved"]) == (expected, expected)
+    if readonly:
+        assert nfo.read_bytes() == before
+    else:
+        root = ET.parse(nfo).getroot()
+        assert _nfo_tags(nfo) == ["舊標籤", "新標籤"]
+        assert (root.findtext("title"), root.findtext("num")) == ("我手改的片名", "SONE-205")
+        assert sorted(new.user_tags) == sorted(["舊標籤", "新標籤"])
+
+
+def test_unwritable_new_nfo_is_reported(home):
+    """沒有共用者也一樣：資料檔寫不出來要說。"""
+    (home.lib / ACTOR / "SONE-205" / f"{NAME}.nfo").mkdir(parents=True)
+    assert _organize(home, _newcomer(home))["nfo_failed"] is True
+
+
+@pytest.mark.parametrize("has_nfo", [True, False])
+def test_first_films_card_tags_survive(home, has_nfo):
+    """第一部只在卡片上的標籤：更新片庫後還在（含第一部沒有 NFO 那格）。"""
+    folder, video = _first_film(home)
+    if not has_nfo:
+        video.with_suffix(".nfo").unlink()
+    home.client.get("/api/gallery/generate")
+    home.app.repo().update_user_tags(to_file_uri(str(video)), ["舊標籤", "只在卡片"])
+    mkv = _newcomer(home)
+    _tag(home, mkv, ["新標籤"])
+    _organize(home, mkv)
+    home.client.get("/api/gallery/generate")
+    assert {"舊標籤", "只在卡片"} <= set(home.row(video).user_tags)
+
+
+@pytest.mark.parametrize("route", ["single", "auto"])
+@pytest.mark.parametrize("ai_on", [False, True])
+def test_shared_nfo_not_touched_by_background(home, route, ai_on, monkeypatch):
+    seen = []
+    monkeypatch.setattr(post_ingest, "_submit", lambda item, job: seen.append(item))
+    monkeypatch.setattr("core.auto_organize.create_translate_service", lambda *a, **k: None)
+    home.app.write_config(translate={"enabled": ai_on}, ai_services={"tags": {"enabled": ai_on}})
+    folder, video = _first_film(home)
+    nfo = video.with_suffix(".nfo")
+    nfo.write_text(nfo.read_text(encoding="utf-8").replace("我手改的片名", "日本語のタイトル"), encoding="utf-8")
+    home.client.get("/api/gallery/generate")
+
+    _organize(home, _newcomer(home), route)
+
+    assert seen == []
+    pending = home.app.repo().list_ai_pending_paths()
+    assert to_file_uri(str(video)) in pending
+    assert to_file_uri(str(folder / f"{NAME}.mkv")) not in pending
+
+
+@pytest.mark.parametrize("busy", ["before_upsert", "after_upsert"])
+def test_auto_round_survives_settle_failure(home, busy, monkeypatch):
+    """定時整理收尾時 DB 正忙：那一部照樣入庫、下一部照做。"""
+    folder, video = _first_film(home)
+    _save_crop(home, video)
+    mkv = _newcomer(home)
+    _newcomer(home, "SONE-206.mkv")
+    name = "get_by_path" if busy == "before_upsert" else "update_manual_focal"
+    real, raised = getattr(VideoRepository, name), []
+
+    def flaky(self, path, *args):
+        # before_upsert：片已搬走後第一次讀舊路徑那一列（收尾讀標籤）
+        if not raised and (busy == "after_upsert" or (path == to_file_uri(str(mkv)) and not mkv.exists())):
+            raised.append(path)
+            raise sqlite3.OperationalError("database is locked")
+        return real(self, path, *args)
+    monkeypatch.setattr(VideoRepository, name, flaky)
+
+    stats = run_one_round(load_config())
+
+    assert raised and home.row(folder / f"{NAME}.mkv") is not None
+    assert sorted(stats["added"]) == ["SONE-205", "SONE-206"]
+    expected = ["SONE-205"] if busy == "before_upsert" else []   # 抄裁切失敗只寫日誌
+    assert (stats["nfo_failed"], stats["tags_not_saved"]) == (expected, expected)
