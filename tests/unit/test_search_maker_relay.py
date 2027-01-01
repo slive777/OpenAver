@@ -1,6 +1,6 @@
 """175b-T8b：片商接力 relay.search_maker＋search_maker_latest shim。
 
-鏈順序與開關 patch 使用端 core.scraper.*（BE-TEST-01／02）；
+鏈順序與開關寫在設定檔；
 JavBus 一律 patch JavBusProvider.run_maker 並量 call_count（BE-TEST-46）。不連外、不存站方檔（BE-TEST-43）。
 """
 
@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.database import init_db, maker_javbus_map
+from core.database import maker_javbus_map
 from core.scrapers import javdb_api
 from core.search_providers import relay
 from core.search_providers.javbus import JavBusProvider
@@ -58,11 +58,10 @@ def _env(monkeypatch):
 
 
 @pytest.fixture
-def order(monkeypatch):
+def order(app_sandbox):
     def setup(ids, enabled=None):
         on = set(ids) if enabled is None else set(enabled)
-        monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: list(ids))
-        monkeypatch.setattr("core.scraper.is_source_enabled", lambda pid: pid in on)
+        app_sandbox.enable_sources(*[pid for pid in ids if pid in on])
 
     return setup
 
@@ -122,42 +121,34 @@ def test_empty_chain_is_not_found_with_zero_requests(order, bus):
 
 
 # ------------------------------------------------------------------ oracle 1／2（含 shim 入口）
-@pytest.fixture
-def tmp_db(tmp_path):
-    db = tmp_path / "t.db"
-    init_db(db)
-    return db
-
-
-def test_dmm_first_with_javbus_off_never_touches_javbus_or_map(order, bus, dmm, tmp_db):
+def test_dmm_first_with_javbus_off_never_touches_javbus_or_map(order, bus, dmm, app_sandbox):
     """(oracle 1) 順序 [dmm, javbus]、JavBus 關：DMM 回答、JavBus 0 次、maker_javbus_map 無新增列。"""
     from core.scraper import search_maker_latest
 
     order(["dmm", "javbus"], enabled=["dmm"])
     dmm.return_value = R("A-1")
-    with patch("core.scraper.resolve_maker_studio") as rms:
-        out = search_maker_latest(*ARGS, 0, **KW, db_path=tmp_db)
+    out = search_maker_latest(*ARGS, 0, **KW, db_path=app_sandbox.db_path)
     assert out.results[0]["number"] == "A-1"
-    assert bus.call_count == 0 and rms.call_count == 0
-    assert maker_javbus_map.get_mapping("mk", db_path=tmp_db) is None
+    assert bus.call_count == 0
+    assert maker_javbus_map.get_mapping("mk", db_path=app_sandbox.db_path) is None
 
 
-def test_javdb_in_order_and_enabled_still_asks_no_javdb_transport(order, monkeypatch, tmp_db):
-    """(oracle 2) JavDB 開啟：JavBus 回答（resolve_maker_studio 為 found），JavDB 傳輸 0 次。"""
-    from core.maker_latest import Resolution
+def test_javdb_in_order_and_enabled_still_asks_no_javdb_transport(app_sandbox, monkeypatch):
+    """(oracle 2) JavDB 開啟：JavBus 回答（片商代號已在表裡），JavDB 傳輸 0 次。"""
     from core.scraper import search_maker_latest
     from core.scrapers.javbus import JavBusScraper
+    from core.scrapers.models import Video
 
-    order(["javdb", "javbus"], enabled=["javdb", "javbus"])
+    maker_javbus_map.record_found("mk", "censored", "7q", "片商", db_path=app_sandbox.db_path)
+    app_sandbox.sources(javdb=None, javbus=lambda n: Video(number=n, title=n, source="javbus"))
     transport = MagicMock()
     for name in ("api_get", "api_search", "api_movie_detail"):
         monkeypatch.setattr(javdb_api, name, transport)
-    with patch("core.scraper.resolve_maker_studio", return_value=Resolution("found", "censored", "7q")), \
-         patch.object(JavBusScraper, "get_ids_from_studio", side_effect=lambda ref, page: ["MKR-001"]), \
-         patch("core.scraper.search_jav", side_effect=lambda n, source=None, *a, **k: {"number": n, "title": n}):
-        out = search_maker_latest(*ARGS, 0, **KW, db_path=tmp_db)
+    monkeypatch.setattr(JavBusScraper, "get_ids_from_studio", lambda self, ref, page: ["MKR-001"])
+
+    out = search_maker_latest(*ARGS, 0, **KW, db_path=app_sandbox.db_path)
     assert [r["number"] for r in out.results] == ["MKR-001"]
-    assert transport.call_count == 0
+    assert transport.call_count == 0 and {source for source, _ in app_sandbox.asked} == {"javbus"}
 
 
 # ------------------------------------------------------------------ 175b-T8c 膠囊列政策

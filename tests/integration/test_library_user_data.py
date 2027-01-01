@@ -7,11 +7,9 @@ import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import httpx
 import pytest
 from _app_sandbox import color_of, jpeg
 
-from core.ai_services import post_ingest
 from core.database import Video, WishlistRepository
 from core.path_utils import to_file_uri, uri_to_local_fs_path
 from core.scrapers import models
@@ -253,30 +251,16 @@ def test_batch_fill_of_lost_cover_leaves_nfo_alone(lib, readonly):
     assert (lib.row(uri).title, lib.row(uri).user_tags) == ("舊片名", ["珍藏"])
 
 
-@pytest.fixture
-def wait_for_ai(monkeypatch):
-    """背景翻譯跑在常駐執行緒：給這支測試一組自己的，用完收掉（同 test_post_ingest_routes.py）。"""
-    lanes = {}
-    monkeypatch.setattr(post_ingest, "_LANES", lanes)
-    yield lambda: [lane.queue.join() for lane in list(lanes.values())]
-    for lane in lanes.values():
-        lane.queue.put(None)
-        lane.thread.join(5)
-
-
 @pytest.mark.parametrize("readonly", [False, True], ids=["normal", "readonly"])
-def test_batch_fill_of_new_film_gets_translated(lib, readonly, monkeypatch, wait_for_ai):
+def test_batch_fill_of_new_film_gets_translated(lib, readonly):
     """開了自動翻譯，一鍵補完第一次拿到資料的片 → 片名翻成中文，日文原名留在 NFO。"""
-    async def ollama(_transport, _request):
-        return httpx.Response(200, json={"message": {"content": "機器翻的片名"}})
-
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", ollama)
-    lib.config(readonly=readonly, translate={"enabled": True})
+    lib.config(readonly=readonly)
+    lib.app.translates(lambda text: "機器翻的片名")
     uri = lib.add("SONE-205.mp4")
     lib.site({"title": "これはテスト"})
 
     assert lib.batch(uri, category="both")[0]["nfo_written"]
-    wait_for_ai()
+    lib.app.finish_background()
 
     nfo = lib.nfo(uri)
     assert (lib.row(uri).title, nfo.findtext("title")) == ("機器翻的片名", "[SONE-205]機器翻的片名")

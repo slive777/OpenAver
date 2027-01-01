@@ -1,6 +1,6 @@
 """test_maker_latest_api.py — 片商膠囊容量端點與 stream／REST 的 maker 分支（TASK-173-T6）。
 
-DB 一律 tmp_path、今天一律注入、JavBus 一律在使用端替身，不連外網。
+DB 是 app_sandbox 的暫存庫、今天一律注入、JavBus 的清單／樣本在類別層級替身、詳情在來源接點，不連外網。
 """
 import datetime
 from unittest.mock import MagicMock, patch
@@ -8,11 +8,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from core.database import Video, VideoRepository, init_db, maker_javbus_map
+from core.database import Actress, ActressRepository, Video, VideoRepository, maker_javbus_map
 from core.path_utils import to_file_uri
 from core.scrapers.errors import SourceBlocked
-from core.search_providers.relay import MakerCapsulePolicy
 from core.scrapers.javbus import STUDIO_MISS, JavBusScraper, StudioVote
+from core.scrapers.models import Actress as SourceActress
+from core.scrapers.models import Video as SourceVideo
 
 TODAY = datetime.date(2026, 10, 21)
 KEY = "s1"
@@ -26,22 +27,14 @@ CAPS = "/api/search/maker-capsules"
 # ---------------- fixtures / helpers ----------------
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(app_sandbox, tmp_path, monkeypatch):
     video_dir = tmp_path / "videos"
     video_dir.mkdir()
-    db = tmp_path / "t.db"
-    init_db(db)
-    monkeypatch.setattr("web.routers.search.get_db_path", lambda: db)
+    db = app_sandbox.db_path
+    # 173 的情境只驗 JavBus：鏈上只有它，詳情每部都查得到
+    app_sandbox.sources(javbus=lambda n: SourceVideo(number=n, title=f"t-{n}", source="javbus"))
     monkeypatch.setattr("web.routers.search._today", lambda: TODAY)
-    monkeypatch.setattr("web.routers.search.maker_capsule_policy", lambda: MakerCapsulePolicy(True, True))
-    monkeypatch.setattr(
-        "web.routers.search.get_configured_gallery_dirs",
-        lambda cfg: ({to_file_uri(str(video_dir), {})}, {}),
-    )
-    monkeypatch.setattr("core.scraper.MAX_WORKERS", 1)
-    # 175b-T8b：片商路徑改走接力；173 的情境只驗 JavBus，固定鏈＝只有 javbus
-    monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: ["javbus"])
-    monkeypatch.setattr("core.scraper.is_source_enabled", lambda sid: sid == "javbus")
+    app_sandbox.write_config(gallery={"directories": [{"path": str(video_dir)}]})
     return type("Env", (), {"db": db, "dir": video_dir, "tmp": tmp_path})()
 
 
@@ -74,17 +67,6 @@ def nums(n, start=1):
     return [f"MKR-{i:03d}" for i in range(start, start + n)]
 
 
-def detail(missing=(), dates=None):
-    def fake(num, source=None, *a, **kw):
-        if num in missing:
-            return None
-        d = {"number": num, "title": f"t-{num}", "source": "javbus"}
-        if dates:
-            d["date"] = dates[num]
-        return d
-    return fake
-
-
 class Fetcher:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
@@ -105,11 +87,11 @@ def studio_pages(pages):
 
 
 class Mocks:
-    def __init__(self, sample, studio, sj):
-        self.sample, self.studio, self.sj = sample, studio, sj
+    def __init__(self, sample, studio):
+        self.sample, self.studio = sample, studio
 
 
-def maker_patches(sample_outcomes=(V7Q, V7Q), studio=None, sj=None):
+def maker_patches(sample_outcomes=(V7Q, V7Q), studio=None):
     """回 (ExitStack-able contexts) — 以 contextmanager 形式使用。"""
     import contextlib
 
@@ -118,10 +100,9 @@ def maker_patches(sample_outcomes=(V7Q, V7Q), studio=None, sj=None):
         fetcher = Fetcher(sample_outcomes)
         with patch.object(JavBusScraper, "fetch_studio_sample", side_effect=fetcher) as fs, \
              patch.object(JavBusScraper, "get_ids_from_studio",
-                          side_effect=studio or studio_pages({1: nums(30)})) as st, \
-             patch("core.scraper.search_jav", side_effect=sj or detail()) as sjm:
+                          side_effect=studio or studio_pages({1: nums(30)})) as st:
             fs.fetcher = fetcher
-            yield Mocks(fs, st, sjm)
+            yield Mocks(fs, st)
     return cm()
 
 
@@ -183,21 +164,19 @@ def test_not_found_maker_appears_in_hidden_keys(client, env):
     assert caps(client)["hidden_keys"] == [KEY]
 
 
-def test_capsules_row_disabled_when_no_provider_can_answer(client, env, monkeypatch):
+def test_capsules_row_disabled_when_no_provider_can_answer(client, env, app_sandbox):
     five_s1(env)
-    monkeypatch.setattr("web.routers.search.maker_capsule_policy", lambda: MakerCapsulePolicy(False, False))
-    with patch("web.routers.search.init_db") as idb, \
-         patch("web.routers.search.VideoRepository") as repo, \
-         patch("web.routers.search.list_not_found_keys") as lnf:
-        data = caps(client)
+    maker_javbus_map.record_not_found(KEY, "S1", db_path=env.db)
+    app_sandbox.enable_sources()
+    data = caps(client)
     assert data["success"] is True
     assert data["maker_search_enabled"] is False and not any("javbus" in k for k in data)
     assert data["makers"] == [] and data["hidden_keys"] == []
-    assert idb.call_count == 0 and repo.call_count == 0 and lnf.call_count == 0
 
 
 def test_capsules_failure_hides_exception_text(client, env):
-    with patch("web.routers.search.VideoRepository", side_effect=RuntimeError(SECRET)):
+    five_s1(env)
+    with patch.object(VideoRepository, "get_library_title_rows", side_effect=RuntimeError(SECRET)):
         r = client.get(CAPS)
     assert r.json()["success"] is False
     assert SECRET not in r.text
@@ -205,12 +184,13 @@ def test_capsules_failure_hides_exception_text(client, env):
 
 # ---------------- SSE ----------------
 
-def test_sse_found_event_order_and_no_actress_helpers(client, env, parse_sse_events):
+def test_sse_found_event_order_and_no_actress_profile(client, env, parse_sse_events, app_sandbox):
     five_s1(env)
-    with patch("web.routers.search._detect_mode") as dm, \
-         patch("web.routers.search._analyze_top_actor") as ata, \
-         patch("web.routers.search._fetch_actress_profile_with_db") as fap, \
-         maker_patches():
+    # 每張卡都是同一位女優、而且她在收藏裡：片商搜尋仍不該冒出女優資料卡
+    ActressRepository(env.db).save(Actress(name="Alice"))
+    app_sandbox.sources(javbus=lambda n: SourceVideo(number=n, title=f"t-{n}", source="javbus",
+                                                     actresses=[SourceActress(name="Alice")]))
+    with maker_patches():
         text, events = sse(client, parse_sse_events)
     types = [e["type"] for e in events]
     assert types[0] == "mode" and events[0]["mode"] == "maker"
@@ -224,7 +204,7 @@ def test_sse_found_event_order_and_no_actress_helpers(client, env, parse_sse_eve
     res = sse_result(events)
     assert res["success"] is True and res["maker_key"] == KEY and res["total"] == 30
     assert next(e for e in events if e["type"] == "result-complete")["actress_profile"] is None
-    assert dm.call_count == 0 and ata.call_count == 0 and fap.call_count == 0
+    assert res["actress_profile"] is None
     assert maker_javbus_map.get_mapping(KEY, db_path=env.db)["status"] == "found"
 
 
@@ -302,7 +282,7 @@ def test_unexpected_exception_maps_to_maker_unreachable(client, env, parse_sse_e
     url = REST if transport == "rest" else SSE
     with maker_patches(studio=studio):
         if where == "resolver":
-            with patch("core.scraper.resolve_maker_studio", side_effect=boom):
+            with patch("core.database.maker_javbus_map.get_mapping", side_effect=boom):
                 resp = client.get(url, params=PARAMS)
         else:
             resp = client.get(url, params=PARAMS)

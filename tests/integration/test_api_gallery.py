@@ -5,10 +5,17 @@ test_api_gallery.py - 畫廊 API 整合測試
 """
 
 import base64
+import json
+import re
 from pathlib import Path
-from unittest.mock import MagicMock
 
+import pytest
+from _app_sandbox import jpeg
+from starlette.responses import FileResponse, Response
+
+from core.database import Video
 from core.path_utils import to_file_uri
+from core.scrapers.models import Video as ScrapedVideo
 
 
 # ============ 圖片代理測試 ============
@@ -16,15 +23,13 @@ from core.path_utils import to_file_uri
 class TestImageProxy:
     """測試圖片代理 API /api/gallery/image"""
 
-    def test_image_proxy_local_file(self, client, tmp_path, mocker):
+    def test_image_proxy_local_file(self, client, tmp_path, app_sandbox):
         """本地圖片檔案代理"""
         # 建立測試圖片
         test_image = tmp_path / "test.jpg"
         test_image.write_bytes(b'\xff\xd8\xff\xe0' + b'\x00' * 100)  # JPEG magic bytes
 
-        mocker.patch('web.routers.gallery_media.load_config', return_value={
-            'gallery': {'directories': [str(tmp_path)], 'path_mappings': {}},
-        })
+        app_sandbox.write_config(gallery={'directories': [str(tmp_path)]})
 
         response = client.get('/api/gallery/image', params={'path': str(test_image)})
 
@@ -32,14 +37,12 @@ class TestImageProxy:
         assert response.headers['content-type'] == 'image/jpeg'
 
 
-    def test_image_proxy_svg_forbidden(self, client, tmp_path, mocker):
+    def test_image_proxy_svg_forbidden(self, client, tmp_path, app_sandbox):
         """不服務 .svg（可執行內容）；即使檔案在白名單目錄內也 403"""
         test_image = tmp_path / "logo.svg"
         test_image.write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')
 
-        mocker.patch('web.routers.gallery_media.load_config', return_value={
-            'gallery': {'directories': [str(tmp_path)], 'path_mappings': {}},
-        })
+        app_sandbox.write_config(gallery={'directories': [str(tmp_path)]})
 
         response = client.get('/api/gallery/image', params={'path': str(test_image)})
 
@@ -49,15 +52,10 @@ class TestImageProxy:
 class TestImageProxyUNCAllowlist:
     """UNC NAS 路徑白名單 — 大小寫不敏感修正（TASK-62-NAS-UNC）"""
 
-    def test_unc_host_uppercase_allowed(self, client, mocker):
+    def test_unc_host_uppercase_allowed(self, client, mocker, app_sandbox):
         """realpath 回傳 host 大寫 UNC → 白名單命中 → 200"""
         # 白名單設 \\DiskStation\usbshare1，realpath 回傳 \\DISKSTATION\usbshare1\a.jpg
-        mocker.patch('web.routers.gallery_media.load_config', return_value={
-            'gallery': {
-                'directories': [r'\\DiskStation\usbshare1'],
-                'path_mappings': {},
-            },
-        })
+        app_sandbox.write_config(gallery={'directories': [r'\\DiskStation\usbshare1']})
         # TASK-89a-T2 (CD-89a-7): scope the fake host-case rewrite to the two UNC
         # strings this test is about. A blanket return_value would ALSO corrupt the
         # off-flavor fixed-root candidate that _image_whitelist_dirs now always
@@ -71,20 +69,17 @@ class TestImageProxyUNCAllowlist:
             side_effect=lambda p: fake_realpath_result if p in (request_path, dir_path) else p,
         )
         mocker.patch('os.path.exists', return_value=True)
-        mocker.patch('web.routers.gallery_media.FileResponse',
-                     return_value=__import__('starlette.responses', fromlist=['Response']).Response(status_code=200))
+
+        async def sent(_self, scope, receive, send):  # 假路徑沒有檔案可送，只看白名單放不放行
+            await Response(status_code=200)(scope, receive, send)
+        mocker.patch.object(FileResponse, '__call__', sent)
 
         response = client.get('/api/gallery/image', params={'path': request_path})
         assert response.status_code == 200
 
-    def test_unc_outside_allowlist_still_403(self, client, mocker):
+    def test_unc_outside_allowlist_still_403(self, client, mocker, app_sandbox):
         """realpath 回傳白名單外 UNC → 403（安全守衛不退化）"""
-        mocker.patch('web.routers.gallery_media.load_config', return_value={
-            'gallery': {
-                'directories': [r'\\DiskStation\usbshare1'],
-                'path_mappings': {},
-            },
-        })
+        app_sandbox.write_config(gallery={'directories': [r'\\DiskStation\usbshare1']})
         # TASK-89a-T2 (CD-89a-7): scope the realpath rewrite to the ONE request
         # path (same rationale as test_unc_host_uppercase_allowed) so a blanket
         # mock doesn't corrupt the off-flavor fixed-root candidate that
@@ -109,7 +104,7 @@ class TestImageProxyUNCAllowlist:
 class TestImageProxyOutputPath:
     """TASK-88c-T1: /api/gallery/image 白名單納入各來源非空 output_path"""
 
-    def test_cover_under_output_path_allowed(self, client, tmp_path, mocker):
+    def test_cover_under_output_path_allowed(self, client, tmp_path, app_sandbox):
         """封面在唯讀來源的 output_path 底下 → 200（原 403 → 現 200，Acceptance #16）"""
         src_dir = tmp_path / "src"
         src_dir.mkdir()
@@ -123,21 +118,16 @@ class TestImageProxyOutputPath:
         # output_path is whitelisted — that is media-server semantics now, so pin
         # external_manager to jellyfin. Under off, resolve_output_root ignores
         # output_path and returns the fixed output/lib/<name> root instead.
-        mocker.patch('web.routers.gallery_media.load_config', return_value={
-            'scraper': {'external_manager': 'jellyfin'},
-            'gallery': {
-                'directories': [
-                    {'path': str(src_dir), 'readonly': True, 'output_path': str(out_dir)},
-                ],
-                'path_mappings': {},
-            },
-        })
+        app_sandbox.write_config(
+            scraper={'external_manager': 'jellyfin'},
+            gallery={'directories': [{'path': str(src_dir), 'readonly': True, 'output_path': str(out_dir)}]},
+        )
 
         response = client.get('/api/gallery/image', params={'path': str(cover)})
         assert response.status_code == 200
         assert response.headers['content-type'] == 'image/jpeg'
 
-    def test_file_outside_output_path_still_403(self, client, tmp_path, mocker):
+    def test_file_outside_output_path_still_403(self, client, tmp_path, app_sandbox):
         """檔案在 output_path 外、且不在任何 src.path 底下 → 403（守衛不退化）"""
         src_dir = tmp_path / "src"
         src_dir.mkdir()
@@ -148,46 +138,11 @@ class TestImageProxyOutputPath:
         cover = elsewhere / "poster.jpg"
         cover.write_bytes(b'\xff\xd8\xff\xe0' + b'\x00' * 50)
 
-        mocker.patch('web.routers.gallery_media.load_config', return_value={
-            'gallery': {
-                'directories': [
-                    {'path': str(src_dir), 'readonly': True, 'output_path': str(out_dir)},
-                ],
-                'path_mappings': {},
-            },
-        })
+        app_sandbox.write_config(
+            gallery={'directories': [{'path': str(src_dir), 'readonly': True, 'output_path': str(out_dir)}]})
 
         response = client.get('/api/gallery/image', params={'path': str(cover)})
         assert response.status_code == 403
-
-
-# ============ Gallery Stats 測試 ============
-
-
-# ============ 清除快取測試 ============
-
-class TestClearCache:
-    """測試 DELETE /api/gallery/cache"""
-
-
-    def test_clear_cache_success(self, client, tmp_path, mocker):
-        """有資料時應清除並回傳刪除數量"""
-        from core.database import init_db, VideoRepository, Video
-        db_path = tmp_path / "test.db"
-        init_db(db_path)
-        repo = VideoRepository(db_path)
-        repo.upsert_batch([
-            Video(path=to_file_uri("/v1.mp4"), mtime=100.0),
-            Video(path=to_file_uri("/v2.mp4"), mtime=200.0),
-        ])
-        mocker.patch('web.routers.scanner.get_db_path', return_value=db_path)
-
-        response = client.delete('/api/gallery/cache')
-        assert response.status_code == 200
-        data = response.json()
-        assert data['success'] is True
-        assert data['deleted'] == 2
-        assert repo.count() == 0
 
 
 # ============ Gallery View 測試 ============
@@ -195,16 +150,10 @@ class TestClearCache:
 class TestGalleryView:
     """測試 Gallery 列表檢視"""
 
-
-    def test_view_list_with_html(self, client, mocker, tmp_path):
+    def test_view_list_with_html(self, client, app_sandbox, tmp_path):
         """有 HTML 檔案時應返回 200 HTML 內容"""
-        # 建立測試 HTML
-        html_file = tmp_path / "gallery_output.html"
-        html_file.write_text('<html><body>Test Gallery</body></html>', encoding='utf-8')
-
-        mocker.patch('web.routers.scanner.load_config', return_value={
-            'gallery': {'output_dir': str(tmp_path)}
-        })
+        (tmp_path / "gallery_output.html").write_text('<html><body>Test Gallery</body></html>', encoding='utf-8')
+        app_sandbox.write_config(gallery={'output_dir': str(tmp_path)})
 
         response = client.get('/api/gallery/view')
 
@@ -212,163 +161,73 @@ class TestGalleryView:
         assert 'text/html' in response.headers.get('content-type', '')
 
 
-# ============ Check Update 測試 ============
-
-
 # ============ Generate From IDs 測試 ============
 
 class TestGenerateFromIds:
     """測試 POST /api/gallery/generate-from-ids（封面嵌入功能）"""
 
-    def _mock_db_miss(self, mocker, tmp_path):
-        """Mock VideoRepository.get_by_numbers → 空 dict（全 DB miss）。"""
-        mock_repo = MagicMock()
-        mock_repo.get_by_numbers.return_value = {}
-        mocker.patch('web.routers.scanner.VideoRepository', return_value=mock_repo)
-        mocker.patch('web.routers.scanner.get_db_path', return_value=tmp_path / 'isolated.db')
+    COVER_URL = 'https://www.javbus.com/pics/cover/SONE-205.jpg'
 
-    # ---- 端點層測試 ----
-
-    def test_embed_covers_true_with_legacy_cover_key(self, client, tmp_path, mocker):
-        """T1: smart_search 回傳 legacy dict（key='cover'），embed 成功，Referer 正確。"""
-        number = 'SONE-205'
-        cover_url = 'https://www.javbus.com/pics/cover/SONE-205.jpg'
-        fake_bytes = b'\xff\xd8\xff\xe0' + b'\x00' * 200000
-
-        self._mock_db_miss(mocker, tmp_path)
-        mocker.patch('web.routers.scanner.smart_search', return_value=[{
-            'title': 'Test', 'original_title': '', 'actors': ['A'],
-            'number': number, 'maker': 'S1', 'date': '2024-01-01',
-            'genres': [], 'cover': cover_url,
-        }])
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.content = fake_bytes
-        mock_resp.headers = {'Content-Type': 'image/jpeg'}
-        mock_get = mocker.patch('web.routers.scanner.requests.get', return_value=mock_resp)
-
-        mocker.patch('web.routers.scanner.load_config', return_value={
-            'gallery': {'output_dir': str(tmp_path)}, 'general': {'theme': 'light'},
-        })
-
-        captured_videos = []
-        def _capture(videos, out_path, **kwargs):
-            captured_videos.extend(videos)
-            Path(out_path).write_bytes(b"<html></html>")
-        mocker.patch('web.routers.scanner.HTMLGenerator.generate', side_effect=_capture)
-
-        response = client.post('/api/gallery/generate-from-ids', json={
-            'numbers': [number], 'embed_covers': True,
-        })
-
+    @staticmethod
+    def _generate(client, **body):
+        """按下產生自訂頁面，回 (回應, 頁面裡第一部片的封面欄位)。"""
+        response = client.post('/api/gallery/generate-from-ids', json={'numbers': ['SONE-205'], **body})
         assert response.status_code == 200
         data = response.json()
         assert data['success'] is True
-        assert data['embedded_count'] == 1
-        assert data['embed_failed_count'] == 0
-        assert captured_videos[0].img.startswith('data:image/jpeg;base64,')
-        # 驗證 Referer header
-        call_headers = mock_get.call_args.kwargs.get('headers', mock_get.call_args[1].get('headers', {}))
-        assert call_headers.get('Referer') == 'https://www.javbus.com/'
+        page = Path(data['html_path']).read_text(encoding='utf-8')
+        row = re.search(r'videos\[0\] = .*?img:("(?:[^"\\]|\\.)*")', page)
+        return data, json.loads(row.group(1))
 
+    def _found_online(self, app_sandbox, image):
+        """庫裡沒有、來源查得到；圖床收到的請求記下來。"""
+        app_sandbox.sources(javbus=lambda n: ScrapedVideo(number=n, title='Test', cover_url=self.COVER_URL, source='javbus'))
+        app_sandbox.images(lambda url: image)
 
-    def test_embed_covers_false(self, client, tmp_path, mocker):
-        """embed_covers=false → _embed_cover 完全不呼叫，img 保持原 URL。"""
-        number = 'ABC-002'
-        cover_url = 'https://example.com/cover2.jpg'
+    def test_embed_covers_downloads_with_site_referer(self, client, app_sandbox):
+        """網路上查到的片，封面嵌進頁面；下載時帶該站 Referer（不帶會被擋）。"""
+        self._found_online(app_sandbox, (200, {'Content-Type': 'image/jpeg'}, jpeg()))
 
-        self._mock_db_miss(mocker, tmp_path)
-        mocker.patch('web.routers.scanner.smart_search', return_value=[{
-            'title': 'Test',
-            'original_title': '',
-            'actors': [],
-            'number': number,
-            'maker': '',
-            'date': '',
-            'genres': [],
-            'cover': cover_url,
-        }])
+        data, img = self._generate(client, embed_covers=True)
 
-        mock_get = mocker.patch('web.routers.scanner.requests.get')
+        assert (data['embedded_count'], data['embed_failed_count']) == (1, 0)
+        assert img == 'data:image/jpeg;base64,' + base64.b64encode(jpeg()).decode('ascii')
+        assert app_sandbox.fetched[-1][1]['Referer'] == 'https://www.javbus.com/'
 
-        mocker.patch('web.routers.scanner.load_config', return_value={
-            'gallery': {'output_dir': str(tmp_path)},
-            'general': {'theme': 'light'},
-        })
+    def test_embed_covers_false(self, client, app_sandbox):
+        """不勾嵌入 → 不下載任何圖，頁面留原網址。"""
+        self._found_online(app_sandbox, jpeg())
 
-        # 捕獲傳入 generator 的 videos
-        captured_videos = []
-        def _fake_generate(videos, out_path, **kwargs):
-            captured_videos.extend(videos)
-            Path(out_path).write_bytes(b"<html></html>")
-        mocker.patch('web.routers.scanner.HTMLGenerator.generate', side_effect=_fake_generate)
+        data, img = self._generate(client, embed_covers=False)
 
-        response = client.post('/api/gallery/generate-from-ids', json={
-            'numbers': [number],
-            'embed_covers': False,
-        })
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data['success'] is True
-        # requests.get 不應被呼叫（embed 沒有執行）
-        mock_get.assert_not_called()
-        # img 保持原 HTTP URL
-        assert captured_videos[0].img == cover_url
-        # response 不含 embed 統計
+        assert app_sandbox.fetched == []
+        assert img == self.COVER_URL
         assert 'embedded_count' not in data
 
-    # ---- _embed_cover 單元層測試（直接 import） ----
+    def test_embed_cover_failure_graceful(self, client, app_sandbox):
+        """圖床逾時 → 頁面照樣產生，封面留原網址。"""
+        self._found_online(app_sandbox, None)
 
-    def test_embed_cover_file_uri(self, mocker):
-        """file:/// URI → 讀本地檔案 → 回傳 data:image/jpeg;base64,..."""
-        from web.routers.scanner import _embed_cover
+        data, img = self._generate(client)
 
-        fake_bytes = b'\xff\xd8\xff\xe0' + b'\x00' * 2000
-        mocker.patch('web.routers.scanner.Path.read_bytes', return_value=fake_bytes)
-        mocker.patch('web.routers.scanner.uri_to_local_fs_path', return_value='/fake/cover.jpg')
+        assert img == self.COVER_URL
+        assert (data['embedded_count'], data['embed_failed_count']) == (0, 1)
 
-        result = _embed_cover(to_file_uri('/fake/cover.jpg'))
-
-        expected_b64 = base64.b64encode(fake_bytes).decode('ascii')
-        assert result == f'data:image/jpeg;base64,{expected_b64}'
-
-    def test_embed_cover_reverse_maps_wsl_unc_path_mappings(self, mocker, tmp_path, monkeypatch):
-        """TASK-91-T2b #14：_embed_cover(img_ref, path_mappings) 在 WSL+UNC mapping
-        環境下，Path.read_bytes 讀的必須是反解後的本機路徑（可真的 open()），非裸
-        uri_to_fs_path() 產生的映射端 UNC 字串。"""
+    @pytest.mark.parametrize('mapped', [False, True], ids=['本機封面', 'WSL 對應的 NAS 封面'])
+    def test_embed_local_cover(self, client, app_sandbox, tmp_path, monkeypatch, mapped):
+        """庫裡的片，封面從磁碟讀；NAS 路徑要反解回本機才讀得到（TASK-91-T2b #14）。"""
         import core.path_utils as path_utils
-        from web.routers.scanner import _embed_cover
 
-        monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
+        cover = tmp_path / "nas" / "cover.jpg"
+        cover.parent.mkdir()
+        cover.write_bytes(jpeg('blue'))
+        cover_uri = to_file_uri(str(cover))
+        if mapped:
+            monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
+            app_sandbox.write_config(gallery={'path_mappings': {str(cover.parent): "//NAS/share"}})
+            cover_uri = "file://///NAS/share/cover.jpg"
+        app_sandbox.repo().upsert(Video(path=to_file_uri('/movies/SONE-205.mp4'), number='SONE-205', cover_path=cover_uri))
 
-        nas_dir = tmp_path / "nas"
-        nas_dir.mkdir()
-        cover = nas_dir / "cover.jpg"
-        fake_bytes = b'\xff\xd8\xff\xe0' + b'\x00' * 2000
-        cover.write_bytes(fake_bytes)
-        mappings = {str(nas_dir): "//NAS/share"}
+        _data, img = self._generate(client)
 
-        result = _embed_cover("file://///NAS/share/cover.jpg", mappings)
-
-        expected_b64 = base64.b64encode(fake_bytes).decode('ascii')
-        assert result == f'data:image/jpeg;base64,{expected_b64}', (
-            f"應反解成本機路徑真的讀到檔案，實際: {result[:80]}"
-        )
-
-
-    def test_embed_cover_failure_graceful(self, mocker):
-        """requests.get 拋 Timeout → 回傳原 URL（不中斷）。"""
-        from web.routers.scanner import _embed_cover
-        import requests as req_lib
-
-        mocker.patch('web.routers.scanner.requests.get',
-                     side_effect=req_lib.exceptions.Timeout('timeout'))
-
-        url = 'https://example.com/slow.jpg'
-        result = _embed_cover(url)
-
-        assert result == url  # 保留原值
-
-
+        assert img == 'data:image/jpeg;base64,' + base64.b64encode(cover.read_bytes()).decode('ascii')

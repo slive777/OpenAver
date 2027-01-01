@@ -45,12 +45,6 @@ from unittest.mock import patch
 from core.database import Video, VideoRepository
 from core.path_utils import to_file_uri, uri_to_fs_path
 
-# TASK-141a-T5：本檔測的兩支端點（generate_avlist / enrich_single_endpoint）收尾會
-# 無條件呼叫 reconcile_wishlist()，它用無參數 repo ⇒ 解析到真實 DB。逐檔明示 opt-in
-# 隔離（fixture 定義見 tests/conftest.py，刻意不做成 autouse——見該處說明）。
-pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
-
-
 # Baseline `videos` schema (Acceptance #7 — no new columns from 88b write path).
 _BASELINE_VIDEO_COLUMNS = {
     "id", "path", "number", "title", "original_title", "actresses", "maker",
@@ -195,19 +189,9 @@ def _make_config(
     }
 
 
-def _wire(monkeypatch, config: dict, db_path: Path):
-    """Patch load_config + get_db_path (router AND readonly_producer) + install producer mocks.
-
-    TASK-89a-T2 (CD-89a-7): off-flavor sources no longer write under the
-    per-source `output_path` — `resolve_output_root` computes a fixed App-managed
-    root via `get_db_path().parent / "lib" / <name>`, calling `core.database.get_db_path`
-    through its `core.readonly_producer` import landing point (NOT the router's).
-    Both landing points must be patched to the same tmp db_path so the whole run
-    stays confined to tmp_path (never touching the real repo's output/ dir).
-    """
-    monkeypatch.setattr("web.routers.scanner.load_config", lambda: config)
-    monkeypatch.setattr("web.routers.scanner.get_db_path", lambda: db_path)
-    monkeypatch.setattr("core.readonly_paths.get_db_path", lambda: db_path)
+def _wire(monkeypatch, app_sandbox, config: dict):
+    """設定寫進暫存資料根（資料庫、off 風味的 `output/lib/<name>` 都跟著走），再裝 producer 假件。"""
+    app_sandbox.write_config(**config)
     _install_producer_mocks(monkeypatch)
 
 
@@ -269,7 +253,7 @@ def _done_event(events: list) -> dict:
 # ---------------------------------------------------------------------------
 
 class TestOffFlavorHappyPath:
-    def _setup(self, tmp_path, monkeypatch, download_samples=True):
+    def _setup(self, tmp_path, monkeypatch, app_sandbox, download_samples=True):
         numbers = ["ABC-001", "ABC-002", "ABC-003", "ABC-004", "ABC-005"]
         src = _make_source_dir(tmp_path / "src", "movies", numbers)
         # TASK-89a-T2 (CD-89a-7): off mode IGNORES this — kept only to prove the
@@ -278,20 +262,20 @@ class TestOffFlavorHappyPath:
         decoy_output_path = tmp_path / "decoy-output-path-must-be-ignored"
         decoy_output_path.mkdir()
         html_out = tmp_path / "htmlout"
-        db_path = tmp_path / "test.db"
+        db_path = app_sandbox.db_path
         config = _make_config(
             [{"path": str(src), "output_path": str(decoy_output_path), "readonly": True}],
             html_out,
             download_samples=download_samples,
         )
-        _wire(monkeypatch, config, db_path)
+        _wire(monkeypatch, app_sandbox, config)
         output = _off_root(src, db_path)  # the ACTUAL fixed off-flavor root
         return numbers, src, output, db_path
 
 
-    def test_db_path_cover_sample_pointers(self, tmp_path, monkeypatch, client, parse_sse_events):
+    def test_db_path_cover_sample_pointers(self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
         """#6: DB path == source URI; cover_path/sample_images under the fixed off-flavor root."""
-        numbers, src, output, db_path = self._setup(tmp_path, monkeypatch)
+        numbers, src, output, db_path = self._setup(tmp_path, monkeypatch, app_sandbox)
         _run_generate(client, parse_sse_events)
 
         repo = VideoRepository(str(db_path))
@@ -311,26 +295,19 @@ class TestOffFlavorHappyPath:
             assert v.sample_images == [], f"expected NO bulk-downloaded samples for {num} (T2 spec change)"
 
 
-    def test_source_dir_zero_write(self, tmp_path, monkeypatch, client, parse_sse_events):
+    def test_source_dir_zero_write(self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
         """#1: source dir recursive snapshot identical before/after generate."""
-        numbers, src, output, db_path = self._setup(tmp_path, monkeypatch)
+        numbers, src, output, db_path = self._setup(tmp_path, monkeypatch, app_sandbox)
         before = _snapshot(src)
         _run_generate(client, parse_sse_events)
         after = _snapshot(src)
         assert before == after, "source directory was modified (zero-write violated)"
 
 
-    def test_cover_via_image_proxy_200_and_bytes(self, tmp_path, monkeypatch, client, parse_sse_events):
+    def test_cover_via_image_proxy_200_and_bytes(self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
         """#16 (chains T-1): DB cover_path → /api/gallery/image → 200 + real bytes; outside → 403.
-
-        TASK-150a-T1：get_image() 搬到 gallery_media.py 後，共用的 `_setup()`/`_wire()`
-        （服務本 class 其餘測試與掃描管線）只 patch `web.routers.scanner.load_config`——
-        這裡額外加一行讓 image proxy 讀到同一份 config，不動 `_setup()`/`_wire()` 本身
-        （BE-TEST-29 陷阱：兩個名字各自重新綁定，patch 一邊不會自動涵蓋另一邊）。
         """
-        numbers, src, output, db_path = self._setup(tmp_path, monkeypatch)
-        import web.routers.scanner as scanner_mod
-        monkeypatch.setattr("web.routers.gallery_media.load_config", scanner_mod.load_config)
+        numbers, src, output, db_path = self._setup(tmp_path, monkeypatch, app_sandbox)
         _run_generate(client, parse_sse_events)
 
         repo = VideoRepository(str(db_path))
@@ -367,7 +344,7 @@ class TestOffFlavorHappyPath:
 # 89b's filter silently stops working, and this test catches it first.
 # ---------------------------------------------------------------------------
 
-def test_produced_rows_expose_nonempty_output_dir_signal(tmp_path, monkeypatch, client, parse_sse_events):
+def test_produced_rows_expose_nonempty_output_dir_signal(tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
     """Locks the 89a→89b handoff contract: off-generated rows' `output_dir`
     is non-empty, a `file:///` URI, and lives under the source's fixed
     off-flavor output root — the exact signal 89b's `check_missing()` will
@@ -375,12 +352,12 @@ def test_produced_rows_expose_nonempty_output_dir_signal(tmp_path, monkeypatch, 
     """
     numbers = ["MNO-040", "MNO-041"]
     src = _make_source_dir(tmp_path / "src", "movies", numbers)
-    db_path = tmp_path / "test.db"
+    db_path = app_sandbox.db_path
     config = _make_config(
         [{"path": str(src), "output_path": "", "readonly": True}],
         tmp_path / "htmlout",
     )
-    _wire(monkeypatch, config, db_path)
+    _wire(monkeypatch, app_sandbox, config)
     _run_generate(client, parse_sse_events)
 
     output_root = _off_root(src, db_path)
@@ -448,9 +425,9 @@ class TestIngestFourMatrix:
     and zero writes to the source tree (via the extended `_snapshot`,
     CD-104-9: content hash + st_ino, not just size/mtime)."""
 
-    def _run_case(self, tmp_path, monkeypatch, client, parse_sse_events, num, *, with_nfo, with_cover):
+    def _run_case(self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events, num, *, with_nfo, with_cover):
         src = _make_ingest_source(tmp_path / "src", "movies", num, with_nfo=with_nfo, with_cover=with_cover)
-        db_path = tmp_path / "test.db"
+        db_path = app_sandbox.db_path
         config = _make_config(
             [{"path": str(src), "output_path": "", "readonly": True}],
             tmp_path / "htmlout",
@@ -459,7 +436,7 @@ class TestIngestFourMatrix:
             # samples (see the sample_images assertions in each case below).
             download_samples=True,
         )
-        _wire(monkeypatch, config, db_path)
+        _wire(monkeypatch, app_sandbox, config)
         before = _snapshot(src)
         with patch("core.readonly_producer.search_jav", side_effect=_fake_search_jav) as mock_search, \
              patch("core.readonly_assets.download_image", side_effect=_fake_download_image) as mock_download:
@@ -472,12 +449,12 @@ class TestIngestFourMatrix:
         v = repo.get_by_path(src_uri)
         return before, after, output, v, mock_search, mock_download
 
-    def test_case1_nfo_and_local_cover(self, tmp_path, monkeypatch, client, parse_sse_events):
+    def test_case1_nfo_and_local_cover(self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
         """① .nfo + local cover: meta from NFO, cover COPIED into output_dir,
         search_jav AND download_image both NOT called (zero network)."""
         num = "MTX-001"
         before, after, output, v, mock_search, mock_download = self._run_case(
-            tmp_path, monkeypatch, client, parse_sse_events, num, with_nfo=True, with_cover=True,
+            tmp_path, monkeypatch, app_sandbox, client, parse_sse_events, num, with_nfo=True, with_cover=True,
         )
         mock_search.assert_not_called()
         mock_download.assert_not_called()
@@ -493,12 +470,12 @@ class TestIngestFourMatrix:
         assert v.sample_images == []
 
 
-    def test_case4_neither(self, tmp_path, monkeypatch, client, parse_sse_events):
+    def test_case4_neither(self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
         """④ neither: existing scrape behavior unchanged — search_jav CALLED,
         download_image CALLED (remote cover)."""
         num = "MTX-004"
         before, after, output, v, mock_search, mock_download = self._run_case(
-            tmp_path, monkeypatch, client, parse_sse_events, num, with_nfo=False, with_cover=False,
+            tmp_path, monkeypatch, app_sandbox, client, parse_sse_events, num, with_nfo=False, with_cover=False,
         )
         mock_search.assert_called_once()
         mock_download.assert_called_once()
@@ -578,7 +555,7 @@ class TestH10CuratorSameNameConflictUpgrade:
     不是 B），off 那支維持綠。"""
 
     def test_jellyfin_upgrades_cover_source_to_curator_fanart(
-        self, tmp_path, monkeypatch, client, parse_sse_events,
+        self, tmp_path, monkeypatch, app_sandbox, client, parse_sse_events,
     ):
         num = "H10-001"
         src = _make_curated_jellyfin_source(
@@ -586,13 +563,13 @@ class TestH10CuratorSameNameConflictUpgrade:
         )
         out_dir = tmp_path / "jellyfin_out"
         out_dir.mkdir()
-        db_path = tmp_path / "test.db"
+        db_path = app_sandbox.db_path
         config = _make_config(
             [{"path": str(src), "output_path": str(out_dir), "readonly": True}],
             tmp_path / "htmlout",
             external_manager="jellyfin",
         )
-        _wire(monkeypatch, config, db_path)
+        _wire(monkeypatch, app_sandbox, config)
         with patch(
             "core.readonly_assets.generate_jellyfin_images",
             side_effect=_fake_generate_jellyfin_images,
@@ -635,18 +612,18 @@ class TestH10CuratorSameNameConflictUpgrade:
 # Case (bonus): incremental idempotency
 # ---------------------------------------------------------------------------
 
-def test_incremental_idempotent(tmp_path, monkeypatch, client, parse_sse_events):
+def test_incremental_idempotent(tmp_path, monkeypatch, app_sandbox, client, parse_sse_events):
     """Run generate twice → second run all skipped, output not rewritten, DB row count stable."""
     numbers = ["GHI-020", "GHI-021", "GHI-022"]
     src = _make_source_dir(tmp_path / "src", "movies", numbers)
     output = tmp_path / "output"
     output.mkdir()
-    db_path = tmp_path / "test.db"
+    db_path = app_sandbox.db_path
     config = _make_config(
         [{"path": str(src), "output_path": str(output), "readonly": True}],
         tmp_path / "htmlout",
     )
-    _wire(monkeypatch, config, db_path)
+    _wire(monkeypatch, app_sandbox, config)
 
     events1 = _run_generate(client, parse_sse_events)
     assert _done_event(events1)["readonly_stats"]["created"] == len(numbers)
@@ -750,7 +727,7 @@ def _expected_basename(meta, source_fs_path, scraper_cfg):
 
 class TestUriSourcePathIdempotent:
 
-    def test_video_proxy_allows_file_under_uri_source(self, tmp_path, monkeypatch, client):
+    def test_video_proxy_allows_file_under_uri_source(self, tmp_path, monkeypatch, app_sandbox, client):
         """A video under a URI-form source dir passes the get_video allowlist (not 403)."""
         from urllib.parse import quote
 
@@ -764,7 +741,8 @@ class TestUriSourcePathIdempotent:
             },
             "scraper": {"video_extensions": [".mp4"]},
         }
-        monkeypatch.setattr("web.routers.gallery_media.load_config", lambda: test_config)
+
+        app_sandbox.write_config(**test_config)
 
         path_arg = to_file_uri(str(video_file), {})
         resp = client.get(f"/api/gallery/video?path={quote(path_arg)}")
@@ -783,7 +761,7 @@ class TestUriSourcePathIdempotent:
 # ---------------------------------------------------------------------------
 
 def test_us1_unscrapeable_files_get_rows_and_reach_showcase(
-    tmp_path, monkeypatch, client, parse_sse_events
+    tmp_path, monkeypatch, app_sandbox, client, parse_sse_events
 ):
     """刮不到的兩種形狀都要建列、形狀與一般掃描一致、來源零寫入、且進得了 showcase。
 
@@ -798,16 +776,12 @@ def test_us1_unscrapeable_files_get_rows_and_reach_showcase(
     from core.database import VideoRepository
 
     src = _make_source_dir(tmp_path, "ro_src", ["NOHIT-1234", "測試影片無番號-5566"])
-    db_path = tmp_path / "test.db"
+    db_path = app_sandbox.db_path
     config = _make_config(
         [{"path": str(src), "readonly": True, "output_path": ""}],
         tmp_path / "out.html",
     )
-    _wire(monkeypatch, config, db_path)
-    # showcase 端點自己 import 了 get_db_path / load_config，跟 scanner 那份不同一個
-    # landing point，不一起 patch 就會去讀使用者真實的 output/openaver.db。
-    monkeypatch.setattr("web.routers.showcase.get_db_path", lambda: db_path)
-    monkeypatch.setattr("web.routers.showcase.load_config", lambda: config)
+    _wire(monkeypatch, app_sandbox, config)
 
     before = _snapshot(src)
     events = _run_generate(client, parse_sse_events)

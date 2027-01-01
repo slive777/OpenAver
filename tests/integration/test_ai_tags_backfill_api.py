@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _app_sandbox import jpeg
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -18,9 +19,6 @@ from core.database import Video, VideoRepository
 from core.path_utils import to_file_uri
 from tests.unit._custom_source_fake import finalize_root  # noqa: PLC2701
 from web.app import app
-
-pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
-
 
 def _reset_state(monkeypatch) -> None:
     for name, val in (
@@ -134,101 +132,29 @@ def _seed_scoped_video(db, number: str, dir_: Path, *, cover: bool = True) -> tu
     return path, dir_
 
 
-def _seed_video(db, tmp_path, *, number: str, cover: bool = True) -> str:
-    path = to_file_uri(str(tmp_path / f"{number}.mp4"))
-    VideoRepository(db).upsert(
-        Video(
-            path=path,
-            number=number,
-            cover_path="cover.jpg" if cover else "",
-        )
-    )
-    return path
-
-
-@pytest.mark.parametrize("case", ["enabled", "disabled", "hook_raises"])
+@pytest.mark.parametrize("case", ["enabled", "disabled"])
 def test_scan_done_triggers_tags_incremental_only_when_enabled(
-    case, isolate_reconcile_db, tmp_path, monkeypatch, mocker
+    case, app_sandbox, client, monkeypatch
 ):
-    """開了 AI 標籤、按「更新片庫」→ 沒跑過的片被標；沒開卻照樣花錢；或掃描卡住不結束。"""
-    from core.gallery_scanner import VideoInfo
-    from web.routers.scanner import generate_avlist
+    """開了 AI 標籤、按「更新片庫」→ 沒跑過的片被標；沒開卻照樣花錢。排程出錯見 test_ai_similar_scan_hook。"""
+    calls: list = []
+    monkeypatch.setattr("core.ai_services.tagging.vision_chat", _fake_ok_model(calls))
+    app_sandbox.write_config(ai_services={"tags": {"enabled": case == "enabled", "provider": "ollama", "model": "m"}})
+    lib = app_sandbox.folder("a")
+    videos = [app_sandbox.film(lib / f"PEND-00{i}.mp4", cover=jpeg()) for i in (1, 2)]
 
-    db = isolate_reconcile_db
-    pending_paths = [
-        _seed_video(db, tmp_path, number="PEND-001"),
-        _seed_video(db, tmp_path, number="PEND-002"),
-    ]
-    calls: list[str] = []
-
-    def fake_tag_one(path: str):
-        calls.append(path)
-        repo = VideoRepository(db)
-        cur = list(repo.get_by_path(path).user_tags or [])
-        repo.update_user_tags(path, cur + ["校服"], ai_tagged=True)
-
-    monkeypatch.setattr(tags_backfill, "_tag_one", fake_tag_one)
-    tags_cfg = {"ai_services": {"tags": {"enabled": case == "enabled"}},
-                "gallery": {"directories": [str(tmp_path)]}}
-    monkeypatch.setattr(tags_backfill, "load_config", lambda: tags_cfg)
-
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "v.mp4").write_bytes(b"x" * 2048)
-    out = tmp_path / "html_out"
-    out.mkdir()
-    scan_cfg = {
-        "gallery": {
-            "directories": [str(src)],
-            "output_dir": str(out),
-            "path_mappings": {},
-            "min_size_mb": 0,
-        },
-        "search": {"proxy_url": ""},
-        "general": {"theme": "light"},
-        "scraper": {"video_extensions": [".mp4"]},
-    }
-    monkeypatch.setattr("web.routers.scanner.load_config", lambda: scan_cfg)
-    monkeypatch.setattr("web.routers.scanner.get_db_path", lambda: tmp_path / "test.db")
-    mocker.patch(
-        "web.routers.scanner.VideoScanner.scan_file",
-        lambda self, p, base_path=None: VideoInfo(
-            path=to_file_uri(p), title="t", num="ABC-001"
-        ),
-    )
-    mocker.patch("web.routers.scanner.HTMLGenerator")
-    mocker.patch("web.routers.scanner._emit_notif")
-    mocker.patch("web.routers.scanner.similar_index.schedule_incremental")
-
-    if case == "hook_raises":
-        hook = mocker.patch(
-            "web.routers.scanner.tags_backfill.schedule_incremental",
-            side_effect=RuntimeError("boom"),
-        )
-        chunks = list(generate_avlist())
-        events = [
-            json.loads(line[6:])
-            for c in chunks
-            for line in c.split("\n")
-            if line.startswith("data: ")
-        ]
-        assert [e for e in events if e.get("type") == "done"], f"done 事件缺席：{events}"
-        assert hook.call_count == 1
-        return
-
-    list(generate_avlist())
+    assert '"type": "done"' in client.get("/api/gallery/generate").text
     _join_workers()
 
+    repo = app_sandbox.repo()
+    tags = [repo.get_by_path(to_file_uri(str(v))).user_tags for v in videos]
     if case == "disabled":
         assert tags_state.snapshot()["job"]["kind"] is None
-        assert len(calls) == 0
+        assert calls == [] and tags == [[], []]
         return
 
-    assert sorted(calls) == sorted(pending_paths)
-    assert len(calls) == 2
-    total, pending = VideoRepository(db).count_ai_tag_progress()
-    assert total == 2
-    assert pending == 0
+    assert len(calls) == 2 and all(tags)
+    assert repo.count_ai_tag_progress() == (2, 0)
 
 
 @pytest.mark.parametrize(
@@ -242,23 +168,15 @@ def test_rebuild_is_additive_and_refused_while_running(
     db = isolate_reconcile_db
     _enable_ollama_tags(str(tmp_path))
 
-    tagged = _seed_video(db, tmp_path, number="TAG-001")
-    pending_with = _seed_video(db, tmp_path, number="PEND-001")
-    pending_empty = _seed_video(db, tmp_path, number="PEND-002")
+    tagged, _ = _seed_scoped_video(db, "TAG-001", tmp_path)
+    pending_with, _ = _seed_scoped_video(db, "PEND-001", tmp_path)
+    pending_empty, _ = _seed_scoped_video(db, "PEND-002", tmp_path)
     repo = VideoRepository(db)
     repo.update_user_tags(tagged, ["待看"], ai_tagged=True)
     repo.update_user_tags(pending_with, ["待看"])
 
     if case == "rebuild_keeps_user_tags":
-        calls: list[str] = []
-
-        def fake_tag_one(path: str):
-            calls.append(path)
-            r = VideoRepository(db)
-            cur = list(r.get_by_path(path).user_tags or [])
-            r.update_user_tags(path, cur + ["校服"], ai_tagged=True)
-
-        monkeypatch.setattr(tags_backfill, "_tag_one", fake_tag_one)
+        monkeypatch.setattr("core.ai_services.tagging.vision_chat", _fake_ok_model([]))
         before = {
             p: list(VideoRepository(db).get_by_path(p).user_tags or [])
             for p in (tagged, pending_with, pending_empty)
@@ -273,7 +191,7 @@ def test_rebuild_is_additive_and_refused_while_running(
         for p in (tagged, pending_with, pending_empty):
             after = list(VideoRepository(db).get_by_path(p).user_tags or [])
             assert set(before[p]).issubset(set(after)), (p, before[p], after)
-            assert "校服" in after
+            assert set(after) - set(before[p]), (p, after)
         assert VideoRepository(db).count_ai_tag_progress()[1] == 0
         return
 
@@ -281,14 +199,12 @@ def test_rebuild_is_additive_and_refused_while_running(
     entered = threading.Event()
     release = threading.Event()
 
-    def blocking_tag_one(path: str):
+    async def blocking_model(conn, system, user_text, poster_uri):
         entered.set()
         release.wait(10)
-        r = VideoRepository(db)
-        cur = list(r.get_by_path(path).user_tags or [])
-        r.update_user_tags(path, cur + ["校服"], ai_tagged=True)
+        return _reply()
 
-    monkeypatch.setattr(tags_backfill, "_tag_one", blocking_tag_one)
+    monkeypatch.setattr("core.ai_services.tagging.vision_chat", blocking_model)
 
     with TestClient(app) as c:
         start = c.post("/api/ai/tags/backfill")
@@ -314,13 +230,8 @@ def test_backfill_preflight_says_why_nothing_started(
     case, isolate_reconcile_db, tmp_path, monkeypatch, data_root
 ):
     """開關沒開或連線沒設好時按「補完全庫」→ 就地看到原因，不起一份馬上停的 job。"""
-    calls: list[str] = []
-
-    def fake_tag_one(path: str):
-        calls.append(path)
-        raise AssertionError("_tag_one must not be called")
-
-    monkeypatch.setattr(tags_backfill, "_tag_one", fake_tag_one)
+    calls: list = []
+    monkeypatch.setattr("core.ai_services.tagging.vision_chat", _fake_ok_model(calls))
 
     if case == "not_enabled":
         # default: enabled false
@@ -504,16 +415,6 @@ def test_rebuild_keeps_out_of_scope_stamps(
         assert st["pending"] == 1
         n = st["total"]
 
-    seen: list = []
-    real_fetch = tags_backfill._fetch_pending
-
-    def recording_fetch(ctx):
-        got = real_fetch(ctx)
-        if got:
-            seen.append(list(got))
-        return got
-
-    monkeypatch.setattr(tags_backfill, "_fetch_pending", recording_fetch)
     calls: list = []
     monkeypatch.setattr(
         "core.ai_services.tagging.vision_chat", _fake_ok_model(calls)
@@ -527,8 +428,6 @@ def test_rebuild_keeps_out_of_scope_stamps(
 
     # 範圍外時間戳逐字不變；實際排進待跑的部數＝按前的 total
     assert repo.get_ai_tagged_at(out_path) == out_stamp
-    assert seen, "rebuild job never fetched pending"
-    assert len(seen[0]) == n
     assert len(calls) == n  # 範圍內兩部都真的被送到模型
     with TestClient(app) as c:
         st = c.get("/api/ai/tags/backfill/status").json()

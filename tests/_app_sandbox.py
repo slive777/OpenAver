@@ -1,9 +1,11 @@
 """一份剛裝好、乾淨的 App（`app_sandbox` fixture 的本體；為什麼這樣搭見 test-rules.md R7）。
 
 測試只說「設定長怎樣、資料夾裡有什麼、哪個來源查得到、圖抓不抓得到」。資料根靠環境變數、設定走產品自己的讀寫，
-外網只換兩個點（`BaseScraper.search`、`HTTPAdapter.send`），所以不必知道哪個模組會去讀，函式搬家也不用改測試。
+外網只換兩個點（`BaseScraper.search`、`HTTPAdapter.send`），翻譯換在各翻譯服務類別上，所以不必知道哪個模組會去讀，函式搬家也不用改測試。
+陷阱：測試檔還掛著 `isolate_reconcile_db` 會把 `get_db_path` 換到另一個空庫、蓋掉這裡的，背景工作看起來「沒事可做」而不報錯。
 """
 import io
+import time
 from pathlib import Path
 
 import requests
@@ -12,11 +14,13 @@ from PIL import Image
 import core.scrapers  # noqa: F401  載入全部內建來源，`BaseScraper.__subclasses__()` 才齊
 from core import config as core_config
 from core.actor_avatar_queue import ActorAvatarQueue
+from core.ai_services import post_ingest
 from core.data_root import get_project_root
 from core.database import VideoRepository, init_db
 from core.focal.worker import FocalWorker
 from core.media_probe_worker import MediaProbeWorker
 from core.scrapers.base import BaseScraper
+from core.translate_service import TranslateError, TranslateService
 
 
 def jpeg(color="red", size=(800, 538)) -> bytes:
@@ -38,6 +42,8 @@ class AppSandbox:
         self.root, self.media, self._mp = root, media, monkeypatch  # 資料根、放影片的地方
         self.db_path = root / "openaver.db"
         self.asked: list = []   # 問過哪些來源：(來源, 番號)
+        self.fetched: list = []     # 真的送出去的圖片請求：(網址, 請求標頭, 代理)
+        self.translated: list = []  # 送去翻譯的原文
         self.jobs: list = []    # 背景工作預設只記不做：("focal"|"probe", 影片 URI)、("avatar", 女優)
         self.run_jobs = False   # True＝真的在背景做（要等結果的測試才開）
         monkeypatch.setattr(core_config, "CONFIG_PATH", root / "config.json")
@@ -108,13 +114,45 @@ class AppSandbox:
         self.enable_sources(*answers)
 
     def images(self, answer) -> None:
-        """圖床：`answer(網址)` 回圖的 bytes 或 HTTP 狀態碼；回 None ＝連不上。"""
-        def send(_adapter, request, **_kwargs):
+        """圖床：`answer(網址)` 回圖的 bytes、HTTP 狀態碼或 (狀態碼, 標頭, bytes)（轉址、content-type）；回 None ＝連不上。"""
+        def send(_adapter, request, proxies=None, **_kwargs):
+            self.fetched.append((request.url, request.headers, dict(proxies or {})))
             got = answer(request.url)
             if got is None:
                 raise requests.exceptions.ConnectionError(request.url)
+            if not isinstance(got, tuple):
+                got = (got, {}, b"") if isinstance(got, int) else (200, {}, got)
             response = requests.Response()
             response.url, response.request = request.url, request
-            response.status_code, response._content = (got, b"") if isinstance(got, int) else (200, got)
+            response.status_code, headers, response._content = got
+            response._content_consumed = True
+            response.headers.update(headers)
             return response
         self._mp.setattr(requests.adapters.HTTPAdapter, "send", send)
+
+    # ── 翻譯與背景 AI ──
+    def translates(self, answer) -> None:
+        """開啟翻譯：`answer(原文)` 回譯文。answer 給 None、回 None 或丟例外＝連不上；要別種失敗就丟 `TranslateError`。"""
+        async def translate(_service, text, *_args, **_kwargs):
+            self.translated.append(text)
+            try:
+                got = answer(text) if answer else None
+            except TranslateError:
+                raise
+            except Exception:
+                got = None
+            if got is None:
+                raise TranslateError("connection_failed", None, "", "offline")
+            return got
+        for cls in TranslateService.__subclasses__():
+            self._mp.setattr(cls, "translate_or_raise", translate)
+            self._mp.setattr(cls, "translate_plot_or_raise", translate)
+        self.write_config(translate={"enabled": True})
+
+    @staticmethod
+    def finish_background(seconds=10) -> None:
+        """等入庫後排進背景的翻譯／標籤／相似做完。產品沒有公開的 join，只能看它的佇列。"""
+        deadline = time.monotonic() + seconds
+        while any(lane.queue.unfinished_tasks for lane in list(post_ingest._LANES.values())):
+            assert time.monotonic() < deadline, "背景工作逾時"
+            time.sleep(0.02)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -122,7 +121,7 @@ def test_source_4k_hidden_and_tier_comes_from_probe(client, tmp_path, mocker):
     assert single.get("resolution_tier") == "FHD"
 
 
-def test_db_to_sidecar_nfo_keeps_source_4k_genre(tmp_path):
+def test_db_to_sidecar_nfo_keeps_source_4k_genre(tmp_path, app_sandbox):
     """K2：補寫 NFO 仍保留 <genre>4K</genre>（顯示層過濾不得落到寫回路徑）。"""
     video_dir = tmp_path / "nfo_video"
     video_dir.mkdir()
@@ -131,9 +130,7 @@ def test_db_to_sidecar_nfo_keeps_source_4k_genre(tmp_path):
     video_file.write_bytes(b"video-bytes")
     db_key = to_file_uri(str(video_file))
 
-    db_file = tmp_path / "k2.db"
-    init_db(db_file)
-    repo = VideoRepository(db_path=db_file)
+    repo = app_sandbox.repo()
     _seed_video(
         repo,
         path=db_key,
@@ -146,16 +143,15 @@ def test_db_to_sidecar_nfo_keeps_source_4k_genre(tmp_path):
         duration=100,
     )
 
-    with patch("core.enricher.VideoRepository", return_value=repo):
-        from core.enricher import enrich_single
+    from core.enricher import enrich_single
 
-        result = enrich_single(
-            file_path=str(video_file),
-            number="ABC-123",
-            mode="db_to_sidecar",
-            write_nfo=True,
-            write_cover=False,
-        )
+    result = enrich_single(
+        file_path=str(video_file),
+        number="ABC-123",
+        mode="db_to_sidecar",
+        write_nfo=True,
+        write_cover=False,
+    )
 
     assert result.success is True, f"enrich_single 失敗: {result.error}"
     nfo_path = video_dir / "ABC-123.nfo"

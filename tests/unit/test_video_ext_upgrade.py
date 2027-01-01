@@ -7,18 +7,16 @@ from __future__ import annotations
 
 import json
 import os
-from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 import core.config as core_config
 import core.gallery_scanner as gallery_scanner
 from core.config import load_config
-from core.database import init_db
 from core.gallery_scanner import fast_scan_directory
 from core.video_extensions import DEFAULT_VIDEO_EXTENSIONS
+from web.app import app
 
 _OLD_9 = [".mp4", ".avi", ".mkv", ".wmv", ".rmvb", ".flv", ".mov", ".m4v", ".ts"]
 _ADDED_8 = [".strm", ".iso", ".mpg", ".mpeg", ".webm", ".asf", ".divx", ".rm"]
@@ -121,8 +119,6 @@ def test_user_list_is_never_rewritten(tmp_path, monkeypatch):
     assert _read_json(del_path)["scraper"]["video_extensions"] == _OLD_9
 
     # GET 的整份資料 PUT 回去後磁碟裡標記還在
-    from web.app import app
-
     rt_path = tmp_path / "roundtrip" / "config.json"
     _write_json(rt_path, {"scraper": {"video_extensions": list(_OLD_9)}})
     monkeypatch.setattr(core_config, "CONFIG_PATH", rt_path)
@@ -137,15 +133,14 @@ def test_user_list_is_never_rewritten(tmp_path, monkeypatch):
     assert _read_json(rt_path)["scraper"].get("video_extensions_upgraded") is True
 
 
-def test_skipped_formats_are_reported(tmp_path, monkeypatch):
-    from web.routers.scanner import generate_avlist
-
-    normal_dir = tmp_path / "normal"
+def test_skipped_formats_are_reported(tmp_path, monkeypatch, app_sandbox):
+    normal_dir = app_sandbox.folder("normal")
     nested_dir = normal_dir / "nested"
-    ro_dir = tmp_path / "readonly"
-    out_dir = tmp_path / "output"
-    db_path = tmp_path / "gallery.db"
-    init_db(db_path)
+    ro_dir = app_sandbox.folder("readonly", readonly=True)
+    nested_dir.mkdir()
+    app_sandbox.write_config(gallery={"min_size_mb": 1}, scraper={"video_extensions": [".mp4"]})
+    core_config.mutate_config(  # 巢狀來源：同一批檔案兩個設定都看得到
+        lambda config: config["gallery"]["directories"].append({"path": str(nested_dir)}))
 
     _make_truncated(normal_dir / "a.vob", 2 * 1024 * 1024)
     _make_truncated(normal_dir / "b.strm", 10)  # 豁免門檻
@@ -156,44 +151,7 @@ def test_skipped_formats_are_reported(tmp_path, monkeypatch):
     _make_truncated(ro_dir / "ro_only.iso", 2 * 1024 * 1024)
     _make_truncated(ro_dir / "ro_only.vob", 2 * 1024 * 1024)
 
-    dirs = [
-        {"path": str(normal_dir), "readonly": False, "output_path": ""},
-        {"path": str(nested_dir), "readonly": False, "output_path": ""},
-        {"path": str(ro_dir), "readonly": True, "output_path": str(out_dir)},
-    ]
-    config = {
-        "gallery": {
-            "directories": dirs,
-            "output_dir": str(out_dir),
-            "output_filename": "gallery_output.html",
-            "path_mappings": {},
-            "min_size_mb": 1,
-            "default_mode": "image",
-            "default_sort": "date",
-            "default_order": "descending",
-            "items_per_page": 90,
-        },
-        "general": {"theme": "light"},
-        "search": {"proxy_url": ""},
-        "scraper": {
-            "video_extensions": [".mp4"],
-            "nfo_title_format": "[{num}]{title}",
-            "external_manager": "off",
-        },
-    }
-
-    with ExitStack() as stack:
-        stack.enter_context(patch("web.routers.scanner.load_config", return_value=config))
-        stack.enter_context(patch("web.routers.scanner.get_db_path", return_value=db_path))
-        stack.enter_context(patch("core.database.connection.get_db_path", return_value=db_path))
-        stack.enter_context(patch("web.routers.scanner.HTMLGenerator"))
-        stack.enter_context(patch("web.routers.scanner._run_sample_images_cleanup_pass", return_value=0))
-        stack.enter_context(patch("web.routers.scanner._emit_notif"))
-        stack.enter_context(patch("core.similar.ranker_cache.SimilarRankerCache"))
-        stack.enter_context(patch("web.routers.scanner._schedule_ai_incremental"))
-        stack.enter_context(patch("web.routers.scanner.maybe_submit_video_focal"))
-        stack.enter_context(patch("web.routers.scanner.reconcile_wishlist", return_value=[]))
-        events = list(generate_avlist())
+    events = TestClient(app).get("/api/gallery/generate").text.split("\n\n")
 
     done = _parse_done_event(events)
     assert done.get("unlisted_extensions") == {".iso": 1, ".strm": 1, ".vob": 3}

@@ -59,10 +59,7 @@ tests/
 │   ├── conftest.py          # Session-scoped FastAPI server（port 8001）
 │   └── test_search_e2e.py   # 搜尋頁完整流程（Detail 新欄位 / Sample Lightbox / 方向鍵導航）
 │
-├── fixtures/                # Mock 測試資料
-│   └── responses/
-│       ├── javbus/SONE-103.json
-│       └── javdb/actress_search.json
+├── fixtures/                # 測試用的圖片、影片樣本（不收外部站台的存檔）
 │
 └── samples/                 # 番號解析測試樣本
     ├── basic/               # 基本格式 (SONE-103.mp4)

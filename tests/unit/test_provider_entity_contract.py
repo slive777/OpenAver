@@ -52,13 +52,6 @@ def _isolation(monkeypatch):
     yield
 
 
-def _set_chain(monkeypatch, order, enabled=None):
-    """順序與開關 patch 使用端 core.scraper.*（BE-TEST-01／02）。"""
-    on = set(order if enabled is None else enabled)
-    monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: list(order))
-    monkeypatch.setattr("core.scraper.is_source_enabled", lambda pid: pid in on)
-
-
 # ================================================================ 任關一家矩陣（設計決策 F）
 class Stub:
     """矩陣用 stub：對宣告的 kind 一律回 1 張卡；capabilities／supports_discovery／fallback_streaming 在讀取當下
@@ -131,7 +124,7 @@ MATRIX = [pytest.param(off, query, id=f"off-{off}-{query}")
 
 
 @pytest.mark.parametrize("off,query", MATRIX)
-def test_any_single_provider_off_still_answers_every_query_kind(monkeypatch, off, query):
+def test_any_single_provider_off_still_answers_every_query_kind(app_sandbox, monkeypatch, off, query):
     """〔使用者關掉任一家（連不上或不想用）→ 任一種查詢若鏈上沒人宣告：前綴／部分番號／片商＝查無且沒有提示，
     女優／系列／導演／label＝掉到標題關鍵字、拿到的不是該實體的片單；DMM 不宣告前綴／部分番號（CD-175c-10），
     所以關掉 JavBus 時前綴與部分番號不在此矩陣〕經真 registry ＋ 真 relay；實體四格另須經實體路徑回答。"""
@@ -141,7 +134,7 @@ def test_any_single_provider_off_still_answers_every_query_kind(monkeypatch, off
     for pid in ids:
         monkeypatch.setitem(registry._REGISTRY, pid, lambda s=Stub(pid, reals[pid], target): s)
     order = [p for p in _ORDER_PREF if p in ids] + [p for p in ids if p not in _ORDER_PREF]
-    _set_chain(monkeypatch, order, enabled=[p for p in order if p != off])
+    app_sandbox.enable_sources(*[p for p in order if p != off])
     cards = ask()
     assert cards, f"關掉 {off} 後，{query} 查詢鏈上沒有任何一家回答（查無且沒有提示）"
     assert {c.get("_path") for c in cards} == {path}, f"關掉 {off} 後，{query} 沒有經 {path} 路徑回答: {cards}"

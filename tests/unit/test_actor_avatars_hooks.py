@@ -1,12 +1,13 @@
-"""Hook integration needs real filesystem and DB setup for the three write paths."""
+"""寫完 NFO 之後替 Emby／Kodi 放女優照片：三條寫入路都真的跑。"""
 from pathlib import Path
 from unittest.mock import Mock
-import os
 
 import pytest
 
-from core import actor_avatars, enricher, organizer, readonly_assets, readonly_paths
-from core.database import Actress, ActressRepository, init_db
+from core import actor_avatars, organizer
+from core.database import Actress, ActressRepository
+from core.scrapers.models import Actress as ActressName
+from core.scrapers.models import Video as ScrapedVideo
 
 
 def _cfg(**changes):
@@ -21,30 +22,42 @@ def _meta():
 
 
 def _organize(tmp_path, cfg):
-    tmp_path.mkdir(exist_ok=True)
+    tmp_path.mkdir(parents=True, exist_ok=True)
     src = tmp_path / "ABC-123.mp4"
     src.write_bytes(b"video")
     return organizer.organize_file(str(src), _meta(), cfg)
 
 
-def _readonly(tmp_path, cfg):
-    source = tmp_path / "source"
-    source.mkdir(exist_ok=True)
-    src = source / "ABC-123.mp4"
-    src.write_bytes(b"video")
-    before = list(os.walk(source))
-    meta = _meta()
-    out = tmp_path / "output"
-    result = readonly_assets._write_movie_assets(str(out), meta,
-        readonly_paths._format_data(meta, str(src), cfg), str(src), cfg, cover_strategy=("none",))
-    assert list(os.walk(source)) == before
-    return result, out
+def _enrich(client, sandbox, folder="library", **request):
+    """按燈箱的重刮：來源查得到兩位女優，寫出 NFO。回那部片的 NFO 路徑。"""
+    movie = sandbox.media / folder / "ABC-123.mp4"
+    if not movie.exists():
+        sandbox.film(movie)
+    sandbox.sources(javbus=lambda number: ScrapedVideo(
+        number=number, title="Title", actresses=[ActressName(name=n) for n in _meta()["actors"]]))
+    body = client.post("/api/enrich-single", json={
+        "file_path": str(movie), "number": "ABC-123", "mode": "refresh_full", "overwrite_existing": True,
+        "write_cover": False, **request}).json()
+    assert body["success"] is True, body
+    return movie.with_suffix(".nfo")
 
 
-def _enrich(tmp_path):
-    return enricher._write_nfo(str(tmp_path / "ABC-123.mp4"), "ABC-123",
-        {"title": "Title", "actresses": ["Aoi Sora", "Unknown"]}, True, True, False,
-        user_tags=[], external_manager="emby")
+def _readonly_rescrape(client, sandbox, tmp_path):
+    source = sandbox.folder("ro", readonly=True, output_path=str(tmp_path / "output"))
+    sandbox.film(source / "ABC-123.mp4")
+    before = [p.name for p in source.rglob("*")]
+    _enrich(client, sandbox, "ro", readonly_action="rescrape")
+    assert [p.name for p in source.rglob("*")] == before
+    nfo, = (tmp_path / "output").rglob("*.nfo")
+    return nfo
+
+
+def _favorite_with_photo(sandbox, changes=None):
+    sandbox.write_config(scraper=_cfg(**(changes or {})))
+    photos = sandbox.root / "Gfriends"
+    photos.mkdir(exist_ok=True)
+    ActressRepository(sandbox.db_path).save(Actress(name="Aoi Sora"))
+    (photos / "Aoi Sora.jpg").write_bytes(b"photo")
 
 
 def test_disabled_state_short_circuits_before_any_repository(tmp_path, monkeypatch):
@@ -65,67 +78,48 @@ def test_disabled_state_short_circuits_before_any_repository(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("entry", ["organizer", "enricher", "readonly"])
-def test_each_write_point_calls_hook_with_written_nfo(tmp_path, monkeypatch, entry):
-    import core.actor_avatar_queue as queue
-    import core.config as config
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-    photos = tmp_path / "photos"
-    photos.mkdir()
-    monkeypatch.setattr("core.actress_photo.GFRIENDS_DIR", photos)
-    ActressRepository(db_path).save(Actress(name="Aoi Sora"))
-    (photos / "Aoi Sora.jpg").write_bytes(b"photo")
-    jobs = Mock()
-    monkeypatch.setattr(queue, "submit", jobs)
-    monkeypatch.setattr(config, "load_config", lambda: {"scraper": _cfg()})
-    real = actor_avatars.on_nfo_written
-    hook = Mock(wraps=real)
-    monkeypatch.setattr(actor_avatars, "on_nfo_written", hook)
+def test_each_write_point_gives_actors_their_photos(client, app_sandbox, tmp_path, entry):
+    """三種寫 NFO 的路（整理／重刮／唯讀產生）：收藏過的女優照片放進 .actors，沒照片的排去抓。"""
+    _favorite_with_photo(app_sandbox)
     if entry == "organizer":
-        result = _organize(tmp_path / "library", _cfg())
+        result = _organize(app_sandbox.media / "library", _cfg())
         assert result["success"]
         nfo = Path(result["nfo_path"])
     elif entry == "enricher":
-        assert _enrich(tmp_path)
-        nfo = tmp_path / "ABC-123.nfo"
+        nfo = _enrich(client, app_sandbox)
     else:
-        _, out = _readonly(tmp_path, _cfg())
-        nfo, = out.glob("*.nfo")
-    hook.assert_called_once()
-    assert hook.call_args.args[0] == str(nfo)
+        nfo = _readonly_rescrape(client, app_sandbox, tmp_path)
     assert (nfo.parent / ".actors" / "Aoi_Sora.jpg").read_bytes() == b"photo"
-    assert [job.name for job in jobs.call_args.args[0]] == ["Unknown"]
+    assert [name for kind, name in app_sandbox.jobs if kind == "avatar"] == ["Unknown"]
 
 
-def test_generate_nfo_false_means_no_hook(tmp_path, monkeypatch):
-    hook = Mock()
-    monkeypatch.setattr(actor_avatars, "on_nfo_written", hook)
-    monkeypatch.setattr(organizer, "generate_nfo", lambda **kwargs: False)
-    assert not _organize(tmp_path / "library", _cfg())["nfo_path"]
-    monkeypatch.setattr(enricher, "generate_nfo", lambda **kwargs: False)
-    assert _enrich(tmp_path)
-    hook.assert_not_called()
+def test_unwritable_nfo_brings_no_photos(app_sandbox):
+    """整理時 NFO 寫不進（唯讀的舊檔）→ 不照舊 NFO 去放照片。"""
+    _favorite_with_photo(app_sandbox)
+    library = app_sandbox.media / "library"
+    old = library / "ABC-123" / "ABC-123.nfo"
+    old.parent.mkdir(parents=True)
+    old.write_text("<movie><actor><name>Aoi Sora</name></actor></movie>", encoding="utf-8")
+    old.chmod(0o444)
+
+    assert _organize(library, _cfg())["nfo_failed"] is True
+    assert not list(library.rglob(".actors"))
+    assert app_sandbox.jobs == []
 
 
-def test_hook_exception_never_breaks_write(tmp_path, monkeypatch):
-    import core.config as config
-    monkeypatch.setattr(config, "load_config", lambda: {"scraper": _cfg()})
+def test_hook_exception_never_breaks_write(client, app_sandbox, tmp_path, monkeypatch):
+    app_sandbox.write_config(scraper=_cfg())
     def boom(*args):
         raise RuntimeError("avatar failure")
     monkeypatch.setattr(actor_avatars, "emit_actor_avatars", boom)
-    assert _organize(tmp_path / "library", _cfg())["success"]
-    assert _enrich(tmp_path)
-    result, out = _readonly(tmp_path, _cfg())
-    assert isinstance(result, dict) and list(out.glob("*.nfo"))
+    assert _organize(app_sandbox.media / "library", _cfg())["success"]
+    assert _enrich(client, app_sandbox, "other").exists()
+    assert _readonly_rescrape(client, app_sandbox, tmp_path).exists()
 
 
-def test_create_folder_off_leaves_library_untouched(tmp_path, monkeypatch):
-    db_path = tmp_path / "test.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-    before = len(ActressRepository(db_path).get_all())
-    result = _organize(tmp_path / "library", _cfg(create_folder=False))
+def test_create_folder_off_leaves_library_untouched(app_sandbox):
+    before = len(ActressRepository(app_sandbox.db_path).get_all())
+    result = _organize(app_sandbox.media / "library", _cfg(create_folder=False))
     assert result["success"]
-    assert not list((tmp_path / "library").rglob(".actors"))
-    assert len(ActressRepository(db_path).get_all()) == before
+    assert not list((app_sandbox.media / "library").rglob(".actors"))
+    assert len(ActressRepository(app_sandbox.db_path).get_all()) == before

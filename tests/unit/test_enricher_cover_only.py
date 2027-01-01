@@ -1,75 +1,39 @@
-import hashlib
-
+"""片庫資料齊全、只缺封面的片按補資料：去網站拿封面，文字和 NFO 不動；拿不到也不算失敗。"""
 import pytest
-from PIL import Image
+from _app_sandbox import color_of, jpeg
 
-from core.database import Video, VideoRepository, init_db
+from core.database import Video
 from core.enricher import enrich_single
 from core.path_utils import to_file_uri
+from core.scrapers import models
 
 
-def setup_video(tmp_path, mocker, cover_path=""):
-    db = tmp_path / "library.db"
-    init_db(db)
-    repo = VideoRepository(db)
-    video = tmp_path / "ABC-123.mp4"
-    video.write_bytes(b"video")
-    nfo = video.with_suffix(".nfo")
-    nfo.write_text("<movie><title>Edited</title><studio>Edited maker</studio></movie>")
+@pytest.mark.parametrize("has_nfo", [True, False], ids=["有NFO", "沒NFO"])
+@pytest.mark.parametrize("found", [True, False], ids=["查得到", "查無"])
+def test_fill_gets_the_missing_cover_and_keeps_the_text(app_sandbox, found, has_nfo):
+    app_sandbox.images(lambda _url: jpeg("blue"))
+    app_sandbox.sources(javbus=lambda number: models.Video(
+        number=number, source="javbus", title="網站片名", maker="網站片商",
+        cover_url="https://x.test/blue.jpg") if found else None)
+    mine = "<title>我改的片名</title><studio>我改的片商</studio>"
+    video = app_sandbox.film(app_sandbox.media / "lib" / "ABC-123.mp4", nfo=mine if has_nfo else None)
+    # 片庫記的封面檔已經不在，也算缺封面
     uri = to_file_uri(str(video))
-    repo.upsert(Video(path=uri, number="ABC-123", title="Edited title", maker="Edited maker",
-                      actresses=["Actor"], tags=["Tag"], director="Director", series="Series",
-                      label="Label", duration=120, release_date="2020-01-01", cover_path=cover_path))
-    mocker.patch("core.enricher.VideoRepository", return_value=repo)
-    calls = []
+    app_sandbox.repo().upsert(Video(path=uri, number="ABC-123", title="我改的片名", maker="我改的片商",
+                                    actresses=["甲"], tags=["T"], director="D", series="S", label="L",
+                                    release_date="2020-01-01", cover_path=to_file_uri(str(video) + ".gone.jpg")))
 
-    def download(url, target, **kwargs):
-        calls.append(url)
-        if not url.startswith("http"):
-            return False
-        Image.new("RGB", (10, 10)).save(target, "JPEG")
-        return True
+    result = enrich_single(file_path=uri, number="ABC-123", mode="fill_missing")
 
-    mocker.patch("core.enricher.download_image", side_effect=download)
-    mocker.patch("core.organizer.download_image", side_effect=download)
-    return repo, video, nfo, uri, calls
-
-
-@pytest.mark.parametrize("found", [True, False])
-def test_fill_missing_preserves_existing_metadata(tmp_path, mocker, found):
-    repo, video, nfo, uri, calls = setup_video(tmp_path, mocker)
-    before = hashlib.sha256(nfo.read_bytes()).digest()
-    before_files = {p.name for p in tmp_path.iterdir()}
-    data = {"title": "Other title", "maker": "Other maker", "cover": "https://example.com/cover.jpg"} if found else {}
-    result = enrich_single(file_path=uri, number="ABC-123", mode="fill_missing", scraper_data=data,
-                           write_nfo=True, write_cover=True, write_extrafanart=False)
-    row = repo.get_by_path(uri)
-    assert (row.title, row.maker) == ("Edited title", "Edited maker")
-    assert hashlib.sha256(nfo.read_bytes()).digest() == before
-    assert result.success and not result.nfo_written and result.cover_written == found
-    assert result.extrafanart_written == 0
-    assert {p.name for p in tmp_path.iterdir()} - before_files == ({"ABC-123.jpg"} if found else set())
-    if not found:
-        assert result.reason == "no_cover"
-        assert row.scrape_attempted_at
-        assert not calls
-
-
-@pytest.mark.parametrize("exists", [False, True])
-def test_fill_missing_stale_db_cover_path_redownloads_cover(tmp_path, mocker, exists):
-    cover = tmp_path / "ABC-123.jpg"
-    if exists:
-        cover.write_bytes(b"existing cover")
-    repo, video, nfo, uri, calls = setup_video(tmp_path, mocker, to_file_uri(str(cover)))
-    before = hashlib.sha256(nfo.read_bytes()).digest()
-    before_files = {p.name for p in tmp_path.iterdir()}
-    result = enrich_single(file_path=uri, number="ABC-123", mode="fill_missing",
-                           scraper_data={"cover": "https://example.com/cover.jpg"},
-                           write_nfo=True, write_cover=True, write_extrafanart=False)
-    row = repo.get_by_path(uri)
-    assert (row.title, row.maker) == ("Edited title", "Edited maker")
-    assert hashlib.sha256(nfo.read_bytes()).digest() == before
-    assert result.cover_written is (not exists)
-    assert calls == ([] if exists else ["https://example.com/cover.jpg"])
-    assert cover.read_bytes() == b"existing cover" if exists else cover.read_bytes().startswith(b"\xff\xd8")
-    assert {p.name for p in tmp_path.iterdir()} - before_files == (set() if exists else {"ABC-123.jpg"})
+    row = app_sandbox.repo().get_by_path(uri)
+    assert result.success, result.error
+    assert (row.title, row.maker, result.fields_filled) == ("我改的片名", "我改的片商", [])
+    assert result.cover_written is found and app_sandbox.asked
+    assert result.nfo_written is (not has_nfo)
+    nfo = video.with_suffix(".nfo").read_text(encoding="utf-8")
+    assert "我改的片名" in nfo and "網站片名" not in nfo
+    assert sorted(p.name for p in video.parent.glob("*.jpg")) == (["ABC-123.jpg"] if found else [])  # 沒開媒體伺服器模式，不多產圖
+    if found:
+        assert color_of(video.with_suffix(".jpg")) == "blue"
+    else:
+        assert result.reason == "no_cover" and row.scrape_attempted_at

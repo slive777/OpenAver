@@ -1,347 +1,256 @@
-"""入庫後 AI 掛勾的接線判別式（189a-T5）：誰在什麼條件下呼叫 post_ingest.run_after_ingest。
+"""入庫後 AI 後處理的接線（189a-T5）：哪條入庫路、什麼條件下會排。
 
-決策與 lane 由 test_post_ingest_decide／test_post_ingest_lanes 守；本檔只守三條入庫路的接線。
+決策與 lane 由 test_post_ingest_decide／test_post_ingest_lanes 守；本檔讓三條入庫路真的跑，
+看翻譯有沒有寫回片名、焦點排了幾次、連不上時有沒有通知。
 """
 import logging
 import threading
-from pathlib import Path
-from unittest.mock import MagicMock
+import xml.etree.ElementTree as ET
 
 import pytest
+from _app_sandbox import jpeg
 
+from core import path_utils
 from core.ai_services import post_ingest
 from core.auto_organize import run_one_round
+from core.config import load_config
 from core.database import Video
-from core.enricher import EnrichResult
-from core import path_utils
-from core.path_utils import coerce_to_file_uri, to_file_uri, uri_to_fs_path
+from core.path_utils import to_file_uri
+from core.scrapers.models import Video as ScrapedVideo
 
-pytestmark = pytest.mark.usefixtures("isolate_reconcile_db")
-
-ENRICH_FILE = "/video/ABC-001.mp4"
-RO_DIR = "/ro/lib"
-RO_FILE = "/ro/lib/ABC-001.mp4"
-NEW_FILE = "/organized/ABC-001/ABC-001.mp4"
-
-
-@pytest.fixture(autouse=True)
-def _lanes(monkeypatch):
-    monkeypatch.setattr(post_ingest, "_LANES", {})
-    yield
-    lanes = list(post_ingest._LANES.values())
-    for lane in lanes:
-        lane.queue.put(None)
-    for lane in lanes:
-        lane.thread.join(5)
-        if lane.thread.is_alive():
-            pytest.fail(f"lane thread {lane.item} did not stop")
-    assert not [t.name for t in threading.enumerate() if t.name.startswith("post-ingest-")]
-
-
-class Env:
-    def __init__(self, client, mocker, tmp_path, monkeypatch):
-        self.client, self.mocker, self.tmp_path = client, mocker, tmp_path
-        self.hook_calls, self.round_starts = [], []
-        monkeypatch.setattr(
-            post_ingest, "run_after_ingest",
-            lambda *a, **k: self.hook_calls.append((a, k)),
-        )
-        monkeypatch.setattr(
-            post_ingest, "begin_round", lambda: self.round_starts.append(1),
-        )
+JP, ZH = "あおいの作品", "機器翻的片名"
+UNCENSORED = "10musume"
 
 
 @pytest.fixture
-def env(client, mocker, tmp_path, monkeypatch):
-    return Env(client, mocker, tmp_path, monkeypatch)
+def translations(app_sandbox, caplog):
+    """開著自動翻譯；回傳「翻過哪些字」。"""
+    app_sandbox.translates(lambda text: ZH)
+    app_sandbox.images(lambda url: jpeg())
+    app_sandbox.sources(javbus=lambda number: ScrapedVideo(
+        number=number, title=JP, maker=UNCENSORED, cover_url="https://img.test/c.jpg"))
+    caplog.set_level(logging.INFO, logger=post_ingest.logger.name)
+    return app_sandbox.translated
 
 
-def _ok(**kw):
-    return EnrichResult(success=True, nfo_written=True, cover_written=True,
-                        extrafanart_written=0, fields_filled=[], source_used="db",
-                        error=None, **kw)
+def _routes(caplog):
+    return [m.split("route=")[1].split()[0] for m in caplog.messages if m.startswith("[post_ingest] route=")]
 
 
-def _fail():
-    return EnrichResult(success=False, nfo_written=False, cover_written=False,
-                        extrafanart_written=0, fields_filled=[], source_used="",
-                        error="boom")
-
-
-def _scrape(env, inflow="synced", ok=True):
-    org = {"success": True, "new_filename": NEW_FILE} if ok else {"success": False, "error": "x"}
-    env.mocker.patch("web.routers.scraper.organize_file", return_value=org)
-    env.mocker.patch("web.routers.scraper.try_inflow_upsert", return_value=inflow)
-    resp = env.client.post("/api/scrape-single", json={
-        "file_path": "/dummy/ABC-001.mp4", "number": "ABC-001",
-        "metadata": {"number": "ABC-001", "title": "T"},
+def _scrape(client, video, **meta):
+    resp = client.post("/api/scrape-single", json={
+        "file_path": str(video), "number": "ABC-001",
+        "metadata": {"title": JP, "maker": UNCENSORED, "cover": "https://img.test/c.jpg", **meta},
     })
-    assert resp.status_code == 200
-    return to_file_uri(NEW_FILE, {})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
 
 
-def _enrich(env, *, mode, overwrite, ok=True, preserve=False):
-    env.mocker.patch("web.routers.scraper.enrich_single",
-                     return_value=_ok() if ok else _fail())
-    resp = env.client.post("/api/enrich-single", json={
-        "file_path": ENRICH_FILE, "number": "ABC-001",
-        "mode": mode, "overwrite_existing": overwrite, "preserve_title": preserve,
-    })
-    assert resp.status_code == 200
-    return coerce_to_file_uri(ENRICH_FILE, {})
+def _in_library(app_sandbox, folder="lib", **extra):
+    """已經在片庫裡的一部片：有 NFO、封面、資料列，片名還是日文。"""
+    video = app_sandbox.film(
+        app_sandbox.folder(folder, **extra) / "ABC-001.mp4",
+        nfo=f"<title>{JP}</title><num>ABC-001</num>", cover=jpeg())
+    app_sandbox.repo().upsert(Video(
+        path=to_file_uri(str(video)), number="ABC-001", title=JP, maker=UNCENSORED, nfo_mtime=1.0,
+        cover_path=to_file_uri(str(video.with_suffix(".jpg")))))
+    return video
 
 
-def _enrich_mapped(env, monkeypatch):
-    """設了 path_mappings 且裸路徑命中映射：掛勾拿到的鍵要等於 enricher 寫 DB 的鍵（不套映射）。"""
-    monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
-    mappings = {"/nas/share": "//NAS/share"}
-    bare = "/nas/share/ABC-001.mp4"
-    env.mocker.patch("web.routers.scraper.load_config", return_value={
-        "gallery": {"path_mappings": mappings}, "search": {}, "scraper": {}})
-    env.mocker.patch("web.routers.scraper.enrich_single", return_value=_ok())
-    resp = env.client.post("/api/enrich-single", json={
-        "file_path": bare, "number": "ABC-001", "mode": "refresh_full", "overwrite_existing": True})
-    assert resp.status_code == 200
-    db_key = to_file_uri(uri_to_fs_path(bare))  # enricher 寫 DB 用的鍵（core/enricher.py:585）
-    assert db_key != coerce_to_file_uri(bare, mappings)  # 映射真的會改鍵，本案才不是空轉
-    return db_key
+def _enrich(client, video, **body):
+    resp = client.post("/api/enrich-single", json={"file_path": str(video), "number": "ABC-001", **body})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
 
 
-def _readonly(env, action, preserve=False):
-    env.mocker.patch("web.routers.scraper.load_config", return_value={
-        "gallery": {"directories": [{"path": RO_DIR, "readonly": True}], "path_mappings": {}},
-        "search": {}, "scraper": {},
-    })
-    source = MagicMock()
-    source.path = RO_DIR
-    env.mocker.patch("web.routers.scraper.resolve_owning_output_root",
-                     return_value=(source, "/out/ro", "file:///out/ro"))
-    env.mocker.patch("web.routers.scraper.enrich_one_readonly", return_value=_ok())
-    resp = env.client.post("/api/enrich-single", json={
-        "file_path": RO_FILE, "number": "ABC-001", "readonly_action": action,
-        "preserve_title": preserve,
-    })
-    assert resp.status_code == 200
-    return coerce_to_file_uri(RO_FILE, {})
+def _focal_jobs(app_sandbox):
+    return [uri for kind, uri in app_sandbox.jobs if kind == "focal"]
 
 
-def _batch(env):
-    env.mocker.patch("web.routers.scraper.search_jav",
-                     return_value={"title": "stub", "source": "javbus"})
-    env.mocker.patch("web.routers.scraper.enrich_single", return_value=_ok())
-    resp = env.client.post("/api/batch-enrich", json={
-        "items": [{"file_path": ENRICH_FILE, "number": "ABC-001"}],
-        "mode": "refresh_full", "overwrite_existing": True,
-    })
-    assert resp.status_code == 200
-    return None
+def _title(app_sandbox, path):
+    return app_sandbox.repo().get_by_path(to_file_uri(str(path))).title
 
 
-def _round(env, statuses):
-    fav = env.tmp_path / "fav"
-    fav.mkdir()
-    for name in statuses:
-        (fav / name).write_bytes(b"x" * 1024)
-    out = env.tmp_path / "out"
-    config = {
-        "search": {"favorite_folder": str(fav)},
-        "scraper": {"video_extensions": [".mp4"]},
-        "gallery": {"min_size_mb": 0, "path_mappings": {}, "directories": []},
-        "translate": {"enabled": False},
-    }
-    env.mocker.patch("core.auto_organize.smart_search", side_effect=lambda number, uncensored_mode=False: [
-        {"number": number, "title": f"t-{number}", "actors": []}])
-    env.mocker.patch("core.auto_organize.organize_file", side_effect=lambda fp, md, cfg: {
-        "success": True, "new_filename": str(out / Path(fp).name), "cover_path": "/c.jpg"})
-    env.mocker.patch("core.auto_organize.try_inflow_upsert",
-                     side_effect=lambda target, old_file_path=None: statuses[Path(target).name])
-    env.mocker.patch("core.auto_organize.reconcile_wishlist", return_value=[])
-    run_one_round(config)
-    synced = [n for n, s in statuses.items() if s == "synced"]
-    return to_file_uri(str(out / synced[0]), {}) if synced else None
+@pytest.mark.parametrize("edited", [False, True], ids=["not_edited", "title_edited"])
+def test_scrape_single_translates_unless_title_was_edited(client, app_sandbox, translations, caplog, edited):
+    """整理進片庫 → 片名自動翻好、NFO 跟著改；手改過的片名不會被蓋掉。焦點只排一次。"""
+    video = app_sandbox.film(app_sandbox.folder("lib") / "ABC-001.mp4")
+    title = "あおいの手改片名" if edited else JP
+
+    body = _scrape(client, video, title=title, **({"_titleEdited": True} if edited else {}))
+    app_sandbox.finish_background()
+
+    assert (body["success"], body["db_sync_status"]) == (True, "synced"), body
+    expected = title if edited else ZH
+    assert translations == ([] if edited else [title])
+    assert _title(app_sandbox, body["new_filename"]) == expected
+    assert ET.parse(body["nfo_path"]).getroot().findtext("title") == f"[ABC-001]{expected}"
+    assert _focal_jobs(app_sandbox) == [to_file_uri(body["new_filename"])]
+    assert _routes(caplog) == ["scrape_single"]
 
 
-SHOULD_CALL = [
-    pytest.param(lambda e: _scrape(e), "scrape_single", True, False, False, id="scrape_single"),
-    pytest.param(lambda e: _enrich(e, mode="refresh_full", overwrite=True),
-                 "enrich_rescrape", True, False, False, id="enrich_rescrape"),
-    pytest.param(lambda e: _enrich(e, mode="refresh_full", overwrite=True, preserve=True),
-                 "enrich_rescrape", True, False, True, id="enrich_rescrape_preserve_title"),
-    pytest.param(_enrich_mapped, "enrich_rescrape", True, False, False,
-                 id="enrich_rescrape_path_mapped"),
-    pytest.param(lambda e: _readonly(e, "rescrape"), "readonly_rescrape", True, False, False,
-                 id="readonly_rescrape"),
-    pytest.param(lambda e: _readonly(e, "rescrape", preserve=True),
-                 "readonly_rescrape", True, False, True, id="readonly_rescrape_preserve_title"),
-    pytest.param(lambda e: _round(e, {"AAA-001.mp4": "synced", "BBB-002.mp4": "not_linked"}),
-                 "auto_organize", False, True, False, id="auto_organize"),
-]
+@pytest.mark.parametrize("case", ["plain", "preserve_title", "path_mapped"])
+def test_rescrape_translates_the_row_it_wrote(client, app_sandbox, translations, caplog, monkeypatch, case):
+    """重刮 → 新片名自動翻譯；勾「保留片名」不翻；設了路徑對映也找得到剛寫的那一列。"""
+    video = _in_library(app_sandbox)
+    if case == "path_mapped":
+        monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
+        app_sandbox.write_config(gallery={"path_mappings": {str(video.parent): "//NAS/share"}})
+
+    body = _enrich(client, video, mode="refresh_full", overwrite_existing=True,
+                   preserve_title=case == "preserve_title")
+    app_sandbox.finish_background()
+
+    assert body["success"] is True, body
+    assert translations == ([] if case == "preserve_title" else [JP])
+    assert _title(app_sandbox, video) == (JP if case == "preserve_title" else ZH)
+    assert len(_focal_jobs(app_sandbox)) == 1
+    assert _routes(caplog) == ["enrich_rescrape"]
 
 
-@pytest.mark.parametrize("run, route, skip_faces, notify, skip_translate", SHOULD_CALL)
-def test_hook_called_on_rows_that_should(env, monkeypatch, run, route, skip_faces, notify,
-                                         skip_translate):
-    uri = run(env, monkeypatch) if run is _enrich_mapped else run(env)
-    assert len(env.hook_calls) == 1
-    args, kwargs = env.hook_calls[0]
-    assert args == (uri,)
-    assert kwargs["route"] == route
-    assert kwargs["skip_faces"] is skip_faces
-    assert kwargs.get("notify", False) is notify
-    assert kwargs.get("skip_translate", False) is skip_translate
-    assert len(env.round_starts) == (1 if route == "auto_organize" else 0)
+@pytest.mark.parametrize("preserve", [False, True], ids=["plain", "preserve_title"])
+def test_readonly_rescrape_translates(client, app_sandbox, translations, caplog, tmp_path, preserve):
+    """唯讀來源重刮也一樣。"""
+    video = _in_library(app_sandbox, "ro", readonly=True, output_path=str(tmp_path / "out"))
+
+    body = _enrich(client, video, readonly_action="rescrape", preserve_title=preserve)
+    app_sandbox.finish_background()
+
+    assert body["success"] is True, body
+    assert translations == ([] if preserve else [JP])
+    assert _title(app_sandbox, video) == (JP if preserve else ZH)
+    assert _routes(caplog) == ["readonly_rescrape"]
 
 
-SHOULD_NOT_CALL = [
-    pytest.param(lambda e: _scrape(e, inflow="not_linked"), id="scrape_not_linked"),
-    pytest.param(lambda e: _scrape(e, ok=False), id="scrape_failed"),
-    pytest.param(lambda e: _enrich(e, mode="refresh_full", overwrite=False),
-                 id="enrich_refresh_no_overwrite"),
-    pytest.param(lambda e: _enrich(e, mode="fill_missing", overwrite=True),
-                 id="enrich_fill_missing"),
-    pytest.param(lambda e: _enrich(e, mode="refresh_full", overwrite=True, ok=False),
-                 id="enrich_failed"),
-    pytest.param(lambda e: _readonly(e, "ingest"), id="readonly_ingest"),
-    pytest.param(_batch, id="batch_enrich"),
-    pytest.param(lambda e: _round(e, {"AAA-001.mp4": "not_linked"}), id="round_not_linked"),
-]
+@pytest.mark.parametrize("case", ["no_overwrite", "fill_missing", "enrich_failed", "readonly_ingest", "batch"])
+def test_filling_in_does_not_run_ai(client, app_sandbox, translations, tmp_path, case):
+    """只是補缺、重刮失敗、唯讀補完、批次補完 → 不自動翻譯。"""
+    extra = {"readonly": True, "output_path": str(tmp_path / "out")} if case == "readonly_ingest" else {}
+    video = _in_library(app_sandbox, **extra)
+    if case == "no_overwrite":
+        video.with_suffix(".jpg").unlink()   # 有東西可寫才不會被「什麼都不寫」的防呆擋下
+        assert _enrich(client, video, mode="refresh_full", overwrite_existing=False)["success"] is True
+    elif case == "fill_missing":
+        assert _enrich(client, video, mode="fill_missing", overwrite_existing=True)["success"] is True
+    elif case == "enrich_failed":
+        app_sandbox.sources(javbus=lambda number: None)
+        assert _enrich(client, video, mode="refresh_full", overwrite_existing=True)["success"] is False
+    elif case == "readonly_ingest":
+        assert _enrich(client, video, readonly_action="ingest")["success"] is True
+    else:
+        resp = client.post("/api/batch-enrich", json={
+            "items": [{"file_path": str(video), "number": "ABC-001"}],
+            "mode": "refresh_full", "overwrite_existing": True})
+        assert '"success": 1' in resp.text, resp.text
+    app_sandbox.finish_background()
+
+    assert translations == []
 
 
-@pytest.mark.parametrize("run", SHOULD_NOT_CALL)
-def test_hook_not_called_on_rows_that_should_not(env, run):
-    run(env)
-    assert env.hook_calls == []
+@pytest.mark.parametrize("case", ["not_linked", "organize_failed"])
+def test_scrape_single_outside_library_does_not_run_ai(client, app_sandbox, translations, tmp_path, case):
+    """整理片庫以外的檔、或整理沒成功 → 就算目的路徑留著舊資料列，也不自動翻譯。"""
+    video = app_sandbox.film(tmp_path / "downloads" / "ABC-001.mp4")
+    app_sandbox.write_config(scraper={"create_folder": False, "filename_format": "{num}"})
+    app_sandbox.repo().upsert(Video(path=to_file_uri(str(video)), number="ABC-001", title=JP, nfo_mtime=1.0))
+    if case == "organize_failed":
+        video.unlink()
+
+    body = _scrape(client, video)
+    app_sandbox.finish_background()
+
+    assert body["success"] is (case == "not_linked"), body
+    assert translations == []
 
 
-class _Repo:
-    def __init__(self, row):
-        self.row = row
-
-    def get_by_path(self, _path):
-        return self.row
+def _notices(client):
+    return [n["title_key"] for n in client.get("/api/notifications").json()["items"]]
 
 
-def test_scrape_single_returns_200_while_translation_blocked(client, mocker, monkeypatch, caplog):
-    started, release = threading.Event(), threading.Event()
-    cfg = {"translate": {"enabled": True}, "general": {"locale": "zh-TW"},
-           "ai_services": {"image_similar": {"enabled": False}, "tags": {"enabled": False}}}
-    row = Video(path=to_file_uri(NEW_FILE, {}), number="ABC-001", title="これはテスト",
-                nfo_mtime=1.0, cover_path="")
-    monkeypatch.setattr(post_ingest, "load_config", lambda: cfg)
-    monkeypatch.setattr(post_ingest, "VideoRepository", lambda: _Repo(row))
+def _tags_server_down(app_sandbox):
+    app_sandbox.write_config(translate={"ollama": {"url": "http://127.0.0.1:1", "model": "m"}},
+                             ai_services={"tags": {"enabled": True, "provider": "ollama", "model": "m"}})
 
-    def fake_translate(ctx):
+
+def test_scrape_single_ai_unreachable_stays_quiet(client, app_sandbox, translations, caplog):
+    """手動整理時 AI 連不上 → 只寫日誌，側欄不跳通知。"""
+    _tags_server_down(app_sandbox)
+    post_ingest.begin_round()
+    client.delete("/api/notifications")
+
+    _scrape(client, app_sandbox.film(app_sandbox.folder("lib") / "ABC-001.mp4"))
+    app_sandbox.finish_background()
+
+    assert "tags failed reason=unreachable" in caplog.text
+    assert "notif.ai_tags_unreachable" not in _notices(client)
+
+
+def _auto_round(app_sandbox, number, registered=True):
+    lib = app_sandbox.media / "fav"
+    if not lib.exists():
+        if registered:
+            app_sandbox.folder("fav")
+        app_sandbox.write_config(search={"favorite_folder": str(lib)})
+    video = app_sandbox.film(lib / f"{number}.mp4", size=1024)
+    run_one_round(load_config())
+    return video
+
+
+def test_auto_organize_translates_detects_faces_and_notifies_each_round(client, app_sandbox, translations, caplog):
+    """定時整理進片庫的片：片名翻好、焦點排一次；AI 連不上時每一輪各通知一次。"""
+    _tags_server_down(app_sandbox)
+    client.delete("/api/notifications")
+
+    for count, number in enumerate(["AAA-001", "BBB-002"], 1):
+        _auto_round(app_sandbox, number)
+        app_sandbox.finish_background()
+        assert _notices(client).count("notif.ai_tags_unreachable") == count
+
+    assert translations == [JP, JP]
+    assert sorted(v.title for v in app_sandbox.repo().get_all()) == [ZH, ZH]
+    assert len(_focal_jobs(app_sandbox)) == 2
+    assert _routes(caplog) == ["auto_organize", "auto_organize"]
+
+
+def test_auto_organize_outside_library_does_not_run_ai(app_sandbox, translations):
+    """定時整理的資料夾不在片庫清單 → 只有整理本身的翻譯，入庫後的 AI 不跑（舊資料列不會被拿來用）。"""
+    app_sandbox.write_config(scraper={"create_folder": False, "filename_format": "{num}"})
+    video = app_sandbox.media / "fav" / "AAA-001.mp4"
+    app_sandbox.repo().upsert(Video(
+        path=to_file_uri(str(video)), number="AAA-001", title=JP, maker=UNCENSORED, nfo_mtime=1.0,
+        cover_path=to_file_uri(str(video.with_suffix(".jpg")))))
+
+    _auto_round(app_sandbox, "AAA-001", registered=False)
+    app_sandbox.finish_background()
+
+    assert video.with_suffix(".jpg").exists()
+    assert translations == [JP]
+    assert _focal_jobs(app_sandbox) == []
+
+
+def test_scrape_single_returns_200_while_translation_blocked(client, app_sandbox, translations):
+    started, release, done, box = threading.Event(), threading.Event(), threading.Event(), {}
+
+    def slow_translate(_text):
         started.set()
         release.wait(10)
+        return ZH
 
-    monkeypatch.setattr(post_ingest, "_job_translate", fake_translate)
-    mocker.patch("web.routers.scraper.organize_file",
-                     return_value={"success": True, "new_filename": NEW_FILE})
-    mocker.patch("web.routers.scraper.try_inflow_upsert", return_value="synced")
-    done, box = threading.Event(), {}
+    app_sandbox.translates(slow_translate)
+    video = app_sandbox.film(app_sandbox.folder("lib") / "ABC-001.mp4")
 
     def post():
-        box["resp"] = client.post("/api/scrape-single", json={
-            "file_path": "/dummy/ABC-001.mp4", "number": "ABC-001",
-            "metadata": {"number": "ABC-001", "title": "T"},
-        })
+        box["body"] = _scrape(client, video)
         done.set()
 
+    thread = threading.Thread(target=post, daemon=True)
     try:
-        with caplog.at_level(logging.INFO, logger=post_ingest.logger.name):
-            t = threading.Thread(target=post, daemon=True)
-            t.start()
-            if not done.wait(5):
-                pytest.fail("scrape-single 回應被翻譯 job 擋住")
-            assert box["resp"].status_code == 200
-            assert box["resp"].json()["success"] is True
-            assert started.wait(5)
+        thread.start()
+        if not done.wait(5):
+            pytest.fail("scrape-single 回應被翻譯 job 擋住")
+        assert box["body"]["success"] is True
+        assert started.wait(5)
     finally:
         release.set()
-    t.join(5)
-    assert "[post_ingest] route=scrape_single" in caplog.text
-
-
-@pytest.mark.parametrize("edited", [True, False], ids=["title_edited", "not_edited"])
-def test_scrape_single_title_edited_skips_post_ingest_translate(
-    client, tmp_path, monkeypatch, edited
-):
-    """手改含假名片名（_titleEdited=True）整理後不被背景翻譯蓋掉；未標記仍照舊翻譯。"""
-    import xml.etree.ElementTree as ET
-    from core.database import VideoRepository
-    from core.database.connection import init_db
-
-    db_path = tmp_path / "f1_title_edited.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-
-    lib = tmp_path / "lib"
-    lib.mkdir()
-    video = lib / "ABC-001.mp4"
-    video.write_bytes(b"fake-video")
-
-    cfg = {
-        "scraper": {
-            "folder_format": "{num}",
-            "filename_format": "{num} {title}",
-            "suffix_keywords": [],
-            "external_manager": "off",
-            "max_title_length": 50,
-            "max_filename_length": 120,
-            "create_folder": True,
-        },
-        "gallery": {"directories": [str(lib)], "path_mappings": {}},
-        "translate": {"enabled": True, "provider": "ollama"},
-        "general": {"locale": "zh-TW"},
-        "ai_services": {"image_similar": {"enabled": False}, "tags": {"enabled": False}},
-    }
-    monkeypatch.setattr("web.routers.scraper.load_config", lambda: cfg)
-    monkeypatch.setattr("core.db_inflow.load_config", lambda: cfg)
-    monkeypatch.setattr(post_ingest, "load_config", lambda: cfg)
-    monkeypatch.setattr("core.organizer.download_image", lambda *a, **k: False)
-    monkeypatch.setattr("web.routers.scraper._media_probe_after_scrape", lambda *a, **k: None)
-    monkeypatch.setattr("web.routers.scraper.maybe_submit_video_focal", lambda *a, **k: None)
-
-    calls = []
-
-    class _FakeTranslateService:
-        async def translate_single(self, text, *a, **k):
-            calls.append(text)
-            return "機器翻的片名"
-
-        async def translate_or_raise(self, text, *a, **k):
-            calls.append(text)
-            return "機器翻的片名"
-
-    monkeypatch.setattr(post_ingest, "create_translate_service", lambda *a, **k: _FakeTranslateService())
-
-    manual_title = "あおいの手改片名"
-    metadata = {"number": "ABC-001", "title": manual_title, "actors": ["A"], "cover": ""}
-    if edited:
-        metadata["_titleEdited"] = True
-
-    resp = client.post("/api/scrape-single", json={
-        "file_path": str(video),
-        "number": "ABC-001",
-        "metadata": metadata,
-    })
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["success"] is True, body
-    assert body["db_sync_status"] == "synced", body
-
-    for lane in list(post_ingest._LANES.values()):
-        lane.queue.join()
-
-    row = VideoRepository(db_path).get_by_path(to_file_uri(body["new_filename"], {}))
-    assert row is not None
-    nfo_title = ET.parse(body["nfo_path"]).getroot().findtext("title")
-
-    if edited:
-        assert row.title == manual_title
-        assert nfo_title == f"[ABC-001]{manual_title}"
-        assert calls == []
-    else:
-        assert row.title == "機器翻的片名"
-        assert nfo_title == "[ABC-001]機器翻的片名"
-        assert calls == [manual_title]
+    thread.join(5)
+    app_sandbox.finish_background()

@@ -6,9 +6,10 @@ import pytest
 
 from core import organize_parts
 from core.auto_organize import run_one_round
-from core.database.connection import init_db
+from core.config import load_config
 from core.media_probe import ProbeResult
 from core.multipart_group import group_rows
+from core.scrapers.models import Video
 
 
 def _ok_probe() -> ProbeResult:
@@ -29,19 +30,6 @@ def _ok_probe() -> ProbeResult:
     )
 
 
-def _metadata(title, number="ABC-123"):
-    return {
-        "number": number,
-        "title": title,
-        "actors": [],
-        "tags": [],
-        "maker": "maker",
-        "date": "",
-        "cover": "",
-        "url": "",
-    }
-
-
 @pytest.fixture(autouse=True)
 def _clear_memory():
     tickets = getattr(organize_parts, "_TICKETS", None)
@@ -53,51 +41,28 @@ def _clear_memory():
 
 
 @pytest.mark.parametrize("caller", ["scrape_single", "run_one_round"])
-def test_real_callers_keep_parts_together(client, tmp_path, monkeypatch, mocker, caller):
+def test_real_callers_keep_parts_together(client, app_sandbox, monkeypatch, caller):
     monkeypatch.setattr("core.organize_parts.probe_file", lambda _p: _ok_probe(), raising=False)
-    video_dir = tmp_path / "videos"
-    video_dir.mkdir()
-    db_path = tmp_path / "parts_memory.db"
-    init_db(db_path)
-    monkeypatch.setattr("core.database.connection.get_db_path", lambda: db_path)
-
-    scraper_cfg = {
-        "create_folder": True,
-        "folder_format": "{num} {title}",
-        "filename_format": "[{num}][{maker}] {title}{suffix}",
+    video_dir = app_sandbox.media / "videos"
+    app_sandbox.write_config(scraper={
+        "folder_layers": ["{num} {title}"], "filename_format": "[{num}][{maker}] {title}{suffix}",
         "download_cover": False,
-        "cover_filename": "poster.jpg",
-        "create_nfo": True,
-        "max_title_length": 50,
-        "max_filename_length": 60,
-        "suffix_keywords": ["-cd1", "-cd2", "-4k", "-uc"],
-        "external_manager": "off",
-    }
+    })
+    titles = iter(["T1", "T2", "T3"])
+    app_sandbox.sources(javbus=lambda number: Video(number=number, title=next(titles), maker="maker"))
+    names = ["cd1", "cd2"] if caller == "scrape_single" else ["cd1", "cd2", "cd3"]
+    for part in names:
+        app_sandbox.film(video_dir / f"ABC-123-{part}.mp4")
+    expected = [f"ABC-123 T1/[ABC-123][maker] T1-{part}.mp4" for part in names]
 
     if caller == "scrape_single":
-        config = {
-            "gallery": {"directories": [str(video_dir)], "path_mappings": {}, "min_size_mb": 0},
-            "scraper": scraper_cfg,
-        }
-        monkeypatch.setattr("web.routers.scraper.load_config", lambda: config)
-        monkeypatch.setattr("web.routers.showcase.load_config", lambda: config)
-        monkeypatch.setattr("web.routers.showcase.get_db_path", lambda: db_path)
-        monkeypatch.setattr("core.db_inflow.load_config", lambda: config)
-        mocker.patch("web.routers.scraper._media_probe_after_scrape", return_value=None)
-        mocker.patch("web.routers.scraper._post_ingest_after_scrape", return_value=None)
-
-        src1 = video_dir / "ABC-123-cd1.mp4"
-        src2 = video_dir / "ABC-123-cd2.mp4"
-        src1.write_bytes(b"cd1-video-content")
-        src2.write_bytes(b"cd2-video-content")
-
-        r1 = client.post("/api/scrape-single", json={"file_path": str(src1), "number": "ABC-123", "metadata": _metadata("T1")})
-        r2 = client.post("/api/scrape-single", json={"file_path": str(src2), "number": "ABC-123", "metadata": _metadata("T2")})
-        assert r1.status_code == 200 and r1.json()["success"] is True, r1.text
-        assert r2.status_code == 200 and r2.json()["success"] is True, r2.text
-        assert os.path.dirname(r1.json()["new_filename"]) == os.path.dirname(r2.json()["new_filename"])
-        assert os.path.relpath(r1.json()["new_filename"], video_dir).replace(os.sep, "/") == "ABC-123 T1/[ABC-123][maker] T1-cd1.mp4"
-        assert os.path.relpath(r2.json()["new_filename"], video_dir).replace(os.sep, "/") == "ABC-123 T1/[ABC-123][maker] T1-cd2.mp4"
+        app_sandbox.write_config(gallery={"directories": [{"path": str(video_dir)}]})
+        results = [client.post("/api/scrape-single", json={
+            "file_path": str(video_dir / f"ABC-123-{part}.mp4"), "number": "ABC-123",
+            "metadata": {"title": next(titles), "maker": "maker"},
+        }).json() for part in names]
+        assert all(r["success"] for r in results), results
+        assert [os.path.relpath(r["new_filename"], video_dir).replace(os.sep, "/") for r in results] == expected
 
         listing = client.get("/api/showcase/videos")
         assert listing.status_code == 200, listing.text
@@ -107,47 +72,12 @@ def test_real_callers_keep_parts_together(client, tmp_path, monkeypatch, mocker,
         assert data["videos"][0]["part_tokens"] == ["cd1", "cd2"], data["videos"][0]
 
     else:
-        config = {
-            "gallery": {
-                "directories": [str(video_dir)],
-                "path_mappings": {},
-                "min_size_mb": 0,
-            },
-            "search": {
-                "favorite_folder": str(video_dir),
-            },
-            "scraper": scraper_cfg,
-            "translate": {"enabled": False},
-        }
-        src1 = video_dir / "ABC-123-cd1.mp4"
-        src2 = video_dir / "ABC-123-cd2.mp4"
-        src3 = video_dir / "ABC-123-cd3.mp4"
-        src1.write_bytes(b"round-cd1-bytes")
-        src2.write_bytes(b"round-cd2-bytes")
-        src3.write_bytes(b"round-cd3-bytes")
-
-        monkeypatch.setattr(
-            "core.auto_organize.smart_search",
-            mocker.Mock(side_effect=[[_metadata("T1")], [_metadata("T2")], [_metadata("T3")]]),
-        )
-        monkeypatch.setattr("core.auto_organize.reconcile_wishlist", lambda: [])
-        monkeypatch.setattr("core.auto_organize.try_inflow_upsert", lambda *_a, **_kw: "not_linked")
-        monkeypatch.setattr("core.auto_organize.organize_failures.should_skip", lambda *_a, **_kw: False)
-        monkeypatch.setattr("core.auto_organize.organize_failures.clear_on_success", lambda *_a, **_kw: None)
-
-        summary = run_one_round(config)
+        # 這個資料夾不在片庫清單裡＝整理完沒有資料列，只能靠這一輪自己記得
+        app_sandbox.write_config(search={"favorite_folder": str(video_dir)})
+        summary = run_one_round(load_config())
         assert summary["failed"] == [], summary
-        found = sorted(
-            os.path.relpath(os.path.join(root, f), video_dir).replace(os.sep, "/")
-            for root, _dirs, fnames in os.walk(video_dir)
-            for f in fnames
-            if f.endswith(".mp4")
-        )
-        assert found == [
-            "ABC-123 T1/[ABC-123][maker] T1-cd1.mp4",
-            "ABC-123 T1/[ABC-123][maker] T1-cd2.mp4",
-            "ABC-123 T1/[ABC-123][maker] T1-cd3.mp4",
-        ]
+        found = sorted(p.relative_to(video_dir).as_posix() for p in video_dir.rglob("*.mp4"))
+        assert found == expected
         groups = group_rows([str(video_dir / rel) for rel in found], lambda p: p)
         assert len(groups) == 1
         assert len(groups[0].members) == 3

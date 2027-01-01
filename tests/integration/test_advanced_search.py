@@ -1,39 +1,13 @@
-"""TASK-61c-7: 進階搜尋 picker MVP — 後端契約測試
-
-涵蓋：
-1. source override：`/api/search?source=<停用來源>&mode=exact` 仍回該來源資料
-   （證明 override 路徑與 sources enabled 狀態無關，整包贏）。
+"""TASK-61c-7：進階搜尋 picker 指定來源 → `/api/search?source=<id>&mode=exact`（整包贏）。
 
 長壓 / picker 互動 / OQ-3 軟提示 = MANUAL（見 TASK card checklist）。
 """
+from core.scrapers.models import Video
 
 
-class TestAdvancedSearchSourceOverride:
-    """picker 確定 → /api/search?source=<id>&mode=exact 覆寫契約（整包贏）"""
-
-    def test_override_disabled_source_returns_that_source(self, client, temp_config_path, mocker):
-        """選一個 enabled=false 的 builtin（javdb）→ 仍回該來源資料
-
-        證明 source override 路徑與 sources enabled 狀態無關。
-        """
-        # 先停用 javdb（模擬 picker 顯示的「停用 builtin」）
-        cfg = client.get("/api/config").json()["data"]
-        for s in cfg["sources"]:
-            if s["id"] == "javdb":
-                s["enabled"] = False
-        client.put("/api/config", json=cfg)
-
-        # mock 單一來源搜尋（search.py 內 local import core.scraper.search_jav_single_source）
-        mock_data = {"number": "SSIS-001", "title": "from-javdb", "source": "javdb"}
-        mocker.patch("core.scraper.search_jav_single_source", return_value=mock_data)
-
-        resp = client.get("/api/search", params={
-            "q": "SSIS-001", "mode": "exact", "source": "javdb"
-        })
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["success"] is True
-        assert len(data["data"]) == 1
-        assert data["data"][0]["source"] == "javdb"
-        assert data["data"][0]["title"] == "from-javdb"
-
+def test_picked_source_answers_even_when_switched_off(client, app_sandbox):
+    app_sandbox.sources(javdb=lambda number: Video(number=number, title="from-javdb", source="javdb"))
+    app_sandbox.enable_sources("javbus")  # 設定頁把 JavDB 關掉
+    data = client.get("/api/search", params={"q": "SSIS-001", "mode": "exact", "source": "javdb"}).json()
+    assert data["success"] is True
+    assert [(card["number"], card["title"], card["source"]) for card in data["data"]] == [("SSIS-001", "from-javdb", "javdb")]

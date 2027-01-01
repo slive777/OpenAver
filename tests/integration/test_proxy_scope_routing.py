@@ -157,8 +157,7 @@ def test_scheme_less_address_every_source_via_policy(recorders):
 
 def _run_actress_search() -> None:
     from core.scraper import search_actress
-    with patch('core.scraper.get_all_source_ids_ordered', return_value=['dmm', 'javbus']), \
-            contextlib.suppress(Exception):
+    with contextlib.suppress(Exception):
         search_actress('三上悠亜', limit=3)
 
 

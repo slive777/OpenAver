@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from core import auto_organize_state, busy_gate
 from core.ai_services import post_ingest
 from core.database import Video
-from core.enricher import EnrichResult
 from web.app import BusyGateMiddleware, app
 from web.routers import scanner as scanner_router
 from web.routers import scraper as scraper_router
@@ -180,7 +179,7 @@ def _stop_lanes(lanes_dict: dict) -> None:
             lane.thread.join(5)
 
 
-def test_busy_while_batch_or_background_work_is_unfinished(monkeypatch):
+def test_busy_while_batch_or_background_work_is_unfinished(monkeypatch, app_sandbox):
     clock = [100.0]
     monkeypatch.setattr(busy_gate, "_now", lambda: clock[0])
 
@@ -203,22 +202,18 @@ def test_busy_while_batch_or_background_work_is_unfinished(monkeypatch):
     assert busy_gate.current() is None
 
     # 2. scrape-single: 1 holds, None keeps existing hold, 0 clears
-    monkeypatch.setattr(
-        scraper_router, "_readonly_source_error",
-        lambda _p: {"success": False, "error": "x"},
-    )
+    app_sandbox.sources()  # 一律查無、不連外
+    readonly_dir = app_sandbox.folder("ro", readonly=True)
+    refused = {"file_path": str(app_sandbox.film(readonly_dir / "RO-001.mp4"))}  # 唯讀來源：馬上拒絕
     client = TestClient(app)
-    assert client.post("/api/scrape-single", json={"file_path": "/a.mp4", "batch_remaining": 1}).status_code == 200
+    assert client.post("/api/scrape-single", json={**refused, "batch_remaining": 1}).status_code == 200
     assert busy_gate.current() == "organize"
-    assert client.post("/api/scrape-single", json={"file_path": "/a.mp4"}).status_code == 200
+    assert client.post("/api/scrape-single", json=refused).status_code == 200
     assert busy_gate.current() == "organize"
-    assert client.post("/api/scrape-single", json={"file_path": "/a.mp4", "batch_remaining": 0}).status_code == 200
+    assert client.post("/api/scrape-single", json={**refused, "batch_remaining": 0}).status_code == 200
     assert busy_gate.current() is None
 
     # 3. batch-enrich between chunks (items=[])
-    monkeypatch.setattr(scraper_router, "load_config", lambda: {"gallery": {}, "scraper": {}})
-    monkeypatch.setattr(scraper_router, "prefetch_dmm", lambda *_a, **_kw: type("Dmm", (), {"outcomes": {}})())
-    monkeypatch.setattr(scraper_router, "_emit_notif", lambda *_a, **_kw: None)
     r1 = client.post("/api/batch-enrich", json={"items": [], "batch_remaining": 1})
     assert r1.status_code == 200
     assert busy_gate.current() == "enrich"
@@ -227,37 +222,23 @@ def test_busy_while_batch_or_background_work_is_unfinished(monkeypatch):
     assert busy_gate.current() is None
 
     # 4. batch-enrich worker disconnect (writable & readonly)
+    writable = app_sandbox.film(app_sandbox.folder("w") / "WWW-001.mp4")
+
+    def _block_on_source(started, release):
+        """查來源卡住，直到放行（查無）。"""
+        def search(_number):
+            started.set()
+            release.wait(5)
+        app_sandbox.sources(javbus=search)
+
     async def _run_disconnect(is_readonly: bool):
         started = threading.Event()
         release = threading.Event()
-
-        def block(**_kw):
-            started.set()
-            release.wait(5)
-            return EnrichResult(
-                success=True, nfo_written=True, cover_written=False,
-                extrafanart_written=0, fields_filled=["title"],
-                source_used="javlibrary", error=None,
-            )
-
-        if is_readonly:
-            monkeypatch.setattr(
-                scraper_router, "load_config",
-                lambda: {"gallery": {"directories": [{"path": "/ro", "readonly": True}], "path_mappings": {}}, "scraper": {}},
-            )
-            monkeypatch.setattr(
-                scraper_router, "resolve_owning_output_root",
-                lambda _u, _c: (object(), "/out", "file:///out"),
-            )
-            monkeypatch.setattr(scraper_router, "enrich_one_readonly", block)
-            fp = "/ro/RO-1.mp4"
-        else:
-            monkeypatch.setattr(scraper_router, "load_config", lambda: {"gallery": {}, "scraper": {}})
-            monkeypatch.setattr(scraper_router, "enrich_single", block)
-            fp = "/w/W-1.mp4"
+        _block_on_source(started, release)
+        film = app_sandbox.film(readonly_dir / "RO-002.mp4") if is_readonly else writable
 
         req = scraper_router.BatchEnrichRequest(
-            items=[{"file_path": fp, "number": "A-1"}],
+            items=[{"file_path": str(film), "number": film.stem}],
             mode="fill_missing",
             batch_remaining=0,
         )
@@ -287,16 +268,11 @@ def test_busy_while_batch_or_background_work_is_unfinished(monkeypatch):
     # 5. readonly scan worker continues after gen.close()
     scan_started = threading.Event()
     scan_release = threading.Event()
-
-    def fake_produce(*_a, **_kw):
-        scan_started.set()
-        scan_release.wait(5)
-        return None
-
-    monkeypatch.setattr(scanner_router, "produce_source", fake_produce)
-    src = type("Src", (), {"path": "/ro"})()
-    gen = scanner_router._run_readonly_source(src, {}, None, {"source_errors": 0})
-    next(gen)
+    _block_on_source(scan_started, scan_release)
+    gen = scanner_router.generate_avlist()
+    for event in gen:
+        if "唯讀生成: " in event:
+            break
     try:
         _wait_event(scan_started, "scan worker start")
         assert busy_gate.current() == "scan"
@@ -350,7 +326,7 @@ def test_busy_while_batch_or_background_work_is_unfinished(monkeypatch):
     assert busy_gate.try_close() is None
 
 
-def test_busy_registration_and_hold_are_released(monkeypatch):
+def test_busy_registration_and_hold_are_released(monkeypatch, app_sandbox):
     # hold released on 0 and invalid values return 422
     with busy_gate.batch_hold("organize", 1):
         assert busy_gate.current() == "organize"
@@ -358,10 +334,6 @@ def test_busy_registration_and_hold_are_released(monkeypatch):
     with busy_gate.batch_hold("organize", 0):
         assert busy_gate.current() is None
 
-    monkeypatch.setattr(
-        scraper_router, "_readonly_source_error",
-        lambda _p: {"success": False, "error": "x"},
-    )
     client = TestClient(app)
     assert client.post("/api/scrape-single", json={"file_path": "/a.mp4", "batch_remaining": -1}).status_code == 422
     assert client.post("/api/scrape-single", json={"file_path": "/a.mp4", "batch_remaining": "abc"}).status_code == 422

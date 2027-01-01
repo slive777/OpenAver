@@ -1,16 +1,13 @@
 """Integration tests for TASK-233a-T1: single-card folder gate for fetch_samples & enrich_single."""
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
-from core.config import mutate_config
-from core.database import VideoRepository, get_db_path
+from _app_sandbox import jpeg
+from core.database import VideoRepository
 from core.enricher import enrich_single
 from core.path_utils import to_file_uri
+from core.scrapers.models import Video
 
-
-pytestmark = pytest.mark.usefixtures("app_sandbox")
 
 
 @pytest.fixture(scope="module")
@@ -24,48 +21,35 @@ def _update_library():
     assert '"type": "done"' in TestClient(app).get("/api/gallery/generate").text
 
 
-def _setup_folder_env(tmp_path, monkeypatch, before_files, after_files=()):
+def _setup_folder_env(sandbox, before_files, after_files=()):
     """建立獨立資料夾與 DB；before_files 先掃描，after_files 掃描後才建。"""
-    folder = tmp_path / "lib"
-    folder.mkdir()
-    db_path = get_db_path()
-    mutate_config(lambda config: config["gallery"].update(directories=[{"path": str(folder)}]))
+    folder = sandbox.folder()
 
     def _create(spec):
         stem, nfo_num = spec if isinstance(spec, tuple) else (spec, None)
-        video = folder / f"{stem}.mp4"
-        video.write_bytes(b"fake")
-        if nfo_num:
-            (folder / f"{stem}.nfo").write_text(
-                f"<movie><num>{nfo_num}</num><title>t</title></movie>",
-                encoding="utf-8",
-            )
-        return video
+        nfo = f"<num>{nfo_num}</num><title>t</title>" if nfo_num else None
+        sandbox.film(folder / f"{stem}.mp4", nfo=nfo)
 
     for spec in before_files:
         _create(spec)
     _update_library()
     for spec in before_files:
         stem = spec[0] if isinstance(spec, tuple) else spec
-        assert VideoRepository(db_path).get_by_path(to_file_uri(str(folder / f"{stem}.mp4"))) is not None
+        assert sandbox.repo().get_by_path(to_file_uri(str(folder / f"{stem}.mp4"))) is not None
     for spec in after_files:
         _create(spec)
 
-    return folder, db_path
+    return folder
 
 
-def _mock_download(url, dest, fallback_url=""):
-    Path(dest).parent.mkdir(parents=True, exist_ok=True)
-    Path(dest).write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
-    return True
-
-
-def _clean_config():
-    return {
-        "search": {},
-        "scraper": {},
-        "gallery": {"path_mappings": {}, "directories": []},
-    }
+def _sources_with_samples(sandbox, number):
+    """javbus 查得到、給兩張劇照；回傳「實際向圖床要過的網址」清單。"""
+    sandbox.sources(javbus=lambda n: Video(
+        number=number, title="Test Title", source="javbus",
+        sample_images=["https://example.com/1.jpg", "https://example.com/2.jpg"]))
+    requested = []
+    sandbox.images(lambda url: requested.append(url) or jpeg())
+    return requested
 
 
 @pytest.mark.parametrize(
@@ -77,19 +61,10 @@ def _clean_config():
     ],
 )
 def test_same_work_folder_downloads_and_updates_every_version(
-    client, tmp_path, monkeypatch, mocker, before_files, after_files, target_stem, number
+    client, app_sandbox, before_files, after_files, target_stem, number
 ):
-    folder, db_path = _setup_folder_env(tmp_path, monkeypatch, before_files, after_files)
-    mocker.patch("web.routers.scraper.load_config", return_value=_clean_config())
-    mocker.patch(
-        "core.enricher.search_jav_first_with",
-        return_value={
-            "number": number,
-            "sample_images": ["https://example.com/1.jpg", "https://example.com/2.jpg"],
-            "source": "javbus",
-        },
-    )
-    mocker.patch("core.enricher.download_image", side_effect=_mock_download)
+    folder = _setup_folder_env(app_sandbox, before_files, after_files)
+    _sources_with_samples(app_sandbox, number)
 
     resp = client.post(
         "/api/scraper/fetch-samples",
@@ -110,7 +85,7 @@ def test_same_work_folder_downloads_and_updates_every_version(
         to_file_uri(str(folder / "extrafanart" / "fanart1.jpg")),
         to_file_uri(str(folder / "extrafanart" / "fanart2.jpg")),
     ]
-    repo = VideoRepository(db_path)
+    repo = app_sandbox.repo()
     folder_prefix = to_file_uri(str(folder)) + "/"
     rows = repo.get_by_folder_uri_prefix(folder_prefix)
     assert len(rows) == len(before_files)
@@ -134,19 +109,10 @@ def test_same_work_folder_downloads_and_updates_every_version(
     ],
 )
 def test_other_work_or_unknown_folder_downloads_nothing(
-    client, tmp_path, monkeypatch, mocker, before_files, after_files, target_stem, number, expected_count
+    client, app_sandbox, before_files, after_files, target_stem, number, expected_count
 ):
-    folder, _ = _setup_folder_env(tmp_path, monkeypatch, before_files, after_files)
-    mocker.patch("web.routers.scraper.load_config", return_value=_clean_config())
-    mocker.patch(
-        "core.enricher.search_jav_first_with",
-        return_value={
-            "number": number,
-            "sample_images": ["https://example.com/1.jpg", "https://example.com/2.jpg"],
-            "source": "javbus",
-        },
-    )
-    mock_dl = mocker.patch("core.enricher.download_image", side_effect=_mock_download)
+    folder = _setup_folder_env(app_sandbox, before_files, after_files)
+    requested = _sources_with_samples(app_sandbox, number)
 
     resp = client.post(
         "/api/scraper/fetch-samples",
@@ -163,18 +129,17 @@ def test_other_work_or_unknown_folder_downloads_nothing(
     assert data["count"] == expected_count
     assert data["extrafanart_written"] == 0
     assert not (folder / "extrafanart").exists()
-    mock_dl.assert_not_called()
+    assert (app_sandbox.asked, requested) == ([], [])
 
 
-def test_db_error_is_generic_failure(client, tmp_path, monkeypatch, mocker):
-    folder, _ = _setup_folder_env(tmp_path, monkeypatch, ["IPX-123-cd1", "IPX-123-4k"])
-    mocker.patch("web.routers.scraper.load_config", return_value=_clean_config())
+def test_db_error_is_generic_failure(client, app_sandbox, mocker):
+    folder = _setup_folder_env(app_sandbox, ["IPX-123-cd1", "IPX-123-4k"])
+    requested = _sources_with_samples(app_sandbox, "IPX-123")
     mocker.patch.object(
         VideoRepository,
         "get_by_folder_uri_prefix",
         side_effect=RuntimeError("db boom"),
     )
-    mock_dl = mocker.patch("core.enricher.download_image", side_effect=_mock_download)
 
     resp = client.post(
         "/api/scraper/fetch-samples",
@@ -189,31 +154,12 @@ def test_db_error_is_generic_failure(client, tmp_path, monkeypatch, mocker):
     assert data["success"] is False
     assert data["error"] == "fetch_samples 處理失敗，請查閱日誌"
     assert not (folder / "extrafanart").exists()
-    mock_dl.assert_not_called()
+    assert requested == []
 
 
-def test_ai_write_extrafanart_skips_mixed_folder(tmp_path, monkeypatch, mocker):
-    folder, _ = _setup_folder_env(tmp_path, monkeypatch, ["SONE-205", "SSIS-001"])
-    mocker.patch(
-        "core.enricher.search_jav",
-        return_value={
-            "number": "SONE-205",
-            "title": "Test Title",
-            "original_title": "Test Title",
-            "actresses": [],
-            "maker": "TestMaker",
-            "director": "",
-            "series": "",
-            "label": "",
-            "tags": [],
-            "date": "2024-01-01",
-            "url": "https://example.com/SONE-205",
-            "cover": "",
-            "sample_images": ["https://example.com/1.jpg", "https://example.com/2.jpg"],
-            "source": "javbus",
-        },
-    )
-    mock_dl = mocker.patch("core.enricher.download_image", side_effect=_mock_download)
+def test_ai_write_extrafanart_skips_mixed_folder(app_sandbox):
+    folder = _setup_folder_env(app_sandbox, ["SONE-205", "SSIS-001"])
+    requested = _sources_with_samples(app_sandbox, "SONE-205")
 
     result = enrich_single(
         file_path=str(folder / "SONE-205.mp4"),
@@ -228,4 +174,4 @@ def test_ai_write_extrafanart_skips_mixed_folder(tmp_path, monkeypatch, mocker):
     assert result.extrafanart_written == 0
     assert not (folder / "extrafanart").exists()
     assert (folder / "SONE-205.nfo").exists()
-    mock_dl.assert_not_called()
+    assert requested == []
