@@ -207,3 +207,64 @@ test('work_user_tags：加／刪標籤與 AI 標籤 → 三個版本的標籤都
         }
     }
 });
+
+test('test_remove_user_tag_ignores_second_click', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] });
+    const A = { path: 'file:////tmp/t4-A.mp4', user_tags: ['TAG1', 'TAG2'] };
+    const B = { path: 'file:////tmp/t4-B.mp4', user_tags: ['B1', 'B2'] };
+    const c = makeComponent({ currentLightboxVideo: A, paginatedVideos: [] });
+    const prev = globalThis.fetch;
+    let calls = 0;
+    const pending = [];
+    globalThis.fetch = () => {
+        calls++;
+        return new Promise((resolve) => {
+            pending.push(resolve);
+        });
+    };
+    const reply = (ok, payload) => {
+        const resolve = pending.shift();
+        resolve({
+            ok,
+            status: ok ? 200 : 500,
+            json: async () => payload,
+        });
+    };
+    try {
+        // 1. 回應前連點第二下 → 只送一次請求（先斷言請求次數，再 await）
+        const p1 = c.removeLbUserTag('TAG1');
+        const p2 = c.removeLbUserTag('TAG2');
+        assert.equal(calls, 1, '回應前連點第二下不應再送請求');
+        await p2;
+        reply(true, { success: true, user_tags: ['TAG2'] });
+        await p1;
+
+        // 2. 回應回來後 500ms 內再點 → 仍被擋掉
+        t.mock.timers.tick(499);
+        const p3 = c.removeLbUserTag('TAG2');
+        assert.equal(calls, 1, '500ms 內連點不應再送請求');
+        await p3;
+
+        // 3. 邊界 3：刪完馬上換片 → 新片的 × 立刻可按
+        c.currentLightboxVideo = B;
+        const pB1 = c.removeLbUserTag('B1');
+        assert.equal(calls, 2, '換片後新片的 × 應立刻可按');
+        // 4. 邊界 2：刪除失敗 → × 立刻可再按
+        reply(false, { success: false, error: 'boom' });
+        await pB1;
+        const pB2 = c.removeLbUserTag('B1');
+        assert.equal(calls, 3, '刪除失敗後 × 應立刻可再按');
+        reply(true, { success: true, user_tags: ['B2'] });
+        await pB2;
+
+        // 5. 原片過滿 500ms 後 → 可再刪下一個
+        c.currentLightboxVideo = A;
+        t.mock.timers.tick(1);
+        const p4 = c.removeLbUserTag('TAG2');
+        assert.equal(calls, 4, '過 500ms 後原片的 × 應可再按');
+        reply(true, { success: true, user_tags: [] });
+        await p4;
+    } finally {
+        globalThis.fetch = prev;
+    }
+});

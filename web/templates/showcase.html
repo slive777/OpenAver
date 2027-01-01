@@ -1064,12 +1064,14 @@
 
         <!-- Lightbox (M3a) -->
         <div class="showcase-lightbox"
-             :class="{ 'show': lightboxOpen, 'lbx-stills-on': lbxStillsActive?.() }"
+             :class="{ 'show': lightboxOpen, 'lbx-stills-on': lbxStillsActive?.(), 'lbx-pointer-input': _lbxPopPointerInput }"
              x-trap.inert="lightboxOpen && !sampleGalleryOpen && !removeActressModalOpen && !rescrapeOpen && !deleteVideoModalOpen && !similarModeMobileOpen && !advEditOpen && !actressEditOpen"
              @touchstart.passive="_lbTouchStart($event)"
              @touchend.passive="_lbTouchEnd($event)"
              @pointerdown.window="lbxPopOnPointerDown($event)"
              @resize.window="lbxPopClose()"
+             @pointerdown.window.capture="lbxPopNoteInput(true)"
+             @keydown.window.capture="lbxPopNoteInput(false)"
              @click="handleLightboxBackdropClick($event)">
 
             <div class="lightbox-content" @click.stop
@@ -1619,10 +1621,12 @@
                                 <div class="lbx-works">
                                     <span class="lb-tag lbx-work lbx-work--num" x-show="lbxInfoHas('number')" x-text="currentLightboxVideo?.number"></span>
                                     <a href="#" class="lb-tag lbx-work lbx-work--maker" x-show="lbxInfoHas('maker')"
+                                       :class="{ 'is-short': currentLightboxVideo?.maker?.length <= 5 }"
                                        :title="currentLightboxVideo?.maker"
                                        @click.prevent="searchFromMetadata(currentLightboxVideo?.maker, 'maker')"
                                        x-text="currentLightboxVideo?.maker"></a>
                                     <a href="#" class="lb-tag lbx-work lbx-work--series" x-show="lbxInfoHas('series')"
+                                       :class="{ 'is-short': currentLightboxVideo?.series?.length <= 5 }"
                                        :title="currentLightboxVideo?.series"
                                        @click.prevent="searchFromMetadata(currentLightboxVideo?.series, 'series')"
                                        x-text="currentLightboxVideo?.series"></a>

@@ -71,6 +71,7 @@ export function stateLightboxPop({
         _lbxPopSelectCleanup: null,
         _lbxPopSuppressPos: null,
         _lbxPopSuppressCleanup: null,
+        _lbxPopPointerInput: false,
 
         _lbxPopIsTextPop() {
             return !!this.lbxPop && (this.lbxPop.kind === 'title' || this.lbxPop.kind === 'otitle');
@@ -482,6 +483,10 @@ export function stateLightboxPop({
                 }
             }
             this._lbxPopStartSelectLock(e);
+        },
+
+        lbxPopNoteInput(isPointer) {
+            this._lbxPopPointerInput = !!isPointer;
         },
 
         lbxPressedInBox() {

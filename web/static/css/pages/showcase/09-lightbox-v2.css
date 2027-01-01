@@ -173,9 +173,9 @@
 }
 
 .lbx-vcap.is-active {
-    background: color-mix(in oklch, var(--accent) 22%, var(--overlay-badge));
+    background: var(--accent);
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--color-primary-content);
 }
 
 .lbx-vcap:focus-visible {
@@ -448,7 +448,7 @@
     box-sizing: border-box;
     font-size: .78125rem;
     line-height: 1.125rem;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -644,7 +644,7 @@
     display: flex;
     font-size: .75rem;
     line-height: 1.25;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     white-space: nowrap;
 }
 
@@ -766,7 +766,7 @@ button.lbx-avatar {
 
 .lbx-people-row .lb-actor-age,
 .lbx-pop .lb-actor-age {
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-weight: 400;
 }
 
@@ -1669,4 +1669,87 @@ a.lbx-utag-link:focus-visible {
 .lbx-meta--static .lbx-tag,
 .lbx-meta--static .lbx-link {
     cursor: default;
+}
+
+/* ── 233e-T4 §A：片商列與「＋」（桌機 ≥769px）────────────────────────────── */
+@media (min-width: 769px) {
+    .lbx-people-row .lbx-actors {
+        flex: 999 1 auto;
+    }
+
+    .lbx-people-row .lbx-works {
+        flex: 1 1 auto;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        margin-inline-start: 0;
+    }
+
+    .lbx-people-row .lbx-work,
+    .lbx-people-row .lbx-info-btn {
+        flex: none;
+    }
+
+    .lbx-people-row .lbx-work--maker,
+    .lbx-people-row .lbx-work--series {
+        flex: 0 1 auto;
+        min-width: 4.5rem;
+    }
+
+    .lbx-people-row .lbx-work.is-short {
+        flex: none;
+        min-width: 0;
+    }
+
+    .lbx-tag-row .lbx-tag-right {
+        flex-wrap: nowrap;
+        align-items: flex-start;
+    }
+
+    .lbx-tag-right .lbx-utags {
+        flex: 0 1 auto;
+    }
+
+    .lbx-tag-right .lbx-tag-control {
+        flex: none;
+    }
+}
+
+/* 任何寬度都要：超長自訂標籤不能把文字欄撐寬，否則手機上 × 在畫面外 */
+.lbx-tag-right .lbx-utags {
+    min-width: 0;
+}
+
+.lbx-tag-row .lbx-utag {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.lbx-tag-row .lbx-utag-link {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── 233e-T4 §E：指標操作開啟燈箱時隱藏 ✕ 焦點粗框 ───────────────────────── */
+.lbx-pointer-input .lightbox-close:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+
+[data-theme="dim"] .lbx-pointer-input .lightbox-close:focus-visible {
+    box-shadow: var(--fluent-shadow-8);
+}
+
+/* ── 233e-T4 §F：觸控手機標題行距與星星熱區 ──────────────────────────────── */
+@media (max-width: 768px) and (pointer: coarse) {
+    .lbx-meta .lbx-title-row .lb-title .pick-star {
+        margin-block: -.625rem;
+    }
+
+    .lbx-meta .lbx-title-row .lb-title:has(> .pick-star) {
+        padding-top: .625rem;
+        margin-top: -.625rem;
+        min-height: 2.875rem;
+    }
 }

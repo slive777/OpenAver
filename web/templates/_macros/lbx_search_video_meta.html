@@ -47,9 +47,11 @@
                                 <div class="lbx-works">
                                     <span class="lb-tag lbx-work lbx-work--num" x-show="lbxInfoHas('number')" x-text="lbxView()?.number"></span>
                                     <span class="lb-tag lbx-work lbx-work--maker" x-show="lbxInfoHas('maker')"
+                                       :class="{ 'is-short': lbxView()?.maker?.length <= 5 }"
                                        :title="lbxView()?.maker"
                                        x-text="lbxView()?.maker"></span>
                                     <span class="lb-tag lbx-work lbx-work--series" x-show="lbxInfoHas('series')"
+                                       :class="{ 'is-short': lbxView()?.series?.length <= 5 }"
                                        :title="lbxView()?.series"
                                        x-text="lbxView()?.series"></span>
                                     <span class="lb-tag lbx-work lbx-work--release" x-show="lbxInfoHas('release')" x-text="lbxView()?.release_date"></span>
