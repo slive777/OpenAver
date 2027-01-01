@@ -45,6 +45,7 @@ from core.plot_nfo import read_plot_flag
 from core.write_failure import ArtifactWriteError, failure_message, reason_for, strict_landing
 from core.scraper import search_jav, search_jav_first_with
 from core.scrapers.utils import check_subtitle
+from core.user_tags_write import hold_nfo_write, read_sidecar_user_tags, tags_for_nfo
 
 logger = get_logger(__name__)
 
@@ -287,46 +288,46 @@ def _write_nfo(
     if os.path.exists(nfo_path) and not overwrite_existing:
         return False
 
-    # 若未傳入 user_tags，從 DB 讀取現有值（確保不被覆蓋）
-    if user_tags is None:
+    # 直呼且自帶 user_tags（沒給 DB key）的只併舊 NFO，不開片庫
+    repo = path_uri = None
+    if user_tags is None or fs_path_for_db is not None:
         repo = VideoRepository()
         # TASK-91b-T1 `_for_db` 式 — fs_path_for_db 來自 caller（enrich_single 已在其內
         # 算好、DB 命名空間值）；None-fallback 用 fs_path 僅供 legacy 直呼（未傳
         # fs_path_for_db）相容，production 恆傳，accepted residual。
         # db-ns-ok: fs_path_for_db is DB round-trip value, no reverse mapping applied
         path_uri = to_file_uri(fs_path_for_db if fs_path_for_db is not None else fs_path)
-        existing = repo.get_by_path(path_uri)
-        user_tags = existing.user_tags if existing else []
 
-    nfo_written = generate_nfo(
-        number=number,
-        title=meta.get("title", ""),
-        original_title=meta.get("original_title", ""),
-        actors=meta.get("actresses", []),
-        tags=meta.get("tags", []),
-        date=meta.get("release_date", ""),
-        maker=meta.get("maker", ""),
-        url=meta.get("url", ""),
-        has_subtitle=has_subtitle,
-        output_path=nfo_path,
-        director=meta.get("director", ""),
-        duration=meta.get("duration"),
-        series=meta.get("series", ""),
-        label=meta.get("label", ""),
-        user_tags=user_tags,
-        # 63c-5：canonical key（無 _ 前綴，已於 _scraper_to_meta crossing 去前綴）。
-        # DB/NFO base meta 無此欄 → default 空 plot / 無 rating tag。
-        summary=meta.get("summary", ""),
-        original_summary=meta.get("original_summary", ""),
-        rating=meta.get("rating"),
-        # 72b-T6：外部媒體管理器模式 F3 欄位 + poster/fanart tag 切換。
-        # off 模式：三者皆用 default，generate_nfo 行為 byte-identical。
-        external_manager=external_manager,
-        has_poster=has_poster,
-        has_fanart=has_fanart,
-        nfo_title_format=nfo_title_format,
-        strict=True,
-    )
+    with hold_nfo_write():  # 重讀標籤與寫 NFO 同一把鎖：下載封面時貼的標籤不漏
+        nfo_written = generate_nfo(
+            number=number,
+            title=meta.get("title", ""),
+            original_title=meta.get("original_title", ""),
+            actors=meta.get("actresses", []),
+            tags=meta.get("tags", []),
+            date=meta.get("release_date", ""),
+            maker=meta.get("maker", ""),
+            url=meta.get("url", ""),
+            has_subtitle=has_subtitle,
+            output_path=nfo_path,
+            director=meta.get("director", ""),
+            duration=meta.get("duration"),
+            series=meta.get("series", ""),
+            label=meta.get("label", ""),
+            user_tags=tags_for_nfo(repo, path_uri, user_tags or [], nfo_path),
+            # 63c-5：canonical key（無 _ 前綴，已於 _scraper_to_meta crossing 去前綴）。
+            # DB/NFO base meta 無此欄 → default 空 plot / 無 rating tag。
+            summary=meta.get("summary", ""),
+            original_summary=meta.get("original_summary", ""),
+            rating=meta.get("rating"),
+            # 72b-T6：外部媒體管理器模式 F3 欄位 + poster/fanart tag 切換。
+            # off 模式：三者皆用 default，generate_nfo 行為 byte-identical。
+            external_manager=external_manager,
+            has_poster=has_poster,
+            has_fanart=has_fanart,
+            nfo_title_format=nfo_title_format,
+            strict=True,
+        )
     if nfo_written and external_manager in ("emby", "kodi"):
         from core.actor_avatars import on_nfo_written
         on_nfo_written(nfo_path)
@@ -987,8 +988,10 @@ def _db_upsert(
         elif existing and existing.cover_path:
             cover_uri = existing.cover_path
 
-        # 保留 DB 既有 user_tags（不被 scraper 覆蓋）
-        preserved_user_tags = existing.user_tags if existing else []
+        # 保留 DB 既有 user_tags（不被 scraper 覆蓋）；原本沒這列則接手 NFO 裡的手打標籤
+        preserved_user_tags = existing.user_tags if existing else read_sidecar_user_tags(
+            uri_to_local_fs_path(path_uri, path_mappings)
+        )
 
         # TASK-89a-T5 (CD-89a-5 / Codex C2): 保留 DB 既有 output_dir（enricher 從不
         # 自己生成 output_dir，純粹讀出既有值原樣塞回，作為 T1 DB CASE-WHEN 之上的

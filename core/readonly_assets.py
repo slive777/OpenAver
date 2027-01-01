@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from core import readonly_paths
 from core.config import STEM_IMAGE_MODES, normalize_external_manager
@@ -22,6 +22,7 @@ from core.logger import get_logger
 from core.nfo_stat import NFO_MTIME_REFRESH, nfo_mtime_or_none
 from core.organizer import crop_to_poster, download_image, generate_jellyfin_images, generate_nfo, have_image
 from core.path_utils import to_file_uri
+from core.user_tags_write import hold_nfo_write
 
 logger = get_logger(__name__)
 
@@ -491,12 +492,15 @@ def _write_movie_assets(
     strm_mappings_getter=None,
     user_tags: Optional[list[str]] = None,
     only_missing: bool = False,
+    user_tags_getter: Optional[Callable[[str], list]] = None,
 ) -> dict:
     """Write the selected NFO, images, and stream file into the output directory.
 
     Full mode uses the supplied base, or the naming format for a new set.
     ``only_missing``: images already in the output directory are kept as they are.
     Samples-only mode writes only extrafanart. Cover writes precede NFO writes.
+    ``user_tags_getter(nfo_path)``, when given, supplies the NFO's user tags under the
+    NFO write lock and takes precedence over ``user_tags``.
     """
     os.makedirs(movie_dir, exist_ok=True)
 
@@ -545,29 +549,30 @@ def _write_movie_assets(
     # gate is never reintroduced here.
     meta['tags'] = effective_tags(os.path.basename(source_fs_path), meta.get('tags', []))
     nfo_fs = base_stem + '.nfo'
-    nfo_ok = generate_nfo(
-        number=meta['number'],
-        title=meta['title'],
-        original_title=meta.get('original_title', ''),
-        actors=meta.get('actors', []),
-        tags=meta.get('tags', []),
-        date=meta.get('date', ''),
-        maker=meta.get('maker', ''),
-        url=meta.get('url', ''),
-        output_path=nfo_fs,
-        # only_missing 時 has_* 可能是別種格式的舊圖；NFO 寫的是 .jpg，只認磁碟上的 .jpg
-        has_poster=nfo_image_flag(base_stem, '-poster', has_poster and not only_missing),
-        has_fanart=nfo_image_flag(base_stem, '-fanart', has_fanart and not only_missing),
-        director=meta.get('director', ''),
-        duration=meta.get('duration'),
-        series=meta.get('series', ''),
-        label=meta.get('label', ''),
-        summary=meta.get('_summary', ''), original_summary=meta.get('_original_summary', ''), rating=meta.get('_rating'),
-        external_manager=external_manager,
-        strict=True,
-        user_tags=user_tags or [],
-        nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
-    )
+    with hold_nfo_write():  # 重讀標籤與寫 NFO 同一把鎖
+        nfo_ok = generate_nfo(
+            number=meta['number'],
+            title=meta['title'],
+            original_title=meta.get('original_title', ''),
+            actors=meta.get('actors', []),
+            tags=meta.get('tags', []),
+            date=meta.get('date', ''),
+            maker=meta.get('maker', ''),
+            url=meta.get('url', ''),
+            output_path=nfo_fs,
+            # only_missing 時 has_* 可能是別種格式的舊圖；NFO 寫的是 .jpg，只認磁碟上的 .jpg
+            has_poster=nfo_image_flag(base_stem, '-poster', has_poster and not only_missing),
+            has_fanart=nfo_image_flag(base_stem, '-fanart', has_fanart and not only_missing),
+            director=meta.get('director', ''),
+            duration=meta.get('duration'),
+            series=meta.get('series', ''),
+            label=meta.get('label', ''),
+            summary=meta.get('_summary', ''), original_summary=meta.get('_original_summary', ''), rating=meta.get('_rating'),
+            external_manager=external_manager,
+            strict=True,
+            user_tags=user_tags_getter(nfo_fs) if user_tags_getter else (user_tags or []),
+            nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
+        )
     if not nfo_ok:
         raise RuntimeError(f"NFO write failed: {nfo_fs}")
     from core.actor_avatars import on_nfo_written

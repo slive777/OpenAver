@@ -66,6 +66,7 @@ from core.path_utils import (
 from core.plot_nfo import plot_present, read_plot_flag
 from core.nfo_stat import nfo_mtime_or_none
 from core.scraper import search_jav, search_jav_single_source
+from core.user_tags_write import hold_nfo_write, tags_for_nfo
 from core.video_extensions import get_video_extensions
 from core.video_nfo_locate import locate_readonly_nfo, observe_output_set
 
@@ -798,17 +799,26 @@ def _produce_one(
     # _write_movie_assets 在真正落 .strm 那一刻才重讀 fresh strm_path_mappings
     # （見 _write_movie_assets 內部該段落的完整解釋）。strm_mappings_getter=None
     # （既有呼叫）→ 回退凍結 config、零重讀、行為不變。
+    written_nfo: list = []  # user_tags_getter 在鎖內被叫到時記下 NFO 路徑
+
+    def _tags_at_write(nfo_path: str) -> list:
+        written_nfo.append(nfo_path)
+        return tags_for_nfo(repo, src_uri, existing.user_tags if existing else [], nfo_path)
+
     assets = readonly_assets._write_movie_assets(
         str(movie_dir), meta, fd, file_info["path"], config,
         cover_strategy=cover_strategy, assets_mode=assets_mode,
         base=base, strm_mappings_getter=strm_mappings_getter,
-        user_tags=(existing.user_tags if existing else []), only_missing=fill_cover_only,
+        user_tags_getter=_tags_at_write, only_missing=fill_cover_only,
     )
 
     _upsert_db(
         repo, src_uri, file_info, meta, assets, path_mappings, output_dir_uri,
         assets_mode=assets_mode, existing=existing,
     )
+    if existing is None and written_nfo:  # 新列才剛建立：NFO 裡的手打標籤補進片庫
+        with hold_nfo_write():
+            tags_for_nfo(repo, src_uri, [], written_nfo[0])
     return movie_dir, assets
 
 

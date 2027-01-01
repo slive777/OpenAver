@@ -18,6 +18,7 @@ from core.db_inflow import try_inflow_upsert
 from core.favorite_scan import detect_nfo, list_favorite_video_files, resolve_favorite_folder
 from core.logger import get_logger
 from core.media_probe_trigger import maybe_submit_media_probe
+from core.nfo_updater import update_nfo_user_tags
 from core.organize_shared import add_shared_tags, carry_manual_crop
 from core.organize_parts import strip_explicit_part
 from core.organizer import organize_file, pick_filename_title
@@ -143,12 +144,28 @@ def _media_probe_after_organize(sync_status, target_file, path_mappings, ro_pref
         logger.warning("[auto_organize] 入庫後 media probe 排程失敗（不影響本輪）", exc_info=True)
 
 
+def _row_tags(path, target_file, path_mappings) -> list:
+    """舊路徑與目的路徑兩列的標籤聯集。呼叫端持有 hold_nfo_write()。"""
+    repo = VideoRepository()
+    rows = [repo.get_by_path(to_file_uri(p, path_mappings)) for p in (path, target_file)]
+    return list(dict.fromkeys(tag for row in rows if row for tag in (row.user_tags or [])))
+
+
+def _settle_own_tags(path, target_file, organize_result, path_mappings) -> None:
+    """定時整理（非共用）：片庫卡片的標籤寫進剛產生的 NFO。入庫前呼叫。"""
+    nfo_path = organize_result.get('nfo_path')
+    if not nfo_path and not organize_result.get('nfo_failed'):
+        return  # 設定不產生 NFO：沒有東西可寫，也不算失敗
+    with hold_nfo_write():
+        tags = _row_tags(path, target_file, path_mappings)
+        if tags and not (nfo_path and update_nfo_user_tags(nfo_path, tags, keep_except=[])):
+            organize_result.update(nfo_failed=True, tags_not_saved=True)
+
+
 def _settle_shared_tags(path, target_file, organize_result, shared, path_mappings) -> None:
     """定時整理的併標籤（235d）：新來的＝舊路徑（與目的路徑）那一列的標籤。入庫前呼叫。"""
     with hold_nfo_write():
-        repo = VideoRepository()
-        rows = [repo.get_by_path(to_file_uri(p, path_mappings)) for p in (path, target_file)]
-        newcomer = list(dict.fromkeys(tag for row in rows if row for tag in (row.user_tags or [])))
+        newcomer = _row_tags(path, target_file, path_mappings)
         if not add_shared_tags(shared, organize_result.get('nfo_path'), newcomer):
             organize_result.update(nfo_failed=True, tags_not_saved=True)
 
@@ -167,12 +184,14 @@ def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_pref
     # 不在 Scanner 追蹤夾內時靜默回 "not_linked"。
     target_file = organize_result.get('new_filename')
     if target_file:
-        if shared:
-            try:
+        try:
+            if shared:
                 _settle_shared_tags(path, target_file, organize_result, shared, path_mappings)
-            except Exception:
-                logger.warning("[auto_organize] 併標籤失敗（%s），照常入庫", target_file, exc_info=True)
-                organize_result.update(nfo_failed=True, tags_not_saved=True)
+            else:
+                _settle_own_tags(path, target_file, organize_result, path_mappings)
+        except Exception:
+            logger.warning("[auto_organize] 併標籤失敗（%s），照常入庫", target_file, exc_info=True)
+            organize_result.update(nfo_failed=True, tags_not_saved=True)
         sync_status = try_inflow_upsert(target_file, old_file_path=path)
         if sync_status == "synced":
             commit_cover(

@@ -46,6 +46,32 @@ def read_sidecar_user_tags(video_fs_path: str) -> List[str]:
         return []
 
 
+def tags_for_nfo(repo, uri: str, tags: List[str], nfo_path: str) -> List[str]:
+    """回傳要寫進 NFO 的標籤：舊 NFO ∪ 片庫那一列；片庫那列少了的順手補上。
+
+    片庫那一列讀得到時以它為準，**不併** `tags`（呼叫端在下載前讀的舊快照，併了會讓
+    下載中移除的標籤復活）；`repo=None`、沒這列或讀取失敗時才併 `tags`。
+    呼叫端必須持有 `hold_nfo_write()`（不可重入），讀到寫 NFO 之間才沒有別人寫標籤。
+    片庫讀寫失敗只記日誌，不擋寫 NFO。
+    """
+    old = read_sidecar_user_tags(nfo_path)
+    row = None
+    if repo is not None:
+        try:
+            row = repo.get_by_path(uri)
+            if row is not None:
+                tags = list(row.user_tags or [])
+        except Exception:
+            logger.warning("[user-tags] 讀取片庫標籤失敗（忽略）: %s", uri, exc_info=True)
+    merged = list(dict.fromkeys([*tags, *old]))
+    try:
+        if row is not None and set(merged) - set(row.user_tags or []):
+            repo.update_user_tags(uri, merged)
+    except Exception:
+        logger.warning("[user-tags] 補寫片庫標籤失敗（忽略）: %s", uri, exc_info=True)
+    return merged
+
+
 @dataclass
 class ApplyResult:
     ok: bool
