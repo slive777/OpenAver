@@ -24,6 +24,9 @@ export class ToolError extends Error {
 
 const countNl = (s) => (s.match(/\n/g) || []).length;
 
+// 非巨集仍可呼叫的全域函式：i18n 的 t、Starlette 的 url_for、Jinja 內建
+const KNOWN_GLOBALS = new Set(['t', 'url_for', 'range', 'dict', 'lipsum', 'cycler', 'joiner', 'namespace']);
+
 /* ───────────── tokenizer ───────────── */
 
 function scanTagEnd(src, from, endTok, file, line0) {
@@ -330,14 +333,14 @@ export class Expander {
     const body = n.body;
     const nl = countNl(n.raw);
     const { out } = ctx;
-    // macro 呼叫；不認得的 name(…)（非巨集、也非全域 t）→ ToolError。a.b()／filter 不進此枝
+    // macro 呼叫；不認得的 name(…)（非巨集、也不在 KNOWN_GLOBALS）→ ToolError。a.b()／filter 不進此枝
     const mc = body.match(/^([A-Za-z_]\w*)\s*\(/);
     if (mc) {
       if (ctx.tpl.env.has(mc[1])) {
         this.expandMacro(n, mc[1], ctx);
         return;
       }
-      if (mc[1] !== 't') {
+      if (!KNOWN_GLOBALS.has(mc[1])) {
         throw new ToolError('unknown-call', `unknown call ${mc[1]}(…)`, file, n.line);
       }
     }

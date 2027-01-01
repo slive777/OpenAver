@@ -337,6 +337,7 @@ _NO_BACKFILL = (
     ('scraper', 'max_filename_length', '保留設定頁空值'),
     ('scraper', 'video_extensions', '保留使用者原有副檔名行為'),
     ('general', 'locale', '缺值時由瀏覽器偵測'),
+    ('translate', 'openai_custom', '補成空表會讓下次存檔刪掉庫裡的自訂金鑰'),
 )
 
 

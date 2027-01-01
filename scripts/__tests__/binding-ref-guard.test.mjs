@@ -178,4 +178,6 @@ test('unknown macro call exits 2 with file:line', () => {
   assert.equal(r.status, 2, r.output);
   assert.match(r.output, /p\.html:2/);
   assert.match(r.output, /noSuchMacro/);
+  const ok = run('<div x-data="demoPage">\n{{ url_for(\'static\', path=\'/x\') }}\n</div>\n');
+  assert.equal(ok.status, 0, ok.output);
 });
