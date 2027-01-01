@@ -11,15 +11,15 @@ import os
 from typing import Callable, Optional
 
 from core import dmm_prefetched
+from core.after_write import Written, after_write
 from core.ai_services import post_ingest
-from core.cover_signature import commit_cover, snapshot_cover
+from core.cover_signature import snapshot_cover
 from core.database import VideoRepository, organize_failures
 from core.db_inflow import try_inflow_upsert
 from core.favorite_scan import detect_nfo, list_favorite_video_files, resolve_favorite_folder
 from core.logger import get_logger
-from core.media_probe_trigger import maybe_submit_media_probe
 from core.nfo_updater import update_nfo_user_tags
-from core.organize_shared import add_shared_tags, carry_manual_crop
+from core.organize_shared import add_shared_tags
 from core.organize_parts import strip_explicit_part
 from core.organizer import organize_file, pick_filename_title
 from core.path_utils import coerce_to_file_uri, to_file_uri
@@ -113,37 +113,6 @@ def _remember_failure(reason: str, key: str, number: str, **kwargs) -> bool:
         return False
 
 
-def _post_ingest_after_organize(sync_status, target_file, path_mappings, keep_nfo: bool = False) -> None:
-    """入庫成功後排 AI 後處理（189a-T5）：定時整理要跑人臉對焦、連不上才發通知；失敗不影響本輪。"""
-    if sync_status != "synced":
-        return
-    try:
-        post_ingest.run_after_ingest(
-            to_file_uri(target_file, path_mappings),
-            route="auto_organize",
-            skip_faces=False,
-            notify=True,
-            keep_nfo=keep_nfo,
-        )
-    except Exception:
-        logger.warning("[auto_organize] 入庫後 AI 掛勾排程失敗（不影響本輪）", exc_info=True)
-
-
-def _media_probe_after_organize(sync_status, target_file, path_mappings, ro_prefixes, wr_prefixes) -> None:
-    """入庫成功後排 media probe（198a-T2b）：只在 synced 時呼叫；失敗不影響本輪。"""
-    if sync_status != "synced" or not target_file:
-        return
-    try:
-        maybe_submit_media_probe(
-            to_file_uri(target_file, path_mappings),
-            readonly_prefixes=ro_prefixes,
-            writable_prefixes=wr_prefixes,
-            path_mappings=path_mappings,
-        )
-    except Exception:
-        logger.warning("[auto_organize] 入庫後 media probe 排程失敗（不影響本輪）", exc_info=True)
-
-
 def _row_tags(path, target_file, path_mappings) -> list:
     """舊路徑與目的路徑兩列的標籤聯集。呼叫端持有 hold_nfo_write()。"""
     repo = VideoRepository()
@@ -170,10 +139,10 @@ def _settle_shared_tags(path, target_file, organize_result, shared, path_mapping
             organize_result.update(nfo_failed=True, tags_not_saved=True)
 
 
-def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_prefixes, cover_before) -> tuple[bool, bool]:
-    """整理成功後的併標籤、入庫與後處理；回 (資料檔沒寫成, 標籤沒寫進)。
+def _ingest_organized(path, number, organize_result, path_mappings, gallery_config, cover_before) -> tuple[bool, bool]:
+    """整理成功後的併標籤、入庫與收尾（core/after_write.py）；回 (資料檔沒寫成, 標籤沒寫進)。
 
-    併標籤與抄裁切各自包 try：片已經搬走了，一定要走到入庫、下一部照做。
+    併標籤包 try、收尾每件各自包：片已經搬走了，一定要走到入庫、下一部照做。
     """
     shared = organize_result.pop('shared_with', None)
     # in-flow upsert：與手動整理（web/routers/scraper.py:276）同一個動作。
@@ -183,6 +152,7 @@ def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_pref
     # 因此永遠不成立。try_inflow_upsert 自帶 try/except、回字串不拋，
     # 不在 Scanner 追蹤夾內時靜默回 "not_linked"。
     target_file = organize_result.get('new_filename')
+    sync_status = "not_linked"
     if target_file:
         try:
             if shared:
@@ -193,19 +163,14 @@ def _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_pref
             logger.warning("[auto_organize] 併標籤失敗（%s），照常入庫", target_file, exc_info=True)
             organize_result.update(nfo_failed=True, tags_not_saved=True)
         sync_status = try_inflow_upsert(target_file, old_file_path=path)
-        if sync_status == "synced":
-            commit_cover(
-                VideoRepository(), to_file_uri(target_file, path_mappings), cover_before, path_mappings,
-                wrote=bool(organize_result.get('cover_path')), old_uri=to_file_uri(path, path_mappings),
-                submit_focal=False,
-            )
-        if shared and sync_status == "synced":
-            try:
-                carry_manual_crop(shared, target_file)
-            except Exception:
-                logger.warning("[auto_organize] 抄手動裁切失敗（%s）", target_file, exc_info=True)
-        _media_probe_after_organize(sync_status, target_file, path_mappings, ro_prefixes, wr_prefixes)
-        _post_ingest_after_organize(sync_status, target_file, path_mappings, keep_nfo=bool(shared))
+    # 沒有 target_file 也要叫，查不到的記憶才清得掉
+    after_write("auto_organize", Written(
+        video_uri=to_file_uri(target_file or path, path_mappings), repo=VideoRepository(),
+        path_mappings=path_mappings, number=number,
+        ok=True, synced=sync_status == "synced", before=cover_before,
+        wrote_cover=bool(organize_result.get('cover_path')), old_uri=to_file_uri(path, path_mappings),
+        target_file=target_file, shared=shared, keep_nfo=bool(shared), gallery=gallery_config,
+    ))
     return bool(organize_result.get('nfo_failed')), bool(organize_result.get('tags_not_saved'))
 
 
@@ -405,13 +370,7 @@ def run_one_round(
                 newly_recorded += 1
             skipped_duplicate.append({"number": number, "target": target})
         elif organize_result.get('success'):
-            try:
-                organize_failures.clear_on_success(number)
-            except Exception:
-                logger.warning(
-                    "[auto_organize] 清除失敗記憶失敗（%s），整理已完成、本輪繼續", number, exc_info=True,
-                )
-            nfo_bad, tags_bad = _ingest_organized(path, organize_result, path_mappings, ro_prefixes, wr_prefixes, cover_before)
+            nfo_bad, tags_bad = _ingest_organized(path, number, organize_result, path_mappings, gallery_config, cover_before)
             if nfo_bad:
                 nfo_failed.append(number)
             if tags_bad:
