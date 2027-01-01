@@ -126,7 +126,7 @@ def _fast(monkeypatch):
 
 
 @pytest.fixture
-def chain(monkeypatch):
+def chain(app_sandbox, monkeypatch):
     """chain(providers, enabled=None)：把 stub 放進註冊表，順序＝傳入順序；enabled 預設全開。"""
 
     def setup(providers, enabled=None):
@@ -134,8 +134,7 @@ def chain(monkeypatch):
             monkeypatch.setitem(registry._REGISTRY, p.id, lambda p=p: p)
         ids = [p.id for p in providers]
         on = set(ids) if enabled is None else set(enabled)
-        monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: list(ids))
-        monkeypatch.setattr("core.scraper.is_source_enabled", lambda pid: pid in on)
+        app_sandbox.enable_sources(*[pid for pid in ids if pid in on])
 
     return setup
 

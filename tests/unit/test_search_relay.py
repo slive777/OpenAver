@@ -1,7 +1,7 @@
 """175a-T7a：relay（接力）與註冊表 providers_for／new_provider。
 
 全部用測試檔內的合成 provider，不 import 真 JavBusProvider／DMMProvider 的行為、不連網（BE-TEST-43）。
-鏈順序與開關 patch 使用端 core.scraper.*（BE-TEST-01）；「不准呼叫」量 call_count（BE-TEST-46）。
+鏈順序與開關寫在設定檔；「不准呼叫」量 call_count（BE-TEST-46）。
 """
 
 import concurrent.futures as cf
@@ -107,7 +107,7 @@ def _fast(monkeypatch):
 
 
 @pytest.fixture
-def chain(monkeypatch):
+def chain(app_sandbox, monkeypatch):
     """chain(providers, order=None, enabled=None, extra_registered=()) ：把合成 provider 放進註冊表並固定順序／開關。
     order 預設＝providers 的 id 順序；enabled 預設＝全開。回傳每個 id 的工廠呼叫計數 dict。"""
 
@@ -125,8 +125,8 @@ def chain(monkeypatch):
             monkeypatch.setitem(registry._REGISTRY, pid, lambda pid=pid: Fake(pid, cards=[card("X")]))
         ids = order if order is not None else [p.id for p in providers]
         on = (set(ids) | set(extra_registered)) if enabled is None else set(enabled)
-        monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: list(ids))
-        monkeypatch.setattr("core.scraper.is_source_enabled", lambda pid: pid in on)
+        app_sandbox.write_config(sources=[
+            {"id": pid, "type": "builtin", "enabled": pid in on, "order": i} for i, pid in enumerate(ids)])
         return counts
 
     return setup

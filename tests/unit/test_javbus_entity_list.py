@@ -5,8 +5,6 @@
 """
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 
 import core.scraper as scraper_mod
@@ -50,15 +48,11 @@ def _fixed_maker_by_prefix(number):
 
 
 @pytest.fixture
-def card_env(monkeypatch):
+def card_env(app_sandbox, monkeypatch):
     """build_card／search_jav 尾段的外部輸入固定下來：前綴對照表與片商正名表不吃真檔。"""
-    monkeypatch.setattr("core.scraper.get_maker_by_prefix", _fixed_maker_by_prefix)
+    monkeypatch.setattr("core.maker_mapping.load_prefix_mapping", lambda: {"ABC": "PrefixMaker"})
     monkeypatch.setattr("core.maker_mapping.load_name_mapping", lambda: {"MakerA": "MakerA-Normalized"})
-
-
-def _search_jav_card(make_video, number):
-    with patch.object(scraper_mod.JavBusScraper, "search", return_value=make_video()):
-        return scraper_mod.search_jav(number, "javbus", javbus_lang="ja")
+    return app_sandbox
 
 
 EXPECTED_VECTORS = {
@@ -97,7 +91,8 @@ EXPECTED_VECTORS = {
 @pytest.mark.parametrize("make_video,number", VECTOR_CASES, ids=[n for _, n in VECTOR_CASES])
 def test_search_jav_card_vector_is_bit_for_bit(card_env, make_video, number):
     """特徵測試（改前綠、抽出後仍綠）：整個 dict 逐位元比對，不是鍵子集；涵蓋 to_legacy_dict 不輸出 entity_ids。"""
-    assert _search_jav_card(make_video, number) == EXPECTED_VECTORS[number]
+    card_env.sources(javbus=lambda n: make_video())
+    assert scraper_mod.search_jav(number, "javbus", javbus_lang="ja") == EXPECTED_VECTORS[number]
 
 
 def test_capabilities_are_exactly_the_eight_kinds():

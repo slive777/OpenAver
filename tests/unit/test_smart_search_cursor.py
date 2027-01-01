@@ -1,93 +1,64 @@
-"""175d-T5：smart_search 層的續頁（CD-175d-9）＋ core.scraper shim 對 cursor／meta 的轉傳。
+"""175d-T5：smart_search 層的續頁（CD-175d-9）。
 
-patch 使用端 core.scraper.*（BE-TEST-01）；search_prefix／search_actress／search_jav321_keyword 是我們自己的函式，
-替身只記錄呼叫、不模擬任何站方回應（BE-TEST-43）。「不准呼叫」量呼叫記錄，每個零呼叫案配一個 offset=0 的對照（BE-TEST-23／46）。
+走真的 smart_search → 接力 → provider；站上清單換在爬蟲類別的方法（回我們自己的番號／片），不模擬任何站方回應（BE-TEST-43）。
+「不准呼叫」量呼叫記錄，零呼叫案配一個 offset=0 的對照（BE-TEST-23／46）。
 """
-
-from types import SimpleNamespace
 
 import pytest
 
-import core.scraper as sc
+from core.scraper import smart_search
+from core.scrapers.dmm import DMMScraper, ListResult
+from core.scrapers.jav321 import JAV321Scraper
+from core.scrapers.javbus import JavBusScraper
+from core.scrapers.models import Video
+from core.search_providers import cursor as cursor_codec
 
-TOKEN = "TOKEN-FROM-CLIENT"
+pytestmark = pytest.mark.usefixtures("no_entity_lookup", "no_dmm_facts")
 
-
-def _card(n):
-    return {"number": n, "title": f"t {n}"}
-
-
-class Rec:
-    """三個退路替身：依 script 回卡片，並記錄每次呼叫的 (args, kwargs)。"""
-
-    def __init__(self, prefix=(), actress=(), jav321=()):
-        self.cards = {"prefix": list(prefix), "actress": list(actress), "jav321": list(jav321)}
-        self.calls = {"prefix": [], "actress": [], "jav321": []}
-        self.actress_meta_write = None
-
-    def prefix(self, query, limit=20, offset=0, status_callback=None, result_callback=None, discovery_only=False, *,
-               cursor=None, meta=None):
-        self.calls["prefix"].append(SimpleNamespace(query=query, limit=limit, offset=offset, cursor=cursor, meta=meta))
-        return [dict(c) for c in self.cards["prefix"]]
-
-    def actress(self, name, limit=20, offset=0, status_callback=None, result_callback=None, discovery_only=False, *,
-                cursor=None, meta=None):
-        self.calls["actress"].append(SimpleNamespace(query=name, limit=limit, offset=offset, cursor=cursor, meta=meta))
-        if meta is not None and self.actress_meta_write and self.cards["actress"]:
-            meta.update(self.actress_meta_write)
-        return [dict(c) for c in self.cards["actress"]]
-
-    def jav321(self, keyword, limit=20, status_callback=None):
-        self.calls["jav321"].append(SimpleNamespace(query=keyword, limit=limit))
-        return [dict(c) for c in self.cards["jav321"]]
+TOKEN = cursor_codec.encode(cursor_codec.Token("javbus", "keyword"))
 
 
 @pytest.fixture
-def env(monkeypatch):
-    """prefix 分支能走到：javbus 在鏈上（能做前綴）、jav321 開著（否則 jav321 退路本來就走不到，mutation 沒牙）。"""
-    monkeypatch.setattr(sc, "get_all_source_ids_ordered", lambda: ["javbus", "jav321"])
-    monkeypatch.setattr(sc, "is_source_enabled", lambda sid: True)
-    monkeypatch.setattr(sc, "is_uncensored_route", lambda target: False)
+def env(app_sandbox, monkeypatch):
+    """JavBus（能做前綴）與 jav321 開著；JavBus 清單永遠空，jav321 關鍵字有一部。回問過誰的記錄。"""
+    asked = []
 
-    def install(rec):
-        monkeypatch.setattr(sc, "search_prefix", rec.prefix)
-        monkeypatch.setattr(sc, "search_actress", rec.actress)
-        monkeypatch.setattr(sc, "search_jav321_keyword", rec.jav321)
-        return rec
+    def ids(_self, keyword, page=1, search_type=0, uncensored=False):
+        asked.append(("javbus-prefix" if search_type == 1 else "javbus-keyword"))
+        return []
 
-    return install
+    def by_keyword(_self, keyword, limit=20):
+        asked.append("jav321")
+        return [Video(number="J-1", title="t J-1", source="jav321")]
+
+    monkeypatch.setattr(JavBusScraper, "get_ids_from_search", ids)
+    monkeypatch.setattr(JAV321Scraper, "search_by_keyword", by_keyword)
+    app_sandbox.enable_sources("javbus", "jav321")
+    return asked
 
 
 # ================================================================ CD-9：offset>0 不退路
 def test_load_more_on_exhausted_prefix_does_not_fall_back(env):
-    rec = env(Rec(prefix=[], actress=[_card("A-1")], jav321=[_card("J-1")]))
-    assert sc.smart_search("MIDV", limit=20, offset=20, cursor=TOKEN) == []
-    assert len(rec.calls["prefix"]) == 1
-    assert rec.calls["actress"] == [] and rec.calls["jav321"] == []
+    assert smart_search("MIDV", limit=20, offset=20, cursor=TOKEN) == []
+    assert env and set(env) == {"javbus-prefix"}
 
 
 def test_first_page_exhausted_prefix_still_falls_back_in_order(env):
     """對照：offset=0 時退路照舊（先女優、再 jav321）。"""
-    rec = env(Rec(prefix=[], actress=[], jav321=[_card("J-1")]))
-    out = sc.smart_search("MIDV", limit=20, offset=0)
+    out = smart_search("MIDV", limit=20, offset=0)
     assert [c["number"] for c in out] == ["J-1"] and out[0]["_mode"] == "keyword"
-    assert len(rec.calls["actress"]) == 1 and len(rec.calls["jav321"]) == 1
+    assert env.index("javbus-prefix") < env.index("javbus-keyword") < env.index("jav321")
 
 
 # ================================================================ cursor／meta 轉傳
 
 
-def test_fallback_actress_gets_the_same_meta_and_its_write_is_final(env):
-    """prefix 查無 → 退到 actress：meta 以最後一次回答者（actress）為最終值。"""
-    rec = env(Rec(prefix=[], actress=[_card("A-1")]))
-    rec.actress_meta_write = {"cursor": "ACTRESS-TOKEN", "answered_by": "dmm"}
+def test_fallback_actress_gets_the_same_meta_and_its_write_is_final(env, app_sandbox, monkeypatch):
+    """prefix 查無 → 退到 actress：呼叫端的 meta 拿到最後回答者（這裡是 DMM）寫的續頁 token。"""
+    app_sandbox.enable_sources("javbus", "dmm", "jav321")
+    monkeypatch.setattr(DMMScraper, "list_contents",
+                        lambda self, *a, **kw: ListResult([{"id": "midv00001", "title": "t"}], None, False))
     meta = {"has_more": True}
-    out = sc.smart_search("MIDV", offset=0, meta=meta)
-    assert out and rec.calls["actress"][0].meta is meta
-    assert meta["cursor"] == "ACTRESS-TOKEN" and meta["answered_by"] == "dmm"
-
-
-# ================================================================ shim 轉傳
-
-
-# ================================================================ 端到端：smart_search → shim → relay（stub 鏈）
+    out = smart_search("MIDV", offset=0, meta=meta)
+    assert out and out[0]["_mode"] == "actress"
+    assert meta["answered_by"] == "dmm" and cursor_codec.decode(meta["cursor"]).p == "dmm"

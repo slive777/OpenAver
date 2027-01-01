@@ -9,7 +9,19 @@ test_scraper_partial.py - search_partial() callback 行為單元測試
 - smart_search() partial 分支透傳 result_callback / status_callback
 """
 
-from unittest.mock import patch
+import time
+
+import pytest
+
+from core.scrapers.models import Video
+
+
+@pytest.fixture(autouse=True)
+def _found(app_sandbox, monkeypatch):
+    """只開 JavBus：IPZZ-030～032 查得到，其餘查無。"""
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    app_sandbox.sources(javbus=lambda n: Video(number=n, title=f"Title {n}", source="javbus")
+                        if n in ("IPZZ-030", "IPZZ-031", "IPZZ-032") else None)
 
 
 # ============ Helpers ============
@@ -21,61 +33,31 @@ class TestSearchPartialCallback:
     """Tests for search_partial() callback behaviour."""
 
 
-    def test_search_partial_no_callback_backward_compat(self, make_mock_search_jav):
+    def test_search_partial_no_callback_backward_compat(self):
         """Calling search_partial without callbacks should not raise and should return a list."""
         from core.scraper import search_partial
 
-        candidates = ['IPZZ-030', 'IPZZ-031']
-        results_map = {
-            'IPZZ-030': {'number': 'IPZZ-030', 'title': 'Title 030'},
-            'IPZZ-031': {'number': 'IPZZ-031', 'title': 'Title 031'},
-        }
+        results = search_partial('IPZZ-03')
 
-        with patch('core.scraper.expand_partial_number', return_value=candidates), \
-             patch('core.scraper.search_jav', side_effect=make_mock_search_jav(results_map)), \
-             patch('core.scraper.time.sleep'):
-            results = search_partial('IPZZ-03')
+        assert sorted(r['number'] for r in results) == ['IPZZ-030', 'IPZZ-031', 'IPZZ-032']
 
-        assert isinstance(results, list)
-        assert len(results) == 2
-
-    def test_search_partial_deterministic_slot_mapping(self, make_mock_search_jav):
+    def test_search_partial_deterministic_slot_mapping(self):
         """idx in result-item callback must correspond to candidates[idx], regardless of as_completed order."""
         from core.scraper import search_partial
 
-        candidates = ['IPZZ-031', 'IPZZ-032']
-        results_map = {
-            'IPZZ-031': {'number': 'IPZZ-031', 'title': 'Title 031'},
-            'IPZZ-032': {'number': 'IPZZ-032', 'title': 'Title 032'},
-        }
-
         callback_calls = []
 
-        def result_callback(slot, data):
-            callback_calls.append((slot, data))
-
-        with patch('core.scraper.expand_partial_number', return_value=candidates), \
-             patch('core.scraper.search_jav', side_effect=make_mock_search_jav(results_map)), \
-             patch('core.scraper.time.sleep'):
-            search_partial('IPZZ-03', result_callback=result_callback)
+        search_partial('IPZZ-03', result_callback=lambda slot, data: callback_calls.append((slot, data)))
 
         # Verify seed received the full candidates list
-        seed_calls = [(s, d) for s, d in callback_calls if s == -1]
-        assert len(seed_calls) == 1
-        assert seed_calls[0][1] == ['IPZZ-031', 'IPZZ-032']
-
-        # Verify result-item idx set covers all slots
-        item_calls = [(s, d) for s, d in callback_calls if s >= 0]
-        idx_set = {s for s, d in item_calls}
-        assert idx_set == {0, 1}, f"Expected idx set {{0, 1}}, got {idx_set}"
+        seeds = [d for s, d in callback_calls if s == -1]
+        assert seeds == [[f'IPZZ-03{i}' for i in range(10)]]
 
         # Verify each (idx, data) maps to the correct candidate
+        item_calls = [(s, d) for s, d in callback_calls if s >= 0]
+        assert {s for s, _ in item_calls} == {0, 1, 2}
         for idx, data in item_calls:
-            expected_number = candidates[idx]
-            assert data['number'] == expected_number, (
-                f"Slot {idx} should correspond to {expected_number}, "
-                f"but got {data['number']}"
-            )
+            assert data['number'] == seeds[0][idx], f"Slot {idx} got {data['number']}"
 
 
 # ============ smart_search partial passthrough test ============
@@ -86,25 +68,13 @@ class TestSearchPartialCallback:
 class TestSearchPartialStatusEvents:
     """Tests for status_callback event uniqueness."""
 
-    def test_search_partial_status_callback_events(self, make_mock_search_jav):
+    def test_search_partial_status_callback_events(self):
         """status_callback should emit exactly one ('javbus','searching') and one ('done','found:N')."""
         from core.scraper import search_partial
 
-        candidates = ['IPZZ-030', 'IPZZ-031']
-        results_map = {
-            'IPZZ-030': {'number': 'IPZZ-030', 'title': 'Title 030'},
-            'IPZZ-031': {'number': 'IPZZ-031', 'title': 'Title 031'},
-        }
-
         status_calls = []
 
-        def mock_status_cb(source, status):
-            status_calls.append((source, status))
-
-        with patch('core.scraper.expand_partial_number', return_value=candidates), \
-             patch('core.scraper.search_jav', side_effect=make_mock_search_jav(results_map)), \
-             patch('core.scraper.time.sleep'):
-            search_partial('IPZZ-03', status_callback=mock_status_cb)
+        search_partial('IPZZ-03', status_callback=lambda source, status: status_calls.append((source, status)))
 
         # First call must be ('javbus', 'searching')
         assert status_calls[0] == ('javbus', 'searching'), \

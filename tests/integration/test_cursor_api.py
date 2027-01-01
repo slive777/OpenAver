@@ -11,10 +11,10 @@ token 的 p 一律是已註冊 id（javbus／dmm），有效 token 一律取自�
 import base64
 import datetime
 import json
+import time
 
 import pytest
 
-from core.database import init_db
 from core.search_providers import cursor as cursor_codec
 from core.search_providers import registry
 from core.search_providers.types import Enriched, EntityRef, Kind, MakerSearchResult, Page, Window, WorkItem
@@ -105,26 +105,16 @@ WORKS = [f"ACT-{i:03d}" for i in range(1, 8)]  # 7 部：LIMIT=3 ⇒ 第一頁�
 
 # ---------------------------------------------------------------- fixtures / helpers
 @pytest.fixture
-def chain(tmp_path, monkeypatch):
-    """chain(A, B, …)：把 stub 放進註冊表（順序＝傳入順序），並擋掉片庫／片商名單／無碼／節流。"""
-    db = tmp_path / "t.db"
-    init_db(db)
-    monkeypatch.setattr("web.routers.search.get_db_path", lambda: db)
+def chain(app_sandbox, monkeypatch):
+    """chain(A, B, …)：把 stub 放進註冊表（順序＝傳入順序）；片庫與別名表是空的暫存庫。"""
     monkeypatch.setattr("web.routers.search._today", lambda: TODAY)
-    monkeypatch.setattr("web.routers.search._library_titles", lambda db_path: [])
-    monkeypatch.setattr("web.routers.search.known_makers", lambda: frozenset())
-    monkeypatch.setattr("core.maker_names.known_makers", lambda: frozenset())
-    monkeypatch.setattr("core.scraper.is_uncensored_route", lambda target: False)
-    monkeypatch.setattr("core.scraper.REQUEST_DELAY", 0)
-    monkeypatch.setattr("core.scraper.MAX_WORKERS", 1)
-    monkeypatch.setattr("core.search_providers.actor_names.load_alias_groups", lambda: [])
+    monkeypatch.setattr(time, "sleep", lambda s: None)
 
     def setup(*stubs):
         ids = [s.id for s in stubs]
         for s in stubs:
             monkeypatch.setitem(registry._REGISTRY, s.id, lambda s=s: s)
-        monkeypatch.setattr("core.scraper.get_all_source_ids_ordered", lambda: list(ids))
-        monkeypatch.setattr("core.scraper.is_source_enabled", lambda pid: pid in ids)
+        app_sandbox.enable_sources(*ids)
 
     return setup
 
