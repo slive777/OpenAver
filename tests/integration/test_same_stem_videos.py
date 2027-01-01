@@ -302,6 +302,37 @@ def test_unlistable_target_folder_is_not_taken_as_empty(home):
     assert _snapshot(folder) == before
 
 
+@pytest.mark.parametrize("sibling, listable", [(".mkv", False), (".xyz", True)], ids=["列不出內容", "自訂副檔名"])
+def test_version_clash_in_place_keeps_shared_nfo(home, sibling, listable):
+    """撞名退回自己原本的檔名時，也要先確定沒有別部共用那份 NFO。"""
+    home.app.write_config(scraper={"create_folder": False, "filename_format": "{num}",
+                                   "video_extensions": [".mp4", ".mkv", ".xyz"]})
+    folder = home.lib / "films"
+    folder.mkdir()
+    for name in ("SONE-205.mp4", "SONE-205-LTX.mp4", f"SONE-205-LTX{sibling}"):
+        (folder / name).write_bytes(name.encode())
+    (folder / "SONE-205-LTX.nfo").write_text("<movie><title>我手改的</title><num>SONE-205</num></movie>", encoding="utf-8")
+    before = _snapshot(folder)
+    if not listable:
+        folder.chmod(0o300)
+    try:
+        result = _organize(home, folder / "SONE-205-LTX.mp4")
+    finally:
+        folder.chmod(0o755)
+    assert not result["success"]
+    assert _snapshot(folder) == before
+
+
+def test_tagging_a_hard_linked_nfo_updates_both_names(home):
+    """兩個檔名硬連結同一份 NFO → 貼標籤後兩邊都看得到，不會分成兩份。"""
+    folder, video = _first_film(home)
+    os.link(folder / f"{NAME}.nfo", folder / "另一個檔名.nfo")
+    r = home.client.post("/api/user-tags", json={"file_path": to_file_uri(str(video)), "add": ["新標籤"], "remove": []})
+    assert r.json()["nfo_updated"]
+    both = [sorted(_nfo_tags(folder / name)) for name in (f"{NAME}.nfo", "另一個檔名.nfo")]
+    assert both == [sorted(["舊標籤", "新標籤"])] * 2
+
+
 def test_unwritable_new_nfo_is_reported(home):
     """沒有共用者也一樣：資料檔寫不出來要說。"""
     (home.lib / ACTOR / "SONE-205" / f"{NAME}.nfo").mkdir(parents=True)

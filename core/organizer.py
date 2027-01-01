@@ -770,8 +770,13 @@ def _land_image(save_path, payload):
         with artifact_write(save_path, "cover", mode="wb") as f:
             f.write(payload)
         return True
-    with open(save_path, "wb") as f:
-        f.write(payload)
+    existed = os.path.lexists(save_path)
+    try:
+        with open(save_path, "wb") as f:
+            f.write(payload)
+    except OSError:
+        _drop_half_written(save_path, existed)
+        raise
     return True
 
 
@@ -1314,6 +1319,9 @@ def _read_nfo_tags(nfo_path: str) -> List[str]:
         return []
 
 
+_UNREADABLE = "<unreadable>"
+
+
 def _same_stem_others(target_dir: str, stem: str, file_path: str) -> List[str]:
     """同主幹的其他檔名（扣掉來源檔自身）。"""
     others: List[str] = []
@@ -1326,11 +1334,11 @@ def _same_stem_others(target_dir: str, stem: str, file_path: str) -> List[str]:
             if os.path.splitext(folded_name)[0] == folded_stem or folded_name.startswith(folded_stem + '-') or folded_name.startswith(folded_stem + '.'):
                 others.append(entry.name)
     except OSError:
-        return ["<unreadable>"]
+        return [_UNREADABLE]
     return others
 
 
-def _claim_target(file_path: str, target_dir: str, target_path: str, original_filename: str, original_ext: str, assemble: Callable[[str], str]) -> Tuple[str, str, str]:
+def _claim_target(file_path: str, target_dir: str, target_path: str, original_filename: str, original_ext: str, assemble: Callable[[str], str], extensions=DEFAULT_VIDEO_EXTENSIONS) -> Tuple[str, str, str]:
     """佔位＋撞名重試；回 (state, filename_base, target_path)。"""
     filename_base = os.path.splitext(os.path.basename(target_path))[0]
     try:
@@ -1352,7 +1360,8 @@ def _claim_target(file_path: str, target_dir: str, target_path: str, original_fi
     new_target = os.path.join(target_dir, new_base + original_ext)
     others = _same_stem_others(target_dir, new_base, file_path)
     if new_target == file_path:
-        if [name for name in others if os.path.splitext(name)[1].lower() in DEFAULT_VIDEO_EXTENSIONS]:
+        # 列不出內容＝不知道有沒有別部共用，當成有
+        if others == [_UNREADABLE] or [name for name in others if os.path.splitext(name)[1].lower() in extensions]:
             return ('duplicate', new_base, new_target)
         return ('in_place', new_base, new_target)
     if others:
@@ -1655,7 +1664,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
                 result['error'] = containment_error
                 return result
         # 目的夾同主檔名的另一部（235d）：已有的檔一個都不蓋；原地整理也要問
-        extensions = set(DEFAULT_VIDEO_EXTENSIONS) | get_video_extensions({'scraper': config})
+        extensions = (set(DEFAULT_VIDEO_EXTENSIONS) | get_video_extensions({'scraper': config})) - {'.nfo'}
         try:
             shared = find_shared(file_path, target_path, extensions, number)
         except OSError:
@@ -1669,7 +1678,7 @@ def organize_file(  # noqa: C901 — 整理主流程；Phase 2（110b）會在�
         else:
             state, filename_base, target_path = _claim_target(
                 file_path, target_dir, target_path, parse_name, original_ext,
-                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part))
+                lambda version_tail: _assemble_filename_base(format_data, filename_template, max_chars, original_ext, vr_tail, part_tail, version_tail, suffix_has_part=suffix_has_part, part=part), extensions)
         if state == 'duplicate':
             result['success'] = False
             result['duplicate'] = True

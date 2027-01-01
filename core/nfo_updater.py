@@ -58,9 +58,13 @@ def update_nfo_user_tags(
         for tag in to_write:
             elem = ET.SubElement(root, "user_tag")
             elem.text = tag
-        # 先寫同目錄暫存檔再換過去：寫到一半斷線、磁碟滿時原檔完整。
         # realpath：連結的 NFO 改的是它指到的那份，不把連結換成普通檔。
-        with artifact_write(os.path.realpath(nfo_path), "nfo", mode="wb") as f:
+        real = os.path.realpath(nfo_path)
+        if os.stat(real).st_nlink > 1:  # 硬連結：換檔會讓另一個檔名停在舊內容，只能原地寫
+            ET.ElementTree(root).write(real, encoding="utf-8", xml_declaration=True)
+            return True
+        # 先寫同目錄暫存檔再換過去：寫到一半斷線、磁碟滿時原檔完整。
+        with artifact_write(real, "nfo", mode="wb") as f:
             ET.ElementTree(root).write(f, encoding="utf-8", xml_declaration=True)
         return True
     except Exception as e:

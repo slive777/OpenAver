@@ -170,6 +170,25 @@ def produced_with_lost_cover(lib):
     return uri, stem
 
 
+def test_half_downloaded_cover_is_not_kept(lib, monkeypatch):
+    """下載封面寫到一半磁碟滿 → 不留半張圖；有空間了再按一次就補得到。"""
+    uri, stem = produced_with_lost_cover(lib)
+    cover = Path(stem + "-fanart.jpg")
+
+    def disk_full(path, mode="r", *a, **k):
+        if mode == "wb":
+            Path(path).write_bytes(b"half")
+            raise OSError(28, "No space left on device")
+        return open(path, mode, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr("core.organizer.open", disk_full, raising=False)
+        lib.enrich(uri)
+    assert not cover.exists()
+    assert lib.enrich(uri)["cover_written"]
+    assert color_of(cover) == "blue"
+
+
 @pytest.mark.parametrize("ext", [".jpg", ".png"])
 def test_filling_cover_keeps_own_poster(lib, ext):
     uri, stem = produced_with_lost_cover(lib)
