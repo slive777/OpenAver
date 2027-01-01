@@ -58,7 +58,7 @@ class Written:
     repo: VideoRepository
     path_mappings: Optional[dict]
     number: str
-    ok: bool                        # 寫入成功；清縮圖、AI、移書籤看這個
+    ok: bool                        # 寫入成功；False（查無、沒寫成）就一件都不做
     maker: Optional[str] = None
     synced: Optional[bool] = None   # 整理：有沒有進片庫；補完不給
     before: Optional[dict] = None   # snapshot_cover 的結果
@@ -73,8 +73,7 @@ class Written:
 
 
 def _thumb(route: Route, w: Written) -> None:
-    if w.ok:
-        thumbnail_cache.invalidate(w.old_uri or w.video_uri)
+    thumbnail_cache.invalidate(w.old_uri or w.video_uri)
 
 
 def _cover(route: Route, w: Written) -> None:
@@ -120,7 +119,7 @@ def _probe(route: Route, w: Written) -> None:
 
 
 def _ai(route: Route, w: Written) -> None:
-    if not w.ok or w.synced is False:  # 整理沒進片庫就不做
+    if w.synced is False:  # 整理沒進片庫就不做
         return
     post_ingest.run_after_ingest(
         w.video_uri, route=route.ai, skip_faces=not route.faces, notify=route.faces,
@@ -132,7 +131,7 @@ def _memory(route: Route, w: Written) -> None:
 
 
 def _wishlist(route: Route, w: Written) -> None:
-    if w.ok and w.reconcile:
+    if w.reconcile:
         w.reconcile()
 
 
@@ -150,7 +149,9 @@ _STEPS = (
 
 
 def after_write(name: str, written: Written) -> None:
-    """照 ROUTES[name] 做收尾。不往外拋。"""
+    """照 ROUTES[name] 做收尾。沒寫成就一件都不做；不往外拋。"""
+    if not written.ok:
+        return
     route = ROUTES[name]
     for field, step in _STEPS:
         if not getattr(route, field):
