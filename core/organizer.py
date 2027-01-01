@@ -1120,30 +1120,33 @@ def find_subtitle_files(video_path: str) -> List[str]:
     if not p.parent.exists():
         return []
 
-    stem = p.stem
-    stem_dot = stem.casefold() + '.'
+    stem_dot = p.stem.casefold() + '.'
+    names = []
     other_prefixes = []
     try:
         for entry in os.scandir(p.parent):
+            names.append(entry.name)
             other_stem, other_ext = os.path.splitext(entry.name)
             if other_ext.lower() in DEFAULT_VIDEO_EXTENSIONS and other_stem.casefold().startswith(stem_dot):
                 other_prefixes.append(other_stem.casefold() + '.')
     except OSError:
-        other_prefixes = []
+        return []
 
-    # escape glob 特殊字元（如 [ ] ? *），防止檔名被誤解讀
-    from glob import escape as glob_escape
-    stem_esc = glob_escape(stem)
+    # 副檔名不分大小寫；主幹比對走 normcase（Windows 不分大小寫、其他分）
+    stem = os.path.normcase(p.stem)
     results = []
-    for ext in ('srt', 'ass', 'ssa'):
-        # 完全同名：aaa.srt
-        for match in p.parent.glob(f"{stem_esc}.{ext}"):
-            results.append(str(match))
-        # 帶語言後綴：aaa.*.srt（.cht.srt, .chs.srt 等）
-        for match in p.parent.glob(f"{stem_esc}.*.{ext}"):
-            if other_prefixes and match.name.casefold().startswith(tuple(other_prefixes)):
+    for name in names:
+        root, ext = os.path.splitext(name)
+        if ext.lower() not in ('.srt', '.ass', '.ssa'):
+            continue
+        root = os.path.normcase(root)
+        if root != stem:
+            # 帶語言後綴（aaa.cht.srt）；較長主幹的影片自己的字幕不搶
+            if not root.startswith(stem + '.'):
                 continue
-            results.append(str(match))
+            if other_prefixes and name.casefold().startswith(tuple(other_prefixes)):
+                continue
+        results.append(str(p.parent / name))
     return results
 
 

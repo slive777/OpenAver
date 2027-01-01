@@ -415,7 +415,7 @@
       "from_source": "來自 {name}",
       "wishlist_already_owned": "這部片已經在你的片庫裡",
       "wishlist_added_offscreen": "已加入書籤",
-      "organize_reused": "資料夾裡已經有同名的資料，沿用原本的片名和封面",
+      "organize_reused": "資料夾裡已經有這部片的資料，沿用原本的",
       "organize_reused_suffix": "，沿用 {count}",
       "organize_nfo_failed": "影片搬好了，但資料檔沒寫成，可以到瀏覽頁再補",
       "organize_nfo_failed_suffix": "，資料檔沒寫成 {count}",

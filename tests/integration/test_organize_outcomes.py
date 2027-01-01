@@ -84,10 +84,10 @@ def test_default_organize_takes_video_with_its_own_subtitles(home, app_sandbox, 
     ActressRepository(app_sandbox.db_path).save(FavoriteActress(name=ACTOR))   # 收藏過、本機已有她的照片
     _put(app_sandbox.root / "Gfriends" / f"{ACTOR}.jpg", jpeg("green"))
     video = home.put("SONE-205.mp4", b"the movie")
-    subtitles = [".srt", ".cht.srt", ".ass", ".ssa"]
+    subtitles = [".srt", ".cht.SrT", ".ASS", ".SSA"]
     for ext in subtitles:
         home.put(f"SONE-205{ext}", ext.encode())
-    neighbours = {"SONE-2050.mp4", "SONE-2050.srt", "SONE-2050.cht.srt", "SONE-2050.nfo"}
+    neighbours = {"SONE-2050.mp4", "SONE-2050.srt", "SONE-2050.SRT", "SONE-2050.cht.srt", "SONE-2050.nfo", "SONE-205.extra.mp4", "SONE-205.extra.SRT"}
     for name in neighbours:
         home.put(name, b"other film")
 
@@ -184,8 +184,8 @@ def test_organized_film_is_still_the_same_card(home, app_sandbox):
     assert [t.text for t in nfo.findall("tag")] == ["單體作品"]
 
 
-def _auto_round():
-    """按「立刻執行一次」、等它跑完，回這一輪留下的通知 {標題: 內容}。"""
+def _auto_round(levels=None):
+    """按「立刻執行一次」、等它跑完，回這一輪留下的通知 {標題: 內容}；levels 有給就順便填層級。"""
     async def go():
         transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -195,6 +195,8 @@ def _auto_round():
                 await asyncio.sleep(0.02)
             items = (await client.get("/api/notifications")).json()["items"]
             await client.delete("/api/notifications")
+            if levels is not None:
+                levels.update({n["title_key"]: n["level"] for n in items})
             return {n["title_key"]: n["message"] for n in items}
     return asyncio.run(go())
 
@@ -228,6 +230,28 @@ def test_refused_organize_touches_nothing(inbox, app_sandbox, why):
 
     assert inbox.client.post("/api/scrape-single", json=body).json()["success"] is False
     assert {rel: (inbox.lib / rel).read_bytes() for rel in inbox.tree()} == files
+
+
+def test_auto_round_says_what_was_not_written(inbox, app_sandbox):
+    """定時整理寫不出資料檔、標籤沒寫進（共用的資料檔唯讀）→ 通知列出番號、算警告。"""
+    (inbox.lib / f"inbox/{ACTOR}/ABC-001/[ABC-001][S1] 新しい朝.nfo").mkdir(parents=True)   # 同名資料夾擋住寫入
+    first = inbox.put(f"inbox/{ACTOR}/ABC-002/[ABC-002][S1] 新しい朝.mp4", _mb("first copy"))
+    shared = first.with_suffix(".nfo")
+    shared.write_text("<movie><num>ABC-002</num></movie>", encoding="utf-8")
+    shared.chmod(0o444)
+    assert not os.access(shared, os.W_OK)
+    inbox.put("inbox/ABC-001.mp4", _mb("one"))
+    newcomer = inbox.put("inbox/ABC-002.mkv", _mb("two"))
+    repo, uri = app_sandbox.repo(), to_file_uri(str(newcomer))
+    repo.upsert(Video(path=uri, number="ABC-002", title="x"))
+    repo.update_user_tags(uri, ["想再看"])
+
+    levels = {}
+    summary = _auto_round(levels)["notif.auto_organize_summary"]
+
+    assert levels["notif.auto_organize_summary"] == "warn", summary
+    assert "資料檔沒寫成 1 部、標籤沒寫進資料檔 1 部" in summary
+    assert "資料檔沒寫成：ABC-001；標籤沒寫進資料檔（更新片庫後會不見）：ABC-002" in summary
 
 
 def _mb(text):
