@@ -24,7 +24,7 @@ function writeAt(root, rel, content) {
 /** 乾淨 scratch：base.html（用到全部瀏覽器全域）＋ mergeState 頁 ＋ 展開工廠 widget ＋ 兩個 EXTRA 指定檔 */
 function makeScratch(root, pageHtml = '', extraJs = {}, gOverride = {}) {
   writeAt(root, 'web/templates/base.html',
-    `<script type="importmap">${JSON.stringify({ imports: IMPORTS })}</script>\n<body x-data="demoPage"><p x-text="[${Object.keys(BROWSER_GLOBALS).map((n) => gOverride[n] || n).join(', ')}].length"></p></body>\n`);
+    `<script type="importmap">${JSON.stringify({ imports: IMPORTS })}</script>\n<body x-data="demoPage"><button @click="go()"></button><p x-text="[${Object.keys(BROWSER_GLOBALS).map((n) => gOverride[n] || n).join(', ')}].length"></p></body>\n`);
   if (pageHtml) writeAt(root, 'web/templates/p.html', pageHtml);
   writeAt(root, 'web/static/js/pages/demo/main.js',
     "import { shardA } from '@/demo/shardA.js';\nimport { mergeState } from '@/shared/merge-state.js';\nAlpine.data('demoPage', () => mergeState(shardA()));\n");
@@ -139,4 +139,30 @@ test('exit code follows findings', () => {
   assert.equal(r.status, 1, r.output);
   assert.match(r.output, /lisst 不在 p 頁任何狀態來源/);
   assert.match(r.output, /相近：[^\n]*\blist\b/);
+});
+
+
+test('unused_method_fails', () => {
+  const r = run('', { 'web/static/js/pages/demo/shardA.js': 'export function shardA() { return { go() {}, unusedMethod() {} }; }' });
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /demo 頁.*unusedMethod/);
+  assert.doesNotMatch(r.output, /✓ binding_ref_guard/);
+});
+
+test('js_only_use_passes', () => {
+  const r = run('', {
+    'web/static/js/pages/demo/shardA.js': 'export function shardA() { return { go() {}, jsOnly() {}, caller() { this.jsOnly(); } }; }',
+    'web/static/js/pages/demo/other.js': 'function use(state) { state.caller(); }',
+  });
+  assert.equal(r.status, 0, r.output);
+});
+
+test('stale_orphan_entry_exits_2', () => {
+  const r = run('', {
+    'web/templates/showcase.html': '<div></div>',
+    'web/static/js/pages/showcase/main.js': "import { mergeState } from '@/shared/merge-state.js'; Alpine.data('showcasePage', () => mergeState({ _recentStorage() {} }));",
+    'web/static/js/pages/showcase/use.js': 'function use(state) { state._recentStorage(); }',
+  });
+  assert.equal(r.status, 2, r.output);
+  assert.match(r.output, /過期.*showcase:_recentStorage/);
 });

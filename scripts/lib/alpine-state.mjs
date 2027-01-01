@@ -25,7 +25,7 @@ const IMPORTMAP_START = '<script type="importmap">';
 const IMPORTMAP_END = '</script>';
 
 /** @typedef {'init'|'get'|'set'} KeyKind */
-/** @typedef {{ kinds: Set<KeyKind>, line: number }} KeyInfo */
+/** @typedef {{ kinds: Set<KeyKind>, line: number, isFunction: boolean }} KeyInfo */
 /** @typedef {{
  *   kind: 'factory'|'inline',
  *   source: string,
@@ -454,12 +454,14 @@ function collectKeys(obj, label) {
     }
     /** @type {KeyKind} */
     const kind = prop.kind === 'get' || prop.kind === 'set' ? prop.kind : 'init';
+    const isFunction = prop.value.type === 'FunctionExpression' || prop.value.type === 'ArrowFunctionExpression';
     const line = prop.loc ? prop.loc.start.line : 0;
     const existing = keys.get(name);
     if (existing) {
       existing.kinds.add(kind);
+      existing.isFunction ||= isFunction;
     } else {
-      keys.set(name, { kinds: new Set([kind]), line });
+      keys.set(name, { kinds: new Set([kind]), line, isFunction });
     }
   }
   return keys;

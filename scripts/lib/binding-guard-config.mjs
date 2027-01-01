@@ -88,3 +88,21 @@ export function findStaleEntries(usedBrowser, root) {
   }
   return stale;
 }
+
+/** CD-6：各頁暫留的未使用方法；存在且未被引用時才有效。 */
+export const ORPHAN_METHODS = {
+  'showcase:_recentStorage': '沒有呼叫，待刪',
+  'search:_recentStorage': '沒有呼叫，待刪',
+  'showcase:_resetAllSimilarSlotsToBaseline': '只剩註解，待刪',
+  'showcase:openSwitchSourcePicker': '共用分片，只有搜尋頁模板使用',
+  'search:isCloudSearchMode': '沒有呼叫，待刪',
+  'search:lbxStillsOnDataChange': '共用分片，只有瀏覽頁使用',
+  'search:lbxVerCapTap': '搜尋頁沒有版本膠囊',
+  'search:lbxActorAvatarTap': '搜尋頁沒有可點頭像',
+  'search:lbxMenuHas': '搜尋頁沒有燈箱選單',
+  'search:actressMenuHas': '搜尋頁沒有演員選單',
+  'search:actressMenuShown': '搜尋頁沒有演員選單',
+  'search:lbxVerTipParts': '搜尋頁沒有版本膠囊',
+  'settings:canPromote': '沒有呼叫，待刪',
+  'settings:_injectMetatubeMockProviders': '開發者在主控台手動呼叫的工具',
+};
