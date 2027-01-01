@@ -128,7 +128,26 @@ def test_return_state(browser_page):
     page.locator('.btn-vr').wait_for(state='visible')
     page.locator('.btn-vr').click()
     page.evaluate('window.scrollTo(0, 400)')
-    page.get_by_title(page.evaluate("t('showcase.action.play_video')")).last.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " av-card-preview ")][1]').click(force=True)
+    card = page.get_by_title(page.evaluate("t('showcase.action.play_video')")).last.locator(
+        'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " av-card-preview ")][1]'
+    )
+    card.scroll_into_view_if_needed()
+    rect = card.bounding_box()
+    page.mouse.move(rect['x'] + 20, rect['y'] + 20)
+    page.wait_for_function("""card => {
+        const r = card.getBoundingClientRect();
+        const current = [r.x, r.y, r.width, r.height];
+        const previous = window.__returnCardRect;
+        window.__returnCardRect = current;
+        if (!previous || !current.every((value, i) => value === previous[i])) return false;
+        const target = document.elementFromPoint(r.left + 20, r.top + 20);
+        if (!target || !card.contains(target)) return false;
+        for (let el = target; el && el !== card; el = el.parentElement) {
+            if (el.matches('button') || el.hasAttribute('@click.stop')) return false;
+        }
+        return true;
+    }""", arg=card.element_handle(), timeout=10000)
+    card.click(position={'x': 20, 'y': 20})
     page.locator('.showcase-lightbox.show').wait_for(state='visible')
     before = page.evaluate('''() => ({scroll: document.scrollingElement.scrollTop,
         pills: JSON.parse(JSON.stringify(Alpine.$data(document.querySelector('[x-data=showcase]')).pills))})''')
