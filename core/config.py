@@ -328,16 +328,47 @@ class AppConfig(BaseModel):
 
 # ============ 載入 / 儲存 ============
 
-def _backfill_update_config_fields(gen: dict) -> bool:
-    """補齊舊設定檔的更新檢查欄位；保留既有 False／版本值。"""
+_NO_BACKFILL = (
+    ('scraper', 'folder_layers', '補了整理會把影片搬到別的資料夾'),
+    ('scraper', 'folder_format', '缺值時沿用舊資料夾規則'),
+    ('scraper', 'create_folder', '缺值影響劇照與頭像'),
+    ('scraper', 'filename_format', '保留設定頁空值'),
+    ('scraper', 'max_title_length', '保留設定頁空值'),
+    ('scraper', 'max_filename_length', '保留設定頁空值'),
+    ('scraper', 'video_extensions', '保留使用者原有副檔名行為'),
+    ('general', 'locale', '缺值時由瀏覽器偵測'),
+)
+
+
+def _fill_missing(raw: dict, defaults: dict) -> bool:
     changed = False
-    if 'auto_check_update' not in gen:
-        gen['auto_check_update'] = True
-        changed = True
-    if 'last_notified_update_version' not in gen:
-        gen['last_notified_update_version'] = ''
-        changed = True
+    for key, value in defaults.items():
+        if value is None:
+            continue
+        if key not in raw:
+            if isinstance(value, dict):
+                raw[key] = {}
+                _fill_missing(raw[key], value)
+            else:
+                raw[key] = value
+            changed = True
+        elif isinstance(raw[key], dict) and isinstance(value, dict):
+            changed = _fill_missing(raw[key], value) or changed
     return changed
+
+
+def _backfill_defaults(raw_config: dict) -> dict:
+    defaults = AppConfig().model_dump()
+    for section, key, _reason in _NO_BACKFILL:
+        defaults[section].pop(key, None)
+    if 'scraper' not in raw_config:
+        defaults.pop('scraper', None)
+    translate = raw_config.get('translate')
+    if isinstance(translate, dict):
+        for provider in ('gemini', 'ollama'):
+            if provider in translate:
+                defaults['translate'][provider].pop('model', None)
+    return defaults
 
 
 def _migrate_proxy_scope(raw_config: dict) -> bool:
@@ -375,48 +406,14 @@ def _migrate_proxy_scope(raw_config: dict) -> bool:
         return False
 
 
-def _ensure_openai_official_nest(t: dict) -> bool:
-    """巢不存在才補 openai_official；不改 provider（TASK-186-T1）。"""
-    if 'openai_official' not in t:
-        t['openai_official'] = {
-            'api_key': '',
-            'model': ''
-        }
-        logger.info("[Config] 遷移配置：添加 OpenAI Official 支持")
-        return True
-    return False
-
-
-def _ensure_ai_services(raw_config: dict) -> bool:
-    """Top-level ai_services／image_similar／faces／tags 缺才補（186-T3／187-T1／188b-T8／BE-CONFIG-02）。"""
-    if 'ai_services' not in raw_config:
-        raw_config['ai_services'] = AIServicesConfig().model_dump()
-        return True
-    changed = False
-    ai = raw_config.setdefault('ai_services', {})
-    if 'image_similar' not in ai:
-        ai['image_similar'] = ImageSimilarConfig().model_dump()
-        changed = True
-    if 'faces' not in ai:
-        ai['faces'] = FacesConfig().model_dump()
-        changed = True
-    if 'tags' not in ai:
-        ai['tags'] = TagsConfig().model_dump()
-        changed = True
-    return changed
-
-
 _LEGACY_VIDEO_EXTENSIONS = frozenset({'.mp4', '.avi', '.mkv', '.wmv', '.rmvb', '.flv', '.mov', '.m4v', '.ts'})
 _ADDED_VIDEO_EXTENSIONS = ('.strm', '.iso', '.mpg', '.mpeg', '.webm', '.asf', '.divx', '.rm')
 
 
 def _ensure_scraper_media_fields(raw_config: dict) -> bool:
-    """補 scraper.actor_avatars；沒改過的舊 9 種副檔名清單補一次新格式。"""
+    """沒改過的舊 9 種副檔名清單補一次新格式。"""
     s = raw_config.get('scraper', {})
     changed = False
-    if 'actor_avatars' not in s:
-        s['actor_avatars'] = False
-        changed = True
     if 'video_extensions_upgraded' not in s:
         exts = s.get('video_extensions')
         if isinstance(exts, list) and all(isinstance(e, str) for e in exts) and normalize_extensions(exts) == _LEGACY_VIDEO_EXTENSIONS:
@@ -543,12 +540,6 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
                 g['output_dir'] = ''
                 need_save = True
 
-            # Additive migration（feature/195 T3）：gallery.hide_unreachable_sources 補預設。
-            # load_config 回 raw dict 不經 model_validate，所以缺鍵要顯式補。
-            if 'hide_unreachable_sources' not in g:
-                g['hide_unreachable_sources'] = False
-                need_save = True
-
         # Migration: gallery.directories 純字串 → DirectoryConfig 物件（feature/88）
         # 加法式、冪等：已是完整 dict 的元素原樣保留；裸 str 升級成物件。
         # 排在 avlist→gallery 遷移之後，確保 avlist 搬來的 directories 也被正規化。
@@ -604,47 +595,6 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
                     del t[field]
                     need_save = True
 
-            # 確保 batch_size 存在
-            if 'batch_size' not in t:
-                t['batch_size'] = 10
-                need_save = True
-
-            # 確保 ollama 嵌套存在
-            if 'ollama' not in t:
-                t['ollama'] = {
-                    'url': 'http://localhost:11434',
-                    'model': 'qwen3:8b'
-                }
-                need_save = True
-
-            # Task 2.4：確保 gemini 嵌套存在（Gemini 支持遷移）
-            if 'gemini' not in t:
-                t['gemini'] = {
-                    'api_key': '',
-                    'model': 'gemini-flash-lite-latest'
-                }
-                need_save = True
-                logger.info("[Config] 遷移配置：添加 Gemini 支持")
-
-            # Task T2：確保 openai 嵌套存在（OpenAI Compatible 支援遷移）
-            if 'openai' not in t:
-                t['openai'] = {
-                    'base_url': '',
-                    'api_key': '',
-                    'model': 'gpt-4o-mini'
-                }
-                need_save = True
-                logger.info("[Config] 遷移配置：添加 OpenAI Compatible 支持")
-
-            # TASK-170-T2：確保 claude 嵌套存在（Claude 支援遷移）
-            if 'claude' not in t:
-                t['claude'] = {
-                    'api_key': '',
-                    'model': 'claude-haiku-5-5'
-                }
-                need_save = True
-                logger.info("[Config] 遷移配置：添加 Claude 支持")
-            need_save = _ensure_openai_official_nest(t) or need_save
         # Migration: folder_format → folder_layers（舊版只存 folder_format）
         s = raw_config.get('scraper', {})
         if 'folder_layers' not in s and 'folder_format' in s:
@@ -652,21 +602,9 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
             s['folder_layers'] = [p.strip() for p in fmt.split('/') if p.strip()]
             need_save = True
 
-        # 確保 scraper.suffix_keywords 存在（Fix-1 版本標記）
-        s = raw_config.get('scraper', {})
-        if 'suffix_keywords' not in s:
-            s['suffix_keywords'] = ['-cd1', '-cd2', '-4k', '-uc']
-            need_save = True
-
-        # 確保 scraper.jellyfin_mode 存在（Fix-6 Jellyfin 圖片模式）
-        s = raw_config.get('scraper', {})
-        if 'jellyfin_mode' not in s:
-            s['jellyfin_mode'] = False
-            need_save = True
-
         # Migration: scraper.jellyfin_mode(bool) → scraper.external_manager(str)（Fix-72b）
         s = raw_config.get('scraper', {})
-        if 'external_manager' not in s:
+        if 'scraper' in raw_config and 'external_manager' not in s:
             s['external_manager'] = 'jellyfin' if s.get('jellyfin_mode', False) else 'off'
             need_save = True
 
@@ -675,19 +613,8 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
             s['external_manager'] = 'jellyfin'
             need_save = True
 
-        # 確保 scraper.download_sample_images 存在（Task 38e 拆分 extrafanart 下載）
-        s = raw_config.get('scraper', {})
-        if 'download_sample_images' not in s:
-            s['download_sample_images'] = False
-            need_save = True
-
-        need_save = _ensure_scraper_media_fields(raw_config) or need_save
-
-        # 確保 scraper.strm_path_mappings 存在（TASK-90a-T2：strm 路徑映射表）
-        s = raw_config.get('scraper', {})
-        if 'strm_path_mappings' not in s:
-            s['strm_path_mappings'] = {}
-            need_save = True
+        if 'scraper' in raw_config:
+            need_save = _ensure_scraper_media_fields(raw_config) or need_save
 
         # Migration: source_links 區段新增 + 深層合併保證（T18b-pre）
         sl_defaults = SourceLinksConfig().model_dump()
@@ -695,14 +622,6 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
             # 層 1：整個區段缺少，或值不是 dict（如 null）→ 補整個預設 dict
             raw_config['source_links'] = sl_defaults
             need_save = True
-        else:
-            # 層 2：區段存在但個別 key 缺少 → 逐一補缺少的 key
-            sl = raw_config['source_links']
-            for key, default_val in sl_defaults.items():
-                if key not in sl:
-                    sl[key] = default_val
-                    need_save = True
-
         # Migration: primary_source 一次性移除（feature/65 CD-plan-65-7）
         # 欄位已徹底移除；load_config() 直接 return raw dict（不 model_validate），
         # 故舊 config.json 殘留的 primary_source key 不會被 Pydantic 自動剝除 → 顯式 strip。
@@ -797,13 +716,6 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
         if _migrate_proxy_scope(raw_config):
             need_save = True
 
-        # Additive migration（feature/71 T2）：top-level thumbnail_cache_enabled 補預設。
-        # load_config() 直接 return raw dict（不 model_validate），故舊 config.json 缺此 key
-        # 時 Pydantic default 不會在 GET /api/config 補上 → 顯式補 False（作用於 raw_config 本身）。
-        if 'thumbnail_cache_enabled' not in raw_config:
-            raw_config['thumbnail_cache_enabled'] = False
-            need_save = True
-
         # Additive migration（feature/82 T4）：general.close_action 補預設。
         # load_config() return raw dict（不 model_validate），舊 config 缺此 key 時 Pydantic default
         # 不補 → 顯式補 "ask"。general 段缺失或非 dict 時安全建立。
@@ -815,20 +727,8 @@ def _load_config_unlocked() -> dict:  # noqa: C901 — config 遷移主流程；
             gen['close_action'] = 'ask'
             need_save = True
 
-        # load_config 回傳 raw dict，需顯式補齊新欄位。
-        if _backfill_update_config_fields(gen):
-            need_save = True
-
-        # Additive migration（feature/152c TASK-3）：top-level focal_device 補預設。
-        # load_config() 直接 return raw dict（不 model_validate），故舊 config.json 缺此 key
-        # 時 Pydantic default 不會在 GET /api/config 補上 → 顯式補 FocalDeviceState().model_dump()。
-        if 'focal_device' not in raw_config:
-            raw_config['focal_device'] = FocalDeviceState().model_dump()
-            need_save = True
-        need_save = _ensure_ai_services(raw_config) or need_save
-        if 'scraper' in raw_config and 'nfo_title_format' not in raw_config['scraper']:
-            raw_config['scraper']['nfo_title_format'] = '[{num}]{title}'
-            need_save = True
+        defaults = _backfill_defaults(raw_config)
+        need_save = _fill_missing(raw_config, defaults) or need_save
 
         # Save migrated config（已持鎖 → 用 unlocked 版避免自我死鎖）
         # _defer_disk_seed：記憶體遷移可跑，但一個字都不准寫回資料根（BE-DATA-13）。

@@ -25,7 +25,7 @@ def capture(client):
 
     out["search_sources"] = raw("/api/search/sources")
     out["scraper_sources"] = raw("/api/scraper-sources")
-    out["config_sources"] = raw("/api/config")
+    out["config_sources"] = client.get("/api/config").json()["data"]["sources"]
     enums = {}
 
     def walk(node, tool, trail):

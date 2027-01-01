@@ -165,7 +165,8 @@ EXEMPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "呼叫模組層 `_fit_utf8_bytes`，邏輯不在函式內）。",
     ),
     ("core/config.py", "_load_config_unlocked"): (
-        356,
+        255,
+        "235b-T3：模型補值取代固定補值分支，基準下修至 255。"
         "config 遷移主流程，每加一個設定欄位都得改它；收斂設計已列 backlog"
         "（OpenAver架構評估-回應.md §七）。170 加 translate.claude 遷移 +9 行（335→344）。"
         "2026-09-21（feature/152c T3）304→310：新增 top-level `focal_device` 的 additive "

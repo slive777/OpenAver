@@ -1186,27 +1186,38 @@ export function stateConfig() {
 
                 config.thumbnail_cache_enabled = this.form.thumbnailCacheEnabled;
 
+                // 金鑰只由 secretsApplyToConfig 決定是否送出。
+                const { api_key: _geminiKey, ...geminiRest } = config.translate?.gemini || {};
+                const { api_key: _openaiKey, ...openaiRest } = config.translate?.openai || {};
+                const { api_key: _claudeKey, ...claudeRest } = config.translate?.claude || {};
+                const { api_key: _officialKey, ...officialRest } = config.translate?.openai_official || {};
+
                 // 更新 translate
                 config.translate = {
                     ...config.translate,
                     enabled: this.form.translateEnabled,
                     provider: this.form.translateProvider,
                     ollama: {
+                        ...config.translate?.ollama,
                         url: this.form.ollamaUrl,
                         model: this.form.ollamaModel
                     },
                     gemini: {
+                        ...geminiRest,
                         model: this.form.geminiModel || 'gemini-flash-lite-latest'
                     },
                     openai: {
+                        ...openaiRest,
                         base_url: this.form.openaiBaseUrl.trim(),
                         model: this.form.openaiModel.trim() || 'gpt-4o-mini',
                         use_custom_model: this.openaiUseCustomModel
                     },
                     claude: {
+                        ...claudeRest,
                         model: this.form.claudeModel || 'claude-haiku-5-5'
                     },
                     openai_official: {
+                        ...officialRest,
                         model: this.form.openaiOfficialModel
                     },
                     openai_custom: this.openaiGroupsPayload(),
@@ -1249,6 +1260,7 @@ export function stateConfig() {
                     show_table_list: this.form.showTableList,
                     hide_unreachable_sources: this.form.hideUnreachableSources,
                     cover_badges: {
+                        ...config.gallery?.cover_badges,
                         enabled: this.form.coverBadgesEnabled,
                         items: this.form.coverBadgeItems
                     }
