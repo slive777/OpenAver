@@ -23,12 +23,16 @@ from __future__ import annotations
 import textwrap
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
 
-from core import readonly_assets, readonly_paths, readonly_producer
-from core.database import Video, VideoRepository, init_db
+from _app_sandbox import jpeg
+
+from core.database import Video
+from core.enricher import enrich_single
 from core.gallery_scanner import VideoScanner
 from core.organizer import organize_file
+from core.path_utils import to_file_uri
+from core.readonly_producer import enrich_one_readonly
 
 # 🔴 硬編碼寫死（BE-TEST-09）。不得由 generate_nfo 的簽名或 Video 的欄位反推——
 # 反推的話 missing 恆為空集合，這支測試結構上不可能轉紅。
@@ -69,13 +73,6 @@ _SCAN_FIELDS_ADDED_BY_132B = frozenset({
     "label",
     "series",
 })
-
-
-def _fake_download_image(url: str, dest: str, **kwargs) -> bool:
-    """Mock 下載圖片：建立目標目錄並寫入虛擬圖片 bytes。"""
-    Path(dest).parent.mkdir(parents=True, exist_ok=True)
-    Path(dest).write_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF")
-    return True
 
 
 def _get_element_content(root: ET.Element, tag: str) -> str:
@@ -163,22 +160,20 @@ def _organize_metadata(**overrides):
     return md
 
 
-def _run_organize(tmp_path: Path, filename: str = "ABC-123.mp4", metadata: dict = None, **config_overrides):
+def _run_organize(tmp_path: Path):
     work = tmp_path / "organize"
     work.mkdir(parents=True, exist_ok=True)
-    src = work / filename
+    src = work / "ABC-123.mp4"
     src.write_bytes(b"content")
-    md = metadata if metadata is not None else _organize_metadata()
-    cfg = _organize_config(**config_overrides)
-    with patch("core.organizer.download_image", side_effect=_fake_download_image):
-        result = organize_file(str(src), md, cfg)
+    result = organize_file(str(src), _organize_metadata(), _organize_config())
     assert result["success"] is True, f"organize 失敗: {result.get('error')}"
-    return result, md
+    return result
 
 
-def test_organize_path_field_coverage(tmp_path: Path):
+def test_organize_path_field_coverage(app_sandbox, tmp_path: Path):
     """整理路徑（organize_file）：完整寫入 132b 前後所有 NFO tag 與 extrafanart 劇照。"""
-    result, _ = _run_organize(tmp_path)
+    app_sandbox.images(lambda _url: jpeg())
+    result = _run_organize(tmp_path)
     nfo_path = Path(result["nfo_path"])
     assert nfo_path.is_file(), f"NFO 檔案不存在: {nfo_path}"
 
@@ -194,166 +189,44 @@ def test_organize_path_field_coverage(tmp_path: Path):
 
 # ── 2. 補完路徑（enrich_single）──────────────────────────────────────────────
 
-def _scraper_result(number: str = "ABC-123", **overrides):
-    data = {
-        "number": number,
-        "title": "一般標題",
-        "original_title": "オリジナルタイトル",
-        "actors": ["女優A", "女優B"],
-        "cover": "https://example.com/cover.jpg",
-        "date": "2024-01-15",
-        "maker": "Studio",
-        "director": "導演名",
-        "series": "系列名",
-        "label": "廠牌名",
-        "tags": ["TAG1", "TAG2"],
-        "sample_images": [
-            "https://example.com/sample1.jpg",
-            "https://example.com/sample2.jpg",
-        ],
-        "preview_sample_images": [
-            "https://example.com/preview1.jpg",
-            "https://example.com/preview2.jpg",
-        ],
-        "duration": 120,
-        "url": "https://example.com/ABC-123",
-        "_summary": "這是劇情簡介",
-        "_rating": 4.5,
-        "source": "javdb",
-    }
-    data.update(overrides)
-    return data
+def _card():
+    """搜尋結果（`scraper_data`）：欄位同整理路徑。"""
+    return {**_organize_metadata(), "cover": "https://example.com/cover.jpg", "source": "javdb"}
 
 
-def _run_enrich(tmp_path: Path, filename: str = "ABC-123.mp4", number: str = "ABC-123", scraper_overrides: dict = None):
-    work = tmp_path / "enrich"
-    work.mkdir(parents=True, exist_ok=True)
-    db_path = work / "test.db"
-    init_db(db_path)
-    repo = VideoRepository(db_path=db_path)
-    video_path = work / filename
-    video_path.write_bytes(b"stub")
-    nfo_path = video_path.with_suffix(".nfo")
-
-    patches = (
-        patch("core.enricher.VideoRepository", MagicMock(return_value=repo)),
-        patch("core.enricher.download_image", side_effect=_fake_download_image),
-        patch(
-            "core.enricher.search_jav",
-            side_effect=AssertionError("search_jav 不應被呼叫（已提供 scraper_data）"),
-        ),
-    )
-    scraper_data = _scraper_result(number=number, **(scraper_overrides or {}))
-    with patches[0], patches[1], patches[2]:
-        from core.enricher import enrich_single
-        result = enrich_single(
-            file_path=str(video_path),
-            number=number,
-            mode="refresh_full",
-            write_nfo=True,
-            write_cover=False,
-            write_extrafanart=True,
-            scraper_data=scraper_data,
-        )
-    assert result.success is True, f"enrich 失敗: {result.error}"
-    assert nfo_path.is_file(), f"NFO 檔案未產生: {nfo_path}"
-    nfo_text = nfo_path.read_text(encoding="utf-8")
-    extrafanart_dir = video_path.parent / "extrafanart"
-    return result, nfo_text, extrafanart_dir, repo
-
-
-def test_enrich_path_field_coverage(tmp_path: Path):
+def test_enrich_path_field_coverage(app_sandbox, tmp_path: Path):
     """補完路徑（enrich_single）：完整寫入 132b 前後所有 NFO tag 與 extrafanart 劇照。"""
-    _, nfo_text, extrafanart_dir, _ = _run_enrich(tmp_path)
-    _assert_nfo_tags_present(nfo_text, "補完路徑")
+    app_sandbox.images(lambda _url: jpeg())
+    video = app_sandbox.film(tmp_path / "enrich" / "ABC-123.mp4")
+    result = enrich_single(file_path=str(video), number="ABC-123", mode="refresh_full", write_cover=False,
+                           write_extrafanart=True, scraper_data=_card())
+    assert result.success, result.error
 
-    # sample_images 走 extrafanart/ 目錄（檔案存在性對帳，非 NFO tag）
-    assert extrafanart_dir.is_dir(), "補完路徑未建立 extrafanart 目錄"
-    assert (extrafanart_dir / "fanart1.jpg").is_file(), "補完路徑缺少 extrafanart/fanart1.jpg"
-    assert (extrafanart_dir / "fanart2.jpg").is_file(), "補完路徑缺少 extrafanart/fanart2.jpg"
-
-
-# ── 3. 唯讀產出路徑（_write_movie_assets）───────────────────────────────────
-
-def _readonly_config(**overrides):
-    cfg = {
-        "filename_format": "{num} {title}",
-        "max_filename_length": 60,
-        "max_title_length": 50,
-        "suffix_keywords": [],
-        "external_manager": "off",
-        "download_sample_images": True,
-    }
-    cfg.update(overrides)
-    return cfg
+    _assert_nfo_tags_present(video.with_suffix(".nfo").read_text(encoding="utf-8"), "補完路徑")
+    assert (video.parent / "extrafanart" / "fanart1.jpg").is_file()
+    assert (video.parent / "extrafanart" / "fanart2.jpg").is_file()
 
 
-def _readonly_meta(**overrides):
-    md = {
-        "number": "ABC-123",
-        "title": "一般標題",
-        "original_title": "オリジナルタイトル",
-        "actors": ["女優A", "女優B"],
-        "tags": ["TAG1", "TAG2"],
-        "maker": "Studio",
-        "date": "2024-01-15",
-        "cover": "",
-        "url": "https://example.com/ABC-123",
-        "director": "導演名",
-        "duration": 120,
-        "series": "系列名",
-        "label": "廠牌名",
-        "_summary": "這是劇情簡介",
-        "_rating": 4.5,
-        "sample_images": [
-            "https://example.com/sample1.jpg",
-            "https://example.com/sample2.jpg",
-        ],
-        "preview_sample_images": [
-            "https://example.com/preview1.jpg",
-            "https://example.com/preview2.jpg",
-        ],
-    }
-    md.update(overrides)
-    return md
+# ── 3. 唯讀產出路徑（enrich_one_readonly）────────────────────────────────────
 
+def test_readonly_path_field_coverage(app_sandbox, tmp_path: Path):
+    """唯讀產出路徑：寫入 132b 前後所有 NFO tag（劇照由「下載劇照」另外抓）。"""
+    app_sandbox.images(lambda _url: jpeg())
+    source = app_sandbox.film(tmp_path / "source" / "ABC-123.mp4")
+    out = tmp_path / "out"
+    out.mkdir()
+    uri = to_file_uri(str(source))
+    repo = app_sandbox.repo()
+    repo.upsert(Video(path=uri, number="ABC-123"))
+    result = enrich_one_readonly(
+        repo_factory=lambda: repo, ro_source=SimpleNamespace(name="ro"), output_root=str(out),
+        output_uri=to_file_uri(str(out)), canonical=uri, file_path=uri, number="ABC-123",
+        scraper_cfg=_organize_config(folder_format=""), path_mappings={}, action="rescrape",
+        scraper_data=_card(), write_cover=True, overwrite_existing=False)
+    assert result.success, result.error
 
-def _run_readonly(tmp_path: Path, filename: str = "ABC-123.mp4", meta: dict = None, **config_overrides):
-    work = tmp_path / "readonly"
-    work.mkdir(parents=True, exist_ok=True)
-    source_dir = work / "source"
-    source_dir.mkdir(exist_ok=True)
-    source_path = source_dir / filename
-    source_path.write_bytes(b"video")
-    movie_dir = work / "output" / "movie"
-    md = meta if meta is not None else _readonly_meta()
-    cfg = _readonly_config(**config_overrides)
-    fd = readonly_paths._format_data(md, str(source_path), cfg)
-    with patch("core.readonly_assets.download_image", side_effect=_fake_download_image):
-        readonly_assets._write_movie_assets(
-            str(movie_dir),
-            md,
-            fd,
-            str(source_path),
-            cfg,
-            cover_strategy=("none",),
-        )
-    nfos = list(movie_dir.glob("*.nfo"))
-    assert len(nfos) == 1, f"預期恰好一份 NFO，實際 {len(nfos)}: {nfos}"
-    nfo_path = nfos[0]
-    extrafanart_dir = movie_dir / "extrafanart"
-    return md, nfo_path.read_text(encoding="utf-8"), nfo_path, extrafanart_dir
-
-
-def test_readonly_path_field_coverage(tmp_path: Path):
-    """唯讀產出路徑（_write_movie_assets）：完整寫入 132b 前後所有 NFO tag 與 extrafanart 劇照。"""
-    _, nfo_text, _, extrafanart_dir = _run_readonly(tmp_path)
-    _assert_nfo_tags_present(nfo_text, "唯讀產出路徑")
-
-    # sample_images 走 extrafanart/ 目錄（檔案存在性對帳，非 NFO tag）
-    assert extrafanart_dir.is_dir(), "唯讀產出路徑未建立 extrafanart 目錄"
-    assert (extrafanart_dir / "fanart1.jpg").is_file(), "唯讀產出路徑缺少 extrafanart/fanart1.jpg"
-    assert (extrafanart_dir / "fanart2.jpg").is_file(), "唯讀產出路徑缺少 extrafanart/fanart2.jpg"
+    nfo, = out.rglob("*.nfo")
+    _assert_nfo_tags_present(nfo.read_text(encoding="utf-8"), "唯讀產出路徑")
 
 
 # ── 4. 掃描路徑（VideoScanner().scan_file）───────────────────────────────────
