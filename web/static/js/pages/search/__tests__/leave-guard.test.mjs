@@ -13,6 +13,7 @@ const { searchPage } = await import('../main.js');
 const INIT_STUBS = [
   'loadAppConfig',
   'restoreState',
+  'watchPendingEdits',
   'loadMakerCapsules',
   'loadRecentActressCapsule',
   'loadWishlistCount',

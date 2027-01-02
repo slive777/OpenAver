@@ -28,7 +28,7 @@ export function searchStateFileList() {
         this.currentFileIndex = index;
 
         // TASK-106 Option C：編輯 buffer 的 reset 不再由這裡主動呼叫，改由
-        // persistence.js setupAutoSave 的 `$watch` 在偵測到候選位置改變時觸發
+        // persistence.js watchPendingEdits 的 `$watch` 在偵測到候選位置改變時觸發
         // （見該檔案 + navigation.js _resetPendingEdits 註解）。
 
         const file = this.fileList[index];

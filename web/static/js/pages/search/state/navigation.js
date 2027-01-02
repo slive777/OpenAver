@@ -49,7 +49,7 @@ export function searchStateNavigation() {
      * 不再由呼叫端散落各處主動呼叫（舊版 navigate/switchToFile/search-flow/advanced-picker
      * 各自呼叫的方式既 over-applied——no-op 重選也會誤清編輯——又 under-applied——scrapeAll
      * loop、grid/lightbox 切候選都繞過，且 3 處 search 完成的 reset 漏了 editingActors）。
-     * 現在唯一呼叫端是 persistence.js setupAutoSave 的 `$watch`（候選位置真的改變才觸發，
+     * 現在唯一呼叫端是 persistence.js watchPendingEdits 的 `$watch`（候選位置真的改變才觸發，
      * 見該檔案註解）。真正的資料安全保證不是這個方法本身，是 result-card.js
      * confirmEditTitle/confirmEditChineseTitle/confirmEditActors 開頭的 identity guard
      * （current() !== 開編輯當下捕獲的候選參照就擋下寫入）——本方法只清 UI flag，
@@ -120,7 +120,7 @@ export function searchStateNavigation() {
             this.currentIndex = newIndex;
 
             // TASK-106 Option C：編輯 buffer 的 reset 不再由這裡主動呼叫，改由
-            // persistence.js setupAutoSave 的 `$watch` 在偵測到候選位置改變時觸發
+            // persistence.js watchPendingEdits 的 `$watch` 在偵測到候選位置改變時觸發
             // （見該檔案 + _resetPendingEdits 註解）。
 
             // U8b: reset cover state on navigation

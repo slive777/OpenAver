@@ -6,6 +6,7 @@ import { isCloudTranslateProvider, translateAllSummary } from '../../../shared/t
 import { isDetailEmpty, shouldAutoJump } from '../batch-search-rules.js';
 import { organizeState, shouldAutoTranslateTitle, shouldAutoTranslateSummary } from '../blank-card-rules.js';
 import { sameAfterNormalize } from '../../showcase/lb-plot-logic.js';
+import { appConfigLoaded } from './search-flow.js';
 
 const DMM_BATCH_SIZE = 50;
 const PREFETCH_AHEAD = 4;
@@ -555,6 +556,7 @@ export function searchStateBatch() {
     },
 
     async _autoTranslateTitle(file, metadata, batchRemaining) {
+        await appConfigLoaded();
         const chineseFromFile = window.SearchFile.fileChineseTitle(file, file.searchResults?.[file.selectedCandidateIndex ?? 0] || null);
         if (!this.appConfig?.translate?.enabled || chineseFromFile || !metadata.title) return;
         if (shouldAutoTranslateTitle(metadata, true, this.hasJapanese(metadata.title), chineseFromFile)) {
@@ -565,6 +567,7 @@ export function searchStateBatch() {
 
     async _autoTranslateSummary(metadata, batchRemaining) {
         try {
+            await appConfigLoaded();
             if (!shouldAutoTranslateSummary(metadata, this.appConfig?.translate?.enabled, this.hasJapanese(metadata._summary))) return;
             const tr = await this.translateWithOllama(metadata._summary, 'translate', metadata, 'plot', batchRemaining);
             if (tr?.success === true && !tr.skipped && typeof tr.result === 'string' && tr.result.trim() && !sameAfterNormalize(tr.result, metadata._summary)) {

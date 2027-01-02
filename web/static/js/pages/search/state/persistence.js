@@ -1,13 +1,13 @@
 /**
  * SearchState - Persistence Mixin
- * 包含：狀態持久化（restoreState, saveState, clearState, setupAutoSave）
+ * 包含：狀態持久化（restoreState, saveState, clearState, setupAutoSave, watchPendingEdits）
  * listMode/displayMode 原樣存、原樣還原（對齊 showcase $persist）
  */
 
 /**
  * pending-edit watcher 的 key 產生純函式（module-level export 供 node:test 直接測）。
  *
- * 回傳「單一基本型別字串」而非物件/陣列，是本函式的核心語意約束（見 setupAutoSave 內
+ * 回傳「單一基本型別字串」而非物件/陣列，是本函式的核心語意約束（見 watchPendingEdits 內
  * 大註解對 Alpine `watch` 觸發條件的說明）。五個決定「候選身分」的值用 null char（`\0`，
  * path 不可能含）串接：
  *   - fileKey：file 模式下當前檔案的 `path`（穩定字串識別，非位置數字）；search 模式無檔案
@@ -214,7 +214,7 @@ export function searchStatePersistence() {
                 currentCursor: snap.currentCursor ?? null,
                 actressProfile: snap.actressProfile
             };
-            sessionStorage.setItem(this.STATE_KEY, JSON.stringify(state));
+            this._writeState(state);
             return;
         }
 
@@ -238,7 +238,16 @@ export function searchStatePersistence() {
             currentCursor: this.currentCursor ?? null,
             actressProfile: this.actressProfile  // T5: 持久化女優資料
         };
-        sessionStorage.setItem(this.STATE_KEY, JSON.stringify(state));
+        this._writeState(state);
+    },
+
+    _writeState(state) {
+        try {
+            sessionStorage.setItem(this.STATE_KEY, JSON.stringify(state));
+        } catch (e) {
+            console.error('[Alpine] 儲存狀態失敗:', e);
+            this.clearState(); // 存不下：寧可清掉，不留更早那次
+        }
     },
 
     clearState() {
@@ -256,6 +265,9 @@ export function searchStatePersistence() {
         this.$watch('currentIndex', debouncedSave);
         this.$watch('fileList', debouncedSave);
         this.$watch('listMode', debouncedSave);
+    },
+
+    watchPendingEdits() {
 
         // TASK-106 Option C Part 2: 候選改變時清未確認的編輯 buffer（UX 便利層，
         // 非唯一保證——唯一保證是 result-card.js confirmEditX 開頭的 identity guard，
