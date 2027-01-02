@@ -422,7 +422,8 @@ export function stateActress() {
             const wasVisible = !!this.lbxApStripVisible?.();
             this.lbxApRebuild?.();
             if (!wasVisible && this.lbxApStripVisible?.()) this.lbxApReveal?.('appear');
-            if (_actressesLoaded) this.applyActressFilterAndSort();
+            // 234b-T2：只有作品數變動時不重排（除非照作品數排或收藏人數增減）
+            if (_actressesLoaded && (this.actressSort === 'video_count' || this.actressCount !== _actresses.length)) this.applyActressFilterAndSort();
         },
 
         _effectiveActressPerPage() {
@@ -1130,11 +1131,11 @@ export function stateActress() {
         _actressInfoParts(actress) {
             if (!actress) return [];
             var parts = [];
-            var workCount = this._isNarrow ? this.actressWorkCount(actress) : null;
-            if (workCount !== null) {
+            if (this._isNarrow) {
+                var workCount = this.actressWorkCount(actress);
                 parts.push({
                     key: 'count',
-                    text: workCount + window.t('showcase.unit.films'),
+                    text: (workCount !== null ? workCount : '\u2007\u2007') + window.t('showcase.unit.films'),
                     clickable: false,
                 });
             }

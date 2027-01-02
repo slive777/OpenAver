@@ -416,6 +416,8 @@ export function stateBase() {
                 this.actressLoading = true;
                 this.actressError = '';
                 actressLoad = this.loadActresses();   // [T5-parallel-start]
+                // 234b-T2：不等影片清單先放回女優牆（照作品數排的在 _placeApply 早退）
+                this._placeApply?.(actressLoad, true);
             }
 
             // 195b-T4（CD-195-9）：來源可達性（原 TASK-142-T4 的 fire-and-forget）移入分片 _hsInit，
