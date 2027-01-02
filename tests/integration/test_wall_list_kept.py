@@ -367,7 +367,7 @@ def test_bad_reads_are_not_kept(client, app_sandbox, monkeypatch):
     assert recovered_wall.json()["videos"][0]["user_rating"] == 3
 
 
-def test_bookmark_does_not_resend_the_list(client, app_sandbox):
+def test_bookmark_does_not_resend_the_list(client, app_sandbox, monkeypatch):
     lib = app_sandbox.folder("lib")
     first_uri = ""
     for i in range(5):
@@ -382,6 +382,19 @@ def test_bookmark_does_not_resend_the_list(client, app_sandbox):
     assert "content-encoding" not in {k.lower() for k in r_id.headers}
     assert r_gzip.content == r_id.content
     assert r_gzip.headers.get("Content-Encoding") == "gzip"
+
+    calls = 0
+    real_get_wall_rows = VideoRepository.get_wall_rows
+
+    def counting_get_wall_rows(self):
+        nonlocal calls
+        calls += 1
+        return real_get_wall_rows(self)
+
+    monkeypatch.setattr(VideoRepository, "get_wall_rows", counting_get_wall_rows)
+    r_again = client.get("/api/showcase/videos?for=web")
+    assert r_again.status_code == 200 and r_again.headers["ETag"] == r_id.headers["ETag"]
+    assert calls == 0
 
     old_etag = r_id.headers["ETag"]
     wish = client.post("/api/wishlist", json={"number": "WISH-999", "title": "想看"})

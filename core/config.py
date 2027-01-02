@@ -928,7 +928,8 @@ def get_configured_gallery_dirs(config: dict) -> tuple[set, dict]:
     逐字不變，供 showcase／insights 共用，避免兩份母體篩選邏輯。
     """
     gallery_config = config.get('gallery', {})
-    path_mappings = gallery_config.get('path_mappings') or {}
+    raw_mappings = gallery_config.get('path_mappings')
+    path_mappings = {k: v for k, v in raw_mappings.items() if isinstance(v, str)} if isinstance(raw_mappings, dict) else {}
 
     configured_dir_uris: set = set()
     for p in get_gallery_source_paths(gallery_config):
