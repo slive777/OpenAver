@@ -133,6 +133,10 @@ def _seed_library(app_sandbox):
             _insert_row(conn, _base_row(to_file_uri(str(folders["parts"] / f"PT-200-cd{idx}.mp4")), to_file_uri(str(folders["parts"] / "PT-200.jpg")), number="PT-200", title=f"分段 {idx}", duration=90))
         _insert_row(conn, _base_row(to_file_uri(str(outside_solo / "OUT-SOLO.mp4")), number="OUT-SOLO", title="設定外單片"))
         _insert_row(conn, _base_row(to_file_uri(str(folders["flat"] / "TURN-001.mp4")), to_file_uri(str(folders["flat"] / "TURN-001.jpg")), number="TURN-001", title="準備變分段"))
+        # 傳遞相連（A 和 B 同檔名鍵、B 和 C 同番號；故意按 A、C、B 順序插入）
+        _insert_row(conn, _base_row(to_file_uri(str(folders["flat"] / "CHAIN-001-cd1.mp4")), number="", title="鏈 A"))
+        _insert_row(conn, _base_row(to_file_uri(str(folders["flat"] / "OTHER-999.mp4")), number="CHN-202", title="鏈 C"))
+        _insert_row(conn, _base_row(to_file_uri(str(folders["flat"] / "CHAIN-001-cd2.mp4")), number="CHN-202", title="鏈 B"))
         keys = list(folders)
         for i in range(1, 103):
             fk = keys[i % len(keys)]
@@ -269,6 +273,11 @@ def test_every_change_looks_like_a_full_rebuild(client, app_sandbox):
     _with_db(app_sandbox.db_path, lambda c: c.execute("UPDATE videos SET number='MRG-001' WHERE path=?", (m2,)))
     merged, _ = _assert_matches(client, rng)
     assert sum(1 for c in merged["videos"] if c.get("number") == "MRG-001") == 1
+
+    # 固定做「改傳遞鏈其中一部」（A-B 同檔名鍵、B-C 同番號，須同群重算）
+    chain_a = to_file_uri(str(folders["flat"] / "CHAIN-001-cd1.mp4"))
+    _with_db(app_sandbox.db_path, lambda c: c.execute("UPDATE videos SET title='鏈 A 已改' WHERE path=?", (chain_a,)))
+    _assert_matches(client, rng)
 
     mutations, row_of = _build_mutations(app_sandbox, nested, folders, rng)
     schedule = list(mutations) * 3
