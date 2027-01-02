@@ -148,7 +148,7 @@ export function stateVideos() {
 
         // 198b-T6（CD-198b-8 (e)）：單筆刷新回應的版本集合與原作品不同（重刮改番號使檔離開／併入別的作品）
         // → 整批重載，不原地改（否則同一個檔會同時出現兩張卡，或原作品憑空少一張）。
-        // 資料流同 retry()（fetchVideos → 重算標章 → 重篩 → 分頁），但不播 settle、不動 error。
+        // 資料流同 retry()（fetchVideos → 重篩 → 分頁），但不播 settle、不動 error。
         // anchorPath：重載前燈箱開著 → 燈箱當下那個版本的 path，否則被刷新的 path；opts.bustPaths／opts.t：
         // 重載後這些 path 的封面網址追加 &t=（同 refreshVideoData 的 cache-bust 理由）。
         // opts.reanchorTo：只給「改影片路徑」用的新 path；不傳則停在 anchorPath。

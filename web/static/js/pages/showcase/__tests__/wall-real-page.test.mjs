@@ -394,3 +394,84 @@ test('女優牆照作品數：2 秒內清單到就回到剛才那一位；超過
         vp.restore();
     }
 });
+
+test('女優牆回來時清單失敗、女優資料後到：打字就不捲，沒動就停在剛才那一位', async () => {
+    const { _setVideosReady, _setActressesLoaded } = await import('@/showcase/state-base.js');
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem('showcase_state', JSON.stringify({ showFavoriteActresses: true, actressSort: 'recent', actressSortVersion: 1 }));
+    const { actresses, videos } = makeActressFixture();
+    const stateRef = { current: null };
+    const vp = mountActressViewport(stateRef);
+    const heldServer = () => {
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        const server = async (_m, url) => {
+            if (url.split('?')[0] === '/api/showcase/videos') return [500, { success: false }];
+            if (url.split('?')[0] === '/api/actresses') { await gate; return { success: true, actresses }; }
+        };
+        return { server, release: () => release() };
+    };
+    const watch = (s) => {
+        const subs = new Map();
+        s.$watch = (key, cb) => {
+            if (!/^\w+$/.test(key)) return;
+            if (!subs.has(key)) {
+                let v = s[key];
+                subs.set(key, []);
+                Object.defineProperty(s, key, { configurable: true, enumerable: true, get: () => v, set: (n) => { const c = n !== v; v = n; if (c) subs.get(key).forEach((fn) => fn(n)); } });
+            }
+            subs.get(key).push(cb);
+        };
+    };
+    let release = () => {};
+    try {
+        _setVideosReady(false);
+        _setActressesLoaded(false);
+        const page1 = await openPage('showcase', library(videos, { actresses }));
+        stateRef.current = page1.state;
+        await page1.state.init();
+        await flush();
+        page1.state.nextActressPage();
+        window.scrollY = vp.CARD_H;
+        const remembered = vp.visibleActress();
+        assert.ok(remembered);
+        page1.listeners.filter(([type]) => type === 'pagehide').forEach(([, fn]) => fn());
+
+        // 1. 清單失敗、女優後到、中間打了字 → 不再捲、牆看得到
+        _setVideosReady(false);
+        _setActressesLoaded(false);
+        window.scrollY = 0;
+        const h1 = heldServer();
+        release = h1.release;
+        const page2 = await openPage('showcase', h1.server);
+        watch(page2.state);
+        stateRef.current = page2.state;
+        const init2 = page2.state.init();
+        await flush();
+        page2.state.actressSearch = ' ';
+        h1.release();
+        await init2;
+        await flush();
+        assert.equal(window.scrollY, 0, '打了字還被拉去上次那一位');
+        assert.notEqual(vp.visibleActress(), null, '牆卡在隱藏');
+
+        // 2. 清單失敗、女優 2 秒內到、沒動 → 眼前是剛才那一位、牆看得到
+        _setVideosReady(false);
+        _setActressesLoaded(false);
+        window.scrollY = 0;
+        const h2 = heldServer();
+        release = h2.release;
+        const page3 = await openPage('showcase', h2.server);
+        stateRef.current = page3.state;
+        const init3 = page3.state.init();
+        await flush();
+        h2.release();
+        await init3;
+        await flush();
+        assert.equal(vp.visibleActress(), remembered, '沒動卻沒停在剛才那一位或卡在隱藏');
+    } finally {
+        release();
+        vp.restore();
+    }
+});

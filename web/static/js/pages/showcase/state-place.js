@@ -64,7 +64,7 @@ export function statePlace() {
         // 呼叫點：init() 起跑 loadActresses() 後（beforeList=true）與 applyFilterAndSort(true) 後、retry()
         _placeApply(actressLoad, beforeList) {
             if (beforeList && this._placeHold && this.actressSort === 'video_count') return;
-            if (!beforeList && !_videosReady) { this._placeHold = false; return; }   // 載入失敗：解除隱藏、保持待命
+            if (!beforeList && !_videosReady) { if (this._placePending) this._placeHold = false; return; }   // 載入失敗：還沒開始放回才解除隱藏、保持待命
             const rec = this._placePending;
             this._placePending = null;
             if (rec && rec.wall === 'actress' && !rec.atTop) {
