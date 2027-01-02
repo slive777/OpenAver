@@ -517,7 +517,7 @@ def test_startup_realigns_copies_written_by_old_build(tmp_path, monkeypatch, tem
     assert _read_ratings(db_path)[uri] == 0
 
     with TestClient(app) as client:
-        resp = client.get("/api/showcase/videos")
+        resp = client.get("/api/showcase/videos?for=web")
         assert resp.status_code == 200
         items = resp.json().get("videos", [])
         target = next(v for v in items if v["path"] == uri)

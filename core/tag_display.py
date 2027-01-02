@@ -34,6 +34,7 @@ COMMON_BLACKLIST_SUGGESTIONS: tuple[str, ...] = (
 class TagDisplayContext:
     hidden: frozenset[str]
     primary_of: dict[str, str]
+    loaded: bool = True
     _cache: dict[str, str | None] = field(default_factory=dict, init=False, repr=False, compare=False)
 
 
@@ -100,7 +101,7 @@ def load_context(db_path: Path | None = None) -> TagDisplayContext:
         ]
     except Exception as exc:
         logger.warning(f"載入標籤顯示設定失敗：{exc}")
-        return TagDisplayContext(hidden=frozenset(), primary_of={})
+        return TagDisplayContext(hidden=frozenset(), primary_of={}, loaded=False)
     return build_context(blacklist_names, alias_groups)
 
 

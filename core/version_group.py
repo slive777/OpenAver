@@ -15,7 +15,7 @@ from typing import Callable, Dict, Generic, List, Optional, Tuple, TypeVar
 
 from core.cover_attributes import version_kinds
 from core.media_probe import RESOLUTION_TIERS
-from core.multipart_group import VideoGroup, folder_uri_prefix, group_rows
+from core.multipart_group import VideoGroup, folder_uri_prefix, group_rows, normalize_stem_key, row_number_key
 from core.path_utils import uri_to_fs_path, uri_to_local_fs_path
 from core.pick_ident import number_ident
 from core.pick_tier import best
@@ -80,6 +80,13 @@ def _build_work(
     versions = [group for _, group in ranked]
     data_source = next((i for i, v in enumerate(versions) if _has_data(v)), None)
     return Work(versions=versions, data_source=data_source)
+
+
+def affect_keys(number: Optional[str], fs_path: str) -> tuple:
+    stem = os.path.splitext(os.path.basename(fs_path))[0]
+    same = number_ident(number)
+    loose = row_number_key(number, stem)
+    return ("s" + normalize_stem_key(stem), *(("n" + same,) if same else ()), *(("k" + loose,) if loose else ()))
 
 
 def group_works(

@@ -153,9 +153,9 @@ def _db_veto(members) -> bool:
     return len(_db_keys(members)) > 1
 
 
-def _row_number_key(row, stem: str) -> str:
+def row_number_key(number: Optional[str], stem: str) -> str:
     """CD-4-2：優先 DB 番號鍵；空白才用 extract_number(stem + '.x')。"""
-    key = _number_key(getattr(row, 'number', None))
+    key = _number_key(number)
     if not key:
         key = _number_key(extract_number(stem + '.x') or '')
     return key
@@ -165,7 +165,7 @@ def _number_buckets(items) -> List[list]:
     """依番號鍵分堆；鍵為空者不參與推斷。"""
     buckets = defaultdict(list)
     for item in items:
-        key = _row_number_key(item[0], item[2])
+        key = row_number_key(getattr(item[0], 'number', None), item[2])
         if key:
             buckets[key].append(item)
     return [b for b in buckets.values() if len(b) >= 2]

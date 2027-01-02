@@ -133,7 +133,7 @@ def _nfo_texts(nfo: Path) -> dict:
 # ── T3b：needs_translate ─────────────────────────────────────────────────────
 
 def _list_videos(client):
-    resp = client.get("/api/showcase/videos")
+    resp = client.get("/api/showcase/videos?for=web")
     assert resp.status_code == 200
     return {v["path"]: v for v in resp.json()["videos"]}
 
@@ -247,9 +247,9 @@ def test_undo_with_empty_original_clears_original_title(monkeypatch, tmp_db, tmp
 
 def test_etag_changes_after_writeback(monkeypatch, tmp_db, tmp_path):
     client, repo, uri, nfo = _plain_env(monkeypatch, tmp_db, tmp_path)
-    before = client.get("/api/showcase/videos").headers["ETag"]
+    before = client.get("/api/showcase/videos?for=web").headers["ETag"]
     assert _post(client, uri, ZH_TITLE).json()["success"] is True
-    after = client.get("/api/showcase/videos").headers["ETag"]
+    after = client.get("/api/showcase/videos?for=web").headers["ETag"]
     assert before != after
 
 

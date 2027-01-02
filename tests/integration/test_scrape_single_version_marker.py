@@ -37,7 +37,7 @@ def test_scrape_single_version_marker_collapses_into_one_work(client, tmp_path, 
     assert body2["success"] is True, body2
     assert body2.get("duplicate") is not True, body2
 
-    listing = client.get("/api/showcase/videos")
+    listing = client.get("/api/showcase/videos?for=web")
     assert listing.status_code == 200, listing.text
     data = listing.json()
     assert data["total"] == 1, data
