@@ -42,7 +42,7 @@ register(`data:text/javascript,${encodeURIComponent(loaderCode)}`, import.meta.u
 
 const base = await import('../state-base.js');
 const { _videos, _allVideos, _filteredVideos, _setAllVideos, _setVideos, _setFilteredVideos,
-    _recomputeAllBadges, _loadCoverBadgeManifest } = base;
+    _loadCoverBadgeManifest } = base;
 const { stateVideos } = await import('../state-videos.js');
 const { stateLightbox } = await import('../state-lightbox.js');
 const { stateSimilar } = await import('../state-similar.js');
@@ -115,9 +115,8 @@ test('開關 關→開→關往返：_videos 內容與順序、每張封面屬�
         const c = makeComponent();
         c._hsSources = SOURCES; c._hsOfflineKeys = ['D:\\電影'];
         c._recomputeVisible();
-        _recomputeAllBadges();
         const snapPaths = paths(_videos);
-        const snapBadges = _allVideos.map((v) => JSON.stringify(v._badges));
+        const snapBadges = _allVideos.map((v) => JSON.stringify(c.coverBadges(v)));
         assert.ok(snapBadges.some((s) => s !== '[]'), 'fixture 要真的產得出標籤，否則比對是空轉');
         assert.equal(c.hiddenCount, 0);
 
@@ -127,15 +126,13 @@ test('開關 關→開→關往返：_videos 內容與順序、每張封面屬�
             await c.hsSetHide(true);
             assert.deepEqual(numbers(_videos), ['BBB-002', 'CCC-003', 'EEE-005']);
             assert.equal(c.hiddenCount, 3);
-            _allVideos.forEach((v) => { delete v._badges; });
-            _recomputeAllBadges();   // 被藏的 AAA／DDD／FFF 也要有 _badges
-            assert.deepEqual(_allVideos.map((v) => JSON.stringify(v._badges)), snapBadges);
+            assert.deepEqual(_allVideos.map((v) => JSON.stringify(c.coverBadges(v))), snapBadges);
             await c.hsSetHide(false);
         } finally { put.restore(); }
         assert.deepEqual(paths(_videos), snapPaths, '關回來後內容與順序跟沒隱藏過一樣');
         assert.equal(c.hiddenCount, 0);
         assert.equal(c.hiddenSrcIdx.size, 0);
-        assert.deepEqual(_allVideos.map((v) => JSON.stringify(v._badges)), snapBadges);
+        assert.deepEqual(_allVideos.map((v) => JSON.stringify(c.coverBadges(v))), snapBadges);
     } finally {
         fx.restore();
         globalThis.__SHOWCASE_CONFIG__ = cfg;

@@ -169,7 +169,6 @@ for (const kind of ['add', 'remove']) {
             else await c.removeLbUserTag('EXISTING');
             assert.equal(c.currentLightboxVideo, B, '切片必須真的發生');
             assert.deepEqual(A.user_tags, reply);
-            assert.ok(Array.isArray(A._badges));
             assert.deepEqual(B, bBefore);
         } finally {
             globalThis.fetch = prev;
@@ -182,7 +181,7 @@ for (const kind of ['add', 'remove']) {
 const { normalizeWorkItem: normWork198 } = await import('../work-versions.js');
 const { stateLightboxAiTags: aiTags198 } = await import('../state-lightbox-ai-tags.js');
 
-test('work_user_tags：加／刪標籤與 AI 標籤 → 三個版本的標籤都換成作品聯集並重算標章', async () => {
+test('work_user_tags：加／刪標籤與 AI 標籤 → 三個版本的標籤都換成作品聯集', async () => {
     for (const entry of ['confirmAddLbTag', 'removeLbUserTag', 'lbAiTag']) {
         const mk = (p) => ({ path: 'file:///m/ABF-348' + p, user_tags: ['own'] });
         const list = [mk('-C.mkv'), mk('.mp4'), mk('-LTX.mkv')];
@@ -199,7 +198,6 @@ test('work_user_tags：加／刪標籤與 AI 標籤 → 三個版本的標籤都
             else await c[entry]();
             for (const d of list) {
                 assert.deepEqual(d.user_tags, union, entry + '：' + d.path + ' 要是作品聯集，不是請求那個檔自己的 [own]');
-                assert.ok(Array.isArray(d._badges), entry + '：' + d.path + ' 的標章要重算');
             }
             assert.notEqual(zh.user_tags, k4.user_tags, entry + '：各版本各自一份陣列，不共用實例');
         } finally {

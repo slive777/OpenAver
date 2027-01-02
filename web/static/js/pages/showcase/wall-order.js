@@ -1,4 +1,5 @@
-import { versionsOf } from './work-versions.js';
+import { versionsOf, sortSource, workMtime } from './work-versions.js';
+import { seededRank } from '@/shared/place-memory.js';
 
 function pathsOf(work) {
     const paths = new Set();
@@ -89,4 +90,56 @@ export function arrangeWall(works, cells, { changedPath, compare }) {
         if (i < existing.length) result.push(existing[i]);
     }
     return result;
+}
+
+function sortKey(work, sort, seed) {
+    if (sort === 'random') return seededRank(seed, sortSource(work).path);
+    if (sort === 'mdate') return workMtime(work);
+    const s = sortSource(work);
+    switch (sort) {
+        case 'title': return s.title || '';
+        case 'actor': return s.actresses || '';
+        case 'num': return s.number || '';
+        case 'maker': return s.maker || '';
+        case 'date': return s.release_date || '';
+        case 'size': return s.size || 0;
+        default: return s.path || '';
+    }
+}
+
+export function wallSorter(sort, order, seed) {
+    const dir = order === 'asc' ? 1 : -1;
+    const isRandom = sort === 'random';
+    const isHero = (work) => !!(work.path && work.path.indexOf('actress:') === 0);
+    const compareValues = (aHero, va, bHero, vb) => {
+        if (aHero && !bHero) return -1;
+        if (!aHero && bHero) return 1;
+        if (isRandom) return va - vb;
+        if (va < vb) return -dir;
+        if (va > vb) return dir;
+        return 0; // 同值維持原先後
+    };
+    let keys = null;
+    const keyOf = (work) => {
+        if (!keys) keys = new Map();
+        if (keys.has(work)) return keys.get(work);
+        const v = sortKey(work, sort, seed);
+        keys.set(work, v);
+        return v;
+    };
+    const compare = (a, b) => compareValues(isHero(a), keyOf(a), isHero(b), keyOf(b));
+    return {
+        compare,
+        sort(list) {
+            const len = list.length;
+            const packed = new Array(len);
+            for (let i = 0; i < len; i++) {
+                const work = list[i];
+                packed[i] = { work, hero: isHero(work), key: sortKey(work, sort, seed) };
+            }
+            packed.sort((a, b) => compareValues(a.hero, a.key, b.hero, b.key));
+            for (let i = 0; i < len; i++) list[i] = packed[i].work;
+            return list;
+        },
+    };
 }

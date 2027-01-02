@@ -60,6 +60,43 @@ test('影片排序選單：按哪一項就照哪一項排', async () => {
     }, () => names(page.state), () => page.state.toggleOrder());
 });
 
+test('同值、空值、多版本的片不會排錯位置', async () => {
+    localStorage.clear();
+    const multiDef = video('MV-1', { release_date: '2024-05-01', title: 'Def', mtime: 10, size: 2 * GB });
+    const multiNew = video('MV-1', { path: '/v/MV-1-alt.mp4', release_date: '2026-01-01', title: 'New', mtime: 500, size: 9 * GB });
+    const page = await openWall([
+        video('TIE-1', { release_date: '2024-05-01', title: 'Same', mtime: 100, size: 5 * GB }),
+        { ...multiDef, versions: [multiDef, multiNew] },
+        video('EMPTY-S', { release_date: '', title: '', mtime: 0, size: 0 }),
+        video('EMPTY-N', { release_date: null, title: null, mtime: null, size: null }),
+        video('MISS-F', { release_date: undefined, title: undefined, mtime: undefined, size: undefined }),
+        video('MID-1', { release_date: '2025-01-01', title: 'Mid', mtime: 200, size: 3 * GB }),
+    ]);
+
+    // 依加入時間排：多版本看最新 mtime (500 > 200 > 100)，不看預設版本 mtime (10)
+    page.state.sortOpen = true;
+    await press(page, 'showcase', 'showcase.sort.mdate');
+    assert.deepEqual(names(page.state), ['MV-1', 'MID-1', 'TIE-1', 'EMPTY-S', 'EMPTY-N', 'MISS-F'], 'mdate desc');
+    page.state.toggleOrder();
+    assert.deepEqual(names(page.state), ['EMPTY-S', 'EMPTY-N', 'MISS-F', 'TIE-1', 'MID-1', 'MV-1'], 'mdate asc（空值同值維持原先後）');
+    page.state.toggleOrder();
+
+    // 依日期排：多版本看預設版本日期 (2024-05-01)；同值 (TIE-1, MV-1) 正反向皆維持原先後；空值排最小端
+    page.state.sortOpen = true;
+    await press(page, 'showcase', 'showcase.sort.date');
+    assert.deepEqual(names(page.state), ['MID-1', 'TIE-1', 'MV-1', 'EMPTY-S', 'EMPTY-N', 'MISS-F'], 'date desc');
+    page.state.toggleOrder();
+    assert.deepEqual(names(page.state), ['EMPTY-S', 'EMPTY-N', 'MISS-F', 'TIE-1', 'MV-1', 'MID-1'], 'date asc（同值與空值維持原先後）');
+    page.state.toggleOrder();
+
+    // 依大小排：多版本看預設版本 size (2GB)；空值當 0 排最小端
+    page.state.sortOpen = true;
+    await press(page, 'showcase', 'showcase.sort.size');
+    assert.deepEqual(names(page.state), ['TIE-1', 'MID-1', 'MV-1', 'EMPTY-S', 'EMPTY-N', 'MISS-F'], 'size desc');
+    page.state.toggleOrder();
+    assert.deepEqual(names(page.state), ['EMPTY-S', 'EMPTY-N', 'MISS-F', 'MV-1', 'MID-1', 'TIE-1'], 'size asc');
+});
+
 test('女優牆：排序選單照按的排；移除一位，消失的就是那一位', async () => {
     localStorage.clear();
     const actresses = [

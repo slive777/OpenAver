@@ -10386,11 +10386,11 @@ const RULES = [
   // ---- 162e：pill-match ----
   { file: 'web/static/js/pages/showcase/state-base.js', kind: 'order',
     items: [
-      { pattern: 'await _loadAliasMap()' },
-      { pattern: 'await _loadTagAliasMap()' },
+      { pattern: 'const tablesReady = Promise.all([_loadAliasMap(), _loadCoverBadgeManifest(_loadTagAliasMap())]);' },
+      { pattern: 'await tablesReady;' },
       { pattern: 'applyFilterAndSort(true)' },
     ],
-    pairs: [[0, 2], [1, 2]],
+    pairs: [[0, 1], [1, 2]],
     note: '[lint-guard 162e-CD7_alias_before_apply] 使用者重新進入影片牆（上次掛著別名比對的 pill）→ 若第一次篩選早於別名表載入，pill 以未展開的別名比對 → 牆上少片或空牆且沒有任何錯誤提示 → 必須手動重整 — 遷自 pill-match.test.mjs' },
 
   // ---- 162e：pill-clear ----

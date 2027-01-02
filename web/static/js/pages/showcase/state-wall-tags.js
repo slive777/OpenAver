@@ -4,7 +4,7 @@
  * mergeState 分片，不帶 init()（FE-ALPINE-05）。
  */
 
-import { _allVideos, _hiddenTagKeys, _recomputeVideoBadges } from '@/showcase/state-base.js';
+import { _allVideos, _hiddenTagKeys } from '@/showcase/state-base.js';
 import { isTagHidden } from '@/shared/tag-display.js';
 import { versionsOf, writeWorkFields } from '@/showcase/work-versions.js';
 import { tagUniverse, tagChips, planTag } from '@/showcase/wall-logic.js';
@@ -178,7 +178,7 @@ export function stateWallTags() {
                 { user_tags: list },
                 this.paginatedVideos,
                 this.currentLightboxVideo,
-            ).forEach((d) => _recomputeVideoBadges(d));
+            );
         },
 
         wallTagsUndo(tag, op, paths) {

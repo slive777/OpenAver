@@ -11,7 +11,7 @@
  * splice _videos 即影響 grid。
  */
 
-import { _videos, _allVideos, _recomputeVideoBadges, _recomputeCardActorAges } from '@/showcase/state-base.js';
+import { _videos, _allVideos, _recomputeCardActorAges } from '@/showcase/state-base.js';
 import { versionsOf, sameWork, applyVersionRemoval, viaRendered } from './work-versions.js';
 
 export function stateDelete() {
@@ -122,7 +122,6 @@ export function stateDelete() {
                             if (fresh) {
                                 Object.keys(byPath).forEach((p) => {
                                     const via = viaRendered(byPath[p], this.paginatedVideos, this.currentLightboxVideo);
-                                    _recomputeVideoBadges(via);
                                     _recomputeCardActorAges(via);
                                 });
                             }

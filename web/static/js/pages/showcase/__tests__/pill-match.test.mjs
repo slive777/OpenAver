@@ -481,3 +481,73 @@ test('CoverBadgeManifest 接線：loader 讀 match_aliases 後 破解 與 無碼
     assert.equal(fresh._coverBadgeRules.length, 5);
     assert.equal(fresh._coverBadgeRules[0].display_name, '中字');
 });
+
+test('第一頁的標章認得別名：標籤別名表晚到與標章規則請求失敗時皆在第一次篩選前到齊', async () => {
+    const pills = [{ dim: 'tag', value: '中文字幕' }];
+    const runInitCheck = async ({ tagDelayMs, manifestOk, manifestStatus = 500 }) => {
+        const fresh = await importFreshStateBase(`late-alias-${tagDelayMs}-${manifestOk ? 'ok' : 'fail'}`);
+        const c = fresh.stateBase.call({ $persist: (obj) => ({ as: () => obj }) });
+        let atFirstFilter = null;
+        c.restoreState = () => {};
+        c.fetchVideos = async () => {};
+        c.applyFilterAndSort = () => {
+            if (atFirstFilter !== null) return;
+            atFirstFilter = {
+                badgesFanZh: c.coverBadges({ user_tags: ['繁中'] }),
+                badgesShort: c.coverBadges({ user_tags: ['中字'] }),
+                matchFanZh: buildPillPredicate(pills, {}, fresh._tagToGroup)({ user_tags: ['繁中'] }),
+                matchShort: buildPillPredicate(pills, {}, fresh._tagToGroup)({ user_tags: ['中字'] }),
+            };
+        };
+        c.updatePagination = () => {};
+        c.loadActresses = () => {};
+        c._reconcileHeroCard = () => {};
+        c._hsInit = () => Promise.resolve();
+        c.$watch = () => {};
+        c.$nextTick = () => {};
+        c.mode = 'list';
+
+        const origAlpine = globalThis.Alpine;
+        const origAddEventListener = globalThis.window.addEventListener;
+        const origCfg = globalThis.window.__SHOWCASE_CONFIG__;
+        const origReg = globalThis.window.__registerPage;
+        globalThis.Alpine = { store: () => ({ toolbarOpen: false, showcaseHasSearch: false }) };
+        globalThis.window.__SHOWCASE_CONFIG__ = { cover_badges: { enabled: true } };
+        globalThis.window.__registerPage = () => {};
+        globalThis.window.addEventListener = () => {};
+        try {
+            await withStubFetch(async (url) => {
+                if (url === '/api/cover-badges/manifest') {
+                    if (!manifestOk) return { ok: false, status: manifestStatus, json: async () => ({}) };
+                    return { ok: true, json: async () => COVER_BADGE_MANIFEST_FIVE };
+                }
+                if (url === '/api/tag-aliases') {
+                    await new Promise((r) => setTimeout(r, tagDelayMs));
+                    return { ok: true, json: async () => ({ groups: [{ primary_name: '中文字幕', aliases: ['繁中'] }] }) };
+                }
+                return { ok: true, json: async () => ({ groups: [] }) };
+            }, () => c.init());
+        } finally {
+            globalThis.Alpine = origAlpine;
+            globalThis.window.addEventListener = origAddEventListener;
+            globalThis.window.__SHOWCASE_CONFIG__ = origCfg;
+            if (origReg === undefined) delete globalThis.window.__registerPage;
+            else globalThis.window.__registerPage = origReg;
+        }
+        return atFirstFilter;
+    };
+
+    // 情境 1：標章規則先回、標籤別名表晚 40ms 才到 → 第一次篩選時別名與規則短名皆需命中
+    const late = await runInitCheck({ tagDelayMs: 40, manifestOk: true });
+    assert.ok(late, 'init 必須呼叫 applyFilterAndSort');
+    assert.deepEqual(late.badgesFanZh, [{ id: 'zh-sub', display_name: '中字' }], '別名「繁中」應亮中字標章');
+    assert.deepEqual(late.badgesShort, [{ id: 'zh-sub', display_name: '中字' }], '規則短名「中字」不得被晚到的別名表蓋掉');
+    assert.equal(late.matchFanZh, true, '篩選中文字幕應命中「繁中」');
+    assert.equal(late.matchShort, true, '篩選中文字幕應命中「中字」');
+
+    // 情境 2：標章規則請求失敗且標籤別名表慢 → 第一次篩選前仍要等到標籤別名表到齊
+    const fail = await runInitCheck({ tagDelayMs: 40, manifestOk: false, manifestStatus: 500 });
+    assert.ok(fail, 'init 必須呼叫 applyFilterAndSort');
+    assert.deepEqual(fail.badgesFanZh, [], '規則失敗時不應有標章');
+    assert.equal(fail.matchFanZh, true, '規則失敗時仍應等到標籤別名表到齊');
+});

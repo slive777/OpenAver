@@ -1,8 +1,8 @@
 /**
- * cover-badges.js — 封面屬性 badge 命中計算（TASK-121c-T3）
+ * cover-badges.js — 封面屬性 badge 命中計算（TASK-121c-T3；234b-T1 拆為 prepareBadges / badgesFor）
  *
- * 純函式，零 window / Alpine / DOM。讀 config 與寫 video._badges 是
- * state-base.js glue 函式的事。
+ * 純函式，零 window / Alpine / DOM。快取與讀 config 是 state-base.js
+ * coverBadges() 的事。
  */
 
 import { mergeTagTokens, _buildAliasSet } from './pill-filter.js';
@@ -46,32 +46,23 @@ function _supersededIds(rules) {
 }
 
 /**
- * @param {Object|null|undefined} video
+ * 預先編譯已啟用的標章規則（aliasSet、media_probe rank），供 badgesFor 逐片查詢。
  * @param {Array|*} manifest
  * @param {Object} tagToGroup
  * @param {string[]|*} enabledIds
- * @returns {{id: *, display_name: *}[]}
+ * @returns {Array}
  */
-export function computeBadges(video, manifest, tagToGroup, enabledIds) {
-    if (video == null) return [];
+export function prepareBadges(manifest, tagToGroup, enabledIds) {
     if (!Array.isArray(manifest) || manifest.length === 0) return [];
     if (!Array.isArray(enabledIds)) return [];
-    var tokens = mergeTagTokens(video);
     var enabled = new Set(enabledIds);
-    var matched = [];
+    var prepared = [];
     for (var i = 0; i < manifest.length; i++) {
         var rule = manifest[i];
         if (!rule) continue;
         if (!enabled.has(rule.id)) continue;
-        // 198a-T4（CD-198a-9）：source 為 media_probe 的規則（4K）不看 tags／user_tags，
-        // 改看實際解析度等級。兩側 rank 都必須 >= 0（null tier 與未知 canonical 同為 -1，不能互相命中）。
-        // 顯示字用實際等級（8K 片顯示 8K），id 不變 → 設定頁的 4K 開關同時管 4K 與 8K。
         if (rule.source === 'media_probe') {
-            var have = tierRank(video.resolution_tier);
-            var need = tierRank(rule.canonical_tag);
-            if (have >= 0 && need >= 0 && have >= need) {
-                matched.push(Object.assign({}, rule, { display_name: video.resolution_tier }));
-            }
+            prepared.push({ rule: rule, isMediaProbe: true, need: tierRank(rule.canonical_tag) });
             continue;
         }
         var values = [rule.canonical_tag].concat(rule.match_aliases || []);
@@ -81,6 +72,37 @@ export function computeBadges(video, manifest, tagToGroup, enabledIds) {
                 aliasSet.add(t);
             });
         }
+        prepared.push({ rule: rule, isMediaProbe: false, aliasSet: aliasSet });
+    }
+    return prepared;
+}
+
+/**
+ * 以 prepareBadges 的結果計算單片標章。順序：蓋過 → 排序 → 取 3。
+ * @param {Object|null|undefined} video
+ * @param {Array|*} prepared
+ * @returns {{id: *, display_name: *}[]}
+ */
+export function badgesFor(video, prepared) {
+    if (video == null) return [];
+    if (!Array.isArray(prepared) || prepared.length === 0) return [];
+    var tokens = null;
+    var matched = [];
+    for (var i = 0; i < prepared.length; i++) {
+        var entry = prepared[i];
+        var rule = entry.rule;
+        // 198a-T4（CD-198a-9）：source 為 media_probe 的規則（4K）不看 tags／user_tags，
+        // 改看實際解析度等級。兩側 rank 都必須 >= 0（null tier 與未知 canonical 同為 -1，不能互相命中）。
+        // 顯示字用實際等級（8K 片顯示 8K），id 不變 → 設定頁的 4K 開關同時管 4K 與 8K。
+        if (entry.isMediaProbe) {
+            var have = tierRank(video.resolution_tier);
+            if (have >= 0 && entry.need >= 0 && have >= entry.need) {
+                matched.push(Object.assign({}, rule, { display_name: video.resolution_tier }));
+            }
+            continue;
+        }
+        if (tokens === null) tokens = mergeTagTokens(video);
+        var aliasSet = entry.aliasSet;
         if (tokens.some(function (t) { return aliasSet.has(t); })) {
             matched.push(rule);
         }
@@ -91,4 +113,16 @@ export function computeBadges(video, manifest, tagToGroup, enabledIds) {
     return matched.slice(0, 3).map(function (r) {
         return { id: r.id, display_name: r.display_name };
     });
+}
+
+/**
+ * @param {Object|null|undefined} video
+ * @param {Array|*} manifest
+ * @param {Object} tagToGroup
+ * @param {string[]|*} enabledIds
+ * @returns {{id: *, display_name: *}[]}
+ */
+export function computeBadges(video, manifest, tagToGroup, enabledIds) {
+    if (video == null) return [];
+    return badgesFor(video, prepareBadges(manifest, tagToGroup, enabledIds));
 }
