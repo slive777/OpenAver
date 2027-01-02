@@ -331,6 +331,11 @@ def _strip_num_prefixes(s: str, number: str) -> str:
     """
     if not s or not number:
         return s
+    first = s[0]
+    nfirst = number[0]
+    # '[' 開頭可能是 [number] 前綴；U+2FFF 以前的非 ASCII（如 ſ、K 符號）在 re.IGNORECASE 下等於英文字母 s、k，跳過會讓番號剝不掉。
+    if first != '[' and (first.isascii() or ord(first) > 0x2FFF) and nfirst.isascii() and first.lower() != nfirst.lower():
+        return s
     _re = re.compile(
         r'^(?:\[' + re.escape(number) + r'\]|' + re.escape(number) + r'(?![0-9A-Za-z]))[\s\-_]*',
         re.IGNORECASE,

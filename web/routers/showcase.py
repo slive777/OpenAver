@@ -8,7 +8,6 @@ Showcase API 路由 - 影片展示資料端點
 
 import hashlib
 import os
-import re
 import threading
 import uuid
 from typing import Callable, Optional
@@ -59,8 +58,11 @@ def _default_encode(s: str) -> str:
     return quote(s, safe='')
 
 
+_QUERY_ASCII_TABLE = str.maketrans({i: quote(chr(i), safe='') for i in range(128)})
+
+
 def _query_value(s: str) -> str:
-    return re.sub(r'[\x00-\x7f]+', lambda m: quote(m.group(), safe=''), s)
+    return s.translate(_QUERY_ASCII_TABLE)
 
 
 class DetectFocalRequest(BaseModel):

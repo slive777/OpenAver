@@ -89,6 +89,8 @@ def group_works(
 ) -> List[Work[T]]:
     if not rows:
         return []
+    if len(rows) == 1:
+        return [_build_work([VideoGroup(members=list(rows), part_tokens=[])], fs_path_of, tier_of)]
     cached: Dict[int, str] = {}
     for row in rows:
         key = id(row)

@@ -217,6 +217,20 @@ class TestOrganizeFileFIXB:
             f"NFO <title> 預期 '[ABC-123]Title'，實際 {nfo_title!r}"
         )
 
+    def test_strip_prefix_case_mismatch_both_directions(self, tmp_path):
+        """片名開頭番號與番號大小寫不同（正反兩向）→ 檔名番號只出現一次"""
+        config = _make_config(tmp_path)
+        for idx, (number, title) in enumerate([
+            ("ABC-123", "abc-123 中文標題"),
+            ("abc-123", "ABC-123 中文標題"),
+        ]):
+            sub = tmp_path / str(idx)
+            sub.mkdir()
+            result = _run_organize(sub, f"{number}.mp4", _make_metadata(number=number, title=title), config)
+            assert result["success"] is True, f"organize 失敗: {result.get('error')}"
+            new_name = Path(result["new_filename"]).name
+            assert new_name.lower().count("abc-123") == 1, f"番號重複: {new_name}"
+
 
 # ===========================================================================
 # Section E — 退化邊界 case
