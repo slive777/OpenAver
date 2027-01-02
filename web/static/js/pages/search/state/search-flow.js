@@ -15,6 +15,12 @@ export function resolveStagingCoverUrl(item) {
     return item?.preview_cover_url || item?.cover || '';
 }
 
+let _appConfigReady = Promise.resolve();
+
+export function appConfigLoaded() {
+    return _appConfigReady;
+}
+
 export function searchStateSearchFlow() {
     return {
     // ===== Methods =====
@@ -27,11 +33,16 @@ export function searchStateSearchFlow() {
         // 時它仍會 reject 並由該段的 try/catch 處理，只是提前把它標記為「已有人接手」。
         varsPromise.catch(() => {});
 
+        let releaseConfig;
+        _appConfigReady = new Promise((resolve) => { releaseConfig = resolve; });
+
         try {
             const data = await configPromise;
             if (data.success) this.appConfig = data.data;
         } catch (e) {
             console.error('載入設定失敗:', e);
+        } finally {
+            releaseConfig();
         }
         try {
             const data = await varsPromise;

@@ -769,9 +769,9 @@
                           <i class="bi bi-image"></i>
                           <span x-text="t('common.no_image')"></span>
                         </div>
-                        <template x-if="(video._badges || []).length">
+                        <template x-if="coverBadges(video).length">
                             <div class="cover-badges">
-                                <template x-for="b in (video._badges || [])" :key="b.id">
+                                <template x-for="b in coverBadges(video)" :key="b.id">
                                     <span class="cover-badge" x-text="b.display_name"></span>
                                 </template>
                             </div>
@@ -1408,9 +1408,9 @@
                             {{ stage() }}
                             <div class="lb-full-hint" x-show="_lbFullErrorPill && !_lbFullLoaded && !_maskVisible" x-cloak>{{ t('showcase.lightbox.cover_unavailable') }}</div>
                             <div class="lb-full-hint" x-show="!currentLightboxVideo?.has_cover && !currentLightboxVideo?.number && !_maskVisible" x-cloak>{{ t('showcase.lightbox.cover_escape_hint') }}</div>
-                            <template x-if="!!currentLightboxVideo?.path && !_maskVisible && (currentLightboxVideo._badges || []).length">
+                            <template x-if="!!currentLightboxVideo?.path && !_maskVisible && coverBadges(currentLightboxVideo).length">
                                 <div class="cover-badges">
-                                    <template x-for="b in (currentLightboxVideo._badges || [])" :key="b.id">
+                                    <template x-for="b in coverBadges(currentLightboxVideo)" :key="b.id">
                                         <span class="cover-badge" x-text="b.display_name"></span>
                                     </template>
                                 </div>

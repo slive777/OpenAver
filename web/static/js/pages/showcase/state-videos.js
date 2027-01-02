@@ -1,4 +1,4 @@
-import { arrangeWall, recordWall, linkRepath } from './wall-order.js';
+import { arrangeWall, recordWall, linkRepath, wallSorter } from './wall-order.js';
 import { carryViewFlags } from '@/shared/carry-view-flags.js';
 import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
 /**
@@ -9,7 +9,7 @@ import { buildPickTierList, formatPickPillText } from '@/shared/pick-tier.js';
  * 從 state-base.js import 共用大陣列（F1：移出 Alpine reactive scope）。
  */
 
-import { _videos, _allVideos, _filteredVideos, _nameToGroup, _tagToGroup, _setVideos, _setAllVideos, _setFilteredVideos, _setVideosReady, _videosReady, _recomputeAllBadges, _recomputeCardActorAges, _setHiddenTagKeys } from '@/showcase/state-base.js';
+import { _videos, _allVideos, _filteredVideos, _nameToGroup, _tagToGroup, _setVideos, _setAllVideos, _setFilteredVideos, _setVideosReady, _videosReady, _recomputeCardActorAges, _setHiddenTagKeys } from '@/showcase/state-base.js';
 import { workTagsOf as _workTagsOf } from '@/shared/tag-display.js';
 import { applyCellFocal } from '@/shared/focal-cell.js';
 import { openLocal } from '@/shared/open-local.js';
@@ -20,8 +20,7 @@ import { buildFreeTextMatcher } from '@/shared/free-text-match.js';
 import { RESOLUTION_TIERS, tierRank } from '@/shared/resolution-tier.js';
 import { afterAlpinePatch } from '@/shared/same-beat.js';
 // TASK-198b-T6：一部作品多版本的純函式（CD-198b-8／9）。牆上每格是「作品」，不是檔案。
-import { normalizeWorkItem, versionsOf, sameWork, holdsFile, pickDisplayVersion, sortSource, workMtime } from './work-versions.js';
-import { seededRank } from '@/shared/place-memory.js';
+import { normalizeWorkItem, versionsOf, sameWork, holdsFile, pickDisplayVersion } from './work-versions.js';
 // TASK-124a-T2：發售日 pill 浮層狀態機直接呼叫的 T1 六支純函式中的五支
 // （matchesReleasePill 屬 pill-filter.js 內部使用，state 層不直接呼叫）。
 import { parseReleaseKey, parseEndpoint, expandPill, composeEndpoint, videoYearRange } from '@/shared/release-window.js';
@@ -132,7 +131,6 @@ export function stateVideos() {
         async retry() {
             this.error = '';
             await this.fetchVideos();
-            _recomputeAllBadges();
             this.applyFilterAndSort(true);  // 跳過 pagination，下面統一處理
             this._placeApply?.();       // 227d：首次載入失敗時的放回
             this.updatePagination();
@@ -150,7 +148,7 @@ export function stateVideos() {
 
         // 198b-T6（CD-198b-8 (e)）：單筆刷新回應的版本集合與原作品不同（重刮改番號使檔離開／併入別的作品）
         // → 整批重載，不原地改（否則同一個檔會同時出現兩張卡，或原作品憑空少一張）。
-        // 資料流同 retry()（fetchVideos → 重算標章 → 重篩 → 分頁），但不播 settle、不動 error。
+        // 資料流同 retry()（fetchVideos → 重篩 → 分頁），但不播 settle、不動 error。
         // anchorPath：重載前燈箱開著 → 燈箱當下那個版本的 path，否則被刷新的 path；opts.bustPaths／opts.t：
         // 重載後這些 path 的封面網址追加 &t=（同 refreshVideoData 的 cache-bust 理由）。
         // opts.reanchorTo：只給「改影片路徑」用的新 path；不傳則停在 anchorPath。
@@ -172,7 +170,6 @@ export function stateVideos() {
                     });
                 });
             }
-            _recomputeAllBadges();
             this.applyFilterAndSort(true, { changedPath: opts && opts.changedPath });
             this.updatePagination();
             if (_videosReady) this._syncPageState();
@@ -1083,69 +1080,10 @@ export function stateVideos() {
             // --- 排序 (M4b) ---
             // 227d：隨機＝種子＋預設版本 path 的穩定亂數；每次排序每部只算一次
             if (this.sort === 'random' && (opts.reorder || this._randomSeed == null)) this._randomSeed = Math.floor(Math.random() * 0x100000000);
-            const ranks = this.sort === 'random'
-                ? new Map(_filteredVideos.map((w) => [w, seededRank(this._randomSeed, sortSource(w).path)]))
-                : null;
-            const compare = (a, b) => {
-                // 1. 女優卡置頂邏輯
-                const aIsHero = a.path && a.path.indexOf('actress:') === 0;
-                const bIsHero = b.path && b.path.indexOf('actress:') === 0;
-                if (aIsHero && !bIsHero) return -1;
-                if (!aIsHero && bIsHero) return 1;
-
-                // 2. Random 排序
-                if (this.sort === 'random') {
-                    return ranks.get(a) - ranks.get(b);
-                }
-
-                // 3. 其他排序：取得比較值
-                // 198b-T6（CD-198b-9）：比較值取作品的預設版本（顯示版本可能是別的版本，但排序位置不隨篩選漂移）；
-                // 唯一例外 mdate 取各版本最新的加入時間。
-                const sa = sortSource(a);
-                const sb = sortSource(b);
-                let va, vb;
-                switch (this.sort) {
-                    case 'title':
-                        va = sa.title || '';
-                        vb = sb.title || '';
-                        break;
-                    case 'actor':
-                        va = sa.actresses || '';
-                        vb = sb.actresses || '';
-                        break;
-                    case 'num':
-                        va = sa.number || '';
-                        vb = sb.number || '';
-                        break;
-                    case 'maker':
-                        va = sa.maker || '';
-                        vb = sb.maker || '';
-                        break;
-                    case 'date':
-                        va = sa.release_date || '';
-                        vb = sb.release_date || '';
-                        break;
-                    case 'size':
-                        va = sa.size || 0;
-                        vb = sb.size || 0;
-                        break;
-                    case 'mdate':
-                        va = workMtime(a);
-                        vb = workMtime(b);
-                        break;
-                    default:
-                        va = sa.path || '';
-                        vb = sb.path || '';
-                }
-
-                // 4. 比較邏輯
-                if (va < vb) return this.order === 'asc' ? -1 : 1;
-                if (va > vb) return this.order === 'asc' ? 1 : -1;
-                return 0;
-            };
+            const sorter = wallSorter(this.sort, this.order, this._randomSeed);
             const keepOrder = !opts.reorder && !!wallOrder && wallOrder.length > 0;
-            if (keepOrder) _setFilteredVideos(arrangeWall(_filteredVideos, wallOrder, { changedPath: opts.changedPath, compare: this.sort === 'random' ? null : compare }));
-            else _filteredVideos.sort(compare);
+            if (keepOrder) _setFilteredVideos(arrangeWall(_filteredVideos, wallOrder, { changedPath: opts.changedPath, compare: this.sort === 'random' ? null : sorter.compare }));
+            else sorter.sort(_filteredVideos);
             if (_videosReady) wallOrder = recordWall(_filteredVideos, keepOrder ? wallOrder : null);
             if (!_videosReady && opts.reorder) wallOrder = null;
 

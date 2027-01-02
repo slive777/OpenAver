@@ -6,7 +6,6 @@
  * Timing: set _lbAiInFlight[path] before any await; after await only mutate the captured video object.
  */
 
-import { _recomputeVideoBadges } from '@/showcase/state-base.js';
 import { versionsOf, writeWorkFields } from './work-versions.js';
 import { aiTagsFailureToast, aiTagsSuccessToasts } from './lb-ai-tags-logic.js';
 
@@ -60,7 +59,7 @@ export function stateLightboxAiTags() {
                     return;
                 }
                 const list = Array.isArray(data.work_user_tags) ? data.work_user_tags : data.user_tags;
-                writeWorkFields(dicts, { user_tags: list }, this.paginatedVideos, this.currentLightboxVideo).forEach((d) => _recomputeVideoBadges(d));
+                writeWorkFields(dicts, { user_tags: list }, this.paginatedVideos, this.currentLightboxVideo);
                 for (const toast of aiTagsSuccessToasts(data)) {
                     this.showToast(window.t(toast.key, toast.params), toast.type);
                 }

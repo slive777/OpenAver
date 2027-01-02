@@ -183,31 +183,15 @@ export function searchPage() {
 
             // ===== Lifecycle =====
             async init() {
-                // 1. 載入應用設定
-                await this.loadAppConfig();
-
-                // 2. 載入來源配置（供版本切換用）
-                if (window.SearchUI?.loadSourceConfig) {
-                    await window.SearchUI.loadSourceConfig();
-                }
-
-                // 3. 還原 sessionStorage 狀態
+                // 1. 先同步還原狀態與註冊便宜監看，讓首幀不閃空白首頁、換片能關輸入框
                 this.restoreState();
                 this._placeInit();          // 227d：結果牆放回（要排在下面任何 await 之前）
+                this.watchPendingEdits();
                 this.loadMakerCapsules();   // 不 await：吞錯在方法內，膠囊晚到不擋 init
                 this.loadRecentActressCapsule();   // 同上（184）
 
-                // 4. 載入書籤數量（badge；失敗不擋後續 init）
-                await this.loadWishlistCount();
-
-                // 5. 建立拖拽事件（從 init.js 搬移）
-                this._initDragEvents();
-
-                // 6. Watch state 變化並自動儲存
-                this.setupAutoSave();
+                // 2. 離頁掛勾與便宜的 $watch（不掃整份 searchResults）
                 window.addEventListener?.('pagehide', () => this.stopScrapeAll?.());
-
-                // 7. 接入 page lifecycle（取代 cleanupSearchBeforeLeave + beforeunload）
                 if (window.__registerPage) {
                     window.__registerPage({
                         beforeLeave: () => {
@@ -241,18 +225,10 @@ export function searchPage() {
                     });
                 }
 
-                // 8. T1d: 監聽 pywebview-files 事件
-                this._pywebviewFilesHandler = async (e) => { await this.setFileList(e.detail.paths); };
-                window.addEventListener('pywebview-files', this._pywebviewFilesHandler);
-
-                // 9. Issue-2: resize / 導航時更新封面高度 CSS variable
                 this._resizeHandler = () => this._updateCoverHeight();
                 window.addEventListener('resize', this._resizeHandler);
                 this.$watch('currentIndex', () => {
                     this.$nextTick(() => this._updateCoverHeight());
-                });
-                this.$watch('searchResults', () => {
-                    this._setTimer('updateCoverHeight', () => this._updateCoverHeight(), 500);
                 });
                 this.$watch(() => this.lbxViewKey(), () => {
                     this.lbxPopClose?.({ immediate: true });
@@ -260,6 +236,25 @@ export function searchPage() {
                 });
                 this.$watch(() => this.lbxViewKey(), () => {
                     this._refreshLbActorAges?.();
+                });
+
+                // 3. 載入應用設定與來源配置
+                await this.loadAppConfig();
+
+                if (window.SearchUI?.loadSourceConfig) {
+                    await window.SearchUI.loadSourceConfig();
+                }
+
+                // 4. 載入書籤數量（badge；失敗不擋後續 init）
+                await this.loadWishlistCount();
+
+                // 5. 建立拖拽事件、pywebview-files 與較重的監看（會掃整份 searchResults）
+                this._initDragEvents();
+                this._pywebviewFilesHandler = async (e) => { await this.setFileList(e.detail.paths); };
+                window.addEventListener('pywebview-files', this._pywebviewFilesHandler);
+                this.setupAutoSave();
+                this.$watch('searchResults', () => {
+                    this._setTimer('updateCoverHeight', () => this._updateCoverHeight(), 500);
                 });
             },
         }

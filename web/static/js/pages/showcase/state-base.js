@@ -11,10 +11,9 @@
 import { POSTER_CROP_MAX_W } from '@/shared/breakpoints.js';
 import { serializeActressPills, deserializeActressPills } from '@/shared/actress-pill-filter.js';
 import { serializePills, deserializePills } from '@/shared/pill-filter.js';
-import { computeBadges, resolveEnabledIds } from '@/shared/cover-badges.js';
+import { prepareBadges, badgesFor, resolveEnabledIds } from '@/shared/cover-badges.js';
 import { formatPartLabel } from '@/shared/part-label.js';
 import { computeActorAgesMap, singleActorAge } from '@/shared/actress-release-age.js';
-import { versionsOf } from './work-versions.js';
 import { isSameWork } from './lbx-logic.js';
 import { installBackClose } from '@/shared/back-close.js';
 
@@ -185,12 +184,16 @@ export function _mergeAliasPair(map, a, b) {
  * 失敗語意刻意不同於 _loadTagAliasMap()：catch / 非 2xx / 非陣列時不動 _tagToGroup，
  * 且 _coverBadgeRules 維持 []。
  */
-export async function _loadCoverBadgeManifest() {
-    if (_coverBadgeManifestLoaded) return;
+export async function _loadCoverBadgeManifest(groupsReady) {
+    if (_coverBadgeManifestLoaded) {
+        await groupsReady;
+        return;
+    }
     try {
         var resp = await fetch('/api/cover-badges/manifest');
         if (resp.ok) {
             var data = await resp.json();
+            await groupsReady;
             if (Array.isArray(data)) {
                 data.forEach(function (item) {
                     if (!item) return;
@@ -204,40 +207,39 @@ export async function _loadCoverBadgeManifest() {
         }
     } catch (e) {
         console.warn('[Showcase] Failed to fetch cover badge manifest:', e);
+    } finally {
+        await groupsReady;
     }
     _coverBadgeManifestLoaded = true;
 }
 
-function _resolveCoverBadgeEnabledIds() {
+var _preparedBadges = null;
+var _preparedBadgesKey = null;
+
+function _getPreparedBadges() {
     // window 在 node:test 不存在；沿用 restoreState 的 `window.__SHOWCASE_CONFIG__ || {}`
     var showcaseCfg = (typeof window !== 'undefined' && window.__SHOWCASE_CONFIG__) || {};
-    return resolveEnabledIds(_coverBadgeRules, showcaseCfg.cover_badges);
-}
-
-/**
- * 121c-T3: 單片寫入 video._badges。enabledIds 可傳入（全量重算時只算一次）；
- * 省略則現讀 config。video 為 falsy 直接 return。
- */
-export function _recomputeVideoBadges(video, enabledIds) {
-    if (!video) return;
-    var ids = Array.isArray(enabledIds) ? enabledIds : _resolveCoverBadgeEnabledIds();
-    video._badges = computeBadges(video, _coverBadgeRules, _tagToGroup, ids);
-}
-
-/**
- * 121c-T3: 對全庫每一筆呼叫 _recomputeVideoBadges。enabledIds 只算一次。
- * 195b-T4: 遍歷 _allVideos（含被「隱藏未連線硬碟」藏起來的片），
- * 否則關掉開關或硬碟接回來時，那些片會沒有封面屬性標籤。
- */
-export function _recomputeAllBadges() {
-    var enabledIds = _resolveCoverBadgeEnabledIds();
-    // 198b-T6：_allVideos 每格是一部作品的預設版本；每個版本各算各的 _badges（篩選時顯示版本會換）。
-    for (var i = 0; i < _allVideos.length; i++) {
-        var vers = versionsOf(_allVideos[i]);
-        for (var j = 0; j < vers.length; j++) {
-            _recomputeVideoBadges(vers[j], enabledIds);
-        }
+    var cfg = showcaseCfg.cover_badges;
+    if (
+        _preparedBadges !== null
+        && _preparedBadgesKey.rules === _coverBadgeRules
+        && _preparedBadgesKey.tags === _tagToGroup
+        && _preparedBadgesKey.cfg === cfg
+    ) {
+        return _preparedBadges;
     }
+    var enabledIds = resolveEnabledIds(_coverBadgeRules, cfg);
+    _preparedBadges = prepareBadges(_coverBadgeRules, _tagToGroup, enabledIds);
+    _preparedBadgesKey = { rules: _coverBadgeRules, tags: _tagToGroup, cfg: cfg };
+    return _preparedBadges;
+}
+
+/**
+ * 234b-T1：畫到才算封面屬性標章；規則表、別名表、cover_badges 設定任一換了物件就重做。
+ */
+export function coverBadges(video) {
+    if (!video) return [];
+    return badgesFor(video, _getPreparedBadges());
 }
 
 export function _recomputeCardActorAges(video) {
@@ -414,6 +416,8 @@ export function stateBase() {
                 this.actressLoading = true;
                 this.actressError = '';
                 actressLoad = this.loadActresses();   // [T5-parallel-start]
+                // 234b-T2：不等影片清單先放回女優牆（照作品數排的在 _placeApply 早退）
+                this._placeApply?.(actressLoad, true);
             }
 
             // 195b-T4（CD-195-9）：來源可達性（原 TASK-142-T4 的 fire-and-forget）移入分片 _hsInit，
@@ -425,6 +429,7 @@ export function stateBase() {
             this._heroCardReconcilePending = true;   // CD-C5：init 作用域旗標，非持久化
             var heroCardPromise = this.showFavoriteActresses ? Promise.resolve() : this._reconcileHeroCard();  // 單行：pill-hero.test.mjs 以單行 regex 擷取本行並 eval，勿換行
 
+            const tablesReady = Promise.all([_loadAliasMap(), _loadCoverBadgeManifest(_loadTagAliasMap())]);
             await this.fetchVideos();
             await hsReady;              // 195b-T4：第一次交給牆之前，隱藏集合已就位（或已逾時降級）
             // 57e hotfix：fire-and-forget warm-up SimilarRankerCache，避免 magic icon 首次點擊 cold-start race。
@@ -447,10 +452,7 @@ export function stateBase() {
                 .catch(() => {
                     this.boostedNumbers = [];
                 });
-            await _loadAliasMap();      // 45-P2: 無條件載入 alias map（影片搜尋也需要）
-            await _loadTagAliasMap();   // A3-4: 無條件載入 tag alias map
-            await _loadCoverBadgeManifest();
-            _recomputeAllBadges();
+            await tablesReady;
             // 149b-T3 CD-149b-2：燈箱女優列的發行時年齡（_refreshLbActorAges）需要
             // _actresses/_nameToGroup 就緒，不能只在「女優模式」開著時才載入。
             // Codex review（149b P2）：above 的 hero-card 分支（:362）可能已經在
@@ -776,6 +778,7 @@ export function stateBase() {
             }
         },
 
+        coverBadges,
         formatPartLabel,
         singleActorAge,
 

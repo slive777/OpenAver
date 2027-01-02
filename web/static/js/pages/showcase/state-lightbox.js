@@ -10,7 +10,7 @@
  * 從 state-base.js import 共用大陣列（F1：移出 Alpine reactive scope）。
  */
 
-import { _videos, _allVideos, _filteredVideos, _filteredActresses, _killLightboxTimelines, _NO_COVER_PLACEHOLDER, _recomputeVideoBadges, _recomputeCardActorAges, _actresses, _nameToGroup, _actressIndex } from '@/showcase/state-base.js';
+import { _videos, _allVideos, _filteredVideos, _filteredActresses, _killLightboxTimelines, _NO_COVER_PLACEHOLDER, _recomputeCardActorAges, _actresses, _nameToGroup, _actressIndex } from '@/showcase/state-base.js';
 import { POSTER_CROP_MAX_W } from '@/shared/breakpoints.js';
 import { detectSwipe } from '@/shared/swipe.js';
 import { LIGHTBOX_ROOT_SELECTOR, openLightboxFlow, settleLightboxRoot, flyBackToGrid, armCloseTeardown } from '@/shared/lightbox-flow.js';
@@ -1188,7 +1188,6 @@ export function stateLightbox() {
                     const { defaultDict, byPath } = applyWorkUpdate(work, data.video, (target, patch) => Object.assign(viaOf(target), patch));
                     Object.keys(byPath).forEach((p) => {
                         const via = viaOf(byPath[p]);
-                        _recomputeVideoBadges(via);
                         _recomputeCardActorAges(via);
                     });
                     // 預設版本可能換了：牆上資料陣列那一格換成新預設（_filteredVideos 維持，下次重篩才換；已接受的 residual）

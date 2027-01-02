@@ -5,7 +5,7 @@
  * 從 state-lightbox.js 拆出，逐字搬移，見 plan-149a.md CD-149a-1／CD-149a-2。
  */
 
-import { _recomputeVideoBadges, _hiddenTagKeys } from '@/showcase/state-base.js';
+import { _hiddenTagKeys } from '@/showcase/state-base.js';
 import { visibleUserTags, lightboxWorkTags, isTagHidden } from '@/shared/tag-display.js';
 import { versionsOf, writeWorkFields } from './work-versions.js';
 
@@ -110,7 +110,7 @@ export function stateLightboxTags() {
                 const data = await resp.json();
                 if (data.success) {
                     const list = Array.isArray(data.work_user_tags) ? data.work_user_tags : data.user_tags;
-                    writeWorkFields(dicts, { user_tags: list }, this.paginatedVideos, this.currentLightboxVideo).forEach((d) => _recomputeVideoBadges(d));
+                    writeWorkFields(dicts, { user_tags: list }, this.paginatedVideos, this.currentLightboxVideo);
                     if (data.readonly_no_output) {
                         this.showToast(window.t('showcase.lightbox.tag_nfo_not_written'), 'info');
                     }

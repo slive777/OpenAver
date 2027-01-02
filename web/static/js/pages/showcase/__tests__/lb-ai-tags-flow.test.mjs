@@ -106,7 +106,6 @@ test('lb_ai_capture_switch_mid_flight', async () => {
         await p;
 
         assert.deepEqual(A.user_tags, replyTags);
-        assert.ok(Array.isArray(A._badges), 'A._badges 被重算');
         assert.deepEqual(B, bBefore, 'B 整物件逐字不變');
         assert.equal(c.lbAiIsBusy(), false, '放行後鎖已清（對目前片 B）');
 
