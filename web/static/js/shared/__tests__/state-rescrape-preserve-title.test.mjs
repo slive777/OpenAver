@@ -116,6 +116,68 @@ test('rescrapeConfirm payload: rescrapeShowPreserveTitle 為 true 且勾選時�
     }
 });
 
+test('rescrapeConfirm：資料檔沒存成但封面換了 → 說失敗，也重讀這部片；什麼都沒寫就不重讀', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+        for (const switched of [false, true]) {          // switched＝送出後使用者已換開別部的視窗
+            for (const cover_written of [true, false]) {
+                const events = [];
+                const video = { path: '/media/a.mp4', number: 'ABC-123', title: 'x' };
+                const fakeThis = {
+                    ...rescrapeState(),
+                    rescrapeEntryPoint: 'lightbox',
+                    rescrapeNumber: 'ABC-123',
+                    _rescrapeVideo: video,
+                    rescrapePreview: { title: '新片名' },
+                    refreshVideoData: async (v) => events.push(['refresh', v.path]),
+                    showToast: (message, kind) => events.push(['toast', message, kind]),
+                    closeRescrape: () => events.push(['close']),
+                };
+                globalThis.fetch = async () => {
+                    if (switched) fakeThis._rescrapeOpenGen = (fakeThis._rescrapeOpenGen || 0) + 1;
+                    return { json: async () => ({ success: false, cover_written, error: '無法寫入：權限不足' }) };
+                };
+
+                await fakeThis.rescrapeConfirm();
+
+                assert.deepEqual(events.filter((e) => e[0] === 'refresh'), cover_written ? [['refresh', video.path]] : []);
+                assert.deepEqual(events.filter((e) => e[0] !== 'refresh'), [['toast', '無法寫入：權限不足', 'error']]);
+            }
+        }
+    } finally {
+        globalThis.fetch = origFetch;
+    }
+});
+
+test('rescrapeConfirm：沒抓到封面就照實說，不說封面也覆蓋了', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+        for (const [cover_written, toast] of [
+            [true, ['showcase.rescrape.success', 'success']],
+            [false, ['showcase.rescrape.success_no_cover', 'warning']],
+        ]) {
+            const toasts = [];
+            const fakeThis = {
+                ...rescrapeState(),
+                rescrapeEntryPoint: 'lightbox',
+                rescrapeNumber: 'ABC-123',
+                _rescrapeVideo: { path: '/media/a.mp4', number: 'ABC-123', title: 'x' },
+                rescrapePreview: { title: '新片名' },
+                refreshVideoData: async () => {},
+                showToast: (message, kind) => toasts.push([message, kind]),
+                closeRescrape: () => {},
+            };
+            globalThis.fetch = async () => ({ json: async () => ({ success: true, cover_written }) });
+
+            await fakeThis.rescrapeConfirm();
+
+            assert.deepEqual(toasts, [toast]);
+        }
+    } finally {
+        globalThis.fetch = origFetch;
+    }
+});
+
 // ── 5. openRescrape 狀態重設 ──
 
 

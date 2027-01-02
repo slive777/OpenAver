@@ -137,14 +137,19 @@ def test_fill_without_write_cover_downloads_missing_cover(client, app):
     assert color_of(video.with_suffix(".jpg")) == "blue"
 
 
+@pytest.mark.parametrize("how", ["rescrape", "ingest"])
 @pytest.mark.parametrize("readonly", [False, True], ids=["normal", "readonly"])
-def test_rescrape_removes_owned_wishlist_entry_and_notifies(client, app, readonly):
-    """書籤裡的片重刮成功 → 書籤移除，通知恰好一筆。"""
+def test_rescrape_removes_owned_wishlist_entry_and_notifies(client, app, readonly, how):
+    """書籤裡的片重刮或補資料成功 → 書籤移除，通知恰好一筆。"""
     video = app.film(app.folder("片庫", readonly=readonly) / "SONE-205.mp4")
     WishlistRepository().add("SONE-205", title="Owned")
 
-    response = overwrite(client, video, "SONE-205", readonly_action="rescrape", metadata={
-        "number": "SONE-205", "title": "AI Title", "source": "javdb"})
+    if how == "rescrape":
+        response = overwrite(client, video, "SONE-205", readonly_action="rescrape", metadata={
+            "number": "SONE-205", "title": "AI Title", "source": "javdb"})
+    else:
+        app.sources(javbus=lambda n: models.Video(number=n, title="片名", source="javbus"))
+        response = overwrite(client, video, "SONE-205", readonly_action="ingest", mode="fill_missing", overwrite_existing=False)
 
     assert response.json()["success"] is True, response.text
     removed = [i for i in client.get("/api/notifications").json()["items"]

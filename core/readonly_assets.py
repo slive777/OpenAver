@@ -8,11 +8,12 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from core import readonly_paths
 from core.config import STEM_IMAGE_MODES, normalize_external_manager
 from core.cover_attributes import effective_tags
+from core.cover_signature import read_cover_signature
 from core.cover_layout import (
     nfo_image_flag,
     resolve_cover_target,
@@ -22,6 +23,7 @@ from core.logger import get_logger
 from core.nfo_stat import NFO_MTIME_REFRESH, nfo_mtime_or_none
 from core.organizer import crop_to_poster, download_image, generate_jellyfin_images, generate_nfo, have_image
 from core.path_utils import to_file_uri
+from core.user_tags_write import hold_nfo_write
 
 logger = get_logger(__name__)
 
@@ -421,7 +423,7 @@ def _download_sample(url: str, dest: str, previews: list, idx: int) -> bool:
     return download_image(url, dest)
 
 
-def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_missing: bool = False) -> tuple[str, bool, bool, bool]:
+def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_missing: bool = False) -> tuple[str, bool, bool, bool, bool]:
     # 1) Cover: 3-state strategy (CD-104-2) — see docstring above.
     cover_fs = resolve_cover_target(base_stem, external_manager)
     strategy_kind = cover_strategy[0]
@@ -429,6 +431,9 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_mis
     existing = (have_image(base_stem) or have_image(base_stem + '-fanart')) if only_missing else None
     if existing:
         cover_fs, has_cover = existing, True
+    sig_before = read_cover_signature(cover_fs)  # 前後不同＝這次真的寫了封面
+    if existing:
+        pass
     elif strategy_kind == 'copy':
         has_cover = _write_cover_copy(cover_strategy[1], cover_fs)
     elif strategy_kind == 'none':
@@ -454,6 +459,8 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_mis
             else download_image(remote_url, cover_fs)
         )
 
+    cover_new = read_cover_signature(cover_fs) != sig_before
+
     # 2) poster/fanart — media-server flavours only (CD-111-2 fail-closed whitelist); off produces none, matching non-readonly parity.
     if has_cover and external_manager in STEM_IMAGE_MODES:
         raw_source_media = (
@@ -476,7 +483,7 @@ def _write_cover_set(cover_strategy, base_stem, meta, external_manager, only_mis
     else:
         has_poster = has_fanart = False
 
-    return cover_fs, has_cover, has_poster, has_fanart
+    return cover_fs, has_cover, has_poster, has_fanart, cover_new
 
 
 def _write_movie_assets(
@@ -491,12 +498,15 @@ def _write_movie_assets(
     strm_mappings_getter=None,
     user_tags: Optional[list[str]] = None,
     only_missing: bool = False,
+    user_tags_getter: Optional[Callable[[str], list]] = None,
 ) -> dict:
     """Write the selected NFO, images, and stream file into the output directory.
 
     Full mode uses the supplied base, or the naming format for a new set.
     ``only_missing``: images already in the output directory are kept as they are.
     Samples-only mode writes only extrafanart. Cover writes precede NFO writes.
+    ``user_tags_getter(nfo_path)``, when given, supplies the NFO's user tags under the
+    NFO write lock and takes precedence over ``user_tags``.
     """
     os.makedirs(movie_dir, exist_ok=True)
 
@@ -516,7 +526,7 @@ def _write_movie_assets(
     base_stem = str(Path(movie_dir) / base)
 
     external_manager = normalize_external_manager(config.get('external_manager', 'off'))
-    cover_fs, has_cover, has_poster, has_fanart = _write_cover_set(
+    cover_fs, has_cover, has_poster, has_fanart, cover_new = _write_cover_set(
         cover_strategy, base_stem, meta, external_manager, only_missing
     )
 
@@ -545,29 +555,30 @@ def _write_movie_assets(
     # gate is never reintroduced here.
     meta['tags'] = effective_tags(os.path.basename(source_fs_path), meta.get('tags', []))
     nfo_fs = base_stem + '.nfo'
-    nfo_ok = generate_nfo(
-        number=meta['number'],
-        title=meta['title'],
-        original_title=meta.get('original_title', ''),
-        actors=meta.get('actors', []),
-        tags=meta.get('tags', []),
-        date=meta.get('date', ''),
-        maker=meta.get('maker', ''),
-        url=meta.get('url', ''),
-        output_path=nfo_fs,
-        # only_missing 時 has_* 可能是別種格式的舊圖；NFO 寫的是 .jpg，只認磁碟上的 .jpg
-        has_poster=nfo_image_flag(base_stem, '-poster', has_poster and not only_missing),
-        has_fanart=nfo_image_flag(base_stem, '-fanart', has_fanart and not only_missing),
-        director=meta.get('director', ''),
-        duration=meta.get('duration'),
-        series=meta.get('series', ''),
-        label=meta.get('label', ''),
-        summary=meta.get('_summary', ''), original_summary=meta.get('_original_summary', ''), rating=meta.get('_rating'),
-        external_manager=external_manager,
-        strict=True,
-        user_tags=user_tags or [],
-        nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
-    )
+    with hold_nfo_write():  # 重讀標籤與寫 NFO 同一把鎖
+        nfo_ok = generate_nfo(
+            number=meta['number'],
+            title=meta['title'],
+            original_title=meta.get('original_title', ''),
+            actors=meta.get('actors', []),
+            tags=meta.get('tags', []),
+            date=meta.get('date', ''),
+            maker=meta.get('maker', ''),
+            url=meta.get('url', ''),
+            output_path=nfo_fs,
+            # only_missing 時 has_* 可能是別種格式的舊圖；NFO 寫的是 .jpg，只認磁碟上的 .jpg
+            has_poster=nfo_image_flag(base_stem, '-poster', has_poster and not only_missing),
+            has_fanart=nfo_image_flag(base_stem, '-fanart', has_fanart and not only_missing),
+            director=meta.get('director', ''),
+            duration=meta.get('duration'),
+            series=meta.get('series', ''),
+            label=meta.get('label', ''),
+            summary=meta.get('_summary', ''), original_summary=meta.get('_original_summary', ''), rating=meta.get('_rating'),
+            external_manager=external_manager,
+            strict=True,
+            user_tags=user_tags_getter(nfo_fs) if user_tags_getter else (user_tags or []),
+            nfo_title_format=config.get('nfo_title_format', '[{num}]{title}'),
+        )
     if not nfo_ok:
         raise RuntimeError(f"NFO write failed: {nfo_fs}")
     from core.actor_avatars import on_nfo_written
@@ -587,4 +598,4 @@ def _write_movie_assets(
             strm_mappings=(strm_mappings_getter() if strm_mappings_getter is not None else None),
         )
 
-    return {'cover_fs': cover_fs if has_cover else '', 'sample_fs': sample_fs, 'nfo_mtime': nfo_mtime}
+    return {'cover_fs': cover_fs if has_cover else '', 'cover_new': cover_new, 'sample_fs': sample_fs, 'nfo_mtime': nfo_mtime}

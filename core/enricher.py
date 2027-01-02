@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import List, NamedTuple, Optional
 
 from core.config import STEM_IMAGE_MODES
+from core.cover_signature import commit_cover, snapshot_cover
 from core.cover_attributes import effective_tags
 from core.cover_layout import resolve_cover_target, same_target_verdict
 from core.database import Video, VideoRepository, get_connection
@@ -23,7 +24,6 @@ from core.enrich_contract import (
     enrich_success,
     should_preserve_cover,
 )
-from core.focal_trigger import schedule_focal_after_cover_write
 from core.folder_card import check_db_folder, disk_sample_uris, sync_sample_images
 from core.logger import get_logger
 from core.nfo_read import (
@@ -45,6 +45,7 @@ from core.plot_nfo import read_plot_flag
 from core.write_failure import ArtifactWriteError, failure_message, reason_for, strict_landing
 from core.scraper import search_jav, search_jav_first_with
 from core.scrapers.utils import check_subtitle
+from core.user_tags_write import hold_nfo_write, tags_for_nfo
 
 logger = get_logger(__name__)
 
@@ -287,46 +288,46 @@ def _write_nfo(
     if os.path.exists(nfo_path) and not overwrite_existing:
         return False
 
-    # 若未傳入 user_tags，從 DB 讀取現有值（確保不被覆蓋）
-    if user_tags is None:
+    # 直呼且自帶 user_tags（沒給 DB key）的只併舊 NFO，不開片庫
+    repo = path_uri = None
+    if user_tags is None or fs_path_for_db is not None:
         repo = VideoRepository()
         # TASK-91b-T1 `_for_db` 式 — fs_path_for_db 來自 caller（enrich_single 已在其內
         # 算好、DB 命名空間值）；None-fallback 用 fs_path 僅供 legacy 直呼（未傳
         # fs_path_for_db）相容，production 恆傳，accepted residual。
         # db-ns-ok: fs_path_for_db is DB round-trip value, no reverse mapping applied
         path_uri = to_file_uri(fs_path_for_db if fs_path_for_db is not None else fs_path)
-        existing = repo.get_by_path(path_uri)
-        user_tags = existing.user_tags if existing else []
 
-    nfo_written = generate_nfo(
-        number=number,
-        title=meta.get("title", ""),
-        original_title=meta.get("original_title", ""),
-        actors=meta.get("actresses", []),
-        tags=meta.get("tags", []),
-        date=meta.get("release_date", ""),
-        maker=meta.get("maker", ""),
-        url=meta.get("url", ""),
-        has_subtitle=has_subtitle,
-        output_path=nfo_path,
-        director=meta.get("director", ""),
-        duration=meta.get("duration"),
-        series=meta.get("series", ""),
-        label=meta.get("label", ""),
-        user_tags=user_tags,
-        # 63c-5：canonical key（無 _ 前綴，已於 _scraper_to_meta crossing 去前綴）。
-        # DB/NFO base meta 無此欄 → default 空 plot / 無 rating tag。
-        summary=meta.get("summary", ""),
-        original_summary=meta.get("original_summary", ""),
-        rating=meta.get("rating"),
-        # 72b-T6：外部媒體管理器模式 F3 欄位 + poster/fanart tag 切換。
-        # off 模式：三者皆用 default，generate_nfo 行為 byte-identical。
-        external_manager=external_manager,
-        has_poster=has_poster,
-        has_fanart=has_fanart,
-        nfo_title_format=nfo_title_format,
-        strict=True,
-    )
+    with hold_nfo_write():  # 重讀標籤與寫 NFO 同一把鎖：下載封面時貼的標籤不漏
+        nfo_written = generate_nfo(
+            number=number,
+            title=meta.get("title", ""),
+            original_title=meta.get("original_title", ""),
+            actors=meta.get("actresses", []),
+            tags=meta.get("tags", []),
+            date=meta.get("release_date", ""),
+            maker=meta.get("maker", ""),
+            url=meta.get("url", ""),
+            has_subtitle=has_subtitle,
+            output_path=nfo_path,
+            director=meta.get("director", ""),
+            duration=meta.get("duration"),
+            series=meta.get("series", ""),
+            label=meta.get("label", ""),
+            user_tags=tags_for_nfo(repo, path_uri, user_tags or [], nfo_path),
+            # 63c-5：canonical key（無 _ 前綴，已於 _scraper_to_meta crossing 去前綴）。
+            # DB/NFO base meta 無此欄 → default 空 plot / 無 rating tag。
+            summary=meta.get("summary", ""),
+            original_summary=meta.get("original_summary", ""),
+            rating=meta.get("rating"),
+            # 72b-T6：外部媒體管理器模式 F3 欄位 + poster/fanart tag 切換。
+            # off 模式：三者皆用 default，generate_nfo 行為 byte-identical。
+            external_manager=external_manager,
+            has_poster=has_poster,
+            has_fanart=has_fanart,
+            nfo_title_format=nfo_title_format,
+            strict=True,
+        )
     if nfo_written and external_manager in ("emby", "kodi"):
         from core.actor_avatars import on_nfo_written
         on_nfo_written(nfo_path)
@@ -623,7 +624,7 @@ def _run_write_phase(fs_path, number, meta, write_nfo, write_cover, overwrite_ex
         imgs = _write_external_images(
             fs_path=fs_path,
             external_manager=external_manager,
-            overwrite_existing=overwrite_existing, write_cover=write_cover,
+            overwrite_existing=overwrite_existing and cover_written, write_cover=write_cover,  # 沒寫到新封面只補缺的圖
             number=number,
             maker=meta.get("maker", ""),
         )
@@ -824,6 +825,8 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
     meta['title'] = effective_title(meta, existing_record, preserve_title, number, preserved_body_override=_preserved_body_override_from_sidecar(fs_path, existing_record, preserve_title, nfo_title_format))
     first_ingested = first_ingest is not None and _apply_first_ingest_sidecar(first_ingest, meta, scraper_data, fs_path, number, source_used)
 
+    cover_target = resolve_cover_target(str(Path(fs_path).with_suffix("")), external_manager)
+    cover_before = snapshot_cover(repo, path_uri, path_mappings, cover_target)  # 封面會被原地覆蓋，寫之前先記
     nfo_written, cover_written, _write_failures = _run_write_phase(
         fs_path, number, meta, write_nfo, write_cover, overwrite_existing,
         external_manager, has_subtitle, preserved_user_tags, fs_path_for_db,
@@ -852,18 +855,8 @@ def enrich_single(  # ranker-invalidate-ok: (no literal SQL here; corpus writes 
                    nfo_mtime=nfo_mtime, written_uris=extrafanart_res.uris,
                    path_mappings=path_mappings, has_plot=has_plot, stamp_attempt=not _write_failures)
 
-        # 重刮 focal trigger（TASK-98b-T2 + 99a-T1b CD-4）：只在「實際寫入新封面內容」
-        # （cover_written=True）時才作廢舊手動焦點、再排新的背景偵測；reset 必須在
-        # submit 之前（先清舊值、再讓 gate 判斷是否排 worker，避免有碼片極端時序下
-        # 短暫殘留 manual）。cover_written=False（只重寫 NFO，未覆蓋既有封面）→ 完全
-        # 不進此塊，manual 值原樣保留。video_path_uri 須與 _db_upsert 寫入的 key 一致
-        # （:190 / :594 to_file_uri(fs_path_for_db)），複用上方已算過的 path_uri。
-        if cover_written:
-            # TASK-105-T6: reset+submit 收斂至共用 helper（video_uri=path_uri，
-            # 與 reset 現用值同源、byte-identical，見 TASK-105-T6.md 等值證明）。
-            schedule_focal_after_cover_write(
-                repo, path_uri, number, meta.get("maker"), local_cover, path_mappings
-            )
+    if cover_written:  # 換封面收尾不看入庫與 NFO 成敗
+        commit_cover(repo, path_uri, cover_before, path_mappings, wrote=True)
 
     _sync_after_writes(repo, path_uri, meta, number, fs_path, fs_path_for_db, _write_failures, nfo_written, cover_written)
     if first_ingested and nfo_written:
@@ -987,9 +980,6 @@ def _db_upsert(
         elif existing and existing.cover_path:
             cover_uri = existing.cover_path
 
-        # 保留 DB 既有 user_tags（不被 scraper 覆蓋）
-        preserved_user_tags = existing.user_tags if existing else []
-
         # TASK-89a-T5 (CD-89a-5 / Codex C2): 保留 DB 既有 output_dir（enricher 從不
         # 自己生成 output_dir，純粹讀出既有值原樣塞回，作為 T1 DB CASE-WHEN 之上的
         # defense-in-depth，避免補完/重刮把 producer 寫入的 output_dir 洗掉）
@@ -1016,7 +1006,7 @@ def _db_upsert(
             series=meta.get("series") or None,
             label=meta.get("label", ""),
             tags=meta.get("tags", []),
-            user_tags=preserved_user_tags,
+            user_tags=[],  # 交空清單：upsert 對空值留「當下」的標籤，讀列之後才貼的不會被蓋掉
             sample_images=sample_imgs,
             duration=meta.get("duration"),
             size_bytes=(existing.size_bytes if existing else 0) or 0,
@@ -1029,6 +1019,9 @@ def _db_upsert(
             has_plot=has_plot,
         )
         repo.upsert(video)
+        if existing is None:  # 新列才剛建立：NFO 裡的手打標籤補進片庫
+            with hold_nfo_write():
+                tags_for_nfo(repo, path_uri, [], uri_to_local_fs_path(path_uri, path_mappings))
     except Exception as e:
         logger.warning("DB upsert 失敗: %s", e)
 

@@ -808,6 +808,28 @@ class VideoRepository:
         finally:
             conn.close()
 
+    def get_by_cover_paths(self, cover_paths: List[str]) -> List[Video]:
+        """封面指到這些 URI 的所有影片（共用封面）。空清單不開連線。
+
+        不分大小寫：Windows 上 `Sone-205.jpg` 和 `SONE-205.jpg` 是同一個檔。分大小寫的系統上多撈到的是
+        另一個檔，呼叫端比內容沒變就不會動。子查詢只掃 cover_path 索引，不掃整張表。
+        """
+        if not cover_paths:
+            return []
+
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        try:
+            placeholders = ', '.join(['?'] * len(cover_paths))
+            cursor.execute(
+                f"SELECT * FROM videos WHERE id IN "
+                f"(SELECT id FROM videos WHERE cover_path COLLATE NOCASE IN ({placeholders}))", list(cover_paths))
+            rows = cursor.fetchall()
+            columns = self._get_columns()
+            return [Video.from_row(row, columns) for row in rows]
+        finally:
+            conn.close()
+
     def get_focal_crop_map(self, paths: List[str]) -> dict:
         """批次讀 {path: (auto_focal, crop_mode)}（Codex PR#105 P2 修復用，避免 N+1）。
 

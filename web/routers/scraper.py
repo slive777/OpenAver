@@ -21,16 +21,16 @@ from typing import Any, Dict, List, Literal, Optional
 
 from core import busy_gate, cover_prefetch, cover_upload, dmm_prefetched
 from core.actress_photo import CONTENT_TYPE_MAP
-from core.database import VideoRepository, organize_failures
+from core.database import VideoRepository
 from core.folder_card import check_db_folder
 from core.db_inflow import try_inflow_upsert
+from core.after_write import Written, after_write
 from core.ai_services import post_ingest
-from core.focal_trigger import maybe_submit_video_focal
-from core.media_probe_trigger import maybe_submit_media_probe
+from core.cover_signature import snapshot_cover
 from core.enricher import enrich_single, fetch_samples_only, resolve_nfo_cover_paths
 from core.enrich_contract import did_enrich_something, enrich_success, should_preserve_cover
 from core.nfo_updater import update_nfo_user_tags
-from core.organize_shared import Shared, add_shared_tags, carry_manual_crop
+from core.organize_shared import Shared, add_shared_tags
 from core.organizer import fetch_cover_for_prefetch, organize_file
 from core.path_utils import normalize_path, to_file_uri, uri_to_fs_path, uri_to_local_fs_path, coerce_to_file_uri
 from core.user_tags_write import hold_nfo_write, read_sidecar_user_tags
@@ -56,7 +56,6 @@ from core.readonly_producer import (
     _readonly_enrich_failure,  # noqa: PLC2701 — enrich 端點群需要與 producer 內部共用同一套「唯讀失敗」錯誤形狀建構器，確保所有唯讀相關錯誤 response 的欄位與語意一致，避免 router 層各自兜出不同形狀的錯誤 dict
     enrich_one_readonly, ReadonlyProduceError,
 )
-from core import thumbnail_cache
 from core import auto_organize_state
 from web.routers.notifications import emit_notification as _emit_notif
 from core.wishlist_reconcile import reconcile_wishlist, format_wishlist_removed_message
@@ -240,38 +239,6 @@ def get_scrape_cover(token: str):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
-def _post_ingest_after_scrape(
-    target_file, db_sync_status, path_mappings, *, skip_translate: bool = False, keep_nfo: bool = False,
-) -> None:
-    """整理入庫後排 AI 後處理（189a-T5）：只在片庫追蹤夾內（有 DB 列）才叫；失敗不影響整理結果。"""
-    if db_sync_status != "synced":
-        return
-    try:
-        post_ingest.run_after_ingest(
-            to_file_uri(target_file, path_mappings), route="scrape_single", skip_faces=True, skip_translate=skip_translate,
-            keep_nfo=keep_nfo,
-        )
-    except Exception:
-        logger.warning("scrape_single: 入庫後 AI 掛勾排程失敗（不影響整理結果）", exc_info=True)
-
-
-def _media_probe_after_scrape(target_file, db_sync_status, path_mappings) -> None:
-    """整理入庫後排 media probe（198a-T2b）：只在 synced 且有目標檔時呼叫；失敗不影響整理結果。"""
-    if db_sync_status != "synced" or not target_file:
-        return
-    try:
-        gallery = load_config().get("gallery", {}) or {}
-        mappings = path_mappings if path_mappings is not None else (gallery.get("path_mappings", {}) or {})
-        maybe_submit_media_probe(
-            to_file_uri(target_file, mappings),
-            readonly_prefixes=readonly_source_prefixes(gallery, mappings),
-            writable_prefixes=writable_source_prefixes(gallery, mappings),
-            path_mappings=mappings,
-        )
-    except Exception:
-        logger.warning("scrape_single: 入庫後 media probe 排程失敗（不影響整理結果）", exc_info=True)
-
-
 def _collect_initial_user_tags(file_path: str, incoming: Any, path_mappings: dict) -> List[str]:
     """整理前收集舊列、舊 sidecar NFO 與前端傳入的 user_tags，必要時補寫回舊列。"""
     front = list(incoming) if isinstance(incoming, list) and all(isinstance(t, str) for t in incoming) else []
@@ -325,8 +292,8 @@ def _settle_user_tags_and_upsert(
                 if not add_shared_tags(shared, nfo_path, list(dict.fromkeys([*initial, *final]))):
                     result["nfo_failed"] = True
                     result["tags_not_saved"] = True
-            elif final != initial and nfo_path:
-                update_nfo_user_tags(nfo_path, final)
+            elif final != initial and nfo_path:  # 目的地舊 NFO 獨有的留著，只拿掉整理途中移除的
+                update_nfo_user_tags(nfo_path, final, keep_except=[t for t in initial if t not in final])
             if new_row and new_row.user_tags != final:
                 repo.update_user_tags(new_uri, final)
         except Exception:
@@ -334,46 +301,6 @@ def _settle_user_tags_and_upsert(
             if shared:
                 result.update(nfo_failed=True, tags_not_saved=True)
         return try_inflow_upsert(target_file, old_file_path=file_path)
-
-
-def _crop_and_focal_after_scrape(target_file, path_mappings, number, metadata, shared: Optional[Shared]) -> None:
-    """入庫後（synced）：先抄同一張封面的手動裁切，再排首刮 focal。失敗都不影響整理結果。"""
-    if shared:
-        try:
-            carry_manual_crop(shared, target_file)
-        except Exception:
-            logger.warning("scrape_single: 抄手動裁切失敗（不影響整理結果）", exc_info=True)
-    # 首刮 focal trigger（TASK-98b-T2 / 99b-T2 read-back 重構）：只在 file 在
-    # Scanner 追蹤夾（有 DB row）才排——非 synced 無 row，submit 也 silent-miss。
-    # 重建 to_file_uri(target_file, path_mappings) 必等於 db_inflow 寫入的
-    # video.path（禁 normalize 疊加）。
-    #
-    # ⚠️ 99b-T2 CD-99b-4：不可用 result['cover_path']（scraper 分析用的封面）
-    # 當分析檔 + expected URI——db_inflow.try_inflow_upsert 內部呼叫
-    # VideoScanner().scan_file() 在磁碟上重新偵測封面/sidecar，external-manager
-    # 模式下可能選到不同的 poster/fanart 檔，與 result['cover_path'] 不同源
-    # （db_inflow.py 全檔 grep cover 零命中）。改為 read-back 權威 `row.cover_path`
-    # ——分析檔與 expected URI 同源，免除任何推導證明，且順手修正「焦點對 A
-    # 算、render 卻裁 B」的既有隱性錯誤。
-    #
-    # ⚠️ 致命細節 1：focal 區塊自建 focal_repo，獨立於 _settle_user_tags_and_upsert。
-    # ⚠️ 致命細節 2：`VideoRepository()`/`get_by_path()`/`uri_to_local_fs_path()`
-    # 都在 maybe_submit_video_focal 內部 try/except 的保護邊界外，此區塊必須
-    # 自帶 try/except，否則任何例外會把已成功的刮削請求打成 500（CD-99b-7）。
-    try:
-        focal_repo = VideoRepository()
-        row = focal_repo.get_by_path(to_file_uri(target_file, path_mappings))
-        if row and row.cover_path:  # row is None 或 cover_path='' → 不排、不炸
-            cover_fs = uri_to_local_fs_path(row.cover_path, path_mappings)
-            maybe_submit_video_focal(
-                number,
-                metadata.get("maker") if isinstance(metadata, dict) else "",
-                row.path,
-                cover_fs,
-                cover_path_uri=row.cover_path,
-            )
-    except Exception:
-        logger.warning("scrape_single: 首刮 focal 排程失敗（不影響整理結果）", exc_info=True)
 
 
 @router.post("/scrape-single")
@@ -450,7 +377,11 @@ def scrape_single(request: ScrapeRequest) -> dict:
 
     # 執行整理（scraper_config 已包含 suffix_keywords，organize_file 自行偵測）
     cover_prefetch.submit(request.prefetch_covers, fetch_cover_for_prefetch)
+    old_uri = to_file_uri(file_path, path_mappings)
+    repo = VideoRepository()
+    cover_before = snapshot_cover(repo, old_uri, path_mappings)
     result = organize_file(file_path, metadata, scraper_config, uploaded_cover=uploaded_cover)
+    cover_new = result.pop("cover_new", False)
     if result.get('success') and request.cover_upload_token:
         cover_upload.discard_cover_token(request.cover_upload_token)
 
@@ -464,13 +395,6 @@ def scrape_single(request: ScrapeRequest) -> dict:
             "duplicate_target": result.get('duplicate_target', ''),
         }
 
-    # 刮削成功後清除失敗記憶（spec §F3，CD-144-8）
-    if result.get('success'):
-        try:
-            organize_failures.clear_on_success(number)
-        except Exception:
-            logger.warning(f"scrape_single: clear_on_success 失敗（{number}）", exc_info=True)
-
     # in-flow upsert：整理成功後在鎖內收尾 user_tags 並條件式寫入 DB（只在 Scanner 追蹤目錄內才執行）
     db_sync_status = "not_linked"
     if result.get("success"):
@@ -480,10 +404,16 @@ def scrape_single(request: ScrapeRequest) -> dict:
         else:
             logger.warning("scrape_single: organize_file 回傳缺 new_filename，skip in-flow upsert")
 
-        if target_file and db_sync_status == "synced":
-            _crop_and_focal_after_scrape(target_file, path_mappings, number, metadata, shared)
-        _media_probe_after_scrape(target_file, db_sync_status, path_mappings)
-        _post_ingest_after_scrape(target_file, db_sync_status, path_mappings, skip_translate=metadata.get('_titleEdited') is True, keep_nfo=bool(shared))
+        # 收尾（清查不到、換封面、抄裁切、對焦、影片資訊、AI）看 core/after_write.py；
+        # 沒有 target_file 也要叫，查不到的記憶才清得掉。
+        after_write("organize", Written(
+            video_uri=to_file_uri(target_file or file_path, path_mappings), repo=repo,
+            path_mappings=path_mappings, number=number, maker=metadata.get("maker"),
+            ok=True, synced=db_sync_status == "synced", before=cover_before,
+            wrote_cover=cover_new, old_uri=old_uri,
+            target_file=target_file, shared=shared,
+            skip_translate=metadata.get('_titleEdited') is True, keep_nfo=bool(shared),
+        ))
 
     return {**result, "db_sync_status": db_sync_status}
 
@@ -803,25 +733,14 @@ def _first_ingest_policy(config, *, rescrape=False):
     return None if rescrape else post_ingest.make_first_ingest(config.get("scraper", {}), route="enrich_first_ingest")
 
 
-def _post_ingest_after_enrich(request, canonical, success, readonly_action=None) -> None:
-    """單片重刮成功後排 AI 後處理（189a-T5）：只有重刮算；補完（fill_missing／不覆蓋）一律不叫。"""
-    if not success:
-        return
-    if readonly_action is not None:
-        route = "readonly_rescrape" if readonly_action == "rescrape" else None
-    elif request.mode == "refresh_full" and request.overwrite_existing is True:
-        route = "enrich_rescrape"
-    else:
-        route = None
-    if route is None:
-        return
+def _after_batch_item(name, video_uri, path_mappings, number) -> None:
+    """批次一部的收尾（在 executor 裡跑）。不往外拋：已算成功的一部不可以又算一次失敗。"""
     try:
-        post_ingest.run_after_ingest(
-            canonical, route=route, skip_faces=True,
-            skip_translate=bool(request.preserve_title),
-        )
+        after_write(name, Written(
+            video_uri=video_uri, repo=VideoRepository(), path_mappings=path_mappings, number=number, ok=True,
+        ))
     except Exception:
-        logger.warning("enrich_single: 入庫後 AI 掛勾排程失敗（不影響重刮結果）", exc_info=True)
+        logger.warning("batch_enrich item %s 收尾失敗（不影響結果）", number, exc_info=True)
 
 
 def _check_refresh_full_overwrite_guard(request, config, path_mappings, resolved_write_cover) -> None:
@@ -879,7 +798,8 @@ def _readonly_enrich_exception_response(exc: Exception) -> dict:
     if isinstance(exc, ReadonlyOutputRefused):
         return asdict(_readonly_enrich_failure(str(exc), "error"))
     logger.exception("enrich_single_endpoint readonly 改道失敗")
-    return asdict(_readonly_enrich_failure("enrich 處理失敗，請查閱日誌", "error"))
+    return {**asdict(_readonly_enrich_failure("enrich 處理失敗，請查閱日誌", "error")),
+            "cover_written": getattr(exc, "cover_written", False)}  # 出錯前封面已經換了，畫面要重讀
 
 
 @router.post("/enrich-single")
@@ -941,12 +861,7 @@ def enrich_single_endpoint(request: EnrichRequest, manual: ManualParam = False) 
             # TASK-109-T2: 產出核心（URI→FS 轉換到組 EnrichResult 為止）薄搬移進
             # core.readonly_producer.enrich_one_readonly；caller 只保留三個刻意
             # 缺口——javlib 預抓（上面已做）、reject guard + output_dir 解析
-            # （上方已做）、縮圖失效（C4）。Codex PR review P1 修正：縮圖失效
-            # 改用 after_produce 回呼注入，觸發時點回到 entry 內部 step 8/9
-            # 之間（對應改前 scraper.py:528），修掉「_produce_one 成功但
-            # step 10 compute_has_servable_cover 拋錯時漏 invalidate」的
-            # 回歸——決定要不要失效／失效什麼仍在這裡（caller），entry 只給
-            # 觸發時點；不包 try，維持在外層 try 之內、失敗即整個請求變錯誤。
+            # （上方已做）、寫完之後的收尾（下方 after_write）。
             result = call_with_login_scope(manual, enrich_one_readonly,
                 repo_factory=VideoRepository, ro_source=source, output_root=output_root,
                 output_uri=output_uri, canonical=canonical, file_path=request.file_path,
@@ -957,11 +872,12 @@ def enrich_single_endpoint(request: EnrichRequest, manual: ManualParam = False) 
                 overwrite_existing=request.overwrite_existing, preserve_title=request.preserve_title,
                 skip_format_check=request.skip_format_check,
                 first_ingest=_first_ingest_policy(config, rescrape=request.overwrite_existing is True),
-                after_produce=lambda: thumbnail_cache.invalidate(canonical),
             )
-            if result.success:
-                _reconcile_wishlist_after_write()
-            _post_ingest_after_enrich(request, canonical, result.success, action)
+            after_write("readonly_rescrape" if action == "rescrape" else "readonly_fill", Written(
+                video_uri=canonical, repo=VideoRepository(), path_mappings=path_mappings,
+                number=request.number, ok=result.success, skip_translate=bool(request.preserve_title),
+                reconcile=lambda: _reconcile_wishlist_after_write(),
+            ))
             return asdict(result)
         except CfChallengeRequired:
             # F-0：完整 EnrichResult 形狀 ＋ additive cf_needed/cf_source（不得回 partial dict）
@@ -1024,17 +940,17 @@ def enrich_single_endpoint(request: EnrichRequest, manual: ManualParam = False) 
             skip_format_check=request.skip_format_check,
             first_ingest=_first_ingest_policy(config, rescrape=request.overwrite_existing is True),
         )
-        # feature/71 T8: 換封面成功 → 失效舊縮圖（下次進畫面時重生，CD-9 / spec 2.A.7）。
-        # request.file_path 已是 DB 的 file:/// URI（前端送 currentLightboxVideo.path /
-        # missing-check items / rescrape，皆 DB v.path）。縮圖 canonical key = v.path 原字串
-        # hash（generate/serve 同源），故 invalidate 必須用同一 URI 原值——用冪等
-        # coerce_to_file_uri（已是 URI 就原樣回），不可再套 to_file_uri 造成 file:///file:///
-        # double-encode 砍錯 hash（PR #60 Codex P2）。
-        if result.success:
-            thumbnail_cache.invalidate(coerce_to_file_uri(request.file_path))  # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
-            _reconcile_wishlist_after_write()
-        # 掛勾的鍵必須與 enricher 寫 DB 的鍵同源（core/enricher.py:585，不套 path_mappings）
-        _post_ingest_after_enrich(request, to_file_uri(uri_to_fs_path(request.file_path)), result.success)  # db-ns-ok: DB round-trip value, no reverse mapping applied  # uri-no-reverse: DB key must stay in DB's stored namespace
+        # 縮圖的 key＝v.path 原字串：request.file_path 已是 DB 的 file:/// URI，只能用冪等的
+        # coerce_to_file_uri，再套 to_file_uri 會 double-encode 砍錯檔（PR #60 Codex P2）。
+        # video_uri 必須與 enricher 寫 DB 的鍵同源（core/enricher.py，不套 path_mappings）。
+        rescraped = request.mode == "refresh_full" and request.overwrite_existing is True
+        after_write("rescrape" if rescraped else "fill", Written(
+            video_uri=to_file_uri(uri_to_fs_path(request.file_path)),  # db-ns-ok: DB round-trip value, no reverse mapping applied  # uri-no-reverse: DB key must stay in DB's stored namespace
+            old_uri=coerce_to_file_uri(request.file_path),  # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
+            repo=VideoRepository(), path_mappings=path_mappings, number=request.number,
+            ok=result.success, skip_translate=bool(request.preserve_title),
+            reconcile=lambda: _reconcile_wishlist_after_write(),
+        ))
         return asdict(result)
     except CfChallengeRequired:
         outcome = _begin_solve_for_source(request.source)
@@ -1280,20 +1196,11 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                         # TASK-109-T3: 產出核心（URI→FS 轉換到組 EnrichResult 為止）薄搬移進
                         # core.readonly_producer.enrich_one_readonly；closure 只保留三個刻意
                         # 缺口——reject guard + output_dir 解析（上方已做，C3）、javlib 預抓
-                        # （batch 語意固定補缺，scraper_data=None，C1）、縮圖失效（async 段
-                        # thumbnail_cache.invalidate，C4，留 caller）。除了 `enrich_one_readonly`
+                        # （batch 語意固定補缺，scraper_data=None，C1）、寫完之後的收尾（async 段
+                        # _after_batch_item，留 caller）。除了 `enrich_one_readonly`
                         # 產出核心本身那一步（entry 內部 `_produce_one` 窄 try）之外的任何例外
                         # （resolve_ingest_plan／repo_factory()／_readonly_stub_not_found 等）
                         # 一律穿透，不在此捕捉（CD-109-8 C2 typed 邊界）。
-                        # 刻意不傳 after_produce（Codex PR review P1）：batch 改前就是「先算完
-                        # has_servable_cover 才 invalidate」，本來就沒有單片那個回歸；batch 的
-                        # invalidate 留在下方 async 段、自帶 try/except（PR#114 P2 防
-                        # success+failed 雙記），與 after_produce 的觸發時點無關，不要動它。
-                        # focal_before_cover_recheck=True（pre-merge Phase 1 codex 5.6-terra
-                        # P2）：batch 改前的既有順序是 focal 排程先於最終封面重讀
-                        # （scraper.py:899-938，改前 main 67ebb620），與單片相反（單片
-                        # compute 先，見 entry docstring 該參數段）。不傳＝預設 False 會悄悄
-                        # 套用單片順序，翻轉這條既有行為——顯式傳 True 找回來。
                         try:
                             result = enrich_one_readonly(
                                 repo_factory=VideoRepository, ro_source=ro_source, output_root=out_root,
@@ -1302,7 +1209,7 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                                 path_mappings=_ro_mappings, action='ingest',
                                 scraper_data=None, scrape_source=es, javbus_lang=el,
                                 write_cover=request.write_cover, overwrite_existing=request.overwrite_existing,
-                                focal_before_cover_recheck=True, first_ingest=_first_ingest_policy(config),
+                                first_ingest=_first_ingest_policy(config),
                             )
                         except ReadonlyProduceError:
                             logger.exception("batch_enrich readonly item %s 失敗", itm.number)
@@ -1322,22 +1229,13 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                             # CD-147b-5／147b-T4：與可寫同形——fill_missing 才套四項判準；
                             # 其他 mode 維持 success（refresh_full 可能只更新 DB）。⚠️ 前端
                             # didEnrichSomething() 沒有這道 mode 閘，多出 refresh_full 呼叫端時兩邊一起補。
-                            # 今天 fill_missing 零行為變化（readonly nfo_written=True 無條件）；縮圖失效仍掛 ok。
+                            # 今天 fill_missing 零行為變化（readonly nfo_written=True 無條件）；收尾仍看 ok。
                             if request.mode != "fill_missing" or did_enrich_something(payload):
                                 success_count += 1
                             else:
                                 failed_count += 1
-                            # PR#114 P2: 縮圖失效是 best-effort cleanup（檔案 unlink 可拋
-                            # OSError）——失敗不可讓外層 except 捕獲，否則同一成功項會
-                            # success+failed 雙記、done 匯總 success+failed > total（誤報
-                            # 成失敗）。故各自 try/except 吞掉，不影響主結果。
-                            try:
-                                thumbnail_cache.invalidate(canonical)
-                            except Exception:
-                                logger.warning(
-                                    "batch_enrich item %s 縮圖失效失敗（不影響結果）",
-                                    item.number, exc_info=True,
-                                )
+                            await loop.run_in_executor(
+                                None, _after_batch_item, "readonly_batch", canonical, _ro_mappings, item.number)
                             # feature/109 T3: closure 呼叫的共用入口
                             # `enrich_one_readonly` 已回傳完整的 `EnrichResult`（payload
                             # 本身），不再需要在此手動重建 enrich_success(...)——直接
@@ -1429,23 +1327,16 @@ async def batch_enrich_endpoint(request: BatchEnrichRequest):
                     if result.success:
                         # CD-147b-5／147b-T4：fill_missing 才套四項判準（與前端 didEnrichSomething
                         # 同步；⚠️ 前端沒有這道 mode 閘，多出 refresh_full 呼叫端時兩邊一起補）；
-                        # 其他 mode 維持 result.success（refresh_full 可能只更新 DB）。縮圖失效仍掛之。
+                        # 其他 mode 維持 result.success（refresh_full 可能只更新 DB）。收尾仍看 result.success。
                         if request.mode != "fill_missing" or did_enrich_something(result):
                             success_count += 1
                         else:
                             failed_count += 1
-                        # feature/71 T8: 換封面成功 → 失效舊縮圖（廉價同步 unlink，不需 offload）。
-                        # item.file_path 已是 DB file:/// URI → 冪等 coerce，不可 double-encode
-                        # （同 enrich-single，PR #60 Codex P2）。
-                        # PR#114 P2: unlink 可拋 OSError → best-effort try/except 吞掉，避免被
-                        # 外層 except 捕獲導致同一成功項 success+failed 雙記 + 誤報失敗。
-                        try:
-                            thumbnail_cache.invalidate(coerce_to_file_uri(item.file_path))  # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
-                        except Exception:
-                            logger.warning(
-                                "batch_enrich item %s 縮圖失效失敗（不影響結果）",
-                                item.number, exc_info=True,
-                            )
+                        await loop.run_in_executor(
+                            None, _after_batch_item, "batch",
+                            coerce_to_file_uri(item.file_path),  # uri-no-reverse: coerce_to_file_uri forward URI build, D2 complement
+                            _ro_mappings, item.number,
+                        )
                     else:
                         failed_count += 1
                         write_errors.append(result.error)

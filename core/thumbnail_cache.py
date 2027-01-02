@@ -12,6 +12,7 @@
 import hashlib
 import shutil
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -110,10 +111,19 @@ def invalidate(video_path_uri: str) -> None:
 
     unlink 包在 per-thumb 鎖內，與 generate 的「讀 cover + 寫 thumb」序列化
     （Codex round-2 P1 修法 A）。tf 與 generate 的 dst 對同 uri 是同一 Path → 同一把鎖。
+
+    Windows 上檔案剛好被開著（瀏覽器正在載、防毒掃描）就刪不掉：稍等再試，還是不行才拋。
     """
     tf = thumb_file_for(video_path_uri)
-    with _lock_for_thumb(tf):
-        tf.unlink(missing_ok=True)
+    for wait in (0.05, 0.1, 0.2, None):
+        try:
+            with _lock_for_thumb(tf):
+                tf.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+        time.sleep(wait)
 
 
 def clear_all() -> None:

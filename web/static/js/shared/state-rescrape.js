@@ -750,7 +750,8 @@ export function rescrapeState() {
                 });
                 const result = await resp.json();
                 // 窗已換：寫檔其實成功 → 只靜默刷新舊片資料，不 toast、不關窗、不動新窗
-                if (result.success && gen !== this._rescrapeOpenGen) await this.refreshVideoData?.(video);
+                // 失敗但封面已經換了（資料檔沒存成）也要重讀，畫面不停在舊圖
+                if ((result.success || result.cover_written) && gen !== this._rescrapeOpenGen) await this.refreshVideoData?.(video);
                 // pre-merge P3-1：寫檔失敗的 toast 不受世代守衛壓制（不碰新窗狀態）
                 if (!result.success && !result.cf_needed && !result.cf_unavailable && gen !== this._rescrapeOpenGen) {
                     this.showToast(result.error || window.t('showcase.rescrape.fail'), 'error');
@@ -774,10 +775,12 @@ export function rescrapeState() {
                 if (result.success) {
                     await this.refreshVideoData?.(this._rescrapeVideo);   // CD-62-5（showcase 有、search 無）
                     if (gen !== this._rescrapeOpenGen) return;   // I-12 confirm-refresh
-                    this.showToast(window.t('showcase.rescrape.success'), 'success');
+                    if (result.cover_written === false) this.showToast(window.t('showcase.rescrape.success_no_cover'), 'warning');
+                    else this.showToast(window.t('showcase.rescrape.success'), 'success');
                     this.closeRescrape();
                 } else {
                     this.showToast(result.error || window.t('showcase.rescrape.fail'), 'error');
+                    if (result.cover_written) await this.refreshVideoData?.(this._rescrapeVideo);
                 }
             } catch (e) {
                 if (gen !== this._rescrapeOpenGen) {

@@ -161,7 +161,7 @@ POSITIVE_LOCKS = [
         "apply_cover_preserve",
         "compute_has_servable_cover",
         "enrich_success",
-        "schedule_focal_after_cover_write",
+        "commit_cover",
     }),
 ]
 

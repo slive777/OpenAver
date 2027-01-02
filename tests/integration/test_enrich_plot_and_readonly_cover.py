@@ -2,6 +2,7 @@
 
 從畫面會打的端點進去，最後看 NFO、磁碟上的圖與資料庫。
 """
+import os
 from pathlib import Path
 
 import pytest
@@ -175,15 +176,30 @@ def test_half_downloaded_cover_is_not_kept(lib, monkeypatch):
     uri, stem = produced_with_lost_cover(lib)
     cover = Path(stem + "-fanart.jpg")
 
-    def disk_full(path, mode="r", *a, **k):
-        if mode == "wb":
-            Path(path).write_bytes(b"half")
+    real, hit = os.fdopen, []
+
+    class DiskFull:
+        """寫到一半磁碟滿的檔案。"""
+        def __init__(self, f):
+            self.f, self.fileno = f, f.fileno
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            self.f.close()
+
+        def write(self, _data):
+            hit.append(True)
+            self.f.write(b"half")
             raise OSError(28, "No space left on device")
-        return open(path, mode, *a, **k)
 
     with monkeypatch.context() as m:
-        m.setattr("core.organizer.open", disk_full, raising=False)
+        m.setattr(os, "fdopen", lambda fd, mode="r", *a, **k: (
+            DiskFull(real(fd, mode, *a, **k)) if mode == "wb" else real(fd, mode, *a, **k)))
         lib.enrich(uri)
+    assert hit
+    assert not list(cover.parent.glob("*.tmp"))
     assert not cover.exists()
     assert lib.enrich(uri)["cover_written"]
     assert color_of(cover) == "blue"
