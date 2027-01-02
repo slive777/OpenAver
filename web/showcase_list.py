@@ -17,10 +17,10 @@ from fastapi.responses import Response
 
 from core.database.video import Video
 from core.library_titles import tier_of_from_probe
-from core.multipart_group import group_key
+from core.multipart_group import VideoGroup, group_key
 from core.path_utils import is_path_under_dir, uri_to_local_fs_path
 from core.tag_display import TagDisplayContext
-from core.version_group import affect_keys, group_works
+from core.version_group import Work, affect_keys, group_works
 from web.compression import GZIP_COMPRESS_LEVEL
 
 
@@ -39,6 +39,7 @@ class _FolderCache:
     marks: tuple
     entries: tuple  # ((folder_rel_pos, card_bytes), ...)
     components: dict  # {comp_marks: [(comp_rel_pos, card_bytes), ...]}
+    key_cache: dict  # {row_hash: affect_keys_tuple}
 
 
 def _dump_json(obj) -> bytes:
@@ -64,9 +65,9 @@ def _pack_body(cards: list[bytes], scope: ListScope) -> bytes:
     )
 
 
-def _split_components(numbers: list, fs_paths: list[str]) -> list[list[int]]:
+def _split_components(row_keys: list[tuple]) -> list[list[int]]:
     """用併查集依 affect_keys 把同資料夾列切成獨立影響群（保留群內原順序）。"""
-    n = len(fs_paths)
+    n = len(row_keys)
     if n <= 1:
         return [list(range(n))] if n == 1 else []
 
@@ -79,8 +80,8 @@ def _split_components(numbers: list, fs_paths: list[str]) -> list[list[int]]:
         return x
 
     owner: dict[str, int] = {}
-    for i in range(n):
-        for k in affect_keys(numbers[i], fs_paths[i]):
+    for i, keys in enumerate(row_keys):
+        for k in keys:
             prev = owner.get(k)
             if prev is None:
                 owner[k] = i
@@ -160,19 +161,58 @@ class _CardMaker:
             out.append((pos, _dump_json(payload)))
         return out
 
-    def folder(self, rows: list[tuple], marks: tuple, old: Optional[_FolderCache]) -> _FolderCache:
-        mappings = self._mappings
+    def folder(
+        self,
+        rows: list[tuple],
+        marks: tuple,
+        old: Optional[_FolderCache],
+        fs_paths: Optional[list[str]] = None,
+    ) -> _FolderCache:
         idx_path = self._idx_path
+        if len(rows) == 1:
+            row = rows[0]
+            path = row[idx_path]
+            if not any(is_path_under_dir(path, uri) for uri in self._scope.dir_uris):
+                return _FolderCache(marks=marks, entries=(), components={}, key_cache={})
+            video = Video.from_row(row, self._columns)
+            idx_mtime = self._idx_cover_mtime
+            idx_size = self._idx_cover_size
+            if idx_mtime is not None and idx_size is not None:
+                m_ns = row[idx_mtime]
+                c_sz = row[idx_size]
+                sig = (m_ns, c_sz) if (m_ns is not None and c_sz is not None) else None
+            else:
+                sig = None
+            probe = video.probe
+            work = Work(
+                versions=[VideoGroup(members=[video], part_tokens=[])],
+                data_source=0 if (video.nfo_mtime or 0) > 0 else None,
+            )
+            payload = self._card(work, self._scope, lambda _p, _pr=probe: _pr, lambda _p, _s=sig: _s)
+            data = _dump_json(payload)
+            return _FolderCache(marks=marks, entries=((0, data),), components={}, key_cache={})
+
+        if fs_paths is None:
+            mappings = self._mappings
+            fs_paths = [uri_to_local_fs_path(r[idx_path], mappings) for r in rows]
         idx_number = self._idx_number
+        old_keys = old.key_cache if old is not None else {}
+        new_keys: dict[int, tuple] = {}
+        row_keys: list[tuple] = []
+        for mark, row, fs_path in zip(marks, rows, fs_paths, strict=True):
+            key_id = mark
+            keys = old_keys.get(key_id)
+            if keys is None:
+                num = row[idx_number] if idx_number is not None else None
+                keys = affect_keys(num, fs_path)
+            new_keys[key_id] = keys
+            row_keys.append(keys)
 
-        fs_paths = [uri_to_local_fs_path(r[idx_path], mappings) for r in rows]
-        numbers = [r[idx_number] if idx_number is not None else None for r in rows]
         old_comps = old.components if old is not None else {}
-
         new_comps: dict = {}
         raw_entries: list[tuple[int, int, bytes]] = []
         seq = 0
-        for comp_indices in _split_components(numbers, fs_paths):
+        for comp_indices in _split_components(row_keys):
             comp_marks = tuple(marks[i] for i in comp_indices)
             comp_entries = old_comps.get(comp_marks)
             if comp_entries is None:
@@ -186,7 +226,7 @@ class _CardMaker:
 
         raw_entries.sort(key=lambda item: (item[0], item[1]))
         entries = tuple((pos, data) for pos, _, data in raw_entries)
-        return _FolderCache(marks=marks, entries=entries, components=new_comps)
+        return _FolderCache(marks=marks, entries=entries, components=new_comps, key_cache=new_keys)
 
 
 class FolderCards:
@@ -208,10 +248,11 @@ class FolderCards:
 
         mappings = dict(scope.path_mappings)
         idx_path = columns.index("path")
-        by_folder: dict[str, list[tuple[int, tuple, int]]] = defaultdict(list)
+        by_folder: dict[str, list[tuple[int, tuple, int, str]]] = defaultdict(list)
         for global_idx, row in enumerate(rows):
-            folder = os.path.dirname(uri_to_local_fs_path(row[idx_path], mappings))
-            by_folder[folder].append((global_idx, row, hash(row)))
+            fs_path = uri_to_local_fs_path(row[idx_path], mappings)
+            folder = os.path.dirname(fs_path)
+            by_folder[folder].append((global_idx, row, hash(row), fs_path))
 
         maker = _CardMaker(columns, scope, card)
         new_folders: dict[str, _FolderCache] = {}
@@ -223,7 +264,12 @@ class FolderCards:
             if old is not None and old.marks == marks:
                 entry = old
             else:
-                entry = maker.folder([item[1] for item in items], marks, old)
+                entry = maker.folder(
+                    [item[1] for item in items],
+                    marks,
+                    old,
+                    [item[3] for item in items],
+                )
             new_folders[folder] = entry
             for folder_rel_pos, card_bytes in entry.entries:
                 collected.append((items[folder_rel_pos][0], seq, card_bytes))

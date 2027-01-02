@@ -110,6 +110,8 @@ def _seed_library(app_sandbox):
         thumbnail_cache_enabled=False,
     )
     outside = app_sandbox.media / "outside"
+    outside_solo = app_sandbox.media / "outside_solo"
+    outside_solo.mkdir(parents=True, exist_ok=True)
     names = [
         "flat", "片%20夾", "片 夾", "solo", "inferred", "multi", "parts",
         "no_cover", "no_num", "dir_a", "dir_b", "dir_c", "dir_d", "dir_e", "dir_f",
@@ -129,6 +131,7 @@ def _seed_library(app_sandbox):
             _insert_row(conn, _base_row(to_file_uri(str(folders["multi"] / fname)), to_file_uri(str(folders["multi"] / "MV-100.jpg")), number="MV-100", title=f"多版本 {idx}", mtime=1700000000.0 + idx * 100))
         for idx in (1, 2):
             _insert_row(conn, _base_row(to_file_uri(str(folders["parts"] / f"PT-200-cd{idx}.mp4")), to_file_uri(str(folders["parts"] / "PT-200.jpg")), number="PT-200", title=f"分段 {idx}", duration=90))
+        _insert_row(conn, _base_row(to_file_uri(str(outside_solo / "OUT-SOLO.mp4")), number="OUT-SOLO", title="設定外單片"))
         _insert_row(conn, _base_row(to_file_uri(str(folders["flat"] / "TURN-001.mp4")), to_file_uri(str(folders["flat"] / "TURN-001.jpg")), number="TURN-001", title="準備變分段"))
         keys = list(folders)
         for i in range(1, 103):
@@ -254,6 +257,18 @@ def test_every_change_looks_like_a_full_rebuild(client, app_sandbox):
     ))
     full_after_part, _ = _assert_matches(client, rng)
     assert any(c.get("part_tokens") == ["cd1", "cd2"] for c in full_after_part["videos"])
+
+    # 固定做「改番號與同夾另一部相同」（必須重算分群鍵並併成一張卡）
+    m1 = to_file_uri(str(folders["flat"] / "MERGE-A.mp4"))
+    m2 = to_file_uri(str(folders["flat"] / "MERGE-B.mp4"))
+    _with_db(app_sandbox.db_path, lambda c: (
+        _insert_row(c, _base_row(m1, number="MRG-001", title="合併 A")),
+        _insert_row(c, _base_row(m2, number="MRG-002", title="合併 B")),
+    ))
+    _assert_matches(client, rng)
+    _with_db(app_sandbox.db_path, lambda c: c.execute("UPDATE videos SET number='MRG-001' WHERE path=?", (m2,)))
+    merged, _ = _assert_matches(client, rng)
+    assert sum(1 for c in merged["videos"] if c.get("number") == "MRG-001") == 1
 
     mutations, row_of = _build_mutations(app_sandbox, nested, folders, rng)
     schedule = list(mutations) * 3

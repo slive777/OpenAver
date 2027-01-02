@@ -315,23 +315,32 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
     return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
 
 
-def _card(work, scope: ListScope, probe_of, sig_of, encode: Callable[[str], str] = _default_encode) -> dict:
+def _card(
+    work,
+    scope: ListScope,
+    probe_of,
+    sig_of,
+    encode: Callable[[str], str] = _default_encode,
+    path_mappings: Optional[dict] = None,
+    prefixes: Optional[list] = None,
+) -> dict:
     from core.source_reachability import owning_source_index
 
-    path_mappings = dict(scope.path_mappings)
+    mappings = dict(scope.path_mappings) if path_mappings is None else path_mappings
+    prefix_list = list(scope.prefixes) if prefixes is None else prefixes
     item = _serialize_work(
         work,
         0,
-        path_mappings,
+        mappings,
         scope.thumb_enabled,
         probe_of,
-        prefixes=list(scope.prefixes),
+        prefixes=prefix_list,
         sig_of=sig_of,
         encode=encode,
     )
     attach_tags_display(item, scope.tag_ctx)
     if len(work.versions) == 1:
-        idx = owning_source_index(item["path"], list(scope.prefixes))
+        idx = owning_source_index(item["path"], prefix_list)
         if idx is not None:
             item["src"] = idx
     return item
@@ -393,13 +402,22 @@ def get_videos(request: Request):
                 )
                 return scope, VideoRepository(db_path).get_wall_rows()
 
-            ready = _WEB_LIST.get(
-                door,
-                load,
-                lambda work, scope, probe_of, sig_of: _card(
-                    work, scope, probe_of, sig_of, encode=_query_value
-                ),
-            )
+            card_ctx: list = []
+
+            def web_card(work, scope, probe_of, sig_of):
+                if not card_ctx:
+                    card_ctx.extend((dict(scope.path_mappings), list(scope.prefixes)))
+                return _card(
+                    work,
+                    scope,
+                    probe_of,
+                    sig_of,
+                    encode=_query_value,
+                    path_mappings=card_ctx[0],
+                    prefixes=card_ctx[1],
+                )
+
+            ready = _WEB_LIST.get(door, load, web_card)
             if _etag_matches(request.headers.get("if-none-match"), ready.etag):
                 return Response(status_code=304, headers={"ETag": ready.etag, "Cache-Control": "no-cache"})
             return ready.response(request.headers.get("accept-encoding", ""))
@@ -431,8 +449,9 @@ def get_videos(request: Request):
         probe_of = probe_map.get
         sig_map = repo.get_cover_sig_map()
         sig_of = sig_map.get
+        prefix_list = list(scope.prefixes)
         videos_json = [
-            _card(work, scope, probe_of, sig_of, encode=_default_encode)
+            _card(work, scope, probe_of, sig_of, encode=_default_encode, path_mappings=path_mappings, prefixes=prefix_list)
             for work in group_works(all_videos, fs_path_of, tier_of)
         ]
 
