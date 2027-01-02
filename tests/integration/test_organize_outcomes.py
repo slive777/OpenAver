@@ -174,7 +174,7 @@ def test_organized_film_is_still_the_same_card(home, app_sandbox):
     result = home.organize(video)
 
     assert result["db_sync_status"] == "synced", result
-    wall = home.client.get("/api/showcase/videos").json()["videos"]
+    wall = home.client.get("/api/showcase/videos?for=web").json()["videos"]
     assert [(c["path"], c["user_tags"], c["user_rating"], c["has_nfo"]) for c in wall] == [
         (to_file_uri(result["new_filename"]), ["想再看"], 3, True)]
     after = home.row(result["new_filename"])
@@ -282,7 +282,7 @@ def test_auto_round_files_what_it_can_and_leaves_the_rest_alone(inbox, app_sandb
     assert {rel: (inbox.lib / rel).read_bytes() for rel in untouched} == untouched
     filed = [inbox.lib / f"inbox/{ACTOR}/{n}/[{n}][S1] 新しい朝.mp4" for n in ("ABC-001", "ABC-500")]
     assert [p.read_bytes() for p in filed] == [_mb("good"), _mb("no cover")]
-    wall = {c["path"]: c["user_tags"] for c in inbox.client.get("/api/showcase/videos").json()["videos"]}
+    wall = {c["path"]: c["user_tags"] for c in inbox.client.get("/api/showcase/videos?for=web").json()["videos"]}
     assert wall == {to_file_uri(str(filed[0])): ["想再看"], to_file_uri(str(filed[1])): []}
     summary = notice["notif.auto_organize_summary"]
     listed = dict(part.split("：") for part in summary[summary.index("（") + 1:-1].split("；"))
@@ -315,7 +315,7 @@ def test_filed_film_gets_video_info_and_face_position(inbox, app_sandbox, route)
         _auto_round()
 
     def card():
-        [only] = inbox.client.get("/api/showcase/videos").json()["videos"]
+        [only] = inbox.client.get("/api/showcase/videos?for=web").json()["videos"]
         return only
     _wait(lambda: card()["auto_focal"] and card()["resolution_tier"])
     assert (card()["resolution_tier"], card()["auto_focal"][:4]) == ("FHD", "0.25")

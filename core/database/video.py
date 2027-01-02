@@ -12,6 +12,26 @@ from . import connection, picks
 
 logger = get_logger(__name__)
 
+# 瀏覽頁清單比對時排除的欄位（排除法：以後新增欄位自動算進比對）。
+_WALL_UNUSED_COLS = frozenset({
+    "id",
+    "created_at",
+    "updated_at",
+    "output_dir",
+    "scrape_attempted_at",
+    "focal_attempted_at",
+    "focal_model",
+    "ai_tagged_at",
+    "media_probed_at",
+    "media_hdr_format",
+    "media_frame_rate",
+    "media_bitrate",
+    "media_container",
+    "media_audio_langs",
+    "media_subtitle_langs",
+    "media_truncated",
+})
+
 # get_mtime_index() 的哨兵值：sample_images 欄位壞掉（空字串／NULL／損毀 JSON／
 # 非 list 合法 JSON）時的張數「未知」標記。負值刻意選擇，因為真實檔案系統掃描
 # 算出來的張數恆為 >= 0，兩者永遠不相等，比對式會自然觸發重掃（見
@@ -988,6 +1008,17 @@ class VideoRepository:
             cursor.execute("SELECT * FROM videos ORDER BY id")
             rows = cursor.fetchall()
             return [Video.from_row(row, self._get_columns()) for row in rows]
+        finally:
+            conn.close()
+
+    def get_wall_rows(self) -> Tuple[Tuple[str, ...], List[tuple]]:
+        """瀏覽頁輕量取列：排除與牆面無關的欄位，ORDER BY id。"""
+        cols = tuple(c for c in self._get_columns() if c not in _WALL_UNUSED_COLS)
+        sql = f"SELECT {', '.join(cols)} FROM videos ORDER BY id"
+        conn = self._get_connection(read_only=True)
+        try:
+            rows = conn.execute(sql).fetchall()
+            return cols, rows
         finally:
             conn.close()
 

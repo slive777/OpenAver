@@ -55,7 +55,7 @@ def screen(home):
     [video] = home.lib.rglob("*.mp4")
     uri = to_file_uri(str(video))
     wall = home.client.get("/api/gallery/thumb", params={"path": uri})
-    [card] = home.client.get("/api/showcase/videos").json()["videos"]
+    [card] = home.client.get("/api/showcase/videos?for=web").json()["videos"]
     big = home.client.get(card["cover_full_url"])
     return color_of(wall.content), color_of(big.content), card["cover_full_url"], home.repo().get_by_path(uri)
 
@@ -134,8 +134,16 @@ def card(home, video):
     """(縮圖顏色, 大圖網址, 片庫列)。"""
     uri = to_file_uri(str(video))
     wall = home.client.get("/api/gallery/thumb", params={"path": uri})
-    rows = home.client.get("/api/showcase/videos").json()["videos"]
-    url = next((r["cover_full_url"] for r in rows if r["path"] == uri), None)
+    rows = home.client.get("/api/showcase/videos?for=web").json()["videos"]
+    url = next(
+        (
+            r["cover_full_url"]
+            for c in rows
+            for r in [c, *(c.get("versions") or [])]
+            if r["path"] == uri
+        ),
+        None,
+    )
     return color_of(wall.content), url, home.repo().get_by_path(uri)
 
 
@@ -199,11 +207,16 @@ def test_shared_cover_other_card_follows(home, target):
     cover = home.repo().get_by_path(uri).cover_path
     assert home.repo().update_manual_focal(uri, "0.2000,0.5000", cover)
     assert card(home, other)[0] == "red"
+    before_urls = {v: card(home, v)[1] for v in videos}
     home.images(lambda _url: jpeg("blue"))
     assert rescrape(home, hit)["success"]
     wall, _, row = card(home, other)
     stat = Path(uri_to_fs_path(cover)).stat()
     assert (wall, row.crop_mode, home.repo().get_cover_sig(uri)) == ("blue", "auto", (stat.st_mtime_ns, stat.st_size))
+    for v in videos:
+        new_url = card(home, v)[1]
+        assert new_url != before_urls[v]
+        assert color_of(home.client.get(new_url).content) == "blue"
 
 
 def test_failed_download_keeps_own_artwork(home):

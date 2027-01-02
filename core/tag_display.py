@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.cover_attributes import is_source_4k_tag, protected_tag_words
@@ -34,6 +34,11 @@ COMMON_BLACKLIST_SUGGESTIONS: tuple[str, ...] = (
 class TagDisplayContext:
     hidden: frozenset[str]
     primary_of: dict[str, str]
+    loaded: bool = True
+    _cache: dict[str, str | None] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+
+_CACHE_MISS = object()
 
 
 def build_context(
@@ -96,26 +101,31 @@ def load_context(db_path: Path | None = None) -> TagDisplayContext:
         ]
     except Exception as exc:
         logger.warning(f"載入標籤顯示設定失敗：{exc}")
-        return TagDisplayContext(hidden=frozenset(), primary_of={})
+        return TagDisplayContext(hidden=frozenset(), primary_of={}, loaded=False)
     return build_context(blacklist_names, alias_groups)
 
 
 def display_tags(tags: Iterable[str], ctx: TagDisplayContext) -> list[str]:
     shown_tags: list[str] = []
     seen: set[str] = set()
+    cache = ctx._cache
     for raw in tags or []:
         if not isinstance(raw, str):
             continue
-        tag = raw.strip()
-        if not tag:
-            continue
-        key = tag.lower()
-        if key in ctx.hidden:
-            continue
-        shown = ctx.primary_of.get(key, tag)
-        if is_source_4k_tag(shown):
-            continue
-        if shown in seen:
+        shown = cache.get(raw, _CACHE_MISS)
+        if shown is _CACHE_MISS:
+            tag = raw.strip()
+            if not tag:
+                shown = None
+            else:
+                key = tag.lower()
+                if key in ctx.hidden:
+                    shown = None
+                else:
+                    candidate = ctx.primary_of.get(key, tag)
+                    shown = None if is_source_4k_tag(candidate) else candidate
+            cache[raw] = shown
+        if shown is None or shown in seen:
             continue
         seen.add(shown)
         shown_tags.append(shown)

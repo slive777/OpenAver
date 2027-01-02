@@ -8,7 +8,6 @@ Showcase API 路由 - 影片展示資料端點
 
 import hashlib
 import os
-import re
 import threading
 import uuid
 from typing import Callable, Optional
@@ -49,18 +48,23 @@ from core import thumbnail_cache
 from core.library_titles import tier_of_from_probe
 from core.multipart_group import resolve_group
 from core.version_group import group_number, group_works, lead_member, resolve_work, version_containing, work_best_rating, work_user_tags
+from web.showcase_list import ListScope, ReadyList
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/showcase", tags=["showcase"])
+_WEB_LIST = ReadyList()
 
 
 def _default_encode(s: str) -> str:
     return quote(s, safe='')
 
 
+_QUERY_ASCII_TABLE = str.maketrans({i: quote(chr(i), safe='') for i in range(128)})
+
+
 def _query_value(s: str) -> str:
-    return re.sub(r'[\x00-\x7f]+', lambda m: quote(m.group(), safe=''), s)
+    return s.translate(_QUERY_ASCII_TABLE)
 
 
 class DetectFocalRequest(BaseModel):
@@ -311,15 +315,45 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
     return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
 
 
+def _card(
+    work,
+    scope: ListScope,
+    probe_of,
+    sig_of,
+    encode: Callable[[str], str] = _default_encode,
+    path_mappings: Optional[dict] = None,
+    prefixes: Optional[list] = None,
+) -> dict:
+    from core.source_reachability import owning_source_index
+
+    mappings = dict(scope.path_mappings) if path_mappings is None else path_mappings
+    prefix_list = list(scope.prefixes) if prefixes is None else prefixes
+    item = _serialize_work(
+        work,
+        0,
+        mappings,
+        scope.thumb_enabled,
+        probe_of,
+        prefixes=prefix_list,
+        sig_of=sig_of,
+        encode=encode,
+    )
+    attach_tags_display(item, scope.tag_ctx)
+    if len(work.versions) == 1:
+        idx = owning_source_index(item["path"], prefix_list)
+        if idx is not None:
+            item["src"] = idx
+    return item
+
+
 @router.get("/videos")
 def get_videos(request: Request):
     """取得所有影片資料（用於 Showcase 頁面客戶端渲染）。
 
-    帶 ETag（CD-145a-8/11/12）：涵蓋 DB 內部寫入 revision、DB/-wal 檔案指紋（涵蓋外部
-    抽換或還原備份）、無機密設定投影（來源資料夾／path_mappings／縮圖開關）三項，
-    加上開機隨機值一起 HMAC（`core.database.version_tracker.compute_etag`）。命中
-    `If-None-Match` 時在序列化之前短路回 304，資料真的沒變時不用重新序列化整份清單、
-    不用把整包 JSON 再傳一次。
+    帶 ETag：
+    - `?for=web` 走 `_WEB_LIST` 保留的壓縮清單，ETag＝未壓縮內容的 sha256（加書籤等
+      不改牆面的寫入仍回 304）。
+    - 其他呼叫端（AI／curl）維持每次整庫現做，ETag＝門鑰匙（revision＋DB 指紋＋投影）。
     """
     try:
         db_path = get_db_path()
@@ -334,22 +368,61 @@ def get_videos(request: Request):
 
         init_db(db_path)  # 確保 schema 存在（防止半毀損 DB）
 
-        # 只取「當前設定資料夾」底下的記錄（DB 保留全部當 cache）
-        config = load_config()
-        gallery_config = config.get('gallery', {})
-        configured_dir_uris, path_mappings = get_configured_gallery_dirs(config)
-        thumb_enabled = config.get('thumbnail_cache_enabled', False)
+        for_web = request.query_params.get("for") == "web"
 
-        projection = {
-            "directories": sorted(get_gallery_source_paths(gallery_config)),
-            "path_mappings": path_mappings,
-            "thumbnail_cache_enabled": thumb_enabled,
-        }
-        encode = _query_value if request.query_params.get("for") == "web" else _default_encode
-        if encode is _query_value:
-            projection["url_form"] = "web"
-        etag = compute_etag(get_showcase_revision(), compute_db_fingerprint(db_path), projection)
+        def door():
+            config = load_config()
+            gallery_config = config.get('gallery', {})
+            configured_dir_uris, path_mappings = get_configured_gallery_dirs(config)
+            thumb_enabled = config.get('thumbnail_cache_enabled', False)
+            projection = {
+                "directories": get_gallery_source_paths(gallery_config),
+                "path_mappings": list(path_mappings.items()),
+                "thumbnail_cache_enabled": thumb_enabled,
+            }
+            if for_web:
+                projection["url_form"] = "web"
+            key = compute_etag(get_showcase_revision(), compute_db_fingerprint(db_path), projection)
+            return key, (gallery_config, configured_dir_uris, path_mappings, thumb_enabled)
 
+        from core.source_reachability import source_keys_and_prefixes
+
+        if for_web:
+            def load(cfg):
+                gallery_config, configured_dir_uris, path_mappings, thumb_enabled = cfg
+                ctx = load_context(db_path)
+                sources, prefixes = source_keys_and_prefixes(gallery_config)
+                scope = ListScope(
+                    dir_uris=frozenset(configured_dir_uris),
+                    path_mappings=tuple(path_mappings.items()),
+                    sources=tuple(sources),
+                    prefixes=tuple(prefixes),
+                    thumb_enabled=bool(thumb_enabled),
+                    tag_ctx=ctx,
+                )
+                return scope, VideoRepository(db_path).get_wall_rows()
+
+            card_ctx: list = []
+
+            def web_card(work, scope, probe_of, sig_of):
+                if not card_ctx:
+                    card_ctx.extend((dict(scope.path_mappings), list(scope.prefixes)))
+                return _card(
+                    work,
+                    scope,
+                    probe_of,
+                    sig_of,
+                    encode=_query_value,
+                    path_mappings=card_ctx[0],
+                    prefixes=card_ctx[1],
+                )
+
+            ready = _WEB_LIST.get(door, load, web_card)
+            if _etag_matches(request.headers.get("if-none-match"), ready.etag):
+                return Response(status_code=304, headers={"ETag": ready.etag, "Cache-Control": "no-cache"})
+            return ready.response(request.headers.get("accept-encoding", ""))
+
+        etag, (gallery_config, configured_dir_uris, path_mappings, thumb_enabled) = door()
         if _etag_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
 
@@ -358,9 +431,15 @@ def get_videos(request: Request):
         all_videos = [v for v in repo.get_all()
                       if any(is_path_under_dir(v.path, uri) for uri in configured_dir_uris)]
 
-        from core.source_reachability import owning_source_index, source_keys_and_prefixes
-
         sources, prefixes = source_keys_and_prefixes(gallery_config)
+        scope = ListScope(
+            dir_uris=frozenset(configured_dir_uris),
+            path_mappings=tuple(path_mappings.items()),
+            sources=tuple(sources),
+            prefixes=tuple(prefixes),
+            thumb_enabled=bool(thumb_enabled),
+            tag_ctx=ctx,
+        )
         probe_map = repo.get_media_probe_map()
         tier_of = tier_of_from_probe(probe_map.get)
 
@@ -370,15 +449,11 @@ def get_videos(request: Request):
         probe_of = probe_map.get
         sig_map = repo.get_cover_sig_map()
         sig_of = sig_map.get
-        videos_json = []
-        for work in group_works(all_videos, fs_path_of, tier_of):
-            item = _serialize_work(work, 0, path_mappings, thumb_enabled, probe_of, prefixes=prefixes, sig_of=sig_of, encode=encode)
-            attach_tags_display(item, ctx)
-            if len(work.versions) == 1:
-                idx = owning_source_index(item["path"], prefixes)
-                if idx is not None:
-                    item["src"] = idx
-            videos_json.append(item)
+        prefix_list = list(scope.prefixes)
+        videos_json = [
+            _card(work, scope, probe_of, sig_of, encode=_default_encode, path_mappings=path_mappings, prefixes=prefix_list)
+            for work in group_works(all_videos, fs_path_of, tier_of)
+        ]
 
         resp = JSONResponse({
             "success": True,

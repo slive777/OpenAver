@@ -99,6 +99,51 @@ class TestShowcaseVideosUserTags:
         )
         assert video_with_tags["user_tags"] == ["★5", "足"]
 
+    @pytest.mark.parametrize(
+        "bad_value,is_wsl",
+        [
+            (None, False),
+            (["not", "a", "dict"], False),
+            (None, True),
+            (123, True),
+        ],
+    )
+    def test_null_path_mappings_opens_both_endpoints(self, client, showcase_setup, mocker, monkeypatch, bad_value, is_wsl):
+        """gallery.path_mappings 寫壞（null／清單／WSL 下有效筆在前＋壞筆在後）時兩種網址皆回 200 且片數正確"""
+        import sqlite3
+        from core import path_utils
+        from web.showcase_list import ReadyList
+
+        if is_wsl:
+            monkeypatch.setattr(path_utils, "CURRENT_ENV", "wsl")
+            video_dir = showcase_setup["config"]["gallery"]["directories"][0]
+            valid_map = {video_dir: r"Z:\videos"}
+            bad_mappings = {**valid_map, "/bad": bad_value}
+            with sqlite3.connect(showcase_setup["db_path"]) as conn:
+                for old_uri, fname in (
+                    (showcase_setup["vid1_uri"], "video1.mp4"),
+                    (showcase_setup["vid2_uri"], "video2.mp4"),
+                ):
+                    new_uri = to_file_uri(f"{video_dir}/{fname}", valid_map)
+                    conn.execute("UPDATE videos SET path = ? WHERE path = ?", (new_uri, old_uri))
+        else:
+            bad_mappings = bad_value
+
+        outside_uri = to_file_uri(str(showcase_setup["db_path"].parent / "outside" / "out.mp4"), {})
+        VideoRepository(showcase_setup["db_path"]).upsert(
+            Video(path=outside_uri, number="OUT-001", title="Outside Video")
+        )
+        monkeypatch.setattr("web.routers.showcase._WEB_LIST", ReadyList())
+
+        cfg = {**showcase_setup["config"], "gallery": {**showcase_setup["config"]["gallery"], "path_mappings": bad_mappings}}
+        mocker.patch("web.routers.showcase.get_db_path", return_value=showcase_setup["db_path"])
+        mocker.patch("web.routers.showcase.load_config", return_value=cfg)
+        for url in ("/api/showcase/videos", "/api/showcase/videos?for=web"):
+            resp = client.get(url)
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["total"] == 2 and len(data["videos"]) == 2
+
 
 class TestShowcaseResponseShape:
     """GET /api/showcase/videos 回應形狀契約（162a T4：取代 unit 20 支）"""

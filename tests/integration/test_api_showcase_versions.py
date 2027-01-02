@@ -134,7 +134,7 @@ def _patch_showcase(mocker, setup):
 
 def test_versions_collapse_into_one_work(client, works_lib, mocker):
     _patch_showcase(mocker, works_lib)
-    resp = client.get("/api/showcase/videos")
+    resp = client.get("/api/showcase/videos?for=web")
     assert resp.status_code == 200
     data = resp.json()
     assert data["total"] == 3
@@ -182,7 +182,7 @@ def test_work_level_rating_and_tags_union(client, works_lib, mocker):
     repo.set_user_rating(works_lib["o_uri"], 2)
     repo.set_user_rating(works_lib["c_uri"], 3)
 
-    resp = client.get("/api/showcase/videos")
+    resp = client.get("/api/showcase/videos?for=web")
     assert resp.status_code == 200
     work = next(
         v for v in resp.json()["videos"] if v["path"] == works_lib["c_uri"]
@@ -197,7 +197,7 @@ def test_work_level_rating_and_tags_union(client, works_lib, mocker):
     repo.set_user_rating(works_lib["c_uri"], 0)
     repo.set_user_rating(works_lib["ltx_uri"], 0)
 
-    resp = client.get("/api/showcase/videos")
+    resp = client.get("/api/showcase/videos?for=web")
     assert resp.status_code == 200
     work = next(
         v for v in resp.json()["videos"] if v["path"] == works_lib["c_uri"]
@@ -208,7 +208,7 @@ def test_work_level_rating_and_tags_union(client, works_lib, mocker):
 
     repo.set_user_rating(works_lib["solo_uri"], 2)
 
-    resp = client.get("/api/showcase/videos")
+    resp = client.get("/api/showcase/videos?for=web")
     assert resp.status_code == 200
     solo = next(
         v for v in resp.json()["videos"] if v["path"] == works_lib["solo_uri"]
@@ -258,7 +258,7 @@ def test_analysis_and_maker_counts_follow_works(client, works_lib, mocker):
     assert len(body["records"]) == 3
 
     _patch_showcase(mocker, works_lib)
-    show = client.get("/api/showcase/videos")
+    show = client.get("/api/showcase/videos?for=web")
     assert show.status_code == 200
     assert show.json()["total"] == 3
     assert body["logicalTitles"] == show.json()["total"]

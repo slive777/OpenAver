@@ -54,7 +54,7 @@ def _setup_pair(tmp_path: Path, monkeypatch) -> tuple[VideoRepository, list[str]
 def test_probe_write_regroups_and_changes_etag(client, tmp_path, monkeypatch):
     repo, uris = _setup_pair(tmp_path, monkeypatch)
 
-    resp1 = client.get("/api/showcase/videos")
+    resp1 = client.get("/api/showcase/videos?for=web")
     assert resp1.status_code == 200
     etag1 = resp1.headers["etag"]
     videos1 = resp1.json()["videos"]
@@ -64,7 +64,7 @@ def test_probe_write_regroups_and_changes_etag(client, tmp_path, monkeypatch):
     for uri in uris:
         assert repo.update_media_probe(uri, _ok_probe(), _MTIME, _SIZE) is True
 
-    resp2 = client.get("/api/showcase/videos", headers={"If-None-Match": etag1})
+    resp2 = client.get("/api/showcase/videos?for=web", headers={"If-None-Match": etag1})
     assert resp2.status_code == 200
     assert resp2.headers["etag"] != etag1
     videos2 = resp2.json()["videos"]
@@ -78,7 +78,7 @@ def test_source_duration_write_regroups_and_changes_etag(client, tmp_path, monke
     for uri in uris:
         assert repo.update_media_probe(uri, _ok_probe(), _MTIME, _SIZE) is True
 
-    resp1 = client.get("/api/showcase/videos")
+    resp1 = client.get("/api/showcase/videos?for=web")
     assert resp1.status_code == 200
     etag2 = resp1.headers["etag"]
     videos1 = resp1.json()["videos"]
@@ -90,7 +90,7 @@ def test_source_duration_write_regroups_and_changes_etag(client, tmp_path, monke
         row = repo.get_by_path(uri)
         assert row is not None and row.probe is not None and row.probe.is_ok_current
 
-    resp2 = client.get("/api/showcase/videos", headers={"If-None-Match": etag2})
+    resp2 = client.get("/api/showcase/videos?for=web", headers={"If-None-Match": etag2})
     assert resp2.status_code == 200
     assert resp2.headers["etag"] != etag2
     videos2 = resp2.json()["videos"]
